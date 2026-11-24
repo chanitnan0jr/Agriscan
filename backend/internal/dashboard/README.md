@@ -1,10 +1,73 @@
-# `internal/dashboard` — Dashboard ภายใน
+# `internal/dashboard` — Internal Analytical Dashboard (`schema_version: 2`)
 
-**สถานะ MVP — พัฒนาแล้ว** ให้บริการ `GET /api/v1/dashboard` (`schema_version: 2`, `snake_case` 100%) สำหรับ KPI ข้อมูลพื้นที่ กราฟสารพิษ Heatmap และการปนเปื้อนร่วม [Dashboard User Stories](../../../doc/UserStory/Dashboard.md#us-dash-01) · [API Contract](../../../doc/APIContract/README.md#dashboard-counts)
+โมดูลสรุปข้อมูลเชิงวิเคราะห์ภายใน (`GET /api/v1/dashboard`) สำหรับ KPI, การกระจายตัวตามภูมิภาค/จังหวัด, กลุ่มสินค้า, ความเข้มข้นสารพิษ, Heatmap และ Co-Contamination (UpSet Top 15 + Co-occurrence Network) โดยบังคับสิทธิ์ `dashboard:view_internal` (`own_samples` / `lab_all_samples`) และตัดเกณฑ์ EU ออกจาก MVP ทั้งหมด
 
-## โครงสร้างไฟล์ (Clean 3-Layer + 1:1 Tests)
+> **เอกสารอ้างอิง:** [Dashboard User Stories](../../../doc/UserStory/Dashboard.md#us-dash-01) · [API Contract](../../../doc/APIContract/README.md#dashboard-counts) · [Shared Query & Toxins](../samples/README.md)
 
-- [handler.go](handler.go) ↔ [handler_test.go](handler_test.go) — HTTP Transport (`GET /api/v1/dashboard`) ภายใต้ `platform.NoStore`, `IPRateLimiter` และ `rbac.Require(rbac.ActionDashboardInternal)`
-- [service.go](service.go) ↔ [service_test.go](service_test.go) — ตรวจสอบตัวกรอง (`samples.QueryFilter.NormalizeAndValidate`), ดึง `filter_options` ของ `DataScope` แยกจากแถวที่กรอง และประกอบผลลัพธ์ `schema_version: 2`
-- [store.go](store.go) ↔ [store_test.go](store_test.go) — `Store` interface และ `PGStore` (`LoadFilterOptions`, `LoadSamples` ด้วย `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample) บน PostgreSQL 16 จริง
-- [aggregator.go](aggregator.go) ↔ [aggregator_test.go](aggregator_test.go) — Normalize `SampleRow` ครั้งเดียวตอนต้นและคำนวณ `kpis`, `regional`, `commodities`, `toxins`, `heatmap`, `co_contamination` (UpSet Top 15 + Co-occurrence Network)
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|---|
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require(ActionDashboardInternal)`), parse filter ผ่าน `samples.ParseQueryFilter` และตอบ JSON / RFC 9457 |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสอบ `samples.QueryFilter.NormalizeAndValidate`, โหลด `filter_options` ตาม `DataScope` แยกจากแถวที่กรอง และประกอบ payload `schema_version: 2` |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`LoadFilterOptions`, `LoadSamples` ด้วย `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample) บน PostgreSQL 16 จริง |
+| Aggregation | [`aggregator.go`](./aggregator.go) | [`aggregator_test.go`](./aggregator_test.go) | คำนวณ `kpis`, `regional`, `commodities`, `toxins`, `heatmap` และ `co_contamination` (`buildIntersections`, `buildCoOccurrenceNetwork`) |
+
+---
+
+## 2. Endpoint & Flow การทำงาน (`GET /api/v1/dashboard`)
+
+```mermaid
+flowchart LR
+    REQ["GET /api/v1/dashboard"] --> MW["NoStore -> IPRateLimiter (5 req/s, burst 10) -> rbac.Require (dashboard:view_internal)"]
+    MW --> H["handler.go (samples.ParseQueryFilter)"]
+    H --> S["service.go (NormalizeAndValidate)"]
+    S -->|"1. LoadFilterOptions (DataScope)"| PG["PostgreSQL 16"]
+    S -->|"2. LoadSamples (BuildWhere + LATERAL)"| PG
+    PG --> AGG["aggregator.go (BuildSections -> schema_version: 2)"]
+    AGG --> RESP["200 JSON (snake_case)"]
+```
+
+### Query Parameters
+
+| พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
+|---|---|---|
+| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum) |
+
+---
+
+## 3. Domain & Hot-Path Performance Guarantees
+
+- **Positive Sample Rule:** นับ Positive Sample เฉพาะตัวอย่างที่มีอย่างน้อย 1 สารที่ `concentration_ug_kg > 0 AND is_below_lod = FALSE` และไม่มีการคำนวณหรือส่งออก EU Risk Level ใน MVP
+- **Filter Options Isolation:** `LoadFilterOptions` ดึงตัวเลือกทั้งหมดภายใน `DataScope` ของผู้ใช้แยกจากแถวที่ถูกกรอง เพื่อให้แถบตัวกรองบน UI ยังใช้งานได้แม้ผลกรองเป็น `0` แถว
+- **Zero-Alloc Struct Keys & Lightweight Accumulators ([`aggregator.go`](./aggregator.go)):**
+  - ใช้ value struct `countPair` (`add(bool)`) และ `provinceAccumulator` แทนโครงสร้างที่มี map ว่างไม่ได้ใช้งาน
+  - ใช้ comparable struct keys (`heatmapKey`, `toxinPair`) แทนการต่อ string + `strings.Cut`
+  - แยก `buildCoContamination()` เป็น `buildIntersections()` (เก็บ precomputed key คู่ไว้ใน item เพื่อตัด `O(N log N)` `strings.Join` ใน sort comparator), `buildCoOccurrenceNetwork()`, `sortedKeys()` และ hoist `coContamBucketKeys` เป็น package-level
+
+---
+
+## 4. Error Mapping
+
+| Condition | HTTP Status | Problem `code` |
+|---|---|---|
+| Invalid filter date, enum, or `from > to` | `400` | `VALIDATION_ERROR` |
+| Unauthenticated (`Guest`) | `401` | `MISSING_TOKEN` |
+| Authenticated without `dashboard:view_internal` | `403` | `INSUFFICIENT_PERMISSION` |
+| Scope violation (`samples.ErrScopeForbidden`) | `403` | `FORBIDDEN` |
+| Per-IP rate limit exceeded (`5 req/s, burst 10`) | `429` | `RATE_LIMIT_EXCEEDED` |
+| PostgreSQL query failure | `503` | `SERVICE_UNAVAILABLE` |
+
+---
+
+## 5. การทดสอบและการตรวจสอบ
+
+```bash
+export PATH="$HOME/.bun/bin:$HOME/go/bin:$PATH"
+set -a && source ../.env && set +a
+go test -race -count=1 -coverprofile=coverage.out ./internal/dashboard && go tool cover -func=coverage.out && rm -f coverage.out
+golangci-lint run ./internal/dashboard
+gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/dashboard
+```

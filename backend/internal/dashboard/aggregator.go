@@ -247,52 +247,58 @@ func buildKPIs(rows []SampleRow) KPIs {
 	}
 }
 
-type groupAccumulator struct {
+type countPair struct {
+	samples  int
+	positive int
+}
+
+func (c *countPair) add(isPositive bool) {
+	c.samples++
+	if isPositive {
+		c.positive++
+	}
+}
+
+type provinceAccumulator struct {
 	region        string
-	sampleCount   int
-	positiveCount int
+	counts        countPair
 	toxinCounts   map[string]int
 	subTypeCounts map[string]int
 }
 
+func (p *provinceAccumulator) record(r SampleRow) {
+	isPos := len(r.PositiveToxins) > 0
+	p.counts.add(isPos)
+	if r.SubType != "" {
+		p.subTypeCounts[r.SubType]++
+	}
+	for _, t := range r.PositiveToxins {
+		p.toxinCounts[t]++
+	}
+}
+
 func buildRegional(rows []SampleRow) RegionalSection {
-	provMap := make(map[string]*groupAccumulator)
-	regMap := make(map[string]*groupAccumulator)
+	provMap := make(map[string]*provinceAccumulator)
+	regMap := make(map[string]countPair)
 
 	for _, r := range rows {
 		isPos := len(r.PositiveToxins) > 0
 		if r.Province != "" {
 			acc := provMap[r.Province]
 			if acc == nil {
-				acc = &groupAccumulator{
+				acc = &provinceAccumulator{
 					region:        r.Region,
 					toxinCounts:   make(map[string]int),
 					subTypeCounts: make(map[string]int),
 				}
 				provMap[r.Province] = acc
 			}
-			acc.sampleCount++
-			if r.SubType != "" {
-				acc.subTypeCounts[r.SubType]++
-			}
-			if isPos {
-				acc.positiveCount++
-				for _, t := range r.PositiveToxins {
-					acc.toxinCounts[t]++
-				}
-			}
+			acc.record(r)
 		}
-
 		if r.Region != "" {
-			acc := regMap[r.Region]
-			if acc == nil {
-				acc = &groupAccumulator{}
-				regMap[r.Region] = acc
-			}
-			acc.sampleCount++
-			if isPos {
-				acc.positiveCount++
-			}
+			rc := regMap[r.Region]
+			rc.add(isPos)
+			regMap[r.Region] = rc
 		}
 	}
 
@@ -301,9 +307,9 @@ func buildRegional(rows []SampleRow) RegionalSection {
 		provinces = append(provinces, ProvinceStat{
 			Province:          k,
 			Region:            acc.region,
-			SampleCount:       acc.sampleCount,
-			PositiveCount:     acc.positiveCount,
-			PositivePct:       pct1(acc.positiveCount, acc.sampleCount),
+			SampleCount:       acc.counts.samples,
+			PositiveCount:     acc.counts.positive,
+			PositivePct:       pct1(acc.counts.positive, acc.counts.samples),
 			DominantToxin:     topKey(acc.toxinCounts, noneLabel),
 			DominantCommodity: topKey(acc.subTypeCounts, noneLabel),
 		})
@@ -313,12 +319,12 @@ func buildRegional(rows []SampleRow) RegionalSection {
 	})
 
 	regions := make([]RegionStat, 0, len(regMap))
-	for k, acc := range regMap {
+	for k, rc := range regMap {
 		regions = append(regions, RegionStat{
 			Region:        k,
-			SampleCount:   acc.sampleCount,
-			PositiveCount: acc.positiveCount,
-			PositivePct:   pct1(acc.positiveCount, acc.sampleCount),
+			SampleCount:   rc.samples,
+			PositiveCount: rc.positive,
+			PositivePct:   pct1(rc.positive, rc.samples),
 		})
 	}
 	slices.SortFunc(regions, func(a, b RegionStat) int {
@@ -336,29 +342,23 @@ func buildRegional(rows []SampleRow) RegionalSection {
 }
 
 func buildCommodities(rows []SampleRow) CommoditiesSection {
-	commMap := make(map[string]*groupAccumulator)
+	commMap := make(map[string]countPair)
 	for _, r := range rows {
 		if r.SubType == "" {
 			continue
 		}
-		acc := commMap[r.SubType]
-		if acc == nil {
-			acc = &groupAccumulator{}
-			commMap[r.SubType] = acc
-		}
-		acc.sampleCount++
-		if len(r.PositiveToxins) > 0 {
-			acc.positiveCount++
-		}
+		cc := commMap[r.SubType]
+		cc.add(len(r.PositiveToxins) > 0)
+		commMap[r.SubType] = cc
 	}
 
 	dist := make([]CommodityStat, 0, len(commMap))
-	for k, acc := range commMap {
+	for k, cc := range commMap {
 		dist = append(dist, CommodityStat{
 			Commodity:     k,
-			SampleCount:   acc.sampleCount,
-			PositiveCount: acc.positiveCount,
-			PositivePct:   pct1(acc.positiveCount, acc.sampleCount),
+			SampleCount:   cc.samples,
+			PositiveCount: cc.positive,
+			PositivePct:   pct1(cc.positive, cc.samples),
 		})
 	}
 	slices.SortFunc(dist, func(a, b CommodityStat) int {
@@ -403,64 +403,60 @@ func buildToxins(rows []SampleRow) ToxinsSection {
 	return ToxinsSection{Distribution: dist}
 }
 
+type heatmapKey struct {
+	region    string
+	commodity string
+}
+
 func buildHeatmap(rows []SampleRow) HeatmapSection {
-	cellMap := make(map[string]*groupAccumulator)
+	cellMap := make(map[heatmapKey]countPair)
 	for _, r := range rows {
 		if r.Region == "" || r.SubType == "" {
 			continue
 		}
-		k := r.Region + "\x00" + r.SubType
-		acc := cellMap[k]
-		if acc == nil {
-			acc = &groupAccumulator{}
-			cellMap[k] = acc
-		}
-		acc.sampleCount++
-		if len(r.PositiveToxins) > 0 {
-			acc.positiveCount++
-		}
+		k := heatmapKey{region: r.Region, commodity: r.SubType}
+		cc := cellMap[k]
+		cc.add(len(r.PositiveToxins) > 0)
+		cellMap[k] = cc
 	}
 
 	cells := make([]HeatmapCell, 0, len(cellMap))
 	regSet := make(map[string]struct{})
 	commSet := make(map[string]struct{})
 
-	for k, acc := range cellMap {
-		reg, comm, _ := strings.Cut(k, "\x00")
+	for k, cc := range cellMap {
 		cells = append(cells, HeatmapCell{
-			Region:      reg,
-			Commodity:   comm,
-			SampleCount: acc.sampleCount,
-			PositivePct: pct1(acc.positiveCount, acc.sampleCount),
+			Region:      k.region,
+			Commodity:   k.commodity,
+			SampleCount: cc.samples,
+			PositivePct: pct1(cc.positive, cc.samples),
 		})
-		regSet[reg] = struct{}{}
-		commSet[comm] = struct{}{}
+		regSet[k.region] = struct{}{}
+		commSet[k.commodity] = struct{}{}
 	}
 	slices.SortFunc(cells, func(a, b HeatmapCell) int {
 		return cmp.Or(cmp.Compare(a.Region, b.Region), cmp.Compare(a.Commodity, b.Commodity))
 	})
 
-	regions := slices.Sorted(maps.Keys(regSet))
-	if regions == nil {
-		regions = []string{}
-	}
-	commodities := slices.Sorted(maps.Keys(commSet))
-	if commodities == nil {
-		commodities = []string{}
-	}
-
 	return HeatmapSection{
 		Cells:       cells,
-		Regions:     regions,
-		Commodities: commodities,
+		Regions:     sortedKeys(regSet),
+		Commodities: sortedKeys(commSet),
 	}
+}
+
+var coContamBucketKeys = [...]string{"", "1", "2", "3", "4+"}
+
+type toxinPair struct {
+	source string
+	target string
 }
 
 func buildCoContamination(rows []SampleRow) CoContaminationSection {
 	buckets := map[string]int{"1": 0, "2": 0, "3": 0, "4+": 0}
 	comboCounts := make(map[string]int)
 	nodeFreq := make(map[string]int)
-	pairCounts := make(map[string]int)
+	pairCounts := make(map[toxinPair]int)
 
 	var (
 		positiveSamples int
@@ -477,9 +473,7 @@ func buildCoContamination(rows []SampleRow) CoContaminationSection {
 		}
 		positiveSamples++
 		totalHits += k
-
-		bucketKeys := [...]string{"", "1", "2", "3", "4+"}
-		buckets[bucketKeys[min(k, 4)]]++
+		buckets[coContamBucketKeys[min(k, 4)]]++
 		if k >= 2 {
 			twoPlus++
 		}
@@ -491,35 +485,70 @@ func buildCoContamination(rows []SampleRow) CoContaminationSection {
 		for i, t1 := range toxins {
 			nodeFreq[t1]++
 			for _, t2 := range toxins[i+1:] {
-				pairCounts[t1+"|"+t2]++
+				pairCounts[toxinPair{source: t1, target: t2}]++
 			}
 		}
 	}
 
-	intersections := make([]ToxinIntersection, 0, len(comboCounts))
-	for key, cnt := range comboCounts {
-		intersections = append(intersections, ToxinIntersection{
-			Toxins:      strings.Split(key, "|"),
-			SampleCount: cnt,
-			Pct:         pct1(cnt, positiveSamples),
-		})
-	}
-	slices.SortFunc(intersections, func(a, b ToxinIntersection) int {
-		return cmp.Or(
-			cmp.Compare(b.SampleCount, a.SampleCount),
-			cmp.Compare(strings.Join(a.Toxins, "|"), strings.Join(b.Toxins, "|")),
-		)
-	})
-	if len(intersections) > maxIntersections {
-		intersections = intersections[:maxIntersections]
+	intersections := buildIntersections(comboCounts, positiveSamples)
+	network := buildCoOccurrenceNetwork(nodeFreq, pairCounts)
+
+	mostCommonPair := noneLabel
+	if len(network.Links) > 0 {
+		mostCommonPair = network.Links[0].Source + " + " + network.Links[0].Target
 	}
 
+	var avgToxins float64
+	if positiveSamples > 0 {
+		avgToxins = math.Round((float64(totalHits)/float64(positiveSamples))*100) / 100
+	}
+
+	return CoContaminationSection{
+		Summary: CoContaminationSummary{
+			AvgToxinsPerSample: avgToxins,
+			PctTwoPlus:         pct1(twoPlus, positiveSamples),
+			PctThreePlus:       pct1(threePlus, positiveSamples),
+			MostCommonPair:     mostCommonPair,
+		},
+		ToxinsPerSample: buckets,
+		Intersections:   intersections,
+		Network:         network,
+	}
+}
+
+func buildIntersections(comboCounts map[string]int, positiveSamples int) []ToxinIntersection {
+	type entry struct {
+		key  string
+		item ToxinIntersection
+	}
+	entries := make([]entry, 0, len(comboCounts))
+	for key, cnt := range comboCounts {
+		entries = append(entries, entry{
+			key: key,
+			item: ToxinIntersection{
+				Toxins:      strings.Split(key, "|"),
+				SampleCount: cnt,
+				Pct:         pct1(cnt, positiveSamples),
+			},
+		})
+	}
+	slices.SortFunc(entries, func(a, b entry) int {
+		return cmp.Or(cmp.Compare(b.item.SampleCount, a.item.SampleCount), cmp.Compare(a.key, b.key))
+	})
+	limit := min(len(entries), maxIntersections)
+	out := make([]ToxinIntersection, limit)
+	for i := range limit {
+		out[i] = entries[i].item
+	}
+	return out
+}
+
+func buildCoOccurrenceNetwork(nodeFreq map[string]int, pairCounts map[toxinPair]int) NetworkGraph {
 	links := make([]NetworkLink, 0, len(pairCounts))
-	for key, cnt := range pairCounts {
-		src, dst, _ := strings.Cut(key, "|")
+	for pair, cnt := range pairCounts {
 		links = append(links, NetworkLink{
-			Source: src,
-			Target: dst,
+			Source: pair.source,
+			Target: pair.target,
 			Value:  cnt,
 		})
 	}
@@ -543,30 +572,14 @@ func buildCoContamination(rows []SampleRow) CoContaminationSection {
 		return cmp.Or(cmp.Compare(b.Frequency, a.Frequency), cmp.Compare(a.ID, b.ID))
 	})
 
-	mostCommonPair := noneLabel
-	if len(links) > 0 {
-		mostCommonPair = links[0].Source + " + " + links[0].Target
-	}
+	return NetworkGraph{Nodes: nodes, Links: links}
+}
 
-	var avgToxins float64
-	if positiveSamples > 0 {
-		avgToxins = math.Round((float64(totalHits)/float64(positiveSamples))*100) / 100
+func sortedKeys(set map[string]struct{}) []string {
+	if len(set) == 0 {
+		return []string{}
 	}
-
-	return CoContaminationSection{
-		Summary: CoContaminationSummary{
-			AvgToxinsPerSample: avgToxins,
-			PctTwoPlus:         pct1(twoPlus, positiveSamples),
-			PctThreePlus:       pct1(threePlus, positiveSamples),
-			MostCommonPair:     mostCommonPair,
-		},
-		ToxinsPerSample: buckets,
-		Intersections:   intersections,
-		Network: NetworkGraph{
-			Nodes: nodes,
-			Links: links,
-		},
-	}
+	return slices.Sorted(maps.Keys(set))
 }
 
 func uniqueSorted(items []string) []string {
