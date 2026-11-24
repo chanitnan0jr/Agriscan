@@ -235,6 +235,27 @@ func CacheKey(loc Location, start, end time.Time) string {
 	return hex.EncodeToString(sum[:])
 }
 
+type runningMean struct {
+	sum   float64
+	count int
+}
+
+func (m *runningMean) add(v *float64) {
+	if v == nil {
+		return
+	}
+	m.sum += *v
+	m.count++
+}
+
+func (m runningMean) meanRounded2() *float64 {
+	if m.count == 0 {
+		return nil
+	}
+	avg := round2(m.sum / float64(m.count))
+	return &avg
+}
+
 // AggregateDailyPoints converts NASA POWER hourly parameter maps into sorted daily points and summary metrics.
 func AggregateDailyPoints(loc Location, raw HourlyParameters) (*Data, error) {
 	t2mByDay := accumulateDaily(raw.T2M)
@@ -242,12 +263,7 @@ func AggregateDailyPoints(loc Location, raw HourlyParameters) (*Data, error) {
 	precByDay := accumulateDaily(raw.PRECTOTCORR)
 	tsByDay := accumulateDaily(raw.TS)
 
-	daySet := make(map[string]struct{})
-	for _, m := range []map[string]*float64{t2mByDay, rh2mByDay, precByDay, tsByDay} {
-		for d := range m {
-			daySet[d] = struct{}{}
-		}
-	}
+	daySet := collectDays(t2mByDay, rh2mByDay, precByDay, tsByDay)
 	if len(daySet) == 0 {
 		return nil, ErrEmptyPayload
 	}
@@ -255,10 +271,10 @@ func AggregateDailyPoints(loc Location, raw HourlyParameters) (*Data, error) {
 	days := slices.Sorted(maps.Keys(daySet))
 	points := make([]DailyPoint, 0, len(days))
 	var (
-		t2mDaily   []float64
-		rh2mDaily  []float64
-		precDaily  []float64
-		tsDaily    []float64
+		t2mMean    runningMean
+		rh2mMean   runningMean
+		precMean   runningMean
+		tsMean     runningMean
 		precipSumH float64
 	)
 
@@ -270,18 +286,12 @@ func AggregateDailyPoints(loc Location, raw HourlyParameters) (*Data, error) {
 			PrecipitationMMHour: precByDay[day],
 			SoilTemperatureC:    tsByDay[day],
 		}
-		if pt.TemperatureC != nil {
-			t2mDaily = append(t2mDaily, *pt.TemperatureC)
-		}
-		if pt.RelativeHumidityPct != nil {
-			rh2mDaily = append(rh2mDaily, *pt.RelativeHumidityPct)
-		}
+		t2mMean.add(pt.TemperatureC)
+		rh2mMean.add(pt.RelativeHumidityPct)
+		precMean.add(pt.PrecipitationMMHour)
+		tsMean.add(pt.SoilTemperatureC)
 		if pt.PrecipitationMMHour != nil {
-			precDaily = append(precDaily, *pt.PrecipitationMMHour)
 			precipSumH += *pt.PrecipitationMMHour * 24.0
-		}
-		if pt.SoilTemperatureC != nil {
-			tsDaily = append(tsDaily, *pt.SoilTemperatureC)
 		}
 		points = append(points, pt)
 	}
@@ -289,36 +299,42 @@ func AggregateDailyPoints(loc Location, raw HourlyParameters) (*Data, error) {
 	return &Data{
 		Location: loc,
 		Summary: Summary{
-			TemperatureC:         meanRounded2(t2mDaily),
-			RelativeHumidityPct:  meanRounded2(rh2mDaily),
-			PrecipitationMMHour:  meanRounded2(precDaily),
+			TemperatureC:         t2mMean.meanRounded2(),
+			RelativeHumidityPct:  rh2mMean.meanRounded2(),
+			PrecipitationMMHour:  precMean.meanRounded2(),
 			PrecipitationTotalMM: round2(precipSumH),
-			SoilTemperatureC:     meanRounded2(tsDaily),
+			SoilTemperatureC:     tsMean.meanRounded2(),
 		},
 		Points: points,
 	}, nil
 }
 
-func isValidDayStamp(ts string) bool {
-	if len(ts) < 8 {
-		return false
+func collectDays(series ...map[string]*float64) map[string]struct{} {
+	daySet := make(map[string]struct{})
+	for _, m := range series {
+		for d := range m {
+			daySet[d] = struct{}{}
+		}
 	}
-	_, err := time.Parse("20060102", ts[:8])
+	return daySet
+}
+
+func isValidDayStamp(day string) bool {
+	_, err := time.Parse("20060102", day)
 	return err == nil
 }
 
 func accumulateDaily(series map[string]float64) map[string]*float64 {
-	type sumCount struct {
-		sum   float64
-		count int
-	}
-	acc := make(map[string]sumCount)
+	acc := make(map[string]runningMean)
 	for ts, v := range series {
-		if !isValidDayStamp(ts) {
+		if len(ts) < 8 {
 			continue
 		}
 		day := ts[:8]
-		sc := acc[day]
+		sc, seen := acc[day]
+		if !seen && !isValidDayStamp(day) {
+			continue
+		}
 		if v != missingValue && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			sc.sum += v
 			sc.count++
@@ -327,26 +343,9 @@ func accumulateDaily(series map[string]float64) map[string]*float64 {
 	}
 	out := make(map[string]*float64, len(acc))
 	for day, sc := range acc {
-		if sc.count == 0 {
-			out[day] = nil
-			continue
-		}
-		avg := round2(sc.sum / float64(sc.count))
-		out[day] = &avg
+		out[day] = sc.meanRounded2()
 	}
 	return out
-}
-
-func meanRounded2(vals []float64) *float64 {
-	if len(vals) == 0 {
-		return nil
-	}
-	var sum float64
-	for _, v := range vals {
-		sum += v
-	}
-	avg := round2(sum / float64(len(vals)))
-	return &avg
 }
 
 func round2(v float64) float64 {

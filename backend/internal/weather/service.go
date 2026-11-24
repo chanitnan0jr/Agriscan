@@ -71,29 +71,45 @@ func (s *Service) GetWeather(ctx context.Context, f samples.QueryFilter) (Respon
 		return Response{}, err
 	}
 
-	var staleData *Data
-	if cached != nil {
-		var data Data
-		if json.Unmarshal(cached.Payload, &data) == nil {
-			data.Location = loc
-			if cached.ExpiresAt.After(now) {
-				return Response{Status: StatusFresh, Data: &data}, nil
-			}
-			staleData = &data
-		}
+	freshData, staleData := decodeCachedWeather(cached, loc, now)
+	if freshData != nil {
+		return Response{Status: StatusFresh, Data: freshData}, nil
 	}
 
-	raw, err := s.client.FetchHourly(ctx, loc.Latitude, loc.Longitude, start.Format("20060102"), end.Format("20060102"))
-	if err == nil {
-		if data, aggErr := AggregateDailyPoints(loc, raw); aggErr == nil {
-			payload, _ := json.Marshal(data)
-			_ = s.store.UpsertCache(ctx, cacheKey, payload, now.Add(s.cacheTTL))
-			return Response{Status: StatusFresh, Data: data}, nil
-		}
+	if data, ok := s.fetchAndCache(ctx, loc, start, end, cacheKey, now); ok {
+		return Response{Status: StatusFresh, Data: data}, nil
 	}
-
 	if staleData != nil {
 		return Response{Status: StatusStale, Data: staleData}, nil
 	}
 	return Response{Status: StatusUnavailable, Data: nil}, nil
+}
+
+func decodeCachedWeather(cached *CachedEntry, loc Location, now time.Time) (fresh, stale *Data) {
+	if cached == nil {
+		return nil, nil
+	}
+	var data Data
+	if json.Unmarshal(cached.Payload, &data) != nil {
+		return nil, nil
+	}
+	data.Location = loc
+	if cached.ExpiresAt.After(now) {
+		return &data, nil
+	}
+	return nil, &data
+}
+
+func (s *Service) fetchAndCache(ctx context.Context, loc Location, start, end time.Time, cacheKey string, now time.Time) (*Data, bool) {
+	raw, err := s.client.FetchHourly(ctx, loc.Latitude, loc.Longitude, start.Format("20060102"), end.Format("20060102"))
+	if err != nil {
+		return nil, false
+	}
+	data, err := AggregateDailyPoints(loc, raw)
+	if err != nil {
+		return nil, false
+	}
+	payload, _ := json.Marshal(data)
+	_ = s.store.UpsertCache(ctx, cacheKey, payload, now.Add(s.cacheTTL))
+	return data, true
 }
