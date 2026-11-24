@@ -3,6 +3,7 @@ package samples
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -25,6 +26,9 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 		f.PageSize = 25
 	}
 	f.PageSize = min(f.PageSize, 100)
+	if f.Page-1 > math.MaxInt/f.PageSize {
+		return ListResult{}, fmt.Errorf("%w: page offset is too large", ErrValidation)
+	}
 
 	if err := f.NormalizeAndValidate(); err != nil {
 		return ListResult{}, err

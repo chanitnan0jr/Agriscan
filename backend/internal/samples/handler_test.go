@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -73,7 +74,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 
 	t.Run("unauthenticated Guest gets 401 MISSING_TOKEN and missing-role gets 403 INSUFFICIENT_PERMISSION", func(t *testing.T) {
 		t.Parallel()
-		for _, target := range []string{"/api/v1/samples", "/api/v1/samples/LAB-2026-001"} {
+		for _, target := range []string{"/api/v1/samples", "/api/v1/samples/LAB-2026-001", "/api/v1/sample-details?sample_id=LAB-2026-001"} {
 			assertSampleProblem(t, do(target, nil), http.StatusUnauthorized, "MISSING_TOKEN")
 			assertSampleProblem(t, do(target, &noPerm), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 		}
@@ -115,6 +116,21 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			lastFilter.Sort != "sample_id_asc" || lastFilter.From == nil || !lastFilter.From.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) ||
 			lastFilter.To == nil || !lastFilter.To.Equal(time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)) {
 			t.Fatalf("query params did not wire cleanly to ListFilter: %+v", lastFilter)
+		}
+	})
+
+	t.Run("query detail validates and preserves encoded IDs", func(t *testing.T) {
+		t.Parallel()
+		for _, query := range []string{"", "?sample_id=", "?sample_id=one&sample_id=two", "?sample_id=%ZZ"} {
+			assertSampleProblem(t, do("/api/v1/sample-details"+query, &admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		}
+		for _, id := range []string{"import", "export", ".", "..", "A/B", "A+B", "A%B", "A,B", "ตัวอย่าง"} {
+			response := do("/api/v1/sample-details?sample_id="+url.QueryEscape(id), &admin)
+			var detail SampleDetail
+			if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
+				json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.SampleID != id {
+				t.Fatalf("ID %q: unexpected response %d %s", id, response.Code, response.Body.String())
+			}
 		}
 	})
 

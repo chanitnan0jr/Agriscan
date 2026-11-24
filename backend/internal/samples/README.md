@@ -22,7 +22,7 @@
 
 ```mermaid
 flowchart LR
-    REQ["GET /api/v1/samples หรือ /api/v1/samples/{sample_id}"] --> MW["Auth middleware → RBAC sample:view_list_detail"]
+    REQ["GET /api/v1/samples, /samples/{sample_id} หรือ /sample-details"] --> MW["Auth middleware → RBAC sample:view_list_detail"]
     MW --> HND["Handler อ่าน query หรือ sample_id"]
     HND --> SVC["Service ตรวจ query และขอบเขตการอ่านรายละเอียด"]
     SVC --> STR["PGStore ใช้ SQL ค้นข้อมูลและนับผลตรวจ"]
@@ -39,13 +39,13 @@ flowchart LR
 - ตัวกรองแบบตรงค่ารองรับ `region`, `province`, `sub_type`, `food_feed_type` (`food` หรือ `feed`) และ `status` (`pending`, `in_progress`, `completed` หรือ `flagged`)
 - `from` และ `to` กรอง `collection_date` แบบรวมวันขอบเขต รับ `YYYY-MM-DD` และระบุด้านใดด้านหนึ่งได้ เมื่อระบุช่วงเวลา Sample ที่ `collection_date` เป็น `null` จะไม่อยู่ในผลลัพธ์
 - `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc` และ `sample_id_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` วางค่า `null` ไว้ท้ายรายการ
-- ค่า pagination, วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
+- ค่า pagination (รวม `page` ที่ทำให้ offset ล้น `math.MaxInt`), วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
 
 ผลลัพธ์มี `data`, `total`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`
 
-### `GET /api/v1/samples/{sample_id}` (สิทธิ์ `sample:view_list_detail`)
+### `GET /api/v1/sample-details?sample_id=...` และ `GET /api/v1/samples/{sample_id}` (สิทธิ์ `sample:view_list_detail`)
 
-- ตรวจ `sample_id` ต้องไม่ว่างหลัง `strings.TrimSpace` (`400 VALIDATION_ERROR`)
+- ใช้ `GET /api/v1/sample-details?sample_id=...` สำหรับรหัสที่มีอักขระพิเศษ (`/`, `+`, `%`, `..`) หรือชน path ของ Export โดยต้องส่งพารามิเตอร์ `sample_id` ครบ 1 ค่าที่ parse ได้ และไม่ว่างหลัง `strings.TrimSpace` (`400 VALIDATION_ERROR`)
 - หากไม่พบใน DB คืน `404 RESOURCE_NOT_FOUND`
 - ตรวจความเป็นเจ้าของด้วย `scope.CanAccessOwner(detail.RecordedByID)` หากอยู่นอกขอบเขตคืน `403 SCOPE_FORBIDDEN`
 - ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []`

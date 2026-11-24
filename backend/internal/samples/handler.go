@@ -21,10 +21,12 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// Register wires GET /api/v1/samples and GET /api/v1/samples/{sample_id} onto mux.
+// Register mounts sample listing and both detail URL formats.
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/samples", platform.NoStore(rbac.Require(rbac.ActionSampleViewList)(http.HandlerFunc(h.list))))
-	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleViewList)(http.HandlerFunc(h.getDetail))))
+	requireView := rbac.Require(rbac.ActionSampleViewList)
+	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
+	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
+	mux.Handle("GET /api/v1/sample-details", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByQuery))))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -48,10 +50,24 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	platform.WriteJSON(w, http.StatusOK, res)
 }
 
-func (h *Handler) getDetail(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) getDetailByPath(w http.ResponseWriter, r *http.Request) {
+	h.getDetail(w, r, r.PathValue("sample_id"))
+}
+
+func (h *Handler) getDetailByQuery(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	ids := query["sample_id"]
+	if err != nil || len(ids) != 1 {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "send one sample_id query parameter")
+		return
+	}
+	h.getDetail(w, r, ids[0])
+}
+
+func (h *Handler) getDetail(w http.ResponseWriter, r *http.Request, sampleID string) {
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
 
-	detail, err := h.svc.GetBySampleID(r.Context(), sf, r.PathValue("sample_id"))
+	detail, err := h.svc.GetBySampleID(r.Context(), sf, sampleID)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrValidation):

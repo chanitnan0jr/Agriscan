@@ -3,6 +3,7 @@ package samples
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,24 @@ func TestServiceList(t *testing.T) {
 		if err != nil || resExact.PageSize != 100 || gotFilter.PageSize != 100 ||
 			gotFilter.FoodFeedType != "food" || gotFilter.Status != "completed" || gotFilter.Sort != "sample_id_asc" {
 			t.Fatalf("expected trimmed valid filters & PageSize=100, got res=%+v f=%+v err=%v", resExact, gotFilter, err)
+		}
+	})
+
+	t.Run("rejects overflowing offset but allows the last supported offset", func(t *testing.T) {
+		t.Parallel()
+		var called int
+		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+			called++
+			if f.Page != math.MaxInt/100+1 || f.PageSize != 100 {
+				t.Fatalf("unexpected offset boundary filter: %+v", f)
+			}
+			return nil, 0, nil
+		}})
+		if _, err := svc.List(ctx, ListFilter{Page: math.MaxInt/100 + 2, PageSize: 500}); !errors.Is(err, ErrValidation) || called != 0 {
+			t.Fatalf("overflow should fail before store: error=%v calls=%d", err, called)
+		}
+		if _, err := svc.List(ctx, ListFilter{Page: math.MaxInt/100 + 1, PageSize: 100}); err != nil || called != 1 {
+			t.Fatalf("valid boundary: error=%v calls=%d", err, called)
 		}
 	})
 
