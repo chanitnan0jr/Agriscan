@@ -123,6 +123,13 @@ func TestMiddlewareAndProblem(t *testing.T) {
 			t.Fatalf("expected panic and request log entries, got %s", logText)
 		}
 
+		// Normal non-panicking requests pass through untouched.
+		recPass := httptest.NewRecorder()
+		platform.Recover(logger)(okHandler).ServeHTTP(recPass, httptest.NewRequest(http.MethodGet, "/ok", nil))
+		if recPass.Code != http.StatusOK {
+			t.Fatalf("expected 200 pass-through, got %d", recPass.Code)
+		}
+
 		recNil := httptest.NewRecorder()
 		platform.Recover(nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 			panic("nil-logger")

@@ -26,7 +26,7 @@
 | `OriginVerify(secret)` | ตรวจ `X-Origin-Verify` ด้วย `subtle.ConstantTimeCompare` เมื่อมี secret หาก header ขาดหรือไม่ตรงจะได้ `403 ORIGIN_VERIFY_FAILED` |
 | `SecurityHeaders(next)` | แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` |
 | `NoStore(next)` | ตั้งค่า `Cache-Control: no-store` |
-| `Recover(logger)` | จับ panic และบันทึก structured error log พร้อม `request_id`, `method` และ `path` เมื่อยังไม่ได้ส่ง status จะตอบ `500 INTERNAL_ERROR` |
+| `Recover(logger)` | จับ panic (ส่งต่อ `http.ErrAbortHandler` โดยไม่กลืน, early-return เมื่อ `rec == nil`) และบันทึก structured error log พร้อม `request_id`, `method` และ `path` เมื่อยังไม่ได้ส่ง status จะตอบ `500 INTERNAL_ERROR` |
 | `Logger(logger)` | บันทึก structured JSON access log (`request_id`, `method`, `path`, `status`, `duration`) ผ่าน `log/slog` |
 
 ### Middleware Pipeline (`cmd/agriscan` + `platform`)
@@ -51,7 +51,7 @@ flowchart LR
 ### `IPRateLimiter`
 
 - สร้างด้วย `NewIPRateLimiter(rps float64, burst, trustedProxyHops int)` ใช้ Token Bucket ต่อ IP ผ่าน `golang.org/x/time/rate`
-- เมื่อ `trustedProxyHops > 0` ระบบเลือกค่า `X-Forwarded-For` ที่ตำแหน่ง `len(parts) - trustedProxyHops` หลังตัดช่องว่าง หากตำแหน่งนั้นใช้ไม่ได้หรือกำหนดเป็น `0` จะใช้ IP จาก `r.RemoteAddr`
+- เมื่อ `trustedProxyHops > 0` ระบบใช้ `forwardedIP` เลือกค่า `X-Forwarded-For` ที่ตำแหน่ง `len(parts) - trustedProxyHops` หลังตัดช่องว่าง หากตำแหน่งนั้นใช้ไม่ได้หรือกำหนดเป็น `0` จะใช้ IP จาก `r.RemoteAddr`
 - `(*IPRateLimiter)(nil).Wrap(next)` ใช้ handler `next` โดยตรง
 - เมื่อ bucket มีมากกว่า `4096` รายการ ระบบจะล้างทั้งหมดก่อนตรวจคำขอถัดไป เมื่อ token หมดจะคืน `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After` อย่างน้อย `1` วินาที
 

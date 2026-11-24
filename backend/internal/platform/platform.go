@@ -131,20 +131,22 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
-				if rec := recover(); rec != nil {
-					if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-						panic(rec)
-					}
-					if logger != nil {
-						logger.Error("http_panic_recovered",
-							slog.String("request_id", RequestIDFromContext(r.Context())),
-							slog.String("method", r.Method),
-							slog.String("path", r.URL.Path),
-							slog.Any("panic", rec),
-						)
-					}
-					WriteProblem(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected server error occurred")
+				rec := recover()
+				if rec == nil {
+					return
 				}
+				if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(rec)
+				}
+				if logger != nil {
+					logger.Error("http_panic_recovered",
+						slog.String("request_id", RequestIDFromContext(r.Context())),
+						slog.String("method", r.Method),
+						slog.String("path", r.URL.Path),
+						slog.Any("panic", rec),
+					)
+				}
+				WriteProblem(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected server error occurred")
 			}()
 			next.ServeHTTP(w, r)
 		})
@@ -239,19 +241,25 @@ func (rl *IPRateLimiter) allow(ip string) bool {
 }
 
 func clientIP(r *http.Request, trustedProxyHops int) string {
-	if trustedProxyHops > 0 {
-		if raw := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); raw != "" {
-			parts := strings.Split(raw, ",")
-			if idx := len(parts) - trustedProxyHops; idx >= 0 {
-				if ip := strings.TrimSpace(parts[idx]); ip != "" {
-					return ip
-				}
-			}
-		}
+	if ip := forwardedIP(r.Header.Get("X-Forwarded-For"), trustedProxyHops); ip != "" {
+		return ip
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+func forwardedIP(rawHeader string, trustedProxyHops int) string {
+	raw := strings.TrimSpace(rawHeader)
+	if trustedProxyHops <= 0 || raw == "" {
+		return ""
+	}
+	parts := strings.Split(raw, ",")
+	idx := len(parts) - trustedProxyHops
+	if idx < 0 {
+		return ""
+	}
+	return strings.TrimSpace(parts[idx])
 }
