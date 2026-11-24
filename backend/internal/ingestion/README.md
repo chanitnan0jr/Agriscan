@@ -1,0 +1,150 @@
+# `internal/ingestion` — Templates, Streaming Import & Atomic Per-Row Commit
+
+โมดูลสร้างแม่แบบไฟล์ (CSV UTF-8 BOM / XLSX), ตรวจ Preview แบบ Stateless พร้อม Signed Token ยืนยันรหัสซ้ำ และบันทึกข้อมูลรายแถวลง PostgreSQL 16 แบบ Atomic โดยคงความละเอียดทศนิยมฐาน 10 และกติกา `<LOD` ตามสเปก
+
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#import-confirmation) · [Import User Story](../../../doc/UserStory/Import.md) · [`toxins.go`](../samples/toxins.go)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|---|
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด ค้นรหัสซ้ำเป็นชุด และตรวจไฟล์ครบก่อนบันทึกทีละแถว |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ `pgx.CollectRows`, `FOR UPDATE` row lock, unnest bulk upsert และ `audit_logs` |
+| Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ อ่านข้อมูลทีละแถว และตรวจหัวตาราง LC-MS/MS, UTF-8 และจำนวนช่อง CSV |
+| XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ของชีตแรกแบบสตรีม |
+| Exact Decimal | [`decimal.go`](./decimal.go) | [`decimal_test.go`](./decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
+| Preview Proof | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | `issuePreviewToken`/`verifyPreviewToken` ใช้ `*platform.HMACSigner` ร่วมกับระบบกลาง (อายุตาม `Config.PreviewTTL`, default `15m`) |
+
+---
+
+## 2. Endpoints & Rate Limits
+
+| Endpoint | สิทธิ์ | Rate Limit (`main.go`) | หน้าที่ |
+|---|---|---|---|
+| `GET /api/v1/import-templates?mode=create\|update&format=csv\|xlsx` | `sample:import_create` หรือ `sample:import_results` | — | ดาวน์โหลดไฟล์แม่แบบ `53` คอลัมน์ (`create`) หรือ `42` คอลัมน์ (`update`: `sample_id`, `screening_result` + `40` toxins) |
+| `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `duplicate_sample_ids`, `unmatched_sample_ids`, `failed_rows` และ `preview_token` สำหรับ `create` |
+| `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | บันทึกทีละแถว คืน `created_count`, `overwritten_count`, `updated_count`, `skipped_count`, `unmatched_sample_ids` และ `failed_rows` |
+
+Preview และ Commit ใช้ rate limiter ต่อ IP ร่วมกัน ทั้งสาม endpoint ต้องมี Bearer token และตั้ง `Cache-Control: no-store` สำหรับผลตอบกลับ [จุดลงทะเบียน routes](../../cmd/agriscan/main.go)
+
+### ตัวอย่างสร้าง Sample จาก CSV
+
+บันทึกไฟล์ `samples.csv` เป็น UTF-8 แล้วใช้ access token ของ Researcher หรือ Administrator [การเข้าสู่ระบบ](../auth/README.md)
+
+```csv
+sample_id,sub_type,region,province,collection_date,AFB1
+LAB-2026-001,Rice,Central,Bangkok,2026-11-23,0.00001
+```
+
+```bash
+API_URL=${API_URL:-http://127.0.0.1:8082}
+
+curl --fail-with-body --silent --show-error "$API_URL/api/v1/imports/preview" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F 'mode=create' \
+  -F 'file=@samples.csv'
+```
+
+ตั้งค่า `PREVIEW_TOKEN` จากผล Preview แล้วส่งไฟล์เดิมกลับไป ตัวอย่างนี้ใช้ `skip` และส่ง `[]` เมื่อ Preview ไม่พบรหัสซ้ำ หากพบให้ตั้งค่า `CONFIRMED_DUPLICATE_IDS` เป็น JSON array ของรหัสทั้งหมดใน `duplicate_sample_ids`
+
+```bash
+curl --fail-with-body --silent --show-error "$API_URL/api/v1/imports" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F 'mode=create' \
+  -F 'file=@samples.csv' \
+  --form-string "preview_token=$PREVIEW_TOKEN" \
+  --form-string "confirmed_duplicate_ids=${CONFIRMED_DUPLICATE_IDS:-[]}" \
+  --form-string 'duplicate_policy=skip'
+```
+
+โหมด `update` ส่ง `mode=update` และ `file` ได้โดยตรง ใช้หัวตาราง `sample_id` กับ `screening_result` หรือคอลัมน์สารพิษอย่างน้อยหนึ่งคอลัมน์ หาก API เปิดใช้ `ORIGIN_VERIFY_SECRET` ให้ส่ง `X-Origin-Verify` ตามการตั้งค่าของเซิร์ฟเวอร์ [การตั้งค่า API](../../cmd/agriscan/README.md)
+
+---
+
+## 3. Flow การนำเข้าข้อมูล (Stateless Preview → Commit)
+
+```mermaid
+flowchart TD
+    A["POST /api/v1/imports/preview"] --> B["ตรวจไฟล์และอ่าน CSV/XLSX ทีละแถว (ไฟล์ <= 20 MiB)"]
+    B --> C["ค้น Sample ID ชุดละไม่เกิน 512 รหัส"]
+    C -->|"mode = create"| D["Return duplicate_sample_ids + failed_rows + preview_token"]
+    C -->|"mode = update"| E["Return unmatched_sample_ids + scope-checked failed_rows"]
+    D --> F["POST /api/v1/imports (file + preview_token + confirmed_duplicate_ids + duplicate_policy)"]
+    F --> P["ตรวจไฟล์และประมาณขนาดรายงานทั้งชุด"]
+    P --> G{"ยืนยัน Preview สำเร็จหรือไม่"}
+    G -->|"Mismatch / Expired"| H["422 PREVIEW_INVALID"]
+    G -->|"Valid"| I["อ่านไฟล์ซ้ำและประมวลผลทีละแถว"]
+    I -->|"New row"| J["CreateSampleRow + mycotoxin_results + audit_logs"]
+    I -->|"Confirmed & policy = overwrite"| K["Lock FOR UPDATE + Check Scope -> OverwriteSampleRow (keep recorded_by_id & received_at)"]
+    I -->|"Confirmed & policy = skip"| L["ตรวจว่ารหัสยังอยู่ก่อนนับ skipped_count"]
+    M["POST /api/v1/imports (mode = update + file)"] --> Q["ตรวจไฟล์และประมาณขนาดรายงานทั้งชุด"]
+    Q --> N["Lock FOR UPDATE + Check Scope -> UpdateResultsRow (keep flagged, COALESCE screening_result)"]
+```
+
+`create` นับแถวที่ผ่านการตรวจไฟล์ใน `valid_rows` รวมรหัสซ้ำ ส่วน `update` นับเฉพาะรหัสที่มีอยู่และอยู่ในขอบเขตของผู้ใช้ Researcher แก้หรือเขียนทับเฉพาะ Sample ของตน Administrator ทำได้ทั้งแล็บ เมื่อรหัสซ้ำเปลี่ยนไประหว่าง Preview และ Commit แถวที่เกี่ยวข้องได้ `DUPLICATE_REQUIRES_CONFIRMATION` และแถวอื่นทำต่อได้ [ตารางสิทธิ์](../rbac/README.md) · [กติกาการยืนยัน](../../../doc/APIContract/README.md#import-confirmation)
+
+ระบบบันทึก audit log ร่วมกับข้อมูลที่เขียนในแต่ละ transaction ส่วนการตั้งเวลาสำรองหลัง Import เป็นงาน MVP ที่ยังรอพัฒนา [Backup](../backup/README.md)
+
+---
+
+## 4. กติกา Domain, Security และ Parser Limits
+
+- **ความละเอียดทศนิยมและ `<LOD`** ([`decimal.go`](./decimal.go))
+  - ช่องว่าง, `"LOD"`, `"<LOD"`, `"ND"`, `"BDL"` และ `<` ตามด้วยตัวเลขที่รองรับ เช่น `"<0.5"` → `{Value: "0", IsBelowLOD: true}`
+  - ตัวเลข `"0"`, `"0.0"`, `"+0"`, `"0e5"` → `{Value: "0", IsBelowLOD: false}`
+  - รองรับตัวคั่นหลักพันและเลขวิทยาศาสตร์ (`e`/`E`) โดยจำกัดเลขชี้กำลังตั้งแต่ `-200` ถึง `200` และความยาวที่แปลงเป็นทศนิยมได้ไม่เกิน `100` หลัก สำหรับ CSV ให้ครอบค่าที่มี comma ด้วยเครื่องหมายคำพูด เช่น `"1,234.5"`
+  - ปฏิเสธค่าติดลบ (`-0`, `-1`), `NaN`, `Inf` และข้อความที่ขึ้นต้นด้วย `<` แต่ตามด้วยค่าที่อ่านไม่ได้ ทั้งหมดรายงานเป็น `INVALID_TOXIN_VALUE`
+- **ขีดจำกัดการอ่านไฟล์** ([`parser.go`](./parser.go) · [`service.go`](./service.go))
+  - `MaxFileBytes` มีค่าเริ่มต้น `20 MiB` และ handler เผื่ออีก `2 MiB` สำหรับ multipart ทั้งคำขอ เมื่อเสร็จงาน handler ปิดไฟล์และลบไฟล์ multipart ชั่วคราว
+  - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ Commit คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
+  - `MaxConcurrentUploads` มีค่าเริ่มต้นหนึ่งคำขอต่อ instance รวม Preview และ Commit หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนช่องหลังส่งผลตอบกลับ
+  - CSV อ่านทีละ record และจำกัด `16,384` คอลัมน์ต่อ record ส่วน XLSX อ่านค่าดิบจากชีตแรก โดยจำกัดขนาดรวมหลังคลาย ZIP ที่ `50 MiB` และใช้ไฟล์ชั่วคราวเมื่อ XML ของ worksheet หรือ shared strings เกินเกณฑ์ `32 MiB`
+- **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
+  - ตรวจแถวที่ 2 จากตำแหน่งหัวกลุ่ม Sample และสารพิษ และรองรับหัวกลุ่มที่ Merge ใน XLSX
+  - อ่านค่าความเข้มข้นจากคอลัมน์ย่อยที่ว่างหรือชื่อ `Final Conc.` และข้าม `RT`, `Area` และ `Acq. Date-Time`
+- **การตรวจข้อมูลและการบันทึก**
+  - CSV ต้องเป็น UTF-8 และมีจำนวนช่องเท่าหัวตาราง แถวเสียระบุเลขบรรทัดที่ record เริ่มจริง รวมบรรทัดว่างและ record ที่มีหลายบรรทัด
+  - `sample_id` ยาวได้ไม่เกิน `64` ตัวอักษร และรหัสที่ขึ้นต้นด้วย `TEST-` ทุกแบบตัวพิมพ์ได้ `RESERVED_SAMPLE_ID`
+  - `collection_date` รับข้อความ `YYYY-MM-DD` หรือเซลล์วันที่จริงของ Excel ทั้งระบบวันที่ 1900 และ 1904 ช่องว่างบันทึกเป็น `NULL` สำหรับแถวที่สร้างหรือเขียนทับ [ตัวอ่านวันที่ XLSX](./xlsx.go)
+  - `overwrite` และ `update` คง `recorded_by_id`, `received_at` และสถานะ `flagged` ผลของสารที่มีคอลัมน์ในไฟล์จะถูกเขียน ส่วนผลของสารที่ไม่มีคอลัมน์จะคงค่าเดิม
+- **Preview token** ([`token.go`](./token.go))
+  - Token อายุ 15 นาทีผูกกับผู้ใช้ โหมด SHA-256 ของไฟล์เดิม และ SHA-256 ของชุดรหัสซ้ำ ระบบตัดช่องว่างรอบรหัส ทิ้งรหัสว่าง และรวมรหัสซ้ำก่อนตรวจชุดโดยไม่ขึ้นกับลำดับ
+
+---
+
+## 5. Error Mapping
+
+| เงื่อนไขระดับคำขอ | HTTP / Problem Code |
+|---|---|
+| Invalid mode/format, invalid multipart, bad JSON array | `400 VALIDATION_ERROR` |
+| ขาดฟิลด์ `file` | `400 VALIDATION_ERROR` |
+| ขาด Bearer token หรือ token ใช้ไม่ได้ | `401 MISSING_TOKEN` / `401 INVALID_TOKEN` |
+| Missing permission (`ErrInsufficientPermission`) | `403 INSUFFICIENT_PERMISSION` |
+| Body, file, or estimated failure report over configured limit | `413 FILE_TOO_LARGE` |
+| Corrupt/unsupported file, missing required headers (`ErrInvalidFileFormat`) | `422 INVALID_FILE_FORMAT` |
+| Invalid/expired/mismatched preview proof (`ErrPreviewInvalid`) | `422 PREVIEW_INVALID` |
+| Request rate or concurrent upload limit reached | `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After` |
+| คำขอดำเนินต่อไม่ได้ เช่น Preview ค้นข้อมูลจากฐานข้อมูลไม่สำเร็จ | `503 SERVICE_UNAVAILABLE` |
+
+คำขอที่ประมวลผลสำเร็จคืน `200` พร้อม `failed_rows` รายการหนึ่งมี `row_number`, `sample_id`, `code`, `import_error` และ `raw_row` ตัวอย่าง `code` ได้แก่ `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `DUPLICATE_IN_FILE`, `DUPLICATE_REQUIRES_CONFIRMATION`, `SCOPE_FORBIDDEN` และ `INTERNAL_ERROR` รหัสที่ค้นไม่พบในโหมด `update` อยู่ใน `unmatched_sample_ids`
+
+---
+
+## 6. การทดสอบและการตรวจสอบ
+
+รันจาก `backend/` ด้วย Go ตามเวอร์ชันใน `go.mod` เทส `store_test.go` ใช้ PostgreSQL 16 ที่ลง migration แล้วผ่าน `DATABASE_URL` และจะแสดง `SKIP` เมื่อเชื่อมต่อไม่ได้ ใช้ `-v` เพื่อดูผล integration ในคำสั่งด้านล่าง [Go module](../../go.mod) · [แนวทางทดสอบ Backend](../../AGENTS.md)
+
+```bash
+set -a && source ../.env && set +a
+go test -race -count=1 -v -coverprofile=coverage.out ./internal/ingestion
+go tool cover -func=coverage.out
+go test -run='^$' -fuzz='^FuzzParseToxinCell$' -fuzztime=10s ./internal/ingestion
+go test -run='^$' -fuzz='^FuzzCSVImportParser$' -fuzztime=10s ./internal/ingestion
+go test -run='^$' -bench='^BenchmarkPreviewCSV20MB$' -benchmem ./internal/ingestion
+```
+
+Benchmark สร้าง CSV ประมาณ `19 MiB` และวัด Preview ผ่าน store สำหรับเทส [Benchmark](./service_test.go)
+

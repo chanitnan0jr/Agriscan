@@ -1,0 +1,527 @@
+package ingestion
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/csv"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"testing/iotest"
+	"unicode/utf8"
+
+	"github.com/xuri/excelize/v2"
+)
+
+var errWriteFail = errors.New("write failed")
+
+type failAfterWriter struct {
+	remaining int
+}
+
+func (w *failAfterWriter) Write(p []byte) (int, error) {
+	if w.remaining <= 0 {
+		return 0, errWriteFail
+	}
+	w.remaining--
+	return len(p), nil
+}
+
+func TestTemplatesAndRoundTripParsing(t *testing.T) {
+	t.Parallel()
+
+	// Invalid mode & format.
+	if err := writeTemplate(&bytes.Buffer{}, "bogus", FormatCSV); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation for bogus mode, got %v", err)
+	}
+	if err := writeTemplate(&bytes.Buffer{}, ModeCreate, "pdf"); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation for bogus format")
+	}
+
+	// Writer errors for CSV BOM, CSV flush, and XLSX WriteTo.
+	if err := writeTemplate(&failAfterWriter{remaining: 0}, ModeCreate, FormatCSV); !errors.Is(err, errWriteFail) {
+		t.Fatalf("expected errWriteFail on CSV BOM, got %v", err)
+	}
+	if err := writeTemplate(&failAfterWriter{remaining: 1}, ModeCreate, FormatCSV); !errors.Is(err, errWriteFail) {
+		t.Fatalf("expected errWriteFail on CSV flush, got %v", err)
+	}
+	if err := writeTemplate(&failAfterWriter{remaining: 0}, ModeUpdate, FormatXLSX); !errors.Is(err, errWriteFail) {
+		t.Fatalf("expected errWriteFail on XLSX WriteTo, got %v", err)
+	}
+
+	// Real CSV create template (53 columns: 13 metadata + 40 active toxins) round-trips back through parseFile!
+	var csvBuf bytes.Buffer
+	if err := writeTemplate(&csvBuf, ModeCreate, FormatCSV); err != nil {
+		t.Fatalf("writeTemplate CSV: %v", err)
+	}
+	if !bytes.HasPrefix(csvBuf.Bytes(), utf8BOM) {
+		t.Fatal("expected UTF-8 BOM prefix on CSV template")
+	}
+	hdrRows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(csvBuf.Bytes(), utf8BOM))).ReadAll()
+	if err != nil || len(hdrRows) != 1 || len(hdrRows[0]) != 53 {
+		t.Fatalf("writeTemplate(create) expected 53 cols, got rows=%v err=%v", hdrRows, err)
+	}
+	cols := hdrRows[0]
+
+	// Append 2 rows to generated template CSV (preserving UTF-8 BOM):
+	// Row 1: blank collection_date + date-like sample_id -> stays nil; RFC 4180 Thai quotes; AFB1=0.00001; AFB2=0 (non-LOD); DON=500; 37 blank toxins -> <LOD.
+	// Row 2: explicit YYYY-MM-DD collection_date + feed/customer/market/dried/negative.
+	cw := csv.NewWriter(&csvBuf)
+	row1 := make([]string, len(cols))
+	row1[0], row1[1], row1[2], row1[3], row1[4], row1[5] = "13052026_Sample9_Rice_177.d", "food", "ข้าวหอมมะลิ", "Central", "Bangkok", `เขต"จตุจักร", กทม`
+	row1[7], row1[8], row1[9], row1[10], row1[11], row1[12] = "research", "field", "raw", "นักวิจัย เอ", "หมายเหตุ", "positive"
+	row1[13], row1[14], row1[15] = "0.00001", "0", "500"
+	row2 := make([]string, len(cols))
+	row2[0], row2[1], row2[2], row2[3], row2[4], row2[6] = "LAB-WITH-DATE", "feed", "Maize", "North", "Chiang Mai", "2026-05-12"
+	row2[7], row2[8], row2[9], row2[10], row2[12] = "customer", "market", "dried", "Collector B", "negative"
+	row2[13] = "1.5"
+	_ = cw.Write(row1)
+	_ = cw.Write(row2)
+	cw.Flush()
+
+	parsedCSV, err := parseFile("import.csv", bytes.NewReader(csvBuf.Bytes()), ModeCreate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("parseFile CSV: %v", err)
+	}
+	if parsedCSV.FileSHA256 != sha256.Sum256(csvBuf.Bytes()) || parsedCSV.TotalRows != 2 || len(parsedCSV.ValidRows) != 2 || len(parsedCSV.FailedRows) != 0 {
+		t.Fatalf("unexpected CSV result: total=%d valid=%d failed=%d", parsedCSV.TotalRows, len(parsedCSV.ValidRows), len(parsedCSV.FailedRows))
+	}
+	vr := parsedCSV.ValidRows[0]
+	if vr.RowNumber != 2 || vr.SampleID != "13052026_Sample9_Rice_177.d" ||
+		*vr.FoodFeedType != "food" || vr.SubType != "ข้าวหอมมะลิ" || vr.Region != "Central" || vr.Province != "Bangkok" ||
+		vr.District != `เขต"จตุจักร", กทม` || vr.CollectionDate != nil ||
+		*vr.Purpose != "research" || *vr.SampleType != "field" || *vr.ProcessingType != "raw" ||
+		*vr.CollectedBy != "นักวิจัย เอ" || *vr.AdditionalInfo != "หมายเหตุ" || *vr.ScreeningResult != "positive" {
+		t.Fatalf("CSV row 1 metadata mismatch: %+v", vr)
+	}
+	if len(vr.Results) != 40 ||
+		vr.Results[0] != (ParsedToxin{"AFB1", "0.00001", false}) ||
+		vr.Results[1] != (ParsedToxin{"AFB2", "0", false}) ||
+		vr.Results[2] != (ParsedToxin{"DON", "500", false}) ||
+		vr.Results[3] != (ParsedToxin{"FB1", "0", true}) {
+		t.Fatalf("CSV row 1 toxins mismatch: len=%d first4=%+v", len(vr.Results), vr.Results[:4])
+	}
+	vr2 := parsedCSV.ValidRows[1]
+	if vr2.CollectionDate == nil || vr2.CollectionDate.Format("2006-01-02") != "2026-05-12" ||
+		*vr2.ScreeningResult != "negative" || *vr2.Purpose != "customer" {
+		t.Fatalf("CSV row 2 mismatch: %+v", vr2)
+	}
+
+	// Generate XLSX update template -> fill cells including 0.00001 float -> parse back cleanly.
+	var xlsxTmpl bytes.Buffer
+	if err := writeTemplate(&xlsxTmpl, ModeUpdate, FormatXLSX); err != nil {
+		t.Fatalf("writeTemplate XLSX: %v", err)
+	}
+	xf, err := excelize.OpenReader(bytes.NewReader(xlsxTmpl.Bytes()))
+	if err != nil {
+		t.Fatalf("open generated xlsx: %v", err)
+	}
+	_ = xf.SetCellValue("Sheet1", "A2", "LAB-2026-001")
+	_ = xf.SetCellValue("Sheet1", "B2", "positive")
+	_ = xf.SetCellValue("Sheet1", "C2", 0.00001)
+	_ = xf.SetCellValue("Sheet1", "E2", 500)
+	var filledXLSX bytes.Buffer
+	if err := xf.Write(&filledXLSX); err != nil {
+		t.Fatalf("write xlsx: %v", err)
+	}
+	_ = xf.Close()
+
+	parsedXLSX, err := parseFile("results.XLSX", bytes.NewReader(filledXLSX.Bytes()), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("parseFile XLSX: %v", err)
+	}
+	if len(parsedXLSX.ValidRows) != 1 || parsedXLSX.ValidRows[0].SampleID != "LAB-2026-001" ||
+		*parsedXLSX.ValidRows[0].ScreeningResult != "positive" || len(parsedXLSX.ValidRows[0].Results) != 40 ||
+		parsedXLSX.ValidRows[0].Results[0] != (ParsedToxin{"AFB1", "0.00001", false}) ||
+		parsedXLSX.ValidRows[0].Results[1] != (ParsedToxin{"AFB2", "0", true}) ||
+		parsedXLSX.ValidRows[0].Results[2] != (ParsedToxin{"DON", "500", false}) {
+		t.Fatalf("XLSX round-trip mismatch: %+v", parsedXLSX)
+	}
+}
+
+func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
+	t.Parallel()
+
+	// 2-row LC-MS/MS header: includes non-"Final Conc." sub-column ("RT") which MUST be ignored, plus unnamed metadata column.
+	twoRowCSV := "" +
+		",Sample,Aflatoxin B1 Results,Aflatoxin B1 Results,DON Results,T2 Results\n" +
+		"Name,Acq. Date-Time,RT,Final Conc.,Final Conc.,Final Conc.\n" +
+		"LAB-2026-001,3/13/2026 11:46,9.99,7.5,500,<LOD\n" +
+		" , , , , , \n" + // blank comma row ignored
+		"test-999,3/13/2026 11:50,1,1,2,3\n" +
+		"LAB-2026-001,3/13/2026 11:55,1,9,9,9\n"
+
+	res, err := parseFile("lcms.csv", strings.NewReader(twoRowCSV), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("parseFile 2-row: %v", err)
+	}
+	if res.TotalRows != 3 || len(res.ValidRows) != 1 || len(res.FailedRows) != 2 {
+		t.Fatalf("unexpected 2-row result: %+v", res)
+	}
+	if vr := res.ValidRows[0]; vr.RowNumber != 3 || vr.SampleID != "LAB-2026-001" || vr.CollectionDate != nil ||
+		len(vr.Results) != 3 ||
+		vr.Results[0] != (ParsedToxin{"AFB1", "7.5", false}) ||
+		vr.Results[1] != (ParsedToxin{"DON", "500", false}) ||
+		vr.Results[2] != (ParsedToxin{"T-2", "0", true}) {
+		t.Fatalf("2-row LC-MS/MS row 3 mismatch (must ignore RT=9.99): %+v", vr)
+	}
+	if res.FailedRows[0].RowNumber != 5 || res.FailedRows[0].Code != "RESERVED_SAMPLE_ID" ||
+		res.FailedRows[1].RowNumber != 6 || res.FailedRows[1].Code != "DUPLICATE_IN_FILE" {
+		t.Fatalf("unexpected 2-row failures: %+v", res.FailedRows)
+	}
+
+	// Single-error-per-row verification (NO lazy multi-error cramming): one failing field per row asserted individually.
+	createBadCSV := "" +
+		"Sample,sub_type,region,province,district,collection_date,food_feed_type,purpose,sample_type,processing_type,screening_result,collected_by,additional_info,,AFB1,Aflatoxin B1\n" +
+		",Rice,Central,Bangkok,,,,,,,,,,,1,9\n" +
+		strings.Repeat("x", 65) + ",Rice,Central,Bangkok,,,,,,,,,,,1,9\n" +
+		"BAD-SUB,,Central,Bangkok,,,,,,,,,,,1,9\n" +
+		"LONG-SUB," + strings.Repeat("ก", 101) + ",Central,Bangkok,,,,,,,,,,,1,9\n" +
+		"BAD-REG,Rice,,Bangkok,,,,,,,,,,,1,9\n" +
+		"BAD-PROV,Rice,Central,,,,,,,,,,,,1,9\n" +
+		"BAD-DIST,Rice,Central,Bangkok," + strings.Repeat("d", 101) + ",,,,,,,,,,1,9\n" +
+		"BAD-DATE,Rice,Central,Bangkok,,bad-date,,,,,,,,,1,9\n" +
+		"BAD-FF,Rice,Central,Bangkok,,,drink,,,,,,,,1,9\n" +
+		"BAD-PURP,Rice,Central,Bangkok,,,,fun,,,,,,,1,9\n" +
+		"BAD-STYPE,Rice,Central,Bangkok,,,,,air,,,,,,1,9\n" +
+		"BAD-PROC,Rice,Central,Bangkok,,,,,,boiled,,,,,1,9\n" +
+		"BAD-SCR,Rice,Central,Bangkok,,,,,,,Maybe,,,,1,9\n" +
+		"BAD-COLL,Rice,Central,Bangkok,,,,,,,," + strings.Repeat("c", 256) + ",,,1,9\n" +
+		"BAD-INFO,Rice,Central,Bangkok,,,,,,,,," + strings.Repeat("a", 4097) + ",,1,9\n" +
+		"BAD-TOX,Rice,Central,Bangkok,,,,,,,,,,ignored,-1,9\n" +
+		"DUP-TOX,Rice,Central,Bangkok,,,,,,,,,,ignored,3.5,9.9\n"
+
+	createRes, err := parseFile("create_bad.csv", strings.NewReader(createBadCSV), ModeCreate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("createBadCSV parseFile err: %v", err)
+	}
+	wantFailCodes := []struct {
+		sid, code string
+	}{
+		{"", "MISSING_REQUIRED_FIELD"},
+		{strings.Repeat("x", 65), "VALIDATION_ERROR"},
+		{"BAD-SUB", "MISSING_REQUIRED_FIELD"},
+		{"LONG-SUB", "VALIDATION_ERROR"},
+		{"BAD-REG", "MISSING_REQUIRED_FIELD"},
+		{"BAD-PROV", "MISSING_REQUIRED_FIELD"},
+		{"BAD-DIST", "VALIDATION_ERROR"},
+		{"BAD-DATE", "INVALID_DATE"},
+		{"BAD-FF", "INVALID_ENUM"},
+		{"BAD-PURP", "INVALID_ENUM"},
+		{"BAD-STYPE", "INVALID_ENUM"},
+		{"BAD-PROC", "INVALID_ENUM"},
+		{"BAD-SCR", "INVALID_ENUM"},
+		{"BAD-COLL", "VALIDATION_ERROR"},
+		{"BAD-INFO", "VALIDATION_ERROR"},
+		{"BAD-TOX", "INVALID_TOXIN_VALUE"},
+	}
+	if len(createRes.FailedRows) != len(wantFailCodes) || len(createRes.ValidRows) != 1 {
+		t.Fatalf("got failed=%d valid=%d, want %d failed + 1 valid", len(createRes.FailedRows), len(createRes.ValidRows), len(wantFailCodes))
+	}
+	for i, w := range wantFailCodes {
+		got := createRes.FailedRows[i]
+		if got.SampleID != w.sid || got.Code != w.code {
+			t.Errorf("row %d: got (%q, %q), want (%q, %q)", i, got.SampleID, got.Code, w.sid, w.code)
+		}
+	}
+	// Duplicate toxin columns in same header deduplicates preserving first occurrence ("3.5").
+	if vr := createRes.ValidRows[0]; vr.SampleID != "DUP-TOX" || vr.RawRow["col_14"] != "ignored" ||
+		len(vr.Results) != 1 || vr.Results[0] != (ParsedToxin{"AFB1", "3.5", false}) {
+		t.Fatalf("duplicate toxin column dedup mismatch: %+v", vr)
+	}
+
+	// Update file with missing updatable columns -> NO_UPDATABLE_FIELDS failure row.
+	noUpdateRes, err := parseFile("no_cols.csv", strings.NewReader("sample_id,notes\nLAB-1,hello\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(noUpdateRes.FailedRows) != 1 || noUpdateRes.FailedRows[0].Code != "NO_UPDATABLE_FIELDS" {
+		t.Fatalf("expected NO_UPDATABLE_FIELDS, got %+v err=%v", noUpdateRes, err)
+	}
+
+	// File-level error cases.
+	if _, err := parseFile("a.csv", strings.NewReader("sample_id\n"), "bogus", DefaultMaxFileBytes); !errors.Is(err, ErrValidation) {
+		t.Fatalf("expected ErrValidation for invalid mode")
+	}
+	if _, err := parseFile("a.txt", strings.NewReader("x"), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for .txt")
+	}
+	ioErr := errors.New("io fail")
+	if _, err := parseFile("a.csv", iotest.ErrReader(ioErr), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ioErr) {
+		t.Fatalf("expected wrapped ioErr, got %v", err)
+	}
+	if _, err := parseFile("big.csv", strings.NewReader("01234567890"), ModeUpdate, 5); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("expected ErrFileTooLarge, got %v", err)
+	}
+	if _, err := parseFile("empty.csv", strings.NewReader("   "), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for blank CSV")
+	}
+	if _, err := parseFile("badquote.csv", strings.NewReader("sample_id\n\"unclosed"), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for malformed CSV quote")
+	}
+	if _, err := parseFile("corrupt.xlsx", strings.NewReader("not a zip"), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for corrupt xlsx")
+	}
+	emptyXF := excelize.NewFile()
+	var emptyXLSXBuf bytes.Buffer
+	_, _ = emptyXF.WriteTo(&emptyXLSXBuf)
+	_ = emptyXF.Close()
+	if _, err := parseFile("empty.xlsx", bytes.NewReader(emptyXLSXBuf.Bytes()), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for empty xlsx workbook, got %v", err)
+	}
+	if _, err := parseFile("no_sid.csv", strings.NewReader("foo,bar\n1,2\n"), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat when sample_id absent")
+	}
+	if _, err := parseFile("missing_req.csv", strings.NewReader("sample_id,region\nLAB-1,Central\n"), ModeCreate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat when sub_type/province absent in create mode")
+	}
+
+	// XLSX zip with zero sheets triggers len(sheets) == 0 error path cleanly.
+	var noSheetZip bytes.Buffer
+	zw := zip.NewWriter(&noSheetZip)
+	for name, body := range map[string]string{
+		"[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/openxmlformats"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`,
+		"_rels/.rels":         `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+		"xl/workbook.xml":     `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>`,
+	} {
+		w, _ := zw.Create(name)
+		_, _ = w.Write([]byte(body))
+	}
+	_ = zw.Close()
+	if _, err := parseFile("nosheets.xlsx", bytes.NewReader(noSheetZip.Bytes()), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for 0-sheet workbook, got %v", err)
+	}
+
+	// Custom XLSX zip error paths: missing worksheet XML (xf.Rows err) and corrupt sharedStrings.xml (rows.Columns err) + >50MiB unzip bomb.
+	buildZip := func(files map[string]string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range files {
+			w, _ := zw.Create(name)
+			_, _ = w.Write([]byte(body))
+		}
+		_ = zw.Close()
+		return buf.Bytes()
+	}
+	baseWB := `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`
+	baseRels := `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+	baseRootRels := `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`
+	baseCT := `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/openxmlformats"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>`
+
+	// 1) Missing worksheet XML + missing sheet file triggers xf.Rows() error branch cleanly (or valid path when bad sharedStrings triggers rows.Columns error).
+	missingSheet := buildZip(map[string]string{
+		"[Content_Types].xml":        baseCT,
+		"_rels/.rels":                baseRootRels,
+		"xl/_rels/workbook.xml.rels": baseRels,
+		"xl/workbook.xml":            baseWB,
+	})
+	if _, err := parseFile("missingsheet.xlsx", bytes.NewReader(missingSheet), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for missing sheet XML, got %v", err)
+	}
+
+	// 2) Valid worksheet row + corrupted sharedStrings.xml triggers rows.Columns() error.
+	badSharedStrings := buildZip(map[string]string{
+		"[Content_Types].xml":        baseCT,
+		"_rels/.rels":                baseRootRels,
+		"xl/_rels/workbook.xml.rels": baseRels,
+		"xl/workbook.xml":            baseWB,
+		"xl/sharedStrings.xml":       `<sst><si><unclosed`,
+		"xl/worksheets/sheet1.xml":   `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
+	})
+	if _, err := parseFile("badsst.xlsx", bytes.NewReader(badSharedStrings), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for corrupt sharedStrings.xml, got %v", err)
+	}
+
+	// 3) Oversized decompressed XML inside small XLSX ZIP rejected by UnzipSizeLimit (anti ZIP bomb).
+	zipBomb := buildZip(map[string]string{
+		"[Content_Types].xml":        baseCT,
+		"_rels/.rels":                baseRootRels,
+		"xl/_rels/workbook.xml.rels": baseRels,
+		"xl/workbook.xml":            baseWB,
+		"xl/worksheets/sheet1.xml":   "<worksheet>" + strings.Repeat(" ", 52<<20) + "</worksheet>",
+	})
+	if _, err := parseFile("bomb.xlsx", bytes.NewReader(zipBomb), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for XLSX ZIP bomb, got %v", err)
+	}
+
+	// 4) Header-only CSV exercises !hasSpec path for both valid and invalid single-row files.
+	hdrOnlyOK, err := parseFile("hdronly.csv", strings.NewReader("sample_id,AFB1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || hdrOnlyOK.TotalRows != 0 || len(hdrOnlyOK.ValidRows) != 0 {
+		t.Fatalf("expected valid empty header-only CSV, got %+v err=%v", hdrOnlyOK, err)
+	}
+	if _, err := parseFile("hdronly_bad.csv", strings.NewReader("sample_id\n"), ModeCreate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for header-only incomplete create CSV, got %v", err)
+	}
+
+	// 5) Two-row XLSX missing required sample_id exercises XLSX row-emit early-abort branch.
+	badHDRXF := excelize.NewFile()
+	_ = badHDRXF.SetSheetRow("Sheet1", "A1", &[]string{"foo", "bar"})
+	_ = badHDRXF.SetSheetRow("Sheet1", "A2", &[]string{"1", "2"})
+	var badHDRBuf bytes.Buffer
+	_, _ = badHDRXF.WriteTo(&badHDRBuf)
+	_ = badHDRXF.Close()
+	if _, err := parseFile("no_sid.xlsx", bytes.NewReader(badHDRBuf.Bytes()), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("expected ErrInvalidFileFormat for 2-row XLSX missing sample_id, got %v", err)
+	}
+
+	// Two-row header wider on row 2 with explicit metadata alias + unknown col.
+	wideRow2CSV := ",Sample\n" +
+		"colA,Final Conc.,sample_id,ExtraCol\n" +
+		"skip,ignored,LAB-WIDE-1,val\n"
+	wideRes, err := parseFile("wide2.csv", strings.NewReader(wideRow2CSV), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(wideRes.FailedRows) != 1 || wideRes.FailedRows[0].SampleID != "LAB-WIDE-1" || wideRes.FailedRows[0].Code != "NO_UPDATABLE_FIELDS" {
+		t.Fatalf("expected LAB-WIDE-1 NO_UPDATABLE_FIELDS, got %+v err=%v", wideRes, err)
+	}
+
+	// Exact max UTF-8 character boundaries using 3-byte Thai "ก" (64 sample_id, 100 sub_type/region/province/district, 255 collected_by, 4096 additional_info).
+	boundaryCSV := "sample_id,sub_type,region,province,district,collected_by,additional_info,AFB1\n" +
+		strings.Repeat("ก", 64) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 255) + "," + strings.Repeat("ก", 4096) + ",1\n"
+	bRes, err := parseFile("exact_bounds.csv", strings.NewReader(boundaryCSV), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(bRes.ValidRows) != 1 || len(bRes.FailedRows) != 0 {
+		t.Fatalf("expected exact Thai UTF-8 rune boundary lengths to pass: %+v err=%v", bRes, err)
+	}
+}
+
+func TestCSVRecordValidationAndPhysicalLines(t *testing.T) {
+	t.Parallel()
+
+	csvText := "sample_id,sub_type,region,province,additional_info,AFB1,DON\n" +
+		"LAB-1,Rice,Central,Bangkok,Final Conc.,7.5,500\n" +
+		"\n" +
+		"LAB-2,Rice,Central,Bangkok,\"two\nlines\",0.00001,\n" +
+		"LAB-SHORT,Rice,Central,Bangkok,,7.5\n" +
+		"LAB-WIDE,Rice,Central,Bangkok,,1,250.50,500\n" +
+		"LAB-\xff,Rice,Central,Bangkok,,7.5,500\n" +
+		"LAB-NUL,Rice,Central,Bangkok,notes\x00,7.5,500\n" +
+		"LAB-LOD,Rice,Central,Bangkok,,<no result,500\n"
+	res, err := parseFile("records.csv", strings.NewReader(csvText), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || res.TotalRows != 7 || len(res.ValidRows) != 2 || len(res.FailedRows) != 5 {
+		t.Fatalf("unexpected CSV result: %+v error=%v", res, err)
+	}
+	first, second := res.ValidRows[0], res.ValidRows[1]
+	if first.SampleID != "LAB-1" || first.RowNumber != 2 || first.Results[0] != (ParsedToxin{"AFB1", "7.5", false}) {
+		t.Fatalf("first data row was treated as a header: %+v", first)
+	}
+	if second.SampleID != "LAB-2" || second.RowNumber != 4 || second.Results[0] != (ParsedToxin{"AFB1", "0.00001", false}) || second.Results[1] != (ParsedToxin{"DON", "0", true}) {
+		t.Fatalf("multiline row or explicit empty value lost: %+v", second)
+	}
+	for i, want := range []string{"INVALID_COLUMN_COUNT", "INVALID_COLUMN_COUNT", "INVALID_TEXT", "INVALID_TEXT", "INVALID_TOXIN_VALUE"} {
+		if row := res.FailedRows[i]; row.Code != want || row.RowNumber != i+6 {
+			t.Errorf("failed row %d: got %+v, want %s at physical line %d", i, row, want, i+6)
+		}
+	}
+	if row := res.FailedRows[1]; row.SampleID != "LAB-WIDE" || row.RawRow["col_8"] != "500" {
+		t.Fatalf("extra field unavailable in the failed row: %+v", row)
+	}
+	if _, err := parseFile("header.csv", strings.NewReader("sample_id,AFB1,\xff\n"), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("invalid UTF-8 header got %v", err)
+	}
+}
+
+func TestCSVColumnLimitAndScanCallback(t *testing.T) {
+	t.Parallel()
+
+	delimiters := strings.Repeat(",", excelize.MaxColumns)
+	content := "sample_id,AFB1\n\"LAB-1\"\n" + delimiters + "\n"
+	if _, err := loadImportFile("wide.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes); !errors.Is(err, ErrInvalidFileFormat) || !strings.Contains(err.Error(), "line 3") {
+		t.Fatalf("oversized CSV row got %v", err)
+	}
+	file, err := loadImportFile("quoted.csv", strings.NewReader("sample_id,AFB1\nLAB-1,\"note "+delimiters+"\n\"\"quoted\"\"\"\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("delimiters inside a quoted cell count as extra columns: %v", err)
+	}
+	callbackErr := errors.New("stop scanning")
+	total, err := file.scan(ModeUpdate, func(row ParsedRow, failure *FailedRow) error {
+		if row.SampleID != "" || failure == nil || failure.Code != "INVALID_TOXIN_VALUE" || failure.RowNumber != 2 {
+			t.Fatalf("unexpected callback row=%+v failure=%+v", row, failure)
+		}
+		return callbackErr
+	})
+	if total != 1 || !errors.Is(err, callbackErr) || err.Error() != callbackErr.Error() {
+		t.Fatalf("scan got total=%d err=%v; want one row and the original callback error", total, err)
+	}
+}
+
+func FuzzCSVImportParser(f *testing.F) {
+	f.Add("sample_id,sub_type,region,province,AFB1\nLAB-2026-001,Rice,Central,Bangkok,7.5\n", true)
+	f.Add(",Sample,Aflatoxin B1 Results\nName,Acq. Date-Time,Final Conc.\nSAM-1,3/13/2026,0.00001\n", false)
+	f.Fuzz(func(t *testing.T, content string, createMode bool) {
+		mode := ModeUpdate
+		if createMode {
+			mode = ModeCreate
+		}
+		res, err := parseFile("fuzz.csv", strings.NewReader(content), mode, 1<<20)
+		if err != nil {
+			return
+		}
+		if res.TotalRows != len(res.ValidRows)+len(res.FailedRows) {
+			t.Fatalf("row accounting broken: total=%d valid=%d failed=%d", res.TotalRows, len(res.ValidRows), len(res.FailedRows))
+		}
+		if res.FileSHA256 != sha256.Sum256([]byte(content)) {
+			t.Fatal("FileSHA256 mismatch")
+		}
+		seenSID := make(map[string]struct{}, len(res.ValidRows))
+		for _, r := range res.ValidRows {
+			if r.SampleID == "" || utf8.RuneCountInString(r.SampleID) > 64 || strings.HasPrefix(strings.ToUpper(r.SampleID), "TEST-") {
+				t.Fatalf("invariant violation: invalid sample_id in ValidRows: %q", r.SampleID)
+			}
+			if _, dup := seenSID[r.SampleID]; dup {
+				t.Fatalf("invariant violation: duplicate sample_id %q in ValidRows", r.SampleID)
+			}
+			seenSID[r.SampleID] = struct{}{}
+			if mode == ModeCreate && (r.SubType == "" || utf8.RuneCountInString(r.SubType) > 100 || r.Region == "" || utf8.RuneCountInString(r.Region) > 100 || r.Province == "" || utf8.RuneCountInString(r.Province) > 100 || utf8.RuneCountInString(r.District) > 100) {
+				t.Fatalf("invariant violation: create field bounds violated: %+v", r)
+			}
+			seenTox := make(map[string]struct{}, len(r.Results))
+			for _, tx := range r.Results {
+				if _, dup := seenTox[tx.Code]; dup {
+					t.Fatalf("invariant violation: duplicate toxin %q in row %q", tx.Code, r.SampleID)
+				}
+				seenTox[tx.Code] = struct{}{}
+				if tx.IsBelowLOD && tx.Value != "0" {
+					t.Fatalf("invariant violation: below_lod toxin has non-zero value %q", tx.Value)
+				}
+				if !decimalPattern.MatchString(tx.Value) {
+					t.Fatalf("invariant violation: non-canonical toxin value %q", tx.Value)
+				}
+			}
+		}
+		for _, fr := range res.FailedRows {
+			if fr.Code == "" || fr.ImportError == "" || fr.RowNumber < 2 {
+				t.Fatalf("invariant violation: malformed FailedRow %+v", fr)
+			}
+		}
+	})
+}
+
+// parseResult holds file integrity metadata plus separated valid and failed rows.
+type parseResult struct {
+	FileSHA256 [32]byte
+	TotalRows  int
+	ValidRows  []ParsedRow
+	FailedRows []FailedRow
+}
+
+// parseFile collects the validated rows and file digest for callers that need all rows.
+func parseFile(filename string, r io.Reader, mode Mode, maxBytes int64) (parseResult, error) {
+	file, err := loadImportFile(filename, r, mode, maxBytes)
+	if err != nil {
+		return parseResult{}, err
+	}
+	res := parseResult{
+		FileSHA256: file.sha256,
+		ValidRows:  make([]ParsedRow, 0),
+		FailedRows: make([]FailedRow, 0),
+	}
+	res.TotalRows, err = file.scan(mode, func(row ParsedRow, failure *FailedRow) error {
+		if failure != nil {
+			res.FailedRows = append(res.FailedRows, *failure)
+		} else {
+			res.ValidRows = append(res.ValidRows, row)
+		}
+		return nil
+	})
+	if err != nil {
+		return parseResult{}, err
+	}
+	return res, nil
+}

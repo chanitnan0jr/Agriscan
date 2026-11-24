@@ -1,0 +1,680 @@
+package ingestion
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/xuri/excelize/v2"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+)
+
+// Mode selects the import operation mode.
+type Mode string
+
+// Supported import modes.
+const (
+	ModeCreate Mode = "create"
+	ModeUpdate Mode = "update"
+)
+
+// TemplateFormat selects the download template file format.
+type TemplateFormat string
+
+// Supported import/template file formats.
+const (
+	FormatCSV  TemplateFormat = "csv"
+	FormatXLSX TemplateFormat = "xlsx"
+)
+
+// DuplicatePolicy defines how confirmed duplicate sample_ids are handled in create commits.
+type DuplicatePolicy string
+
+// Supported duplicate confirmation policies.
+const (
+	PolicySkip      DuplicatePolicy = "skip"
+	PolicyOverwrite DuplicatePolicy = "overwrite"
+)
+
+const (
+	maxXLSXUnzipBytes    int64 = 50 << 20
+	maxXLSXUnzipXMLBytes int64 = 32 << 20
+)
+
+var (
+	// ErrFileTooLarge indicates an uploaded file exceeds MaxFileBytes (413 FILE_TOO_LARGE).
+	ErrFileTooLarge = errors.New("uploaded file exceeds maximum allowed size")
+	// ErrInvalidFileFormat indicates an unsupported extension, empty/corrupt file, or missing headers.
+	ErrInvalidFileFormat = errors.New("invalid import file format or missing required headers")
+	// ErrValidation indicates an invalid mode, format, or request parameter.
+	ErrValidation = errors.New("validation error")
+)
+
+// FailedRow describes a single row rejected during preview or commit.
+type FailedRow struct {
+	RowNumber   int               `json:"row_number"`
+	SampleID    string            `json:"sample_id"`
+	Code        string            `json:"code"`
+	ImportError string            `json:"import_error"`
+	RawRow      map[string]string `json:"raw_row"`
+}
+
+// ParsedToxin holds one validated mycotoxin value parsed from a file column.
+type ParsedToxin struct {
+	Code       string
+	Value      string
+	IsBelowLOD bool
+}
+
+// ParsedRow contains validated fields and toxin results extracted from one spreadsheet/CSV row.
+type ParsedRow struct {
+	RowNumber       int
+	SampleID        string
+	FoodFeedType    *string
+	SubType         string
+	Region          string
+	Province        string
+	District        string
+	CollectionDate  *time.Time
+	Purpose         *string
+	SampleType      *string
+	ProcessingType  *string
+	ScreeningResult *string
+	CollectedBy     *string
+	AdditionalInfo  *string
+	Results         []ParsedToxin
+	RawRow          map[string]string
+}
+
+var (
+	utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+	createMetadataColumns = []string{
+		"sample_id",
+		"food_feed_type",
+		"sub_type",
+		"region",
+		"province",
+		"district",
+		"collection_date",
+		"purpose",
+		"sample_type",
+		"processing_type",
+		"collected_by",
+		"additional_info",
+		"screening_result",
+	}
+	updateMetadataColumns = []string{
+		"sample_id",
+		"screening_result",
+	}
+
+	validFoodFeed   = []string{"food", "feed"}
+	validPurpose    = []string{"research", "customer"}
+	validSampleType = []string{"field", "market", "storage", "export"}
+	validProcessing = []string{"raw", "dried", "milled", "processed", "fermented"}
+	validScreening  = []string{"positive", "negative"}
+)
+
+func writeTemplate(w io.Writer, mode Mode, format TemplateFormat) error {
+	toxins := samples.TemplateToxinCodes()
+	var cols []string
+	switch mode {
+	case ModeCreate:
+		cols = slices.Concat(createMetadataColumns, toxins)
+	case ModeUpdate:
+		cols = slices.Concat(updateMetadataColumns, toxins)
+	default:
+		return fmt.Errorf("%w: invalid mode %q", ErrValidation, mode)
+	}
+	switch format {
+	case FormatCSV:
+		if _, err := w.Write(utf8BOM); err != nil {
+			return fmt.Errorf("write csv bom: %w", err)
+		}
+		cw := csv.NewWriter(w)
+		_ = cw.Write(cols)
+		cw.Flush()
+		if err := cw.Error(); err != nil {
+			return fmt.Errorf("flush csv template: %w", err)
+		}
+		return nil
+	case FormatXLSX:
+		f := excelize.NewFile()
+		defer func() { _ = f.Close() }()
+		_ = f.SetSheetRow("Sheet1", "A1", &cols)
+		if _, err := f.WriteTo(w); err != nil {
+			return fmt.Errorf("write xlsx template: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid format %q", ErrValidation, format)
+	}
+}
+
+type importFile struct {
+	ext    string
+	data   []byte
+	sha256 [32]byte
+}
+
+// loadImportFile validates the upload size and preserves one copy of the input
+// so validation and commit can each read the same bytes.
+func loadImportFile(filename string, r io.Reader, mode Mode, maxBytes int64) (importFile, error) {
+	if mode != ModeCreate && mode != ModeUpdate {
+		return importFile{}, fmt.Errorf("%w: invalid mode %q", ErrValidation, mode)
+	}
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
+	if ext != ".csv" && ext != ".xlsx" {
+		return importFile{}, fmt.Errorf("%w: supported formats are .csv and .xlsx", ErrInvalidFileFormat)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return importFile{}, fmt.Errorf("read upload: %w", err)
+	}
+	if int64(len(data)) > maxBytes {
+		return importFile{}, ErrFileTooLarge
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return importFile{}, fmt.Errorf("%w: empty file", ErrInvalidFileFormat)
+	}
+	if ext == ".csv" {
+		if err := boundCSVColumns(data); err != nil {
+			return importFile{}, err
+		}
+	}
+	return importFile{ext: ext, data: data, sha256: sha256.Sum256(data)}, nil
+}
+
+// boundCSVColumns prevents the CSV decoder from allocating unbounded field
+// bookkeeping for a single record. The decoder still validates CSV syntax.
+func boundCSVColumns(data []byte) error {
+	line, start, fields, quoted := 1, 1, 1, false
+	for _, ch := range data {
+		switch ch {
+		case '"':
+			quoted = !quoted
+		case ',':
+			if !quoted {
+				fields++
+				if fields > excelize.MaxColumns {
+					return fmt.Errorf("%w: CSV record at line %d exceeds %d columns", ErrInvalidFileFormat, start, excelize.MaxColumns)
+				}
+			}
+		case '\n':
+			line++
+			if !quoted {
+				start, fields = line, 1
+			}
+		}
+	}
+	return nil
+}
+
+// scan validates and emits each nonempty data row, without retaining the rows.
+func (f importFile) scan(mode Mode, emit func(ParsedRow, *FailedRow) error) (int, error) {
+	var (
+		rowIdx, totalRows int
+		row1              []string
+		spec              headerSpec
+		emitErr           error
+	)
+	seenIDs := make(map[string]int)
+
+	processData := func(rowNum int, rec []string, workbook *workbookRow) error {
+		if !slices.ContainsFunc(rec, func(c string) bool { return strings.TrimSpace(c) != "" }) {
+			return nil
+		}
+		totalRows++
+		parsed, failed := parseDataRow(rowNum, rec, spec, mode, seenIDs, workbook)
+		if failed == nil {
+			seenIDs[strings.Clone(parsed.SampleID)] = rowNum
+		}
+		emitErr = emit(parsed, failed)
+		return emitErr
+	}
+
+	err := forEachRecord(f.ext, f.data, func(rowNum int, rec []string, workbook *workbookRow) error {
+		rowIdx++
+		switch rowIdx {
+		case 1:
+			row1 = rec
+			return nil
+		case 2:
+			var (
+				twoRow  bool
+				specErr error
+			)
+			spec, twoRow, specErr = buildHeaderSpec(row1, rec, mode)
+			if specErr != nil {
+				return specErr
+			}
+			if !twoRow {
+				return processData(rowNum, rec, workbook)
+			}
+			return nil
+		default:
+			return processData(rowNum, rec, workbook)
+		}
+	})
+	if emitErr != nil {
+		return totalRows, emitErr
+	}
+	if err != nil {
+		if errors.Is(err, ErrInvalidFileFormat) {
+			return 0, err
+		}
+		return 0, fmt.Errorf("%w: %w", ErrInvalidFileFormat, err)
+	}
+	if rowIdx == 0 {
+		return 0, fmt.Errorf("%w: missing header row", ErrInvalidFileFormat)
+	}
+	if rowIdx == 1 {
+		if _, _, specErr := buildHeaderSpec(row1, nil, mode); specErr != nil {
+			return 0, specErr
+		}
+	}
+	return totalRows, nil
+}
+
+func forEachRecord(ext string, data []byte, emit func(int, []string, *workbookRow) error) error {
+	if ext == ".csv" {
+		cr := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, utf8BOM)))
+		cr.FieldsPerRecord = -1
+		for {
+			rec, err := cr.Read()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			line, _ := cr.FieldPos(0)
+			if err := emit(line, rec, nil); err != nil {
+				return err
+			}
+		}
+	}
+
+	xf, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
+		RawCellValue:      true,
+		UnzipSizeLimit:    maxXLSXUnzipBytes,
+		UnzipXMLSizeLimit: maxXLSXUnzipXMLBytes,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = xf.Close() }()
+
+	sheets := xf.GetSheetList()
+	if len(sheets) == 0 {
+		return errors.New("workbook has no sheets")
+	}
+	workbook := &workbookRow{file: xf, data: data}
+	defer workbook.close()
+	rows, err := xf.Rows(sheets[0])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rowNum := 1; rows.Next(); rowNum++ {
+		rec, err := rows.Columns(excelize.Options{RawCellValue: true})
+		if err != nil {
+			return err
+		}
+		if err := emit(rowNum, rec, workbook); err != nil {
+			return err
+		}
+	}
+	return rows.Error()
+}
+
+type colKind uint8
+
+const (
+	colIgnore colKind = iota
+	colSampleID
+	colFoodFeedType
+	colSubType
+	colRegion
+	colProvince
+	colDistrict
+	colCollectionDate
+	colPurpose
+	colSampleType
+	colProcessingType
+	colCollectedBy
+	colAdditionalInfo
+	colScreeningResult
+	colToxin
+)
+
+type columnDef struct {
+	name      string
+	kind      colKind
+	toxinCode string
+}
+
+type headerSpec struct {
+	cols         []columnDef
+	sampleColumn int
+	hasUpdatable bool
+}
+
+var metadataAliases = map[string]colKind{
+	"sampleid":         colSampleID,
+	"samplecode":       colSampleID,
+	"foodfeedtype":     colFoodFeedType,
+	"foodorfeed":       colFoodFeedType,
+	"type":             colFoodFeedType,
+	"subtype":          colSubType,
+	"commodity":        colSubType,
+	"region":           colRegion,
+	"province":         colProvince,
+	"district":         colDistrict,
+	"collectiondate":   colCollectionDate,
+	"dateofcollection": colCollectionDate,
+	"purpose":          colPurpose,
+	"sampletype":       colSampleType,
+	"processingtype":   colProcessingType,
+	"collectedby":      colCollectedBy,
+	"additionalinfo":   colAdditionalInfo,
+	"screeningresult":  colScreeningResult,
+	"result":           colScreeningResult,
+}
+
+func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
+	twoRow := isTwoRowSubHeader(row1, row2)
+	if !twoRow {
+		row2 = nil
+	}
+	width := max(len(row1), len(row2))
+	spec := headerSpec{cols: make([]columnDef, width), sampleColumn: -1}
+	var seen [colToxin + 1]bool
+	sampleIDFallback := -1
+	groupCode := ""
+
+	for i := range width {
+		label, subLabel := cellAt(row1, i), cellAt(row2, i)
+		if !validCellText(label) || !validCellText(subLabel) {
+			return headerSpec{}, false, fmt.Errorf("%w: header column %d is not valid UTF-8 text", ErrInvalidFileFormat, i+1)
+		}
+		if label != "" {
+			groupCode, _ = samples.ResolveToxinCode(label)
+		}
+		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
+		spec.cols[i] = def
+		seen[def.kind] = true
+		if def.kind == colSampleID {
+			spec.sampleColumn = i
+		}
+	}
+
+	if !seen[colSampleID] && sampleIDFallback >= 0 {
+		spec.cols[sampleIDFallback].kind = colSampleID
+		spec.sampleColumn = sampleIDFallback
+		seen[colSampleID] = true
+	}
+
+	if !seen[colSampleID] {
+		return headerSpec{}, false, fmt.Errorf("%w: sample_id column is required", ErrInvalidFileFormat)
+	}
+	if mode == ModeCreate && (!seen[colSubType] || !seen[colRegion] || !seen[colProvince]) {
+		return headerSpec{}, false, fmt.Errorf("%w: sub_type, region, and province columns are required in create mode", ErrInvalidFileFormat)
+	}
+	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
+	return spec, twoRow, nil
+}
+
+func cellAt(row []string, i int) string {
+	if i < len(row) {
+		return strings.TrimSpace(row[i])
+	}
+	return ""
+}
+
+func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *int, idx int) columnDef {
+	displayName := cmp.Or(r1, r2, fmt.Sprintf("col_%d", idx+1))
+	n1 := samples.NormalizeHeaderToken(r1)
+	n2 := samples.NormalizeHeaderToken(r2)
+
+	// In 2-row LC-MS/MS headers, row 2 disambiguates sub-columns under a toxin or sample group.
+	if twoRow {
+		if n2 == "acqdatetime" || n2 == "acqdate" || n2 == "datetime" || n2 == "analyzedat" {
+			return columnDef{name: displayName, kind: colIgnore}
+		}
+		if kind, ok := metadataAliases[n2]; ok {
+			return columnDef{name: displayName, kind: kind}
+		}
+		if n2 == "name" && isSampleHeaderGroup(n1) {
+			return columnDef{name: displayName, kind: colSampleID}
+		}
+		// The first cell of a merged instrument heading holds the compound
+		// name. Its blank continuation can still hold the concentration below.
+		if r1 == "" && n2 == "finalconc" && groupCode != "" {
+			return columnDef{name: groupCode + " " + displayName, kind: colToxin, toxinCode: groupCode}
+		}
+		if code, ok := samples.ResolveToxinCode(r1); ok {
+			if n2 == "" || n2 == "finalconc" {
+				return columnDef{name: displayName, kind: colToxin, toxinCode: code}
+			}
+			return columnDef{name: displayName, kind: colIgnore}
+		}
+	}
+
+	if n1 == "sample" && *sampleIDFallback < 0 {
+		*sampleIDFallback = idx
+	}
+	if kind, ok := metadataAliases[n1]; ok {
+		return columnDef{name: displayName, kind: kind}
+	}
+	if code, ok := samples.ResolveToxinCode(r1); ok {
+		return columnDef{name: displayName, kind: colToxin, toxinCode: code}
+	}
+	return columnDef{name: displayName, kind: colIgnore}
+}
+
+func isSampleHeaderGroup(token string) bool {
+	return token == "" || token == "sample" || metadataAliases[token] == colSampleID
+}
+
+func isTwoRowSubHeader(top, bottom []string) bool {
+	var sampleLabel, verticalSampleLabel, instrumentLabel, finalConcentration, toxinGroup bool
+	for i, cell := range bottom {
+		label := cellAt(top, i)
+		group := samples.NormalizeHeaderToken(label)
+		sub := samples.NormalizeHeaderToken(cell)
+		if label != "" {
+			_, toxinGroup = samples.ResolveToxinCode(label)
+		}
+		if isSampleHeaderGroup(group) && (sub == "name" || metadataAliases[sub] == colSampleID) {
+			sampleLabel = true
+		}
+		if metadataAliases[group] == colSampleID && sub == "" {
+			verticalSampleLabel = true
+		}
+		if sub == "finalconc" && toxinGroup {
+			finalConcentration = true
+		}
+		if sub == "finalconc" && (toxinGroup || group == "sample") || sub == "acqdatetime" && group == "sample" {
+			instrumentLabel = true
+		}
+	}
+	return sampleLabel && instrumentLabel || verticalSampleLabel && finalConcentration
+}
+
+func validCellText(val string) bool {
+	return utf8.ValidString(val) && !strings.ContainsRune(val, '\x00')
+}
+
+func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs map[string]int, workbook *workbookRow) (ParsedRow, *FailedRow) {
+	rawRow := make(map[string]string, min(16, max(len(spec.cols), len(rec))))
+	out := ParsedRow{
+		RowNumber: rowNum,
+		SampleID:  cellAt(rec, spec.sampleColumn),
+		RawRow:    rawRow,
+	}
+	seenToxins := make(map[string]struct{})
+	var rowErrCode, rowErrMsg string
+
+	setErr := func(code, msg string) {
+		if rowErrCode == "" {
+			rowErrCode = code
+			rowErrMsg = msg
+		}
+	}
+
+	if workbook == nil && len(rec) != len(spec.cols) {
+		setErr("INVALID_COLUMN_COUNT", fmt.Sprintf("CSV row has %d columns, expected %d", len(rec), len(spec.cols)))
+	}
+	for i, val := range rec {
+		if !validCellText(val) {
+			setErr("INVALID_TEXT", fmt.Sprintf("column %d is not valid UTF-8 text or contains a NUL byte", i+1))
+		}
+		if i >= len(spec.cols) {
+			rawRow[fmt.Sprintf("col_%d", i+1)] = val
+		}
+	}
+
+	for i, def := range spec.cols {
+		val := cellAt(rec, i)
+		rawRow[def.name] = val
+
+		switch def.kind {
+		case colIgnore:
+		case colSampleID:
+		case colFoodFeedType:
+			assignOptionalEnum(val, "food_feed_type", validFoodFeed, &out.FoodFeedType, setErr)
+		case colSubType:
+			out.SubType = val
+		case colRegion:
+			out.Region = val
+		case colProvince:
+			out.Province = val
+		case colDistrict:
+			out.District = val
+		case colCollectionDate:
+			if val != "" {
+				parsedDate, err := parseCollectionDate(val, rowNum, i+1, workbook)
+				if err != nil {
+					setErr("INVALID_DATE", fmt.Sprintf("collection_date %q must match YYYY-MM-DD", val))
+				} else {
+					out.CollectionDate = &parsedDate
+				}
+			}
+		case colPurpose:
+			assignOptionalEnum(val, "purpose", validPurpose, &out.Purpose, setErr)
+		case colSampleType:
+			assignOptionalEnum(val, "sample_type", validSampleType, &out.SampleType, setErr)
+		case colProcessingType:
+			assignOptionalEnum(val, "processing_type", validProcessing, &out.ProcessingType, setErr)
+		case colCollectedBy:
+			assignOptionalText(val, 255, "collected_by", &out.CollectedBy, setErr)
+		case colAdditionalInfo:
+			assignOptionalText(val, 4096, "additional_info", &out.AdditionalInfo, setErr)
+		case colScreeningResult:
+			assignOptionalEnum(val, "screening_result", validScreening, &out.ScreeningResult, setErr)
+		case colToxin:
+			cell, err := ParseToxinCell(val)
+			if err != nil {
+				setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", def.toxinCode, val))
+				continue
+			}
+			if _, dup := seenToxins[def.toxinCode]; !dup {
+				seenToxins[def.toxinCode] = struct{}{}
+				out.Results = append(out.Results, ParsedToxin{
+					Code:       def.toxinCode,
+					Value:      cell.Value,
+					IsBelowLOD: cell.IsBelowLOD,
+				})
+			}
+		}
+	}
+
+	validateParsedRow(mode, &out, spec.hasUpdatable, seenIDs, setErr)
+
+	if rowErrCode != "" {
+		return ParsedRow{}, &FailedRow{
+			RowNumber:   rowNum,
+			SampleID:    out.SampleID,
+			Code:        rowErrCode,
+			ImportError: rowErrMsg,
+			RawRow:      rawRow,
+		}
+	}
+	return out, nil
+}
+
+func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map[string]int, setErr func(string, string)) {
+	switch {
+	case out.SampleID == "":
+		setErr("MISSING_REQUIRED_FIELD", "sample_id is required")
+	case utf8.RuneCountInString(out.SampleID) > 64:
+		setErr("VALIDATION_ERROR", "sample_id exceeds 64 characters")
+	case strings.HasPrefix(strings.ToUpper(out.SampleID), "TEST-"):
+		setErr("RESERVED_SAMPLE_ID", "TEST- prefix is reserved for test samples")
+	default:
+		if firstRow, dup := seenIDs[out.SampleID]; dup {
+			setErr("DUPLICATE_IN_FILE", fmt.Sprintf("duplicate sample_id %q already seen at row %d", out.SampleID, firstRow))
+		}
+	}
+
+	if mode == ModeCreate {
+		validateRequiredText(out.SubType, "sub_type", 100, setErr)
+		validateRequiredText(out.Region, "region", 100, setErr)
+		validateRequiredText(out.Province, "province", 100, setErr)
+		if utf8.RuneCountInString(out.District) > 100 {
+			setErr("VALIDATION_ERROR", "district exceeds 100 characters")
+		}
+		return
+	}
+
+	if !hasUpdatable {
+		setErr("NO_UPDATABLE_FIELDS", "update file must contain screening_result or at least one toxin column")
+	}
+}
+
+func validateRequiredText(val, field string, maxLen int, setErr func(string, string)) {
+	if val == "" {
+		setErr("MISSING_REQUIRED_FIELD", field+" is required")
+		return
+	}
+	if utf8.RuneCountInString(val) > maxLen {
+		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
+	}
+}
+
+func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(string, string)) {
+	if val == "" {
+		return
+	}
+	norm := strings.ToLower(val)
+	if !slices.Contains(allowed, norm) {
+		setErr("INVALID_ENUM", fmt.Sprintf("invalid %s %q", field, val))
+		return
+	}
+	*dst = &norm
+}
+
+func assignOptionalText(val string, maxLen int, field string, dst **string, setErr func(string, string)) {
+	if val == "" {
+		return
+	}
+	if utf8.RuneCountInString(val) > maxLen {
+		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
+		return
+	}
+	*dst = &val
+}

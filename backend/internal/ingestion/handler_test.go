@@ -1,0 +1,288 @@
+package ingestion
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+func buildMultipartReq(t *testing.T, target, filename, fileContent string, fields map[string]string) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatalf("WriteField %s: %v", k, err)
+		}
+	}
+	if filename != "" {
+		fw, err := mw.CreateFormFile("file", filename)
+		if err != nil {
+			t.Fatalf("CreateFormFile: %v", err)
+		}
+		_, _ = io.WriteString(fw, fileContent)
+	}
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, target, &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func assertIngestionProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+	t.Helper()
+	if rec.Code != wantStatus || rec.Header().Get("Content-Type") != platform.ProblemContentType || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("got status=%d ct=%q cc=%q, want %d problem+json no-store", rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Cache-Control"), wantStatus)
+	}
+	var prob platform.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || prob.Code != wantCode {
+		t.Fatalf("problem = %+v (err=%v), want code=%q", prob, err, wantCode)
+	}
+}
+
+func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
+	t.Parallel()
+	signer, err := platform.NewHMACSigner("handler-test-preview-token-secret-32b")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	withResearcher := func(r *http.Request) *http.Request {
+		return r.WithContext(rbac.WithIdentity(r.Context(), researcher))
+	}
+
+	var overwrittenIDs []string
+	store := &stubStore{
+		findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+			if len(ids) > 0 && ids[0] == "DB-FAIL" {
+				return nil, errors.New("db down")
+			}
+			return map[string]ExistingSample{}, nil
+		},
+		createFn: func(context.Context, ParsedRow, int64) error { return nil },
+		overwriteFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
+			overwrittenIDs = append(overwrittenIDs, row.SampleID)
+			return nil
+		},
+		updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return nil },
+	}
+	h := NewHandler(NewService(store, signer, Config{MaxFileBytes: 1024}))
+	h.maxBodyBytes = 2048
+
+	mux := http.NewServeMux()
+	h.Register(mux, nil)
+
+	do := func(req *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("DownloadTemplate auth, permission, validation, CSV BOM and XLSX", func(t *testing.T) {
+		t.Parallel()
+		assertIngestionProblem(t, do(httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=create&format=csv", nil)), http.StatusUnauthorized, "MISSING_TOKEN")
+
+		reqGuest := httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=create&format=csv", nil)
+		assertIngestionProblem(t, do(reqGuest.WithContext(rbac.WithIdentity(reqGuest.Context(), rbac.Identity{Role: rbac.RoleGuest}))), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+
+		assertIngestionProblem(t, do(withResearcher(httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=bad&format=csv", nil))), http.StatusBadRequest, "VALIDATION_ERROR")
+
+		recCSV := do(withResearcher(httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=create&format=csv", nil)))
+		if recCSV.Code != http.StatusOK || recCSV.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+			recCSV.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(recCSV.Body.Bytes(), utf8BOM) ||
+			!strings.Contains(recCSV.Header().Get("Content-Disposition"), "agriscan-create-template.csv") {
+			t.Fatalf("unexpected CSV template response: code=%d headers=%v", recCSV.Code, recCSV.Header())
+		}
+
+		recXLSX := do(withResearcher(httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=update&format=xlsx", nil)))
+		if recXLSX.Code != http.StatusOK ||
+			recXLSX.Header().Get("Content-Type") != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+			!strings.Contains(recXLSX.Header().Get("Content-Disposition"), "agriscan-update-template.xlsx") ||
+			recXLSX.Body.Len() < 100 {
+			t.Fatalf("unexpected XLSX template response: code=%d headers=%v len=%d", recXLSX.Code, recXLSX.Header(), recXLSX.Body.Len())
+		}
+	})
+
+	t.Run("Preview and Commit cover 400, 413 MaxBytesError, 413 ErrFileTooLarge, 422, 503, and 200", func(t *testing.T) {
+		assertIngestionProblem(t, do(withResearcher(httptest.NewRequest(http.MethodPost, "/api/v1/imports/preview", strings.NewReader("plain")))), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "", "", map[string]string{"mode": "create"}))), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "", "", map[string]string{"mode": "create"}))), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "big.csv", strings.Repeat("A", 3000), map[string]string{"mode": "update"}))), http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "big.csv", strings.Repeat("B", 1100), map[string]string{"mode": "update"}))), http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "bad.txt", "abc", map[string]string{"mode": "update"}))), http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "db.csv", "sample_id,AFB1\nDB-FAIL,1\n", map[string]string{"mode": "update"}))), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+
+		csvBody := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,0.00001\n"
+		recPrev := do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "ok.csv", csvBody, map[string]string{"mode": "create"})))
+		var prev PreviewResponse
+		if recPrev.Code != http.StatusOK || json.Unmarshal(recPrev.Body.Bytes(), &prev) != nil || prev.PreviewToken == "" {
+			t.Fatalf("preview mismatch: code=%d body=%s", recPrev.Code, recPrev.Body.String())
+		}
+
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
+			"mode": "create", "confirmed_duplicate_ids": "not-json",
+		}))), http.StatusBadRequest, "VALIDATION_ERROR")
+
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
+			"mode": "create", "preview_token": "tampered", "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
+		}))), http.StatusUnprocessableEntity, "PREVIEW_INVALID")
+
+		recCommitOK := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
+			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
+		})))
+		var resCreate CommitResponse
+		if recCommitOK.Code != http.StatusOK || json.Unmarshal(recCommitOK.Body.Bytes(), &resCreate) != nil || resCreate.CreatedCount != 1 {
+			t.Fatalf("commit create mismatch: code=%d body=%s", recCommitOK.Code, recCommitOK.Body.String())
+		}
+
+		// Commit with non-empty confirmed_duplicate_ids & overwrite policy verifies multipart array parsing & overwrite delegation.
+		ovCSV := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,2\n"
+		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(ovCSV)), []string{"LAB-HTTP-1"}, time.Now())
+		recCommitOV := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ov.csv", ovCSV, map[string]string{
+			"mode": "create", "preview_token": tokOV, "confirmed_duplicate_ids": `["LAB-HTTP-1"]`, "duplicate_policy": "overwrite",
+		})))
+		var resOV CommitResponse
+		if recCommitOV.Code != http.StatusOK || json.Unmarshal(recCommitOV.Body.Bytes(), &resOV) != nil ||
+			resOV.OverwrittenCount != 1 || !slices.Equal(overwrittenIDs, []string{"LAB-HTTP-1"}) {
+			t.Fatalf("commit overwrite mismatch: code=%d body=%s overwrittenIDs=%v", recCommitOV.Code, recCommitOV.Body.String(), overwrittenIDs)
+		}
+
+		// Update commit without confirmed_duplicate_ids field succeeds & returns UpdatedCount=1.
+		recUpdateOK := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "upd.csv", "sample_id,AFB1\nLAB-HTTP-1,2.5\n", map[string]string{
+			"mode": "update",
+		})))
+		var resUpd CommitResponse
+		if recUpdateOK.Code != http.StatusOK || json.Unmarshal(recUpdateOK.Body.Bytes(), &resUpd) != nil || resUpd.UpdatedCount != 1 {
+			t.Fatalf("update commit mismatch: code=%d body=%s", recUpdateOK.Code, recUpdateOK.Body.String())
+		}
+	})
+
+	t.Run("Rate limiter enforces 429 RATE_LIMIT_EXCEEDED on preview upload", func(t *testing.T) {
+		t.Parallel()
+		rlMux := http.NewServeMux()
+		h.Register(rlMux, platform.NewIPRateLimiter(0.5, 1, 0))
+		for i := range 2 {
+			req := withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "ok.csv", "sample_id,AFB1\nLAB-RL-1,1\n", map[string]string{"mode": "update"}))
+			req.RemoteAddr = "198.51.100.77:1234"
+			rec := httptest.NewRecorder()
+			rlMux.ServeHTTP(rec, req)
+			if i == 0 && rec.Code != http.StatusOK {
+				t.Fatalf("first import request expected 200, got %d", rec.Code)
+			}
+			if i == 1 {
+				assertIngestionProblem(t, rec, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+			}
+		}
+	})
+}
+
+func TestHandlerGuestUploadDoesNotReadBody(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(NewService(&stubStore{}, nil, Config{}))
+	mux := http.NewServeMux()
+	h.Register(mux, nil)
+
+	for _, path := range []string{"/api/v1/imports/preview", "/api/v1/imports"} {
+		body := bytes.NewBufferString("invalid multipart payload")
+		before := body.Len()
+		req := httptest.NewRequest(http.MethodPost, path, body)
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=upload")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		assertIngestionProblem(t, rec, http.StatusUnauthorized, "MISSING_TOKEN")
+		if body.Len() != before || req.MultipartForm != nil {
+			t.Fatalf("guest upload was read at %s", path)
+		}
+	}
+}
+
+func TestHandlerLimitsConcurrentUploadsAndReportSize(t *testing.T) {
+	t.Parallel()
+	svc := NewService(&stubStore{}, nil, Config{MaxReportCost: 500})
+	h := NewHandler(svc)
+	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
+	request := func(csv string) *http.Request {
+		r := buildMultipartReq(t, "/api/v1/imports/preview", "bulk.csv", csv, map[string]string{"mode": "update"})
+		return r.WithContext(rbac.WithIdentity(r.Context(), actor))
+	}
+	release, ok := svc.tryStartUpload()
+	if !ok {
+		t.Fatal("first upload slot unavailable")
+	}
+	busyReq := request("sample_id,AFB1\n")
+	busy := httptest.NewRecorder()
+	h.Preview(busy, busyReq)
+	release()
+	assertIngestionProblem(t, busy, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+	if busy.Header().Get("Retry-After") != "1" || busyReq.MultipartForm != nil {
+		t.Fatalf("busy response must tell clients to retry without parsing the upload: %+v", busy.Header())
+	}
+
+	limited := httptest.NewRecorder()
+	h.Preview(limited, request("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"))
+	assertIngestionProblem(t, limited, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE")
+	if !strings.Contains(limited.Body.String(), "split the file") {
+		t.Fatalf("response should explain how to retry: %s", limited.Body.String())
+	}
+
+	empty := httptest.NewRecorder()
+	h.Preview(empty, request("sample_id,AFB1\n"))
+	if empty.Code != http.StatusOK {
+		t.Fatalf("upload slot unavailable after report limit response: %d %s", empty.Code, empty.Body.String())
+	}
+}
+
+func TestHandlerPreviewStreamsCompleteFailureReport(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(NewService(&stubStore{}, nil, Config{}))
+	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
+	csv := "sample_id,AFB1\nLAB-1,invalid\n\nLAB-2,<unknown\n"
+	r := buildMultipartReq(t, "/api/v1/imports/preview", "results.csv", csv, map[string]string{"mode": "update"})
+	rec := httptest.NewRecorder()
+	h.Preview(rec, r.WithContext(rbac.WithIdentity(r.Context(), actor)))
+	var report PreviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil || rec.Code != http.StatusOK ||
+		report.TotalRows != 2 || report.ValidRows != 0 || len(report.FailedRows) != 2 ||
+		bytes.Count(rec.Body.Bytes(), []byte(`"failed_rows"`)) != 1 {
+		t.Fatalf("failure report: status=%d response=%s decode err=%v", rec.Code, rec.Body.String(), err)
+	}
+	if report.FailedRows[0].RowNumber != 2 || report.FailedRows[1].RowNumber != 4 || report.FailedRows[1].RawRow["AFB1"] != "<unknown" {
+		t.Fatalf("failure report rows: %+v", report.FailedRows)
+	}
+}
+
+type disconnectedUploadWriter struct {
+	*httptest.ResponseRecorder
+	writes int
+}
+
+func (w *disconnectedUploadWriter) Write([]byte) (int, error) {
+	w.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestWriteUploadJSONOnDisconnect(t *testing.T) {
+	t.Parallel()
+	w := &disconnectedUploadWriter{ResponseRecorder: httptest.NewRecorder()}
+	large := strings.Repeat("invalid cell ", 1024)
+	meta := struct {
+		TotalRows int `json:"total_rows"`
+	}{TotalRows: 2}
+	writeUploadJSON(w, meta, []FailedRow{{ImportError: large}, {ImportError: large}})
+	if w.Code != http.StatusOK || w.writes != 1 {
+		t.Fatalf("disconnected response: status=%d, write attempts=%d", w.Code, w.writes)
+	}
+}

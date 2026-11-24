@@ -1,0 +1,315 @@
+package ingestion
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+)
+
+func openIngestionTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skipf("skipping PG integration test (pool create): %v", err)
+	}
+	t.Cleanup(pool.Close) // LIFO: runs after DB cleanup
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("skipping PG integration test (db unreachable): %v", err)
+	}
+	return pool
+}
+
+func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
+	pool := openIngestionTestPool(t)
+	ctx := t.Context()
+	ns := fmt.Sprintf("IT-ING-%d", time.Now().UnixNano())
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs; DROP FUNCTION IF EXISTS fail_ing_audit_fn(), fail_ing_commit_fn();`)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
+		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
+	})
+
+	var resAID, adminID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher A', 'researcher', TRUE) RETURNING id`,
+		strings.ToLower(ns+"-a@lab.th"),
+	).Scan(&resAID); err != nil {
+		t.Fatalf("insert researcher A: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Lab Admin', 'administrator', TRUE) RETURNING id`,
+		strings.ToLower(ns+"-admin@lab.th"),
+	).Scan(&adminID); err != nil {
+		t.Fatalf("insert admin: %v", err)
+	}
+
+	sidMain := ns + "-LAB-001"
+	sidPending := ns + "-LAB-PEND"
+	sidFlagged := ns + "-LAB-FLAG"
+	sidRace := ns + "-LAB-RACE"
+
+	store := NewPGStore(pool)
+	smpStore := samples.NewPGStore(pool)
+
+	emptyMap, err := store.FindExistingBySampleIDs(ctx, nil)
+	if err != nil || len(emptyMap) != 0 {
+		t.Fatalf("expected empty map, got %+v err=%v", emptyMap, err)
+	}
+
+	// Acceptance Step 1: Researcher A creates sample with AFB1=0.00001, DON=500, OTA=<LOD & ScreeningResult=positive.
+	posScreen := "positive"
+	rowCreate := ParsedRow{
+		RowNumber:       2,
+		SampleID:        sidMain,
+		SubType:         "Rice",
+		Region:          "Central",
+		Province:        "Bangkok",
+		District:        "Chatuchak",
+		ScreeningResult: &posScreen,
+		Results: []ParsedToxin{
+			{Code: "AFB1", Value: "0.00001", IsBelowLOD: false},
+			{Code: "DON", Value: "500", IsBelowLOD: false},
+			{Code: "OTA", Value: "0", IsBelowLOD: true},
+		},
+	}
+	if err := store.CreateSampleRow(ctx, rowCreate, resAID); err != nil {
+		t.Fatalf("CreateSampleRow: %v", err)
+	}
+
+	// Verify exact "0.00001" BEFORE overwrite, status="completed", UpdatedByID=resAID, and audit_log metadata.
+	beforeUpdate, err := smpStore.GetBySampleID(ctx, sidMain)
+	if err != nil || beforeUpdate.Status != "completed" || beforeUpdate.UpdatedByID == nil || *beforeUpdate.UpdatedByID != resAID ||
+		len(beforeUpdate.MycotoxinResults) != 3 ||
+		beforeUpdate.MycotoxinResults[0].ToxinCode != "AFB1" || beforeUpdate.MycotoxinResults[0].Value != "0.00001" ||
+		beforeUpdate.MycotoxinResults[0].IsBelowLOD || beforeUpdate.MycotoxinResults[0].Unit != "ug_kg" {
+		t.Fatalf("CreateSampleRow verification failed: detail=%+v err=%v", beforeUpdate, err)
+	}
+	var auditActor int64
+	var auditAction string
+	var auditMeta string
+	if err := pool.QueryRow(ctx,
+		`SELECT actor_id, action, metadata::text FROM audit_logs WHERE resource_id = $1 AND action = 'sample.import_create'`,
+		sidMain,
+	).Scan(&auditActor, &auditAction, &auditMeta); err != nil || auditActor != resAID || !strings.Contains(auditMeta, `"toxins_count": 3`) {
+		t.Fatalf("audit log verify failed: actor=%d action=%q meta=%s err=%v", auditActor, auditAction, auditMeta, err)
+	}
+
+	// Pending sample with zero toxins -> status remains "pending".
+	if err := store.CreateSampleRow(ctx, ParsedRow{
+		RowNumber: 2, SampleID: sidPending, SubType: "Maize", Region: "North", Province: "Chiang Mai",
+	}, resAID); err != nil {
+		t.Fatalf("CreateSampleRow pending: %v", err)
+	}
+	pendingDetail, err := smpStore.GetBySampleID(ctx, sidPending)
+	if err != nil || pendingDetail.Status != "pending" {
+		t.Fatalf("expected pending status, got %+v err=%v", pendingDetail, err)
+	}
+
+	// Duplicate insert triggers ErrDuplicateRace (PostgreSQL SQLSTATE 23505).
+	if err := store.CreateSampleRow(ctx, rowCreate, resAID); !errors.Is(err, ErrDuplicateRace) {
+		t.Fatalf("expected ErrDuplicateRace, got %v", err)
+	}
+
+	// Verify FindExistingBySampleIDs returns full ExistingSample fields.
+	foundMap, err := store.FindExistingBySampleIDs(ctx, []string{sidMain, ns + "-NOPE"})
+	if err != nil || len(foundMap) != 1 || foundMap[sidMain].SampleID != sidMain ||
+		foundMap[sidMain].RecordedByID == nil || *foundMap[sidMain].RecordedByID != resAID || foundMap[sidMain].Status != "completed" {
+		t.Fatalf("FindExistingBySampleIDs mismatch: %+v err=%v", foundMap, err)
+	}
+
+	// Out-of-scope Researcher B cannot overwrite or update Researcher A's sample.
+	scopeB := rbac.ScopeFilter{ActorID: adminID + 999, Scope: rbac.ScopeOwnSamples}
+	if err := store.OverwriteSampleRow(ctx, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
+		t.Fatalf("expected ErrScopeForbidden on overwrite, got %v", err)
+	}
+	if err := store.UpdateResultsRow(ctx, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
+		t.Fatalf("expected ErrScopeForbidden on update, got %v", err)
+	}
+
+	// Acceptance Step 2: Admin updates only AFB1=8 (omitting ScreeningResult -> COALESCE preserves "positive").
+	scopeLab := rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}
+	if err := store.UpdateResultsRow(ctx, ParsedRow{
+		RowNumber: 3,
+		SampleID:  sidMain,
+		Results:   []ParsedToxin{{Code: "AFB1", Value: "8", IsBelowLOD: false}},
+	}, adminID, scopeLab); err != nil {
+		t.Fatalf("Admin UpdateResultsRow: %v", err)
+	}
+	afterUpdate, err := smpStore.GetBySampleID(ctx, sidMain)
+	if err != nil {
+		t.Fatalf("GetBySampleID after update: %v", err)
+	}
+	if afterUpdate.RecordedByID == nil || *afterUpdate.RecordedByID != resAID ||
+		!afterUpdate.ReceivedAt.Equal(beforeUpdate.ReceivedAt) ||
+		afterUpdate.UpdatedByID == nil || *afterUpdate.UpdatedByID != adminID ||
+		afterUpdate.ScreeningResult == nil || *afterUpdate.ScreeningResult != "positive" ||
+		len(afterUpdate.MycotoxinResults) != 3 ||
+		afterUpdate.MycotoxinResults[0].Value != "8" || afterUpdate.MycotoxinResults[0].IsBelowLOD ||
+		afterUpdate.MycotoxinResults[1].Value != "500" || afterUpdate.MycotoxinResults[1].IsBelowLOD ||
+		afterUpdate.MycotoxinResults[2].Value != "0" || !afterUpdate.MycotoxinResults[2].IsBelowLOD {
+		t.Fatalf("partial update invariant mismatch: %+v", afterUpdate)
+	}
+
+	// Passing explicit ScreeningResult in UpdateResultsRow overwrites screening_result cleanly (COALESCE branch 2) + pending->completed without toxins.
+	negScreen := "negative"
+	if err := store.UpdateResultsRow(ctx, ParsedRow{
+		RowNumber: 2, SampleID: sidPending, ScreeningResult: &negScreen,
+	}, adminID, scopeLab); err != nil {
+		t.Fatalf("UpdateResultsRow screening_result: %v", err)
+	}
+	pendAfter, err := smpStore.GetBySampleID(ctx, sidPending)
+	if err != nil || pendAfter.Status != "completed" || pendAfter.ScreeningResult == nil || *pendAfter.ScreeningResult != "negative" {
+		t.Fatalf("expected pending->completed & negative screening_result, got %+v err=%v", pendAfter, err)
+	}
+
+	// Overwrite by admin preserves recorded_by_id, received_at, & flagged status, and updates SubType + UpdatedByID + explicit 0 (IsBelowLOD=false).
+	if err := store.CreateSampleRow(ctx, ParsedRow{RowNumber: 2, SampleID: sidFlagged, SubType: "Corn", Region: "North", Province: "Nan"}, resAID); err != nil {
+		t.Fatalf("insert flagged sample: %v", err)
+	}
+	flaggedBefore, _ := smpStore.GetBySampleID(ctx, sidFlagged)
+	if _, err := pool.Exec(ctx, `UPDATE samples SET status = 'flagged' WHERE sample_id = $1`, sidFlagged); err != nil {
+		t.Fatalf("flag sample: %v", err)
+	}
+	if err := store.OverwriteSampleRow(ctx, ParsedRow{
+		RowNumber: 4, SampleID: sidFlagged, SubType: "Maize", Region: "North", Province: "Nan",
+		Results: []ParsedToxin{{Code: "DON", Value: "0", IsBelowLOD: false}},
+	}, adminID, scopeLab); err != nil {
+		t.Fatalf("OverwriteSampleRow: %v", err)
+	}
+	flaggedDetail, err := smpStore.GetBySampleID(ctx, sidFlagged)
+	if err != nil || flaggedDetail.Status != "flagged" || flaggedDetail.SubType != "Maize" ||
+		*flaggedDetail.RecordedByID != resAID || *flaggedDetail.UpdatedByID != adminID ||
+		!flaggedDetail.ReceivedAt.Equal(flaggedBefore.ReceivedAt) ||
+		len(flaggedDetail.MycotoxinResults) != 1 || flaggedDetail.MycotoxinResults[0].Value != "0" || flaggedDetail.MycotoxinResults[0].IsBelowLOD {
+		t.Fatalf("overwrite invariants failed: %+v err=%v", flaggedDetail, err)
+	}
+
+	// Missing sample on Overwrite (ErrDuplicateRace) and Update (ErrSampleNotFound).
+	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrDuplicateRace) {
+		t.Fatalf("expected ErrDuplicateRace for missing overwrite target, got %v", err)
+	}
+	if err := store.UpdateResultsRow(ctx, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrSampleNotFound) {
+		t.Fatalf("expected ErrSampleNotFound for missing update target, got %v", err)
+	}
+
+	// Concurrent CreateSampleRow race test using Go 1.25 wg.Go: 1 succeeds, 1 receives ErrDuplicateRace.
+	var wg sync.WaitGroup
+	raceErrs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() {
+			raceErrs[i] = store.CreateSampleRow(ctx, ParsedRow{
+				RowNumber: 2, SampleID: sidRace, SubType: "Rice", Region: "Central", Province: "Bangkok",
+			}, resAID)
+		})
+	}
+	wg.Wait()
+	okCount, raceCount := 0, 0
+	for _, rErr := range raceErrs {
+		switch {
+		case rErr == nil:
+			okCount++
+		case errors.Is(rErr, ErrDuplicateRace):
+			raceCount++
+		}
+	}
+	if okCount != 1 || raceCount != 1 {
+		t.Fatalf("expected 1 nil + 1 ErrDuplicateRace, got %v", raceErrs)
+	}
+
+	// Real PG error paths + transaction rollback verification.
+	if _, err := store.FindExistingBySampleIDs(ctx, []string{"bad\x00id"}); err == nil {
+		t.Fatal("expected FindExistingBySampleIDs PG error on NUL byte")
+	}
+
+	cancelCtx, cancelChild := context.WithCancel(ctx)
+	cancelChild()
+	if _, err := store.FindExistingBySampleIDs(cancelCtx, []string{sidMain}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from FindExistingBySampleIDs, got %v", err)
+	}
+	if err := store.CreateSampleRow(cancelCtx, rowCreate, resAID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from CreateSampleRow, got %v", err)
+	}
+
+	badToxinSID := ns + "-BAD-TOXIN"
+	if err := store.CreateSampleRow(ctx, ParsedRow{
+		RowNumber: 2, SampleID: badToxinSID, SubType: "Rice", Region: "Central", Province: "Bangkok",
+		Results: []ParsedToxin{{Code: "AFB1", Value: "-1"}},
+	}, resAID); err == nil || !strings.Contains(err.Error(), "upsert mycotoxin results") {
+		t.Fatalf("expected check constraint error on upsertResultsAndAudit, got %v", err)
+	}
+	var rolledBackCount int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM samples WHERE sample_id = $1`, badToxinSID).Scan(&rolledBackCount); err != nil || rolledBackCount != 0 {
+		t.Fatalf("expected failed row %q rolled back cleanly, count=%d err=%v", badToxinSID, rolledBackCount, err)
+	}
+
+	if err := store.CreateSampleRow(ctx, ParsedRow{SampleID: "bad\x00id", SubType: "Rice", Region: "C", Province: "B"}, resAID); err == nil {
+		t.Fatal("expected NUL byte insert sample error")
+	}
+	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: "bad\x00id"}, adminID, scopeLab); err == nil {
+		t.Fatal("expected lockSampleForMutation error on overwrite")
+	}
+	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: sidMain, SubType: strings.Repeat("s", 101), Region: "C", Province: "B"}, adminID, scopeLab); err == nil {
+		t.Fatal("expected UPDATE sample constraint error on overwrite")
+	}
+	if err := store.UpdateResultsRow(ctx, ParsedRow{SampleID: sidMain}, -999, scopeLab); err == nil {
+		t.Fatal("expected UPDATE FK error on invalid updated_by_id")
+	}
+
+	// Trigger covering insertAuditLog failure & deferred tx.Commit failure in withSampleTx.
+	if _, err := pool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION fail_ing_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.resource_id = '`+ns+`-TRIG-BEFORE' THEN
+				RAISE EXCEPTION 'simulated audit error';
+			END IF;
+			RETURN NEW;
+		END;
+		$$;
+		DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs;
+		CREATE TRIGGER trg_fail_ing_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_ing_audit_fn();
+	`); err != nil {
+		t.Fatalf("create audit trigger: %v", err)
+	}
+	if err := store.CreateSampleRow(ctx, ParsedRow{
+		RowNumber: 2, SampleID: ns + "-TRIG-BEFORE", SubType: "Rice", Region: "C", Province: "B",
+	}, resAID); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+		t.Fatalf("expected insert audit log error, got %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION fail_ing_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.resource_id = '`+ns+`-COMMIT-CREATE' THEN
+				RAISE EXCEPTION 'simulated deferred commit failure';
+			END IF;
+			RETURN NEW;
+		END;
+		$$;
+		DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs;
+		CREATE CONSTRAINT TRIGGER trg_fail_ing_audit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_ing_commit_fn();
+	`); err != nil {
+		t.Fatalf("create deferred commit trigger: %v", err)
+	}
+	if err := store.CreateSampleRow(ctx, ParsedRow{
+		RowNumber: 2, SampleID: ns + "-COMMIT-CREATE", SubType: "Rice", Region: "C", Province: "B",
+	}, resAID); err == nil || !strings.Contains(err.Error(), "commit create sample tx") {
+		t.Fatalf("expected commit create sample tx error, got %v", err)
+	}
+}
