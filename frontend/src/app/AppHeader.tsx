@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../features/auth/auth'
-import emblem from '../shared/assets/thammasat-emblem.png'
-import { appCopy, useLocale } from '../shared/i18n/locale'
+import emblem from '../shared/assets/thammasat-emblem.webp'
+import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
 import { LanguageSwitch } from '../shared/ui/LanguageSwitch'
 
 type AppHeaderProps = {
@@ -10,11 +10,56 @@ type AppHeaderProps = {
   onOpenSignIn: () => void
 }
 
-const VALID_HASHES = new Set(['#main-content', '#highlights', '#news', '#projects', '#partners', '#about'])
+const NAV_LINKS = [
+  { href: '#main-content', key: 'home' },
+  { href: '#highlights', key: 'overview' },
+  { href: '#news', key: 'news' },
+  { href: '#projects', key: 'projects' },
+  { href: '#partners', key: 'partners' },
+  { href: '#about', key: 'about' },
+] as const satisfies readonly { readonly href: string; readonly key: keyof AppMessages }[]
+
+const VALID_HASHES = new Set<string>(NAV_LINKS.map((item) => item.href))
 
 function readActiveHash(): string {
   const hash = window.location.hash
   return VALID_HASHES.has(hash) ? hash : '#main-content'
+}
+
+function MobileNav({
+  open,
+  activeHash,
+  messages,
+  onSelect,
+}: {
+  open: boolean
+  activeHash: string
+  messages: AppMessages
+  onSelect: (href: string) => void
+}) {
+  return (
+    <nav
+      id="app-menu"
+      aria-label={messages.menu}
+      hidden={!open}
+      className="mt-2 max-h-[72vh] overflow-auto rounded-2xl border border-brand/10 bg-canvas/95 px-4 py-3 shadow-card backdrop-blur-xl xl:hidden"
+    >
+      {NAV_LINKS.map(({ href, key }) => (
+        <a
+          key={href}
+          href={href}
+          aria-current={activeHash === href ? 'page' : undefined}
+          onClick={() => onSelect(href)}
+          className="block border-b border-brand/10 py-2.5 text-sm font-semibold text-brand last:border-0"
+        >
+          {messages[key]}
+        </a>
+      ))}
+      <div className="mt-3 sm:hidden">
+        <LanguageSwitch />
+      </div>
+    </nav>
+  )
 }
 
 export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) {
@@ -30,14 +75,10 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
     return () => window.removeEventListener('hashchange', syncHash)
   }, [])
 
-  const navItems: readonly { readonly href: string; readonly label: string }[] = [
-    { href: '#main-content', label: t.home },
-    { href: '#highlights', label: t.overview },
-    { href: '#news', label: t.news },
-    { href: '#projects', label: t.projects },
-    { href: '#partners', label: t.partners },
-    { href: '#about', label: t.about },
-  ]
+  function selectNav(href: string) {
+    setActiveHash(href)
+    setMobileOpen(false)
+  }
 
   return (
     <header className="fixed inset-x-0 top-5 z-20 mx-auto max-w-[1440px] px-4 sm:top-8 sm:px-10 lg:px-12">
@@ -45,10 +86,7 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
         <a
           href="#main-content"
           aria-label={`CoE-GFS — ${t.university}`}
-          onClick={() => {
-            setActiveHash('#main-content')
-            setMobileOpen(false)
-          }}
+          onClick={() => selectNav('#main-content')}
           className="flex shrink-0 items-center gap-2.5"
         >
           <img src={emblem} alt="" width={500} height={500} className="h-8 w-auto sm:h-[38px]" />
@@ -58,7 +96,7 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
           </span>
         </a>
         <nav aria-label={t.mainNav} className="hidden flex-wrap items-center justify-center gap-4 text-sm font-semibold xl:flex">
-          {navItems.map(({ href, label }) => {
+          {NAV_LINKS.map(({ href, key }) => {
             const active = activeHash === href
             return (
               <a
@@ -68,7 +106,7 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
                 onClick={() => setActiveHash(href)}
                 className={active ? 'text-brand underline decoration-accent decoration-2 underline-offset-6' : 'hover:text-brand'}
               >
-                {label}
+                {t[key]}
               </a>
             )
           })}
@@ -107,29 +145,7 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
           </button>
         </div>
       </div>
-      <nav
-        id="app-menu"
-        aria-label={t.menu}
-        hidden={!mobileOpen}
-        className="mt-2 max-h-[72vh] overflow-auto rounded-2xl border border-brand/10 bg-canvas/95 px-4 py-3 shadow-card backdrop-blur-xl xl:hidden"
-      >
-        {navItems.map(({ href, label }) => (
-          <a
-            key={href}
-            href={href}
-            onClick={() => {
-              setActiveHash(href)
-              setMobileOpen(false)
-            }}
-            className="block border-b border-brand/10 py-2.5 text-sm font-semibold text-brand last:border-0"
-          >
-            {label}
-          </a>
-        ))}
-        <div className="mt-3 sm:hidden">
-          <LanguageSwitch />
-        </div>
-      </nav>
+      <MobileNav open={mobileOpen} activeHash={activeHash} messages={t} onSelect={selectNav} />
     </header>
   )
 }

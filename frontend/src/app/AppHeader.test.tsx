@@ -144,6 +144,8 @@ describe('AppHeader', () => {
     expect(menuBtn).toHaveTextContent('×')
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(mobileNav).toBeVisible()
+    expect(within(mobileNav).getByRole('link', { name: 'About Us' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mobileNav).getByRole('link', { name: 'News & resources' })).not.toHaveAttribute('aria-current')
 
     const mobileNewsLink = within(mobileNav).getByRole('link', { name: 'News & resources' })
     mobileNewsLink.addEventListener('click', (e) => e.preventDefault())

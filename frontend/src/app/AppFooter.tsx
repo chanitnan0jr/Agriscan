@@ -1,26 +1,30 @@
-import { appCopy, useLocale } from '../shared/i18n/locale'
+import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
+
+const FOOTER_COLUMNS = [
+  {
+    titleKey: 'platform',
+    links: [
+      { href: '#main-content', labelKey: 'home' },
+      { href: '#highlights', labelKey: 'overview' },
+      { href: '#about', labelKey: 'about' },
+    ],
+  },
+  {
+    titleKey: 'research',
+    links: [
+      { href: '#news', labelKey: 'news' },
+      { href: '#projects', labelKey: 'projects' },
+      { href: '#partners', labelKey: 'partners' },
+    ],
+  },
+] as const satisfies readonly {
+  readonly titleKey: keyof AppMessages
+  readonly links: readonly { readonly href: string; readonly labelKey: keyof AppMessages }[]
+}[]
 
 export function AppFooter() {
   const { locale } = useLocale()
   const t = appCopy[locale]
-  const columns = [
-    {
-      title: t.platform,
-      links: [
-        { href: '#main-content', label: t.home },
-        { href: '#highlights', label: t.overview },
-        { href: '#about', label: t.about },
-      ],
-    },
-    {
-      title: t.research,
-      links: [
-        { href: '#news', label: t.news },
-        { href: '#projects', label: t.projects },
-        { href: '#partners', label: t.partners },
-      ],
-    },
-  ] as const
 
   return (
     <footer className="bg-brand-surface px-6 py-12 text-white lg:px-8">
@@ -32,13 +36,13 @@ export function AppFooter() {
             </a>
             <p className="mt-4 max-w-sm text-sm leading-6 text-white/90">{t.footerTagline}</p>
           </div>
-          {columns.map(({ title, links }) => (
-            <div key={title}>
-              <h2 className="text-xs font-bold tracking-widest text-accent uppercase">{title}</h2>
+          {FOOTER_COLUMNS.map(({ titleKey, links }) => (
+            <div key={titleKey}>
+              <h2 className="text-xs font-bold tracking-widest text-accent uppercase">{t[titleKey]}</h2>
               <div className="mt-4 grid gap-2 text-sm text-white/85">
-                {links.map(({ href, label }) => (
+                {links.map(({ href, labelKey }) => (
                   <a key={href} href={href} className="hover:text-accent">
-                    {label}
+                    {t[labelKey]}
                   </a>
                 ))}
               </div>
