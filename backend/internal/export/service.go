@@ -90,19 +90,9 @@ func (s *Service) Export(ctx context.Context, format Format, filter Filter, open
 	streamErr := s.store.StreamSamples(ctx, filter,
 		func(rawToxins []string) error {
 			toxins = samples.OrderToxinCodes(rawToxins)
-			switch format {
-			case FormatCSV:
-				cw, err := newCSVRowWriter(open(), toxins)
-				if err != nil {
-					return err
-				}
-				writer = cw
-			case FormatXLSX:
-				xw := newXLSXRowWriter(toxins, open)
-				writer = xw
-				closeXLSX = xw.file.Close
-			}
-			return nil
+			var wErr error
+			writer, closeXLSX, wErr = openRowWriter(format, toxins, open)
+			return wErr
 		},
 		func(row Row) error {
 			rowCount++
@@ -126,6 +116,18 @@ func (s *Service) Export(ctx context.Context, format Format, filter Filter, open
 		return fmt.Errorf("%w: %w", ErrAuditLog, err)
 	}
 	return nil
+}
+
+func openRowWriter(format Format, toxins []string, open func() io.Writer) (rowWriter, func() error, error) {
+	if format == FormatXLSX {
+		xw := newXLSXRowWriter(toxins, open)
+		return xw, xw.file.Close, nil
+	}
+	cw, err := newCSVRowWriter(open(), toxins)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cw, nil, nil
 }
 
 func (s *Service) writeAudit(ctx context.Context, filter Filter, format Format, toxinCols, rowCount int, aborted bool) error {

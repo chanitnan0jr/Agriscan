@@ -11,8 +11,8 @@
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require`), query parsing ผ่าน `samples.ParseQueryFilter`, deferred `openSink`, abort stream ด้วย `http.ErrAbortHandler` และ RFC 9457 error mapping |
-| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | `Export(ctx, format, filter, openSink)` ตรวจ `samples.QueryFilter`/`sample_ids` (`slices.Sort`+`Compact`) + `ActorID > 0`, semaphore (`MaxConcurrentExports = 2`), `MaxXLSXRows = 10000`, `OrderToxinCodes`, `WriteAuditLog` (`WithoutCancel`, `Aborted`) |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ภายใน `REPEATABLE READ READ ONLY` tx: cross-owner guard, `samples.BuildWhere` / `OrderBySQL`, index-ordered `pgx.ForEachRow` ลง `Row.Meta` + `json_object_agg`, `audit_logs` |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | `Export(ctx, format, filter, openSink)` ตรวจ `samples.QueryFilter`/`sample_ids` (`slices.Sort`+`Compact`) + `ActorID > 0`, semaphore (`MaxConcurrentExports = 2`), `MaxXLSXRows = 10000`, `openRowWriter`, `OrderToxinCodes`, `WriteAuditLog` (`WithoutCancel`, `Aborted`) |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ภายใน `REPEATABLE READ READ ONLY` tx แยก 3 stage (`checkOwnSampleScope` → `preflightExport` → `streamExportRows`) ด้วย `samples.BuildWhere` / `OrderBySQL`, index-ordered `pgx.ForEachRow` + `json_object_agg` และ `audit_logs` |
 | Format Writers | [`writer.go`](./writer.go) | [`writer_test.go`](./writer_test.go) | `csvRowWriter` (UTF-8 BOM + RFC 4180), `xlsxRowWriter` (`excelize.StreamWriter` + `Flush()` check), และ `excelNumericOrText` (15-digit, `-0`/subnormal text guard) |
 
 ---

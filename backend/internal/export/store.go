@@ -82,20 +82,39 @@ func (s *PGStore) StreamSamples(ctx context.Context, f Filter, onToxins func([]s
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if f.Scope.Scope == rbac.ScopeOwnSamples && len(f.SampleIDs) > 0 {
-		var forbidden int
-		err := tx.QueryRow(ctx,
-			`SELECT 1 FROM samples WHERE sample_id = ANY($1) AND (recorded_by_id IS NULL OR recorded_by_id <> $2) LIMIT 1`,
-			f.SampleIDs, f.Scope.ActorID,
-		).Scan(&forbidden)
-		switch {
-		case err == nil:
-			return ErrScopeForbidden
-		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("check export sample scope: %w", err)
-		}
+	if err := checkOwnSampleScope(ctx, tx, f); err != nil {
+		return err
 	}
+	toxinCodes, err := preflightExport(ctx, tx, where, args)
+	if err != nil {
+		return err
+	}
+	if err := onToxins(toxinCodes); err != nil {
+		return err
+	}
+	return streamExportRows(ctx, tx, where, samples.OrderBySQL(f.Sort), args, emit)
+}
 
+func checkOwnSampleScope(ctx context.Context, tx pgx.Tx, f Filter) error {
+	if f.Scope.Scope != rbac.ScopeOwnSamples || len(f.SampleIDs) == 0 {
+		return nil
+	}
+	var forbidden int
+	err := tx.QueryRow(ctx,
+		`SELECT 1 FROM samples WHERE sample_id = ANY($1) AND (recorded_by_id IS NULL OR recorded_by_id <> $2) LIMIT 1`,
+		f.SampleIDs, f.Scope.ActorID,
+	).Scan(&forbidden)
+	switch {
+	case err == nil:
+		return ErrScopeForbidden
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	default:
+		return fmt.Errorf("check export sample scope: %w", err)
+	}
+}
+
+func preflightExport(ctx context.Context, tx pgx.Tx, where string, args []any) ([]string, error) {
 	// #nosec G201 -- WHERE clauses use static SQL fragments with parameterized $N arguments.
 	preflightQ := fmt.Sprintf(`
 		SELECT
@@ -114,16 +133,15 @@ func (s *PGStore) StreamSamples(ctx context.Context, f Filter, onToxins func([]s
 		toxinCodes []string
 	)
 	if err := tx.QueryRow(ctx, preflightQ, args...).Scan(&hasRows, &toxinCodes); err != nil {
-		return fmt.Errorf("preflight export: %w", err)
+		return nil, fmt.Errorf("preflight export: %w", err)
 	}
 	if !hasRows {
-		return ErrNoRecordsToExport
+		return nil, ErrNoRecordsToExport
 	}
-	if err := onToxins(toxinCodes); err != nil {
-		return err
-	}
+	return toxinCodes, nil
+}
 
-	orderExpr := samples.OrderBySQL(f.Sort)
+func streamExportRows(ctx context.Context, tx pgx.Tx, where, orderExpr string, args []any, emit func(Row) error) error {
 	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
 	streamQ := fmt.Sprintf(`
 		SELECT
@@ -173,7 +191,7 @@ func (s *PGStore) StreamSamples(ctx context.Context, f Filter, onToxins func([]s
 	}
 	scans[len(metadataColumns)] = &row.Results
 
-	_, err = pgx.ForEachRow(rows, scans, func() error {
+	_, err := pgx.ForEachRow(rows, scans, func() error {
 		emitErr := emit(row)
 		row.Results = nil
 		return emitErr
