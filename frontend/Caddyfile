@@ -1,0 +1,18 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+
+	@api path /api/* /health
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

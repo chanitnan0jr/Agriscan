@@ -1,0 +1,8 @@
+.git
+.env*
+*.md
+Dockerfile*
+docker-compose*
+node_modules
+dist
+.vite

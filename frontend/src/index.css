@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #7a1f1f;
+  --color-brand-hover: #a52a2a;
+  --color-accent: #ffc72c;
+  --color-canvas: #fdf7ef;
+  --color-surface: #fff;
+  --color-editorial: #182237;
+  --color-story-accent: #d48626;
+  --color-body: #444444;
+  --color-muted: #666666;
+  --font-sans: Inter, Sarabun, "Noto Sans Thai", system-ui, sans-serif;
+  --shadow-header: 0 8px 24px rgb(53 31 25 / 11%);
+  --shadow-modal: 0 18px 54px rgb(38 24 19 / 24%);
+  --shadow-card: 0 8px 24px rgb(53 31 25 / 8%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+.home-dark {
+  color-scheme: dark;
+  --color-brand: #ffd88c;
+  --color-brand-hover: #a52a2a;
+  --color-canvas: #171314;
+  --color-surface: #251e21;
+  --color-body: #e6dce0;
+  --color-muted: #c7b8bf;
+  --color-editorial: #faf1f4;
+}
+
+.home-dark .bg-brand.text-white { color: #321511; }
+
+.home-hub {
+  background: radial-gradient(ellipse at 88% 4%, rgb(255 199 44 / 16%), transparent 28%);
+}
+
+.home-eyebrow {
+  color: var(--color-brand);
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.home-hub-title {
+  color: var(--color-editorial);
+  font-size: clamp(2rem, 5.2vw, 4.45rem);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.home-metrics {
+  background: linear-gradient(135deg, #7a1f1f, #5f1717);
+  box-shadow: 0 18px 40px rgb(82 24 24 / 16%);
+}
+
+.home-story {
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.home-story:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-header);
+}
+
+.home-marquee {
+  mask-image: linear-gradient(to right, transparent, black 3rem, black calc(100% - 3rem), transparent);
+}
+
+.home-marquee-track { animation: home-marquee 55s linear infinite; }
+.home-marquee:hover .home-marquee-track { animation-play-state: paused; }
+
+@keyframes home-marquee {
+  to { transform: translateX(calc(-50% - 1.5rem)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-story { transition: none; }
+  .home-story:hover { transform: none; }
+  .home-marquee { overflow-x: auto; }
+  .home-marquee-track { animation: none; }
+  .home-marquee-track > [aria-hidden="true"] { display: none; }
+}
