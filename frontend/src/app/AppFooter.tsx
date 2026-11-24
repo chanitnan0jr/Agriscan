@@ -23,7 +23,7 @@ export function AppFooter() {
   ] as const
 
   return (
-    <footer className="bg-[#7a1f1f] px-6 py-12 text-white lg:px-8">
+    <footer className="bg-brand-surface px-6 py-12 text-white lg:px-8">
       <div className="mx-auto max-w-[1280px]">
         <div className="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr]">
           <div>

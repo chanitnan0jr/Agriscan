@@ -19,16 +19,27 @@ function StoryGroup({ id, title, description, entries, funder }: {
         <p className="mt-4 text-sm text-muted">{description}</p>
       </div>
       <div className="mt-9 grid gap-5 md:grid-cols-3">
-        {entries.map((item) => (
-          <button key={item.title} type="button" aria-expanded={selected === item} aria-controls={`${id}-detail`} onClick={() => setSelected(selected === item ? null : item)} className="home-story overflow-hidden rounded-2xl border border-brand/15 bg-surface text-left shadow-card">
-            <img src={item.image} alt="" loading="lazy" className="h-[230px] w-full object-cover" />
-            <span className="flex min-h-48 flex-col items-start gap-3 p-5">
-              <span className="rounded-full bg-story-accent px-3 py-1 text-xs font-semibold text-[#251607]">{item.date}</span>
-              <span className="text-lg leading-snug font-bold text-editorial">{item.title}</span>
-              <span className="text-sm leading-relaxed">{item.body}</span>
-            </span>
-          </button>
-        ))}
+        {entries.map((item, index) => {
+          const titleId = `${id}-card-${index}`
+          return (
+            <button
+              key={item.title}
+              type="button"
+              aria-labelledby={titleId}
+              aria-expanded={selected === item}
+              aria-controls={`${id}-detail`}
+              onClick={() => setSelected(selected === item ? null : item)}
+              className="home-story overflow-hidden rounded-2xl border border-brand/15 bg-surface text-left shadow-card"
+            >
+              <img src={item.image} alt="" width={item.width} height={item.height} loading="lazy" className="h-[230px] w-full object-cover" />
+              <span className="flex min-h-48 flex-col items-start gap-3 p-5">
+                <span className="rounded-full bg-story-accent px-3 py-1 text-xs font-semibold text-[#251607]">{item.date}</span>
+                <span id={titleId} className="text-lg leading-snug font-bold text-editorial">{item.title}</span>
+                <span className="text-sm leading-relaxed">{item.body}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
       <div id={`${id}-detail`} hidden={!selected} className="mt-6 rounded-2xl border border-brand/15 bg-surface p-6">
         {selected && (

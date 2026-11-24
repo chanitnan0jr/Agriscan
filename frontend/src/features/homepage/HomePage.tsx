@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useLocale } from '../../shared/i18n/locale'
 import { ActionLink } from '../../shared/ui/ActionLink'
-import laboratoryResearch from './assets/laboratory-research.png'
+import laboratoryResearch from './assets/laboratory-research.webp'
 import { homeCopy } from './copy'
 import { HeroBanner } from './HeroBanner'
 import { Highlights } from './Highlights'
@@ -40,7 +40,7 @@ export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
       <PartnerNetwork copy={copy} />
 
       <section id="about" className="mx-auto grid max-w-[1280px] scroll-mt-28 items-center gap-10 px-4 py-16 md:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:px-8">
-        <img src={laboratoryResearch} alt="" loading="lazy" className="min-h-80 w-full rounded-2xl object-cover shadow-card" />
+        <img src={laboratoryResearch} alt="" width={1024} height={1024} loading="lazy" className="min-h-80 w-full rounded-2xl object-cover shadow-card" />
         <div>
           <p className="home-eyebrow">{copy.about}</p>
           <h2 className="mt-3 text-3xl leading-tight font-bold tracking-tight text-brand">{copy.aboutTitle}</h2>

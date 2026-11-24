@@ -51,7 +51,7 @@ export function PartnerNetwork({ copy }: { copy: HomeCopy }) {
                   {partners.map(({ country: name }) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
-              <iframe title={copy.partnerMap} loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?${mapQuery}`} className="mt-4 h-[440px] w-full rounded-2xl border border-brand/15 bg-surface shadow-card" />
+              <iframe title={copy.partnerMap} loading="lazy" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" src={`https://www.openstreetmap.org/export/embed.html?${mapQuery}`} className="mt-4 h-[440px] w-full rounded-2xl border border-brand/15 bg-surface shadow-card" />
               <ul className="mt-6 grid text-left sm:grid-cols-2 lg:grid-cols-3">
                 {partners.map(({ flag, country: name, institutions }) => (
                   <li key={name} className="flex gap-3 border-b border-brand/10 py-4 sm:pr-8">
@@ -60,7 +60,7 @@ export function PartnerNetwork({ copy }: { copy: HomeCopy }) {
                       <button type="button" onClick={() => setCountry(name)} aria-pressed={country === name} className="cursor-pointer text-sm font-bold text-brand hover:underline">{name}</button>
                       <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
                         {institutions.map((institution) => (
-                          <li key={institution}><a className="hover:underline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(institutionMapsQuery(institution, name))}`} target="_blank" rel="noreferrer">{institution}</a></li>
+                          <li key={institution}><a className="hover:underline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(institutionMapsQuery(institution, name))}`} target="_blank" rel="noopener noreferrer">{institution}</a></li>
                         ))}
                       </ul>
                     </div>

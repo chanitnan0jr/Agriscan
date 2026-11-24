@@ -21,7 +21,7 @@ export function HeroBanner({ copy, ref }: { copy: HomeCopy; ref: Ref<HTMLElement
         className="home-hero-image absolute inset-0 -z-20 h-full w-full object-cover"
       />
       <div className="mx-auto flex w-full max-w-[1440px] items-center gap-3">
-        <img src={emblem} alt="" className="size-12 object-contain sm:size-14" />
+        <img src={emblem} alt="" width={500} height={500} className="size-12 object-contain sm:size-14" />
         <div className="border-l border-white/40 pl-3 sm:pl-4">
           <p className="text-lg font-bold leading-tight sm:text-xl">CoE-GFS</p>
           <p className="mt-0.5 text-xs text-white/90 sm:text-sm">{copy.university}</p>
@@ -52,7 +52,7 @@ export function HeroBanner({ copy, ref }: { copy: HomeCopy; ref: Ref<HTMLElement
           <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand sm:text-3xl">
             {copy.heroWorkflow.title}
           </h2>
-          <ol role="list" className="mt-4 divide-y divide-brand/15">
+          <ol className="mt-4 divide-y divide-brand/15">
             {copy.heroWorkflow.steps.map(({ title, detail }, index) => (
               <li key={title} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-3 py-3 last:pb-0 sm:grid-cols-[2.75rem_minmax(0,1fr)] sm:gap-4 sm:py-4">
                 <span aria-hidden="true" className="grid aspect-square place-items-center rounded-lg bg-accent/40 text-sm font-bold tabular-nums text-brand">

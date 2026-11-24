@@ -4,7 +4,8 @@ export function LanguageSwitch() {
   const { locale, setLocale } = useLocale()
 
   return (
-    <div role="group" aria-label={appCopy[locale].language} className="inline-flex rounded-full border border-brand/20 bg-canvas p-0.5 text-xs font-bold">
+    <fieldset className="inline-flex rounded-full border border-brand/20 bg-canvas p-0.5 text-xs font-bold">
+      <legend className="sr-only">{appCopy[locale].language}</legend>
       {(['th', 'en'] as const).map((option) => (
         <button
           key={option}
@@ -18,6 +19,6 @@ export function LanguageSwitch() {
           {option.toUpperCase()}
         </button>
       ))}
-    </div>
+    </fieldset>
   )
 }

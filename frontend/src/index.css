@@ -2,6 +2,7 @@
 
 @theme {
   --color-brand: #7a1f1f;
+  --color-brand-surface: #7a1f1f;
   --color-brand-hover: #a52a2a;
   --color-accent: #ffc72c;
   --color-canvas: #fdf7ef;
@@ -62,7 +63,7 @@
 }
 
 .home-metrics {
-  background: linear-gradient(135deg, #7a1f1f, #5f1717);
+  background: linear-gradient(135deg, var(--color-brand-surface), #5f1717);
   box-shadow: 0 18px 40px rgb(82 24 24 / 16%);
 }
 
