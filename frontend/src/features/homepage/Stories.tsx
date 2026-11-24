@@ -1,14 +1,12 @@
 import { useState } from 'react'
 import type { HomeCopy } from './copy'
-import { news, projects } from './storyData'
-
-type Story = (typeof news)[number] | (typeof projects)[number]
+import { news, projects, type Story } from './storyData'
 
 function StoryGroup({ id, title, description, entries, funder }: {
   id: string
   title: string
   description: string
-  entries: Story[]
+  entries: readonly Story[]
   funder: string
 }) {
   const [selected, setSelected] = useState<Story | null>(null)
@@ -33,7 +31,13 @@ function StoryGroup({ id, title, description, entries, funder }: {
         ))}
       </div>
       <div id={`${id}-detail`} hidden={!selected} className="mt-6 rounded-2xl border border-brand/15 bg-surface p-6">
-        {selected && <><h3 className="text-lg font-bold text-brand">{selected.title}</h3><p className="mt-2">{selected.body}</p>{'funder' in selected && <p className="mt-2 text-sm font-semibold">{funder} · {selected.funder}</p>}</>}
+        {selected && (
+          <>
+            <h3 className="text-lg font-bold text-brand">{selected.title}</h3>
+            <p className="mt-2">{selected.body}</p>
+            {selected.kind === 'project' && <p className="mt-2 text-sm font-semibold">{funder} · {selected.funder}</p>}
+          </>
+        )}
       </div>
     </section>
   )

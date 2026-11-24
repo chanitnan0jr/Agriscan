@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { HomeCopy } from './copy'
-import { institutionMapsQuery, partnerDirectory, partnerLocations } from './partners'
+import { institutionMapsQuery, isPartnerCountry, partnerByCountry, partners, type PartnerCountry } from './partners'
 
 export function PartnerNetwork({ copy }: { copy: HomeCopy }) {
   const [expanded, setExpanded] = useState(false)
-  const [country, setCountry] = useState('Thailand')
-  const location = partnerLocations[country]
+  const [country, setCountry] = useState<PartnerCountry>('Thailand')
+  const location = partnerByCountry[country]
   const bounds = [location.lng - 4, location.lat - 3, location.lng + 4, location.lat + 3].join(',')
   const mapQuery = new URLSearchParams({ bbox: bounds, layer: 'mapnik', marker: `${location.lat},${location.lng}` })
 
@@ -20,7 +20,7 @@ export function PartnerNetwork({ copy }: { copy: HomeCopy }) {
         <div className="home-marquee-track flex w-max gap-12 motion-reduce:animate-none">
           {[0, 1].map((duplicate) => (
             <div key={duplicate} aria-hidden={duplicate === 1} className="flex gap-12">
-              {partnerDirectory.map(([flag, name, institutions]) => (
+              {partners.map(({ flag, country: name, institutions }) => (
                 <article key={name} className="w-[230px] shrink-0">
                   <span aria-hidden="true">{flag}</span>
                   <h3 className="mt-2 text-sm font-bold text-brand">{name}</h3>
@@ -41,13 +41,19 @@ export function PartnerNetwork({ copy }: { copy: HomeCopy }) {
             <>
               <label className="flex flex-wrap items-center justify-center gap-3 text-sm text-muted">
                 {copy.findPartner}
-                <select value={country} onChange={(event) => setCountry(event.target.value)} className="rounded-lg border border-brand/20 bg-surface px-3 py-2 text-brand">
-                  {partnerDirectory.map(([, name]) => <option key={name}>{name}</option>)}
+                <select
+                  value={country}
+                  onChange={(event) => {
+                    if (isPartnerCountry(event.target.value)) setCountry(event.target.value)
+                  }}
+                  className="rounded-lg border border-brand/20 bg-surface px-3 py-2 text-brand"
+                >
+                  {partners.map(({ country: name }) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
               <iframe title={copy.partnerMap} loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?${mapQuery}`} className="mt-4 h-[440px] w-full rounded-2xl border border-brand/15 bg-surface shadow-card" />
               <ul className="mt-6 grid text-left sm:grid-cols-2 lg:grid-cols-3">
-                {partnerDirectory.map(([flag, name, institutions]) => (
+                {partners.map(({ flag, country: name, institutions }) => (
                   <li key={name} className="flex gap-3 border-b border-brand/10 py-4 sm:pr-8">
                     <span aria-hidden="true">{flag}</span>
                     <div>
