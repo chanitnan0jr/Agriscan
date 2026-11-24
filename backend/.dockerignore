@@ -1,0 +1,11 @@
+.git
+.env*
+*.md
+Dockerfile*
+docker-compose*
+bin
+agriscan
+coverage.out
+*.test
+*.out
+
