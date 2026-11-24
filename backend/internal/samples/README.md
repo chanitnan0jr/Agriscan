@@ -1,0 +1,84 @@
+# `internal/samples` — Scoped Sample Query, Detail Lookup & 41-Mycotoxin Catalog
+
+โมดูลอ่านรายการและรายละเอียด Sample ตามสิทธิ์ พร้อมดูแล catalog กลางของสารพิษจากเชื้อรา 41 ชนิดที่ใช้ร่วมกับ [Ingestion](../ingestion/README.md)
+
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [PostgreSQL Migrations](../../db/migrations/00001_initial_schema.sql) · [Received-At Index Migration](../../db/migrations/00002_samples_received_at_indexes.sql)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|---|
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`rbac.Require`), แปลง query params และส่ง JSON/RFC 9457 |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตั้งค่า pagination ตรวจ filter และ sort ตรวจ scope ของ Sample และเติมชื่อสารพิษ |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | ใช้ parameterized SQL บน PostgreSQL 16 และนับผลตรวจด้วย `LEFT JOIN LATERAL` |
+| Shared Query | [`query.go`](./query.go) | [`query_test.go`](./query_test.go) | `QueryFilter`, `ParseQueryFilter`, `NormalizeAndValidate`, `BuildWhere` และ `OrderBySQL` ใช้ร่วมกับ `export` |
+| Domain Catalog | [`toxins.go`](./toxins.go) | [`toxins_test.go`](./toxins_test.go) | 41 mycotoxin specs, 40 template codes, `ResolveToxinCode` และ `NormalizeHeaderToken` |
+
+---
+
+## 2. Endpoints & Query Behavior
+
+```mermaid
+flowchart LR
+    REQ["GET /api/v1/samples หรือ /api/v1/samples/{sample_id}"] --> MW["Auth middleware → RBAC sample:view_list_detail"]
+    MW --> HND["Handler อ่าน query หรือ sample_id"]
+    HND --> SVC["Service ตรวจ query และขอบเขตการอ่านรายละเอียด"]
+    SVC --> STR["PGStore ใช้ SQL ค้นข้อมูลและนับผลตรวจ"]
+    STR --> PG["PostgreSQL 16"]
+```
+
+ทั้งสอง endpoint ใช้ Bearer access token และส่ง `Cache-Control: no-store` เมื่อไม่มี token จะได้ `401 MISSING_TOKEN` เมื่อ token ใช้ไม่ได้จะได้ `401 INVALID_TOKEN` และเมื่อบัญชีไม่มีสิทธิ์จะได้ `403 INSUFFICIENT_PERMISSION` หากอ่านฐานข้อมูลล้มเหลว ทั้งสอง endpoint คืน `503 SERVICE_UNAVAILABLE` [Auth](../auth/README.md) · [RBAC](../rbac/README.md)
+
+### `GET /api/v1/samples` (สิทธิ์ `sample:view_list_detail`)
+
+- `researcher` ใช้ `own_samples` ซึ่งกรองด้วย `recorded_by_id` ของผู้ใช้ ส่วน `administrator` ใช้ `lab_all_samples` ซึ่งค้นได้ทุก Sample ในฐานข้อมูล
+- `page` เริ่มที่ `1` และ `page_size` มีค่าเริ่มต้น `25` ทั้งสอง parameter ต้องเป็นจำนวนเต็มบวก และระบบลด `page_size` ที่เกิน `100` ลงเป็น `100`
+- `search` ค้นหาข้อความใน `sample_id`, `sub_type` และ `province` โดยไม่แยกตัวพิมพ์เล็กใหญ่ และมอง `\`, `%`, `_` เป็นอักขระตามตัว
+- ตัวกรองแบบตรงค่ารองรับ `region`, `province`, `sub_type`, `food_feed_type` (`food` หรือ `feed`) และ `status` (`pending`, `in_progress`, `completed` หรือ `flagged`)
+- `from` และ `to` กรอง `collection_date` แบบรวมวันขอบเขต รับ `YYYY-MM-DD` และระบุด้านใดด้านหนึ่งได้ เมื่อระบุช่วงเวลา Sample ที่ `collection_date` เป็น `null` จะไม่อยู่ในผลลัพธ์
+- `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc` และ `sample_id_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` วางค่า `null` ไว้ท้ายรายการ
+- ค่า pagination, วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
+
+ผลลัพธ์มี `data`, `total`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`
+
+### `GET /api/v1/samples/{sample_id}` (สิทธิ์ `sample:view_list_detail`)
+
+- ตรวจ `sample_id` ต้องไม่ว่างหลัง `strings.TrimSpace` (`400 VALIDATION_ERROR`)
+- หากไม่พบใน DB คืน `404 RESOURCE_NOT_FOUND`
+- ตรวจความเป็นเจ้าของด้วย `scope.CanAccessOwner(detail.RecordedByID)` หากอยู่นอกขอบเขตคืน `403 SCOPE_FORBIDDEN`
+- ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []`
+
+---
+
+## 3. Domain & Performance Guarantees
+
+- `value` เป็น string ที่ได้จาก `mr.value::text` โดยตรง จึงรักษาทศนิยมของ PostgreSQL `NUMERIC` เช่น `"0.00001"` ได้ครบ ผลต่ำกว่า LOD ใช้ `is_below_lod: true` ควบคู่กับค่าในฐานข้อมูล
+- `tested_toxin_count` นับทุกแถวผลตรวจ `positive_toxin_count` นับเฉพาะแถวที่ `value > 0` และ `is_below_lod = false` ทั้ง list และ detail ใช้ `LEFT JOIN LATERAL` คำนวณตัวนับต่อ Sample
+- การเรียงเริ่มต้นรองรับด้วย index `idx_samples_owner_received` บน `(recorded_by_id, received_at DESC, id DESC)` และ `idx_samples_received_desc` บน `(received_at DESC, id DESC)` [Migration 00002](../../db/migrations/00002_samples_received_at_indexes.sql)
+- Catalog มี **41 รหัส** รวม `UNKNOWN` [toxins.go](./toxins.go)
+  - `TemplateToxinCodes()` คืน **40 รหัส** ในลำดับมาตรฐานสำหรับแม่แบบ Import โดยเว้น `UNKNOWN`
+  - `NormalizeHeaderToken(s)` แปลงเป็นตัวพิมพ์เล็ก ASCII ล้วน (ตัดช่องว่าง ขีด จุด อักขระพิเศษ)
+  - `ResolveToxinCode(header)` รองรับทั้งรหัสย่อ, ชื่อเต็ม, alias (`15acetyldon`, `3acetyldon`, `don3glucoside`) และตัด suffix ของเครื่องแล็บ/หน่วย (`finalconc`, `results`, `result`, `ugkg`, `ngg`, `ppb`)
+
+---
+
+## 4. การทดสอบและการตรวจสอบ
+
+รันจาก `backend/` ด้วย Go เวอร์ชันใน [`go.mod`](../../go.mod) ชุด `TestPGStoreIntegration` ใช้ PostgreSQL 16 ที่ลง migrations แล้ว โดยอ่าน `DATABASE_URL` และใช้ `127.0.0.1:5436` เป็นค่าเริ่มต้นเมื่อไม่ได้ตั้งค่า หากเชื่อมต่อไม่ได้ เทสจะแสดง `SKIP` ในผล `-v`
+
+```bash
+set -a
+source ../.env
+set +a
+go test -race -count=1 -v -coverprofile=coverage.out ./internal/samples
+go tool cover -func=coverage.out
+```
+
+รัน mutation testing เมื่อมี `gremlins` และฐานข้อมูลทดสอบพร้อมใช้
+
+```bash
+gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/samples
+```
+

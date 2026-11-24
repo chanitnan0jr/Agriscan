@@ -1,0 +1,167 @@
+package samples
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+type stubStore struct {
+	listFn func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
+	getFn  func(ctx context.Context, sampleID string) (SampleDetail, error)
+}
+
+func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+	return s.listFn(ctx, f)
+}
+
+func (s *stubStore) GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error) {
+	return s.getFn(ctx, sampleID)
+}
+
+func TestServiceList(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	t.Run("normalizes pagination, trims enums, accepts valid filters & From==To, and passes results", func(t *testing.T) {
+		t.Parallel()
+		var gotFilter ListFilter
+		wantRow := SampleSummary{ID: 7, SampleID: "LAB-2026-007"}
+		svc := NewService(&stubStore{
+			listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+				gotFilter = f
+				if f.PageSize == 25 {
+					return nil, 0, nil
+				}
+				return []SampleSummary{wantRow}, 1, nil
+			},
+		})
+
+		res, err := svc.List(ctx, ListFilter{Page: 0, PageSize: 0})
+		if err != nil || res.Page != 1 || res.PageSize != 25 || res.Data == nil || len(res.Data) != 0 {
+			t.Fatalf("unexpected defaults: res=%+v err=%v", res, err)
+		}
+		if gotFilter.Page != 1 || gotFilter.PageSize != 25 {
+			t.Fatalf("store received unnormalized filter: %+v", gotFilter)
+		}
+
+		res2, err := svc.List(ctx, ListFilter{Page: 2, PageSize: 500})
+		if err != nil || res2.Page != 2 || res2.PageSize != 100 || gotFilter.PageSize != 100 || len(res2.Data) != 1 || res2.Data[0].SampleID != "LAB-2026-007" {
+			t.Fatalf("expected PageSize capped at 100 with row pass-through, got res=%+v gotFilter=%+v err=%v", res2, gotFilter, err)
+		}
+
+		sameDay := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
+		resExact, err := svc.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{FoodFeedType: " food ", Status: " completed ", Sort: " sample_id_asc ", From: &sameDay, To: &sameDay},
+			Page:        1, PageSize: 100,
+		})
+		if err != nil || resExact.PageSize != 100 || gotFilter.PageSize != 100 ||
+			gotFilter.FoodFeedType != "food" || gotFilter.Status != "completed" || gotFilter.Sort != "sample_id_asc" {
+			t.Fatalf("expected trimmed valid filters & PageSize=100, got res=%+v f=%+v err=%v", resExact, gotFilter, err)
+		}
+	})
+
+	t.Run("rejects invalid filter enums and date range", func(t *testing.T) {
+		t.Parallel()
+		svc := NewService(&stubStore{})
+		from := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+		to := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+
+		for _, tc := range []struct {
+			filter     ListFilter
+			wantSubstr string
+		}{
+			{ListFilter{QueryFilter: QueryFilter{FoodFeedType: "drink"}}, "food_feed_type"},
+			{ListFilter{QueryFilter: QueryFilter{Status: "deleted"}}, "status"},
+			{ListFilter{QueryFilter: QueryFilter{Sort: "drop_table"}}, "sort"},
+			{ListFilter{QueryFilter: QueryFilter{From: &from, To: &to}}, "from date"},
+		} {
+			if _, err := svc.List(ctx, tc.filter); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Errorf("expected ErrValidation (%q) for %+v, got %v", tc.wantSubstr, tc.filter, err)
+			}
+		}
+	})
+
+	t.Run("propagates store error", func(t *testing.T) {
+		t.Parallel()
+		dbErr := errors.New("connection lost")
+		svc := NewService(&stubStore{
+			listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, error) {
+				return nil, 0, dbErr
+			},
+		})
+		if _, err := svc.List(ctx, ListFilter{}); !errors.Is(err, dbErr) {
+			t.Fatalf("expected dbErr, got %v", err)
+		}
+	})
+}
+
+func TestServiceGetBySampleID(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	ownerA := int64(10)
+
+	t.Run("trims sample_id, rejects blank, and propagates store error", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		svc := NewService(&stubStore{
+			getFn: func(_ context.Context, sid string) (SampleDetail, error) {
+				gotID = sid
+				return SampleDetail{}, ErrNotFound
+			},
+		})
+		if _, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "   "); !errors.Is(err, ErrValidation) {
+			t.Fatalf("expected ErrValidation for blank id")
+		}
+		if _, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "  MISSING  "); !errors.Is(err, ErrNotFound) || gotID != "MISSING" {
+			t.Fatalf("expected ErrNotFound with trimmed ID MISSING, got err=%v gotID=%q", err, gotID)
+		}
+	})
+
+	t.Run("enforces DataScope ownership (including nil owner & public scope) and enriches toxin labels", func(t *testing.T) {
+		t.Parallel()
+		svc := NewService(&stubStore{
+			getFn: func(_ context.Context, sid string) (SampleDetail, error) {
+				switch sid {
+				case "NO-RESULTS":
+					return SampleDetail{SampleSummary: SampleSummary{SampleID: sid, RecordedByID: &ownerA}}, nil
+				case "NIL-OWNER":
+					return SampleDetail{SampleSummary: SampleSummary{SampleID: sid, RecordedByID: nil}}, nil
+				default:
+					return SampleDetail{
+						SampleSummary:    SampleSummary{SampleID: sid, RecordedByID: &ownerA},
+						MycotoxinResults: []MycotoxinResult{{ToxinCode: "AFB1", Value: "0.00001", Unit: "ug_kg"}},
+					}, nil
+				}
+			},
+		})
+
+		for _, tc := range []struct {
+			name  string
+			scope rbac.ScopeFilter
+			sid   string
+		}{
+			{"other researcher", rbac.ScopeFilter{ActorID: 99, Scope: rbac.ScopeOwnSamples}, "LAB-2026-001"},
+			{"researcher nil owner", rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "NIL-OWNER"},
+			{"public scope", rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopePublic}, "LAB-2026-001"},
+		} {
+			if _, err := svc.GetBySampleID(ctx, tc.scope, tc.sid); !errors.Is(err, ErrScopeForbidden) {
+				t.Errorf("%s: expected ErrScopeForbidden, got %v", tc.name, err)
+			}
+		}
+
+		detail, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "LAB-2026-001")
+		if err != nil || len(detail.MycotoxinResults) != 1 || detail.MycotoxinResults[0].Label != "Aflatoxin B1" {
+			t.Fatalf("unexpected detail: %+v err=%v", detail, err)
+		}
+
+		noRes, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 1, Scope: rbac.ScopeLabAllSamples}, "NO-RESULTS")
+		if err != nil || noRes.MycotoxinResults == nil || len(noRes.MycotoxinResults) != 0 {
+			t.Fatalf("expected empty non-nil results, got %+v err=%v", noRes, err)
+		}
+	})
+}

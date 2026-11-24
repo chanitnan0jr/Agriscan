@@ -1,0 +1,97 @@
+package samples
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestCatalogAndLabelHelpers(t *testing.T) {
+	t.Parallel()
+
+	if len(catalog) != 41 {
+		t.Fatalf("expected 41 toxins in catalog, got %d", len(catalog))
+	}
+
+	tmpl := TemplateToxinCodes()
+	if len(tmpl) != 40 {
+		t.Fatalf("expected 40 template toxins, got %d", len(tmpl))
+	}
+	for _, code := range tmpl {
+		if code == "UNKNOWN" {
+			t.Fatal("template toxins must not include UNKNOWN")
+		}
+	}
+	tmpl[0] = "MUTATED"
+	if TemplateToxinCodes()[0] != "AFB1" {
+		t.Fatal("TemplateToxinCodes returned uncloned slice")
+	}
+
+	if got := ToxinLabel(" don "); got != "Deoxynivalenol" {
+		t.Fatalf("ToxinLabel( don ) = %q", got)
+	}
+	if got := ToxinLabel(" afb1 "); got != "Aflatoxin B1" {
+		t.Fatalf("ToxinLabel( afb1 ) = %q", got)
+	}
+	if got := ToxinLabel("CUSTOM-X"); got != "CUSTOM-X" {
+		t.Fatalf("ToxinLabel fallback = %q", got)
+	}
+}
+
+func TestResolveToxinCode(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		header string
+		want   string
+		ok     bool
+	}{
+		{"AFB1", "AFB1", true},
+		{"  aflatoxin b1  ", "AFB1", true},
+		{"Aflatoxin B1 Results", "AFB1", true},
+		{"Aflatoxin B1 Results Final Conc.", "AFB1", true},
+		{"DON Results Final Conc", "DON", true},
+		{"T2 Results", "T-2", true},
+		{"T-2 Toxin (ug/kg)", "T-2", true},
+		{"Deoxynivalenol ug_kg", "DON", true},
+		{"Fumonisin B1 (ng/g)", "FB1", true},
+		{"OTA ng/g", "OTA", true},
+		{"15-Acetyl-DON", "15ADON", true},
+		{"3-Acetyl-DON", "3ADON", true},
+		{"DON-3-Glucoside", "D3G", true},
+		{"HT-2 Toxin Result", "HT2", true},
+		{"Alternariol monomethyl ether", "AME", true},
+		{"Sterigmatocystin - Results", "STC", true},
+		{"Trimethoprim (ppb)", "TMP", true},
+		{"Unknown toxin", "UNKNOWN", true},
+		{"", "", false},
+		{"   ", "", false},
+		{"Results", "", false},
+		{"sample_id", "", false},
+		{"screening_result", "", false},
+	}
+
+	for _, tc := range cases {
+		got, ok := ResolveToxinCode(tc.header)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("ResolveToxinCode(%q) = (%q, %v), want (%q, %v)", tc.header, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	if got := NormalizeHeaderToken("Az09-Za!/@"); got != "az09za" {
+		t.Fatalf("NormalizeHeaderToken boundary mismatch: got %q, want %q", got, "az09za")
+	}
+}
+
+func TestOrderToxinCodes(t *testing.T) {
+	t.Parallel()
+
+	if got := OrderToxinCodes(nil); len(got) != 0 {
+		t.Fatalf("OrderToxinCodes(nil) = %v, want empty", got)
+	}
+
+	got := OrderToxinCodes([]string{" ", "unknown", "ZZZ", "don", "AFB1", "DON", "AAA", "ota"})
+	want := []string{"AFB1", "DON", "OTA", "UNKNOWN", "AAA", "ZZZ"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("OrderToxinCodes = %v, want %v", got, want)
+	}
+}

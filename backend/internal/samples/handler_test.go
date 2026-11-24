@@ -1,0 +1,147 @@
+package samples
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+func assertSampleProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+	t.Helper()
+	if rec.Code != wantStatus || rec.Header().Get("Content-Type") != platform.ProblemContentType || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("got status=%d ct=%q cc=%q, want %d problem+json no-store", rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Cache-Control"), wantStatus)
+	}
+	var prob platform.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || prob.Code != wantCode {
+		t.Fatalf("problem = %+v (err=%v), want code=%q", prob, err, wantCode)
+	}
+}
+
+func TestHandlerRoutesAndRBAC(t *testing.T) {
+	t.Parallel()
+	ownerA := int64(10)
+	var lastFilter ListFilter
+
+	store := &stubStore{
+		listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+			lastFilter = f
+			if f.Search == "dbfail" {
+				return nil, 0, errors.New("db down")
+			}
+			return []SampleSummary{{ID: 1, SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, 1, nil
+		},
+		getFn: func(_ context.Context, sampleID string) (SampleDetail, error) {
+			switch sampleID {
+			case "MISSING":
+				return SampleDetail{}, ErrNotFound
+			case "DBFAIL":
+				return SampleDetail{}, errors.New("db down")
+			default:
+				return SampleDetail{
+					SampleSummary:    SampleSummary{ID: 1, SampleID: sampleID, RecordedByID: &ownerA},
+					MycotoxinResults: []MycotoxinResult{{ToxinCode: "AFB1", Value: "0.00001", Unit: "ug_kg"}},
+				}, nil
+			}
+		},
+	}
+
+	h := NewHandler(NewService(store))
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	do := func(target string, actor *rbac.Identity) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		if actor != nil {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), *actor))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	researcherB := rbac.Identity{UserID: 99, Role: rbac.RoleResearcher}
+	admin := rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
+	noPerm := rbac.Identity{UserID: 5, Role: rbac.Role("no_samples_role")}
+
+	t.Run("unauthenticated Guest gets 401 MISSING_TOKEN and missing-role gets 403 INSUFFICIENT_PERMISSION", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{"/api/v1/samples", "/api/v1/samples/LAB-2026-001"} {
+			assertSampleProblem(t, do(target, nil), http.StatusUnauthorized, "MISSING_TOKEN")
+			assertSampleProblem(t, do(target, &noPerm), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+		}
+	})
+
+	t.Run("list validation errors, DB failure, query forwarding, and happy path", func(t *testing.T) {
+		badQueries := []string{
+			"/api/v1/samples?page=abc",
+			"/api/v1/samples?page=-1",
+			"/api/v1/samples?page_size=xyz",
+			"/api/v1/samples?page_size=0",
+			"/api/v1/samples?from=2026/05/01",
+			"/api/v1/samples?to=bad-date",
+			"/api/v1/samples?status=bogus",
+		}
+		for _, target := range badQueries {
+			assertSampleProblem(t, do(target, &researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		}
+
+		recBoundary := do("/api/v1/samples?page=1&page_size=1", &researcher)
+		var outB ListResult
+		if recBoundary.Code != http.StatusOK || json.Unmarshal(recBoundary.Body.Bytes(), &outB) != nil || outB.PageSize != 1 {
+			t.Fatalf("page_size=1 boundary failed: code=%d body=%s", recBoundary.Code, recBoundary.Body.String())
+		}
+
+		assertSampleProblem(t, do("/api/v1/samples?search=dbfail", &researcher), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+
+		recOK := do("/api/v1/samples?page=2&page_size=10&search=LAB&region=Central&province=Bangkok&sub_type=Rice&food_feed_type=food&status=completed&sort=sample_id_asc&from=2026-05-01&to=2026-05-31", &researcher)
+		if recOK.Code != http.StatusOK || recOK.Header().Get("Cache-Control") != "no-store" || recOK.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("unexpected 200 list headers/code: %d %v", recOK.Code, recOK.Header())
+		}
+		var out ListResult
+		if err := json.Unmarshal(recOK.Body.Bytes(), &out); err != nil || out.Total != 1 || len(out.Data) != 1 || out.Page != 2 || out.PageSize != 10 {
+			t.Fatalf("unexpected list response: %+v err=%v", out, err)
+		}
+		if lastFilter.Scope.ActorID != 10 || lastFilter.Scope.Scope != rbac.ScopeOwnSamples ||
+			lastFilter.Search != "LAB" || lastFilter.Region != "Central" || lastFilter.Province != "Bangkok" ||
+			lastFilter.SubType != "Rice" || lastFilter.FoodFeedType != "food" || lastFilter.Status != "completed" ||
+			lastFilter.Sort != "sample_id_asc" || lastFilter.From == nil || !lastFilter.From.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) ||
+			lastFilter.To == nil || !lastFilter.To.Equal(time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("query params did not wire cleanly to ListFilter: %+v", lastFilter)
+		}
+	})
+
+	t.Run("detail error mapping and happy path", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			path       string
+			actor      *rbac.Identity
+			wantStatus int
+			wantCode   string
+		}{
+			{"/api/v1/samples/%20", &researcher, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"/api/v1/samples/LAB-2026-001", &researcherB, http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			{"/api/v1/samples/MISSING", &admin, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
+			{"/api/v1/samples/DBFAIL", &admin, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
+		} {
+			assertSampleProblem(t, do(tc.path, tc.actor), tc.wantStatus, tc.wantCode)
+		}
+
+		rec200 := do("/api/v1/samples/LAB-2026-001", &admin)
+		if rec200.Code != http.StatusOK || rec200.Header().Get("Cache-Control") != "no-store" || rec200.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("expected 200 JSON no-store, got %d %v", rec200.Code, rec200.Header())
+		}
+		var d SampleDetail
+		if err := json.Unmarshal(rec200.Body.Bytes(), &d); err != nil || d.SampleID != "LAB-2026-001" ||
+			d.MycotoxinResults[0].Value != "0.00001" || d.MycotoxinResults[0].Label != "Aflatoxin B1" {
+			t.Fatalf("unexpected detail: %+v err=%v", d, err)
+		}
+	})
+}

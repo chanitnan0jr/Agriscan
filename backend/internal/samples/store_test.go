@@ -1,0 +1,216 @@
+package samples
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+func TestPGStoreIntegration(t *testing.T) {
+	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skipf("skipping PG integration test (pool create): %v", err)
+	}
+	t.Cleanup(pool.Close) // registered first so LIFO executes after DELETE cleanup
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("skipping PG integration test (db unreachable): %v", err)
+	}
+
+	ns := fmt.Sprintf("IT-SMP-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
+	})
+
+	mustID := func(q string, args ...any) int64 {
+		var id int64
+		if err := pool.QueryRow(ctx, q, args...).Scan(&id); err != nil {
+			t.Fatalf("seed row (%s): %v", q, err)
+		}
+		return id
+	}
+
+	userAID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher A', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-a@lab.th"))
+	userBID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher B', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-b@lab.th"))
+
+	// Seed non-monotonic order across sample_id, received_at, and collection_date (+ NULL date) so all 6 sort modes differ!
+	// Ordering:
+	// - sample_id ASC:        A, B, C
+	// - received_at ASC:      C (now-2h), A (now-1h), B (now)
+	// - collection_date ASC:  B (May 10), A (May 20), C (NULL LAST)
+	// - collection_date DESC: A (May 20), B (May 10), C (NULL LAST)
+	sidA := ns + "-A-001"
+	sidB := ns + "-B-002"
+	sidC := ns + "-C-003"
+	sampleADB := mustID(`
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, status, screening_result, collected_by, additional_info, recorded_by_id, updated_by_id, received_at)
+		VALUES ($1, 'food', 'Rice', 'Central', 'Bangkok', 'Chatuchak', '2026-05-20', 'research', 'field', 'raw', 'completed', 'positive', 'Collector A', 'Note A', $2, $2, NOW() - INTERVAL '1 hour')
+		RETURNING id`, sidA, userAID)
+	sampleBDB := mustID(`
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, status, recorded_by_id, updated_by_id, received_at)
+		VALUES ($1, 'feed', 'Maize', 'North', 'Chiang Mai', 'Mueang', '2026-05-10', 'pending', $2, $2, NOW())
+		RETURNING id`, sidB, userBID)
+	_ = mustID(`
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, status, recorded_by_id, updated_by_id, received_at)
+		VALUES ($1, 'feed', 'Sorghum', 'Northeast', 'Khon Kaen', 'Mueang', NULL, 'flagged', $2, $2, NOW() - INTERVAL '2 hour')
+		RETURNING id`, sidC, userBID)
+
+	// Explicit "0.0" NUMERIC with is_below_lod=FALSE + <LOD must NOT count positive; only AFB1(0.00001) & DON(500) are positive.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod, unit)
+		VALUES
+			($1, 'AFB1', 0.00001, FALSE, 'ug_kg'),
+			($1, 'DON', 500, FALSE, 'ug_kg'),
+			($1, 'FB1', 0.0, FALSE, 'ug_kg'),
+			($1, 'OTA', 0, TRUE, 'ug_kg'),
+			($2, 'AFB1', 0, TRUE, 'ug_kg')
+	`, sampleADB, sampleBDB); err != nil {
+		// sampleCDB intentionally left without mycotoxin results.
+		t.Fatalf("insert results: %v", err)
+	}
+
+	store := NewPGStore(pool)
+
+	// 1. Denied/public scope fails closed with 0 rows.
+	deniedRows, deniedTotal, err := store.List(ctx, ListFilter{
+		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopePublic}}, Page: 1, PageSize: 25,
+	})
+	if err != nil || deniedTotal != 0 || len(deniedRows) != 0 {
+		t.Fatalf("expected empty fail-closed result, got rows=%d total=%d err=%v", len(deniedRows), deniedTotal, err)
+	}
+
+	// 2. Own scope filters exclusively to researcher A's 1 sample (even with empty Search).
+	ownRows, ownTotal, err := store.List(ctx, ListFilter{
+		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}}, Page: 1, PageSize: 25,
+	})
+	if err != nil || ownTotal != 1 || len(ownRows) != 1 || ownRows[0].SampleID != sidA {
+		t.Fatalf("own scope list mismatch: total=%d rows=%+v err=%v", ownTotal, ownRows, err)
+	}
+	if ownRows[0].TestedToxinCount != 4 || ownRows[0].PositiveToxinCount != 2 {
+		t.Fatalf("explicit 0.0 must not count positive: %+v", ownRows[0])
+	}
+	if ownRows[0].CollectionDate == nil || *ownRows[0].CollectionDate != "2026-05-20" ||
+		ownRows[0].RecordedByName == nil || *ownRows[0].RecordedByName != "Researcher A" {
+		t.Fatalf("unexpected summary fields: %+v", ownRows[0])
+	}
+
+	// 3. Individual equality and date-range filters isolate exact expected subsets.
+	fromMay15 := time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC)
+	toMay15 := time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		filter QueryFilter
+		want   []string
+	}{
+		{"search", QueryFilter{Search: sidB}, []string{sidB}},
+		{"region", QueryFilter{Search: ns, Region: "Northeast"}, []string{sidC}},
+		{"province", QueryFilter{Search: ns, Province: "Bangkok"}, []string{sidA}},
+		{"sub_type", QueryFilter{Search: ns, SubType: "Maize"}, []string{sidB}},
+		{"food_feed_type", QueryFilter{Search: ns, FoodFeedType: "food"}, []string{sidA}},
+		{"status", QueryFilter{Search: ns, Status: "flagged"}, []string{sidC}},
+		{"from excludes May 10 and NULL", QueryFilter{Search: ns, From: &fromMay15}, []string{sidA}},
+		{"to excludes May 20 and NULL", QueryFilter{Search: ns, To: &toMay15}, []string{sidB}},
+	} {
+		qf := tc.filter
+		qf.Scope = rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+		rows, total, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 10})
+		if err != nil || int(total) != len(tc.want) || len(rows) != len(tc.want) || rows[0].SampleID != tc.want[0] {
+			t.Errorf("%s: got total=%d rows=%+v err=%v, want %v", tc.name, total, rows, err, tc.want)
+		}
+	}
+
+	// 4. All 6 sort modes enforce exact distinct ordering (including NULLS LAST).
+	for _, tc := range []struct {
+		sort string
+		want [3]string
+	}{
+		{"", [3]string{sidB, sidA, sidC}},
+		{"received_at_desc", [3]string{sidB, sidA, sidC}},
+		{"received_at_asc", [3]string{sidC, sidA, sidB}},
+		{"collection_date_desc", [3]string{sidA, sidB, sidC}},
+		{"collection_date_asc", [3]string{sidB, sidA, sidC}},
+		{"sample_id_asc", [3]string{sidA, sidB, sidC}},
+		{"sample_id_desc", [3]string{sidC, sidB, sidA}},
+	} {
+		rows, total, err := store.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: ns, Sort: tc.sort}, Page: 1, PageSize: 10,
+		})
+		if err != nil || total != 3 || len(rows) != 3 ||
+			rows[0].SampleID != tc.want[0] || rows[1].SampleID != tc.want[1] || rows[2].SampleID != tc.want[2] {
+			t.Errorf("sort=%q got [%s %s %s] err=%v, want %v", tc.sort, rows[0].SampleID, rows[1].SampleID, rows[2].SampleID, err, tc.want)
+		}
+	}
+
+	// 5. Pagination OFFSET multiplication ((Page-1)*PageSize = 2).
+	page2Rows, page2Total, err := store.List(ctx, ListFilter{
+		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: ns, Sort: "sample_id_asc"}, Page: 2, PageSize: 2,
+	})
+	if err != nil || page2Total != 3 || len(page2Rows) != 1 || page2Rows[0].SampleID != sidC {
+		t.Fatalf("page 2 offset failed: total=%d rows=%+v err=%v", page2Total, page2Rows, err)
+	}
+
+	// 6. GetBySampleID returns full metadata + exact "0.00001" and explicit "0.0" SQL-computed PositiveToxinCount=2.
+	detail, err := store.GetBySampleID(ctx, sidA)
+	if err != nil {
+		t.Fatalf("GetBySampleID: %v", err)
+	}
+	if detail.TestedToxinCount != 4 || detail.PositiveToxinCount != 2 || len(detail.MycotoxinResults) != 4 ||
+		detail.FoodFeedType == nil || *detail.FoodFeedType != "food" || detail.SubType != "Rice" ||
+		detail.Region != "Central" || detail.Province != "Bangkok" || detail.District != "Chatuchak" ||
+		detail.Purpose == nil || *detail.Purpose != "research" || detail.SampleType == nil || *detail.SampleType != "field" ||
+		detail.ProcessingType == nil || *detail.ProcessingType != "raw" || detail.Status != "completed" ||
+		detail.ScreeningResult == nil || *detail.ScreeningResult != "positive" ||
+		detail.CollectedBy == nil || *detail.CollectedBy != "Collector A" ||
+		detail.AdditionalInfo == nil || *detail.AdditionalInfo != "Note A" ||
+		detail.RecordedByID == nil || *detail.RecordedByID != userAID || detail.CreatedAt.IsZero() {
+		t.Fatalf("detail mismatch: %+v", detail)
+	}
+	if detail.MycotoxinResults[0].ToxinCode != "AFB1" || detail.MycotoxinResults[0].Value != "0.00001" || detail.MycotoxinResults[0].IsBelowLOD ||
+		detail.MycotoxinResults[1].ToxinCode != "DON" || detail.MycotoxinResults[1].Value != "500" || detail.MycotoxinResults[1].IsBelowLOD ||
+		detail.MycotoxinResults[2].ToxinCode != "FB1" || detail.MycotoxinResults[2].Value != "0.0" || detail.MycotoxinResults[2].IsBelowLOD ||
+		detail.MycotoxinResults[3].ToxinCode != "OTA" || detail.MycotoxinResults[3].Value != "0" || !detail.MycotoxinResults[3].IsBelowLOD {
+		t.Fatalf("unexpected mycotoxin results: %+v", detail.MycotoxinResults)
+	}
+
+	// Sample with 0 mycotoxins returns empty slice + 0/0 counts via LATERAL agg, and ILIKE wildcard chars (% / _) are escaped.
+	detailEmpty, err := store.GetBySampleID(ctx, sidC)
+	if err != nil || detailEmpty.TestedToxinCount != 0 || detailEmpty.PositiveToxinCount != 0 || len(detailEmpty.MycotoxinResults) != 0 {
+		t.Fatalf("expected 0/0 counts & empty results for sidC, got %+v err=%v", detailEmpty, err)
+	}
+	for _, wild := range []string{"%", "_"} {
+		wRows, wTotal, err := store.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Search: wild}, Page: 1, PageSize: 10,
+		})
+		if err != nil || wTotal != 0 || len(wRows) != 0 {
+			t.Fatalf("ILIKE wildcard %q should match 0 owned rows, got total=%d rows=%+v err=%v", wild, wTotal, wRows, err)
+		}
+	}
+
+	// 7. ErrNotFound + real PG errors.
+	if _, err := store.GetBySampleID(ctx, ns+"-MISSING"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	cancelCtx, cancelChild := context.WithCancel(ctx)
+	cancelChild()
+	if _, _, err := store.List(cancelCtx, ListFilter{
+		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}}, Page: 1, PageSize: 10,
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from List, got %v", err)
+	}
+	if _, err := store.GetBySampleID(ctx, "bad\x00id"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected wrapped PG error on NUL byte sample_id, got %v", err)
+	}
+}

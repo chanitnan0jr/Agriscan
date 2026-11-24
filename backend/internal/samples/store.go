@@ -1,0 +1,260 @@
+package samples
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	// ErrNotFound indicates no sample exists with the requested sample_id.
+	ErrNotFound = errors.New("sample not found")
+	// ErrScopeForbidden indicates the target sample belongs to another owner outside the actor's DataScope.
+	ErrScopeForbidden = errors.New("sample outside actor data scope")
+	// ErrValidation indicates an invalid query or path parameter.
+	ErrValidation = errors.New("invalid query parameter")
+)
+
+// ListFilter defines scoped pagination, filter, and sort options for listing samples.
+type ListFilter struct {
+	QueryFilter
+	Page     int
+	PageSize int
+}
+
+// SampleSummary represents one sample row returned by GET /api/v1/samples.
+type SampleSummary struct {
+	ID                 int64     `json:"id"`
+	SampleID           string    `json:"sample_id"`
+	FoodFeedType       *string   `json:"food_feed_type"`
+	SubType            string    `json:"sub_type"`
+	Region             string    `json:"region"`
+	Province           string    `json:"province"`
+	District           string    `json:"district"`
+	CollectionDate     *string   `json:"collection_date"`
+	Purpose            *string   `json:"purpose"`
+	SampleType         *string   `json:"sample_type"`
+	ProcessingType     *string   `json:"processing_type"`
+	Status             string    `json:"status"`
+	ScreeningResult    *string   `json:"screening_result"`
+	CollectedBy        *string   `json:"collected_by"`
+	RecordedByID       *int64    `json:"recorded_by_id"`
+	RecordedByName     *string   `json:"recorded_by_name"`
+	UpdatedByID        *int64    `json:"updated_by_id"`
+	ReceivedAt         time.Time `json:"received_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	TestedToxinCount   int       `json:"tested_toxin_count"`
+	PositiveToxinCount int       `json:"positive_toxin_count"`
+}
+
+// MycotoxinResult represents one persisted mycotoxin result for a sample,
+// keeping the exact decimal representation as a string.
+type MycotoxinResult struct {
+	ToxinCode  string    `json:"toxin_code"`
+	Label      string    `json:"label"`
+	Value      string    `json:"value"`
+	IsBelowLOD bool      `json:"is_below_lod"`
+	Unit       string    `json:"unit"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// SampleDetail represents a single sample plus all of its mycotoxin results.
+type SampleDetail struct {
+	SampleSummary
+	AdditionalInfo   *string           `json:"additional_info"`
+	CreatedAt        time.Time         `json:"created_at"`
+	MycotoxinResults []MycotoxinResult `json:"mycotoxin_results"`
+}
+
+// ListResult represents the paginated sample listing payload.
+type ListResult struct {
+	Data     []SampleSummary `json:"data"`
+	Total    int64           `json:"total"`
+	Page     int             `json:"page"`
+	PageSize int             `json:"page_size"`
+}
+
+// Store defines the persistence operations required by the samples service.
+type Store interface {
+	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
+	GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error)
+}
+
+// PGStore implements Store backed by PostgreSQL 16.
+type PGStore struct {
+	pool *pgxpool.Pool
+}
+
+// NewPGStore creates a PGStore backed by pool.
+func NewPGStore(pool *pgxpool.Pool) *PGStore {
+	return &PGStore{pool: pool}
+}
+
+// List returns scoped, filtered, sorted sample summaries and total matching row count.
+func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+	where, args, ok := BuildWhere(f.QueryFilter, nil)
+	if !ok {
+		return []SampleSummary{}, 0, nil
+	}
+
+	limitPos := len(args) + 1
+	offsetPos := len(args) + 2
+	offset := max(0, (f.Page-1)*f.PageSize)
+	orderExpr := OrderBySQL(f.Sort)
+	args = append(args, f.PageSize, offset)
+
+	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
+	query := fmt.Sprintf(`
+		WITH filtered AS (
+			SELECT s.* FROM samples s WHERE %s
+		),
+		paged AS (
+			SELECT
+				ROW_NUMBER() OVER (ORDER BY %s) AS ord,
+				s.*
+			FROM filtered s
+			ORDER BY %s
+			LIMIT $%d OFFSET $%d
+		)
+		SELECT
+			(SELECT COUNT(*) FROM filtered),
+			COALESCE(
+				(SELECT json_agg(row_to_json(r) ORDER BY r.ord ASC)
+				 FROM (
+					SELECT
+						p.ord,
+						p.id,
+						p.sample_id,
+						p.food_feed_type,
+						p.sub_type,
+						p.region,
+						p.province,
+						p.district,
+						TO_CHAR(p.collection_date, 'YYYY-MM-DD') AS collection_date,
+						p.purpose,
+						p.sample_type,
+						p.processing_type,
+						p.status,
+						p.screening_result,
+						p.collected_by,
+						p.recorded_by_id,
+						u.name AS recorded_by_name,
+						p.updated_by_id,
+						TO_CHAR(p.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS received_at,
+						TO_CHAR(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
+						agg.tested_toxin_count,
+						agg.positive_toxin_count
+					FROM paged p
+					LEFT JOIN users u ON u.id = p.recorded_by_id
+					LEFT JOIN LATERAL (
+						SELECT
+							COUNT(*) AS tested_toxin_count,
+							COUNT(*) FILTER (WHERE mr.value > 0 AND NOT mr.is_below_lod) AS positive_toxin_count
+						FROM mycotoxin_results mr
+						WHERE mr.sample_id = p.id
+					) agg ON TRUE
+				 ) r),
+				'[]'::json
+			)
+	`, where, orderExpr, orderExpr, limitPos, offsetPos)
+
+	var (
+		total int64
+		items []SampleSummary
+	)
+	if err := s.pool.QueryRow(ctx, query, args...).Scan(&total, &items); err != nil {
+		return nil, 0, fmt.Errorf("list samples: %w", err)
+	}
+	return items, total, nil
+}
+
+// GetBySampleID fetches a single sample and its exact-decimal mycotoxin results.
+func (s *PGStore) GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error) {
+	const query = `
+		SELECT
+			s.id,
+			s.sample_id,
+			s.food_feed_type,
+			s.sub_type,
+			s.region,
+			s.province,
+			s.district,
+			TO_CHAR(s.collection_date, 'YYYY-MM-DD'),
+			s.purpose,
+			s.sample_type,
+			s.processing_type,
+			s.status,
+			s.screening_result,
+			s.collected_by,
+			s.additional_info,
+			s.recorded_by_id,
+			u.name,
+			s.updated_by_id,
+			s.received_at,
+			s.created_at,
+			s.updated_at,
+			agg.tested_count,
+			agg.positive_count,
+			agg.results
+		FROM samples s
+		LEFT JOIN users u ON u.id = s.recorded_by_id
+		LEFT JOIN LATERAL (
+			SELECT
+				COUNT(*) AS tested_count,
+				COUNT(*) FILTER (WHERE mr.value > 0 AND NOT mr.is_below_lod) AS positive_count,
+				COALESCE(
+					json_agg(
+						json_build_object(
+							'toxin_code', mr.toxin_code,
+							'value', mr.value::text,
+							'is_below_lod', mr.is_below_lod,
+							'unit', mr.unit,
+							'updated_at', TO_CHAR(mr.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+						) ORDER BY mr.toxin_code ASC
+					),
+					'[]'::json
+				) AS results
+			FROM mycotoxin_results mr
+			WHERE mr.sample_id = s.id
+		) agg ON TRUE
+		WHERE s.sample_id = $1
+	`
+	var d SampleDetail
+	err := s.pool.QueryRow(ctx, query, sampleID).Scan(
+		&d.ID,
+		&d.SampleID,
+		&d.FoodFeedType,
+		&d.SubType,
+		&d.Region,
+		&d.Province,
+		&d.District,
+		&d.CollectionDate,
+		&d.Purpose,
+		&d.SampleType,
+		&d.ProcessingType,
+		&d.Status,
+		&d.ScreeningResult,
+		&d.CollectedBy,
+		&d.AdditionalInfo,
+		&d.RecordedByID,
+		&d.RecordedByName,
+		&d.UpdatedByID,
+		&d.ReceivedAt,
+		&d.CreatedAt,
+		&d.UpdatedAt,
+		&d.TestedToxinCount,
+		&d.PositiveToxinCount,
+		&d.MycotoxinResults,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SampleDetail{}, ErrNotFound
+	}
+	if err != nil {
+		return SampleDetail{}, fmt.Errorf("get sample by id: %w", err)
+	}
+	return d, nil
+}
