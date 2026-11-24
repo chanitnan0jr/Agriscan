@@ -38,15 +38,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async (): Promise<void> => {
-    const options = session ? { method: 'POST' as const, accessToken: session.accessToken } : { method: 'POST' as const }
-    await apiRequest('/api/v1/auth/logout', options)
+    await apiRequest(
+      '/api/v1/auth/logout',
+      session ? { method: 'POST', accessToken: session.accessToken } : { method: 'POST' },
+    )
     setSession(null)
   }, [session])
 
-  const can = useCallback(
-    (action: string): boolean => session?.permissions.some((permission) => permission.action === action) ?? false,
+  const allowedActions = useMemo(
+    () => new Set(session?.permissions.map((permission) => permission.action)),
     [session],
   )
+
+  const can = useCallback((action: string): boolean => allowedActions.has(action), [allowedActions])
 
   const value = useMemo(
     () => ({ session, initializing, login, logout, can }),

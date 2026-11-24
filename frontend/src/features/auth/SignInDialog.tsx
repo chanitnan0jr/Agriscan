@@ -31,6 +31,18 @@ const text = {
 
 type SubmitState = 'idle' | 'pending' | 'failed'
 
+function readCredentials(form: HTMLFormElement): { readonly email: string; readonly password: string } | null {
+  const credentials = new FormData(form)
+  const email = credentials.get('email')
+  const password = credentials.get('password')
+  return typeof email === 'string' && typeof password === 'string' ? { email, password } : null
+}
+
+function buildGoogleStartHref(): string {
+  const redirectTo = window.location.pathname + window.location.search
+  return `/api/v1/auth/google/start?redirect_to=${encodeURIComponent(redirectTo)}`
+}
+
 function Field(props: ComponentProps<'input'>) {
   return <input {...props} className="mt-1 w-full rounded-lg border border-brand/25 bg-canvas px-3 py-2.5" required />
 }
@@ -42,35 +54,10 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
   const labels = text[locale]
   const [submitState, setSubmitState] = useState<SubmitState>('idle')
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitState === 'pending') return
-
-    const form = event.currentTarget
-    if (session) {
-      setSubmitState('pending')
-      try {
-        await logout()
-        setSubmitState('idle')
-        dialog.current?.close()
-      } catch {
-        setSubmitState('failed')
-      }
-      return
-    }
-
-    const credentials = new FormData(form)
-    const email = credentials.get('email')
-    const password = credentials.get('password')
-    if (typeof email !== 'string' || typeof password !== 'string') {
-      setSubmitState('failed')
-      return
-    }
-
+  async function runAction(action: () => Promise<void>) {
     setSubmitState('pending')
     try {
-      await login(email, password)
-      form.reset()
+      await action()
       setSubmitState('idle')
       dialog.current?.close()
     } catch {
@@ -78,8 +65,31 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
     }
   }
 
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitState === 'pending') return
+
+    const form = event.currentTarget
+    if (session) {
+      await runAction(logout)
+      return
+    }
+
+    const credentials = readCredentials(form)
+    if (!credentials) {
+      setSubmitState('failed')
+      return
+    }
+
+    await runAction(async () => {
+      await login(credentials.email, credentials.password)
+      form.reset()
+    })
+  }
+
   const pending = submitState === 'pending'
-  const googleStartHref = `/api/v1/auth/google/start?redirect_to=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
+  const actionLabel = session ? labels.signOut : labels.signIn
+  const submitLabel = pending ? labels.working : actionLabel
 
   return (
     <dialog
@@ -93,7 +103,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
         <button type="button" onClick={() => dialog.current?.close()} aria-label={labels.close} className="cursor-pointer px-2 text-xl">×</button>
       </div>
       {session && <p className="mt-1 text-sm text-muted">{session.user.email}</p>}
-      <form onSubmit={submit} className="mt-4 grid gap-3">
+      <form aria-labelledby={titleId} onSubmit={submit} className="mt-4 grid gap-3">
         {!session && (
           <>
             <label>{labels.email}<Field type="email" name="email" autoComplete="username" /></label>
@@ -103,10 +113,10 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
         {submitState === 'failed' && <p role="alert" className="text-sm text-brand">{labels.error}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={pending} className="w-fit cursor-pointer rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">
-            {pending ? labels.working : session ? labels.signOut : labels.signIn}
+            {submitLabel}
           </button>
           {!session && (
-            <a href={googleStartHref} className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10">
+            <a href={buildGoogleStartHref()} className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10">
               {labels.google}
             </a>
           )}

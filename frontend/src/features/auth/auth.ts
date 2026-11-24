@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { isRecord } from '../../shared/api/client'
 
 export type AuthUser = {
   readonly id: number
@@ -37,51 +38,51 @@ export function useAuth(): AuthContextValue {
   return value
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 function parsePermission(value: unknown): AuthPermission | null {
   if (!isRecord(value)) return null
   const action = value['action']
   const scope = value['data_scope']
-  if (typeof action !== 'string' || action.trim().length === 0) return null
-  if (typeof scope !== 'string' || scope.trim().length === 0) return null
+  if (!isNonBlankString(action) || !isNonBlankString(scope)) return null
   return { action, data_scope: scope }
+}
+
+function parseUser(value: unknown): AuthUser | null {
+  if (!isRecord(value)) return null
+  const id = value['id']
+  const email = value['email']
+  const name = value['name']
+  const role = value['role']
+  if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return null
+  if (!isNonBlankString(email) || !isNonBlankString(name) || !isNonBlankString(role)) return null
+  return { id, email, name: name.trim(), role }
+}
+
+function parsePermissions(value: unknown): AuthPermission[] | null {
+  if (!Array.isArray(value)) return null
+  const permissions: AuthPermission[] = []
+  for (const item of value) {
+    const parsed = parsePermission(item)
+    if (!parsed) return null
+    permissions.push(parsed)
+  }
+  return permissions
 }
 
 export function parseAuthSession(value: unknown): AuthSession | null {
   if (!isRecord(value)) return null
   const accessToken = value['access_token']
   const expiresIn = value['expires_in']
-  const rawUser = value['user']
-  const rawPermissions = value['permissions']
-
-  if (typeof accessToken !== 'string' || accessToken.trim().length === 0) return null
+  if (!isNonBlankString(accessToken)) return null
   if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn <= 0) return null
-  if (!isRecord(rawUser) || !Array.isArray(rawPermissions)) return null
 
-  const id = rawUser['id']
-  const email = rawUser['email']
-  const name = rawUser['name']
-  const role = rawUser['role']
-  if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return null
-  if (typeof email !== 'string' || email.trim().length === 0) return null
-  if (typeof name !== 'string' || name.trim().length === 0) return null
-  if (typeof role !== 'string' || role.trim().length === 0) return null
+  const user = parseUser(value['user'])
+  const permissions = parsePermissions(value['permissions'])
+  if (!user || !permissions) return null
 
-  const permissions: AuthPermission[] = []
-  for (const item of rawPermissions) {
-    const parsed = parsePermission(item)
-    if (!parsed) return null
-    permissions.push(parsed)
-  }
-
-  return {
-    accessToken,
-    expiresIn,
-    user: { id, email, name: name.trim(), role },
-    permissions,
-  }
+  return { accessToken, expiresIn, user, permissions }
 }
 

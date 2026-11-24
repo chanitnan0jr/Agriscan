@@ -154,8 +154,7 @@ describe('AuthProvider', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'try-login' }))
-    await waitFor(() => expect(capturedError).toBeInstanceOf(Error))
-    expect((capturedError as Error).message).toBe('Invalid session response')
+    await waitFor(() => expect(capturedError).toEqual(new Error('Invalid session response')))
   })
 
   it('aborts pending refresh request cleanly when unmounted before completion (both resolve and reject paths)', async () => {
