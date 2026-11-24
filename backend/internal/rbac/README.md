@@ -28,7 +28,7 @@
 
 - `PermissionsFor(role)` คืนสำเนารายการตามลำดับของ policy สำหรับฟิลด์ `permissions` ใน Login, Refresh และ `/api/v1/auth/me`
 - `Resolve(role, action)` คืน `(DataScope, true)` หรือ `("", false)` เมื่อไม่ได้รับอนุญาต
-- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน Export และ Dashboard มี action ใน policy ส่วน endpoint ฝั่ง Go อยู่ในงานที่รอพัฒนา [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go#L152-L156)
+- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน โดย route ที่เปิดใช้งานแล้วได้แก่ [Samples](../samples/README.md), [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md) และ [Weather](../weather/README.md) ส่วน Public Snapshot อยู่ในงานที่รอพัฒนา [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go#L161-L166)
 
 ---
 
@@ -48,6 +48,8 @@
 `GET /api/v1/samples` และ `GET /api/v1/samples/{sample_id}` ใช้ `Require(ActionSampleViewList)` รายการของ researcher ถูกกรองด้วย `recorded_by_id` ใน SQL ส่วนรายละเอียดตรวจเจ้าของใน service และคืน `403 SCOPE_FORBIDDEN` เมื่อ sample อยู่นอกขอบเขต [Samples](../samples/README.md)
 
 Import ตรวจตัวตนก่อนอ่าน multipart แล้วเลือก action ตาม mode ใน service โดย `create` ใช้ `sample:import_create` ส่วน `update` และการเขียนทับรหัสซ้ำใช้ขอบเขตจาก `sample:import_results` Store ตรวจเจ้าของ sample ใน transaction ก่อนแก้ไข แถวที่อยู่นอกขอบเขตจะรายงาน `SCOPE_FORBIDDEN` ใน `failed_rows` [Ingestion](../ingestion/README.md)
+
+`GET /api/v1/samples/export` ใช้ `Require(ActionSampleExport)` และตรวจ `own_samples` ภายใน `REPEATABLE READ READ ONLY` transaction (คืน `403 SCOPE_FORBIDDEN` เมื่อระบุ `sample_ids` นอกขอบเขต) ส่วน `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ `Require(ActionDashboardInternal)` กรองแถวและพิกัดจังหวัดด้วย `recorded_by_id` สำหรับ `own_samples` [Export](../export/README.md) · [Dashboard](../dashboard/README.md) · [Weather](../weather/README.md)
 
 ```mermaid
 flowchart TD

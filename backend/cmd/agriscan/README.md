@@ -1,6 +1,6 @@
 # `cmd/agriscan` — Single-Binary API Entrypoint & Container Runtime
 
-แพ็กเกจ `main` ของ **AgriScan Pro Backend** รวม Auth, Samples และ Import เป็นไบนารี `agriscan` สำหรับให้บริการ HTTP API และตรวจสอบการเชื่อมต่อ PostgreSQL
+แพ็กเกจ `main` ของ **AgriScan Pro Backend** รวม Auth, Samples, Import, Export, Dashboard และ Weather เป็นไบนารี `agriscan` สำหรับให้บริการ HTTP API และตรวจสอบการเชื่อมต่อ PostgreSQL
 
 [API Contract](../../../doc/APIContract/README.md) · [Architecture](../../../doc/ArchitectureDiagram/README.md) · [Infrastructure](../../../doc/TechStack/Infrastructure.md)
 
