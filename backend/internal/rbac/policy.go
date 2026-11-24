@@ -1,0 +1,171 @@
+// Package rbac implements the MVP Action + DataScope permission policy map
+// and HTTP middleware matching doc/PermissionMatrix/README.md (Q3).
+package rbac
+
+import (
+	"context"
+	"net/http"
+	"slices"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+)
+
+// Role represents one of the three MVP actors (Guest, Researcher, Administrator).
+type Role string
+
+// MVP role values.
+const (
+	RoleGuest         Role = "guest"
+	RoleResearcher    Role = "researcher"
+	RoleAdministrator Role = "administrator"
+)
+
+// Action identifies a discrete permission-controlled capability.
+type Action string
+
+// MVP action identifiers from doc/PermissionMatrix/README.md.
+const (
+	ActionHomepageViewPublic  Action = "homepage:view_public"
+	ActionDashboardViewPublic Action = "dashboard:view_public"
+	ActionSampleImportCreate  Action = "sample:import_create"
+	ActionSampleImportResults Action = "sample:import_results"
+	ActionSampleViewList      Action = "sample:view_list_detail"
+	ActionSampleExportRecords Action = "sample:export_records"
+	ActionDashboardInternal   Action = "dashboard:view_internal"
+)
+
+// DataScope bounds the records accessible under an Action.
+type DataScope string
+
+// MVP data scope values.
+const (
+	ScopePublic          DataScope = "public"
+	ScopePublicAggregate DataScope = "public_aggregate"
+	ScopeOwnSamples      DataScope = "own_samples"
+	ScopeLabAllSamples   DataScope = "lab_all_samples"
+)
+
+// Permission pairs an Action with its resolved DataScope for /api/v1/auth/me.
+type Permission struct {
+	Action    Action    `json:"action"`
+	DataScope DataScope `json:"data_scope"`
+}
+
+// Identity captures the authenticated actor stored in request context.
+type Identity struct {
+	UserID int64
+	Email  string
+	Name   string
+	Role   Role
+}
+
+// ScopeFilter carries the resolved actor and DataScope into service/repository queries.
+type ScopeFilter struct {
+	ActorID int64
+	Scope   DataScope
+}
+
+// CanAccessOwner reports whether sf permits reading or mutating a record owned by recordedByID.
+func (sf ScopeFilter) CanAccessOwner(recordedByID *int64) bool {
+	switch sf.Scope {
+	case ScopeLabAllSamples:
+		return true
+	case ScopeOwnSamples:
+		return recordedByID != nil && sf.ActorID > 0 && *recordedByID == sf.ActorID
+	default:
+		return false
+	}
+}
+
+var policy = map[Role][]Permission{
+	RoleGuest: {
+		{ActionHomepageViewPublic, ScopePublic},
+		{ActionDashboardViewPublic, ScopePublicAggregate},
+	},
+	RoleResearcher: {
+		{ActionHomepageViewPublic, ScopePublic},
+		{ActionDashboardViewPublic, ScopePublicAggregate},
+		{ActionSampleImportCreate, ScopeOwnSamples},
+		{ActionSampleImportResults, ScopeOwnSamples},
+		{ActionSampleViewList, ScopeOwnSamples},
+		{ActionSampleExportRecords, ScopeOwnSamples},
+		{ActionDashboardInternal, ScopeOwnSamples},
+	},
+	RoleAdministrator: {
+		{ActionHomepageViewPublic, ScopePublic},
+		{ActionDashboardViewPublic, ScopePublicAggregate},
+		{ActionSampleImportCreate, ScopeOwnSamples},
+		{ActionSampleImportResults, ScopeLabAllSamples},
+		{ActionSampleViewList, ScopeLabAllSamples},
+		{ActionSampleExportRecords, ScopeLabAllSamples},
+		{ActionDashboardInternal, ScopeLabAllSamples},
+	},
+}
+
+// Resolve returns the DataScope granted to role for action, or false if denied.
+func Resolve(role Role, action Action) (DataScope, bool) {
+	for _, perm := range policy[role] {
+		if perm.Action == action {
+			return perm.DataScope, true
+		}
+	}
+	return "", false
+}
+
+// PermissionsFor returns a copy of all granted permissions for role in deterministic order.
+func PermissionsFor(role Role) []Permission {
+	return slices.Clone(policy[role])
+}
+
+type (
+	identityKey  struct{}
+	dataScopeKey struct{}
+)
+
+// WithIdentity attaches an authenticated Identity to ctx.
+func WithIdentity(ctx context.Context, id Identity) context.Context {
+	return context.WithValue(ctx, identityKey{}, id)
+}
+
+// IdentityFromContext retrieves the Identity from ctx, returning false for Guest requests.
+func IdentityFromContext(ctx context.Context) (Identity, bool) {
+	id, ok := ctx.Value(identityKey{}).(Identity)
+	return id, ok
+}
+
+// ScopeFilterFromContext extracts both the authenticated user ID and active DataScope.
+func ScopeFilterFromContext(ctx context.Context) (ScopeFilter, bool) {
+	id, idOK := IdentityFromContext(ctx)
+	scope, scopeOK := ctx.Value(dataScopeKey{}).(DataScope)
+	if !idOK || !scopeOK {
+		return ScopeFilter{}, false
+	}
+	return ScopeFilter{ActorID: id.UserID, Scope: scope}, true
+}
+
+// Require enforces that the request's actor holds action and injects DataScope into context.
+// Unauthenticated requests receive 401 MISSING_TOKEN; authenticated actors lacking the action
+// receive 403 INSUFFICIENT_PERMISSION.
+func Require(action Action) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id, authenticated := IdentityFromContext(r.Context())
+			role := RoleGuest
+			if authenticated {
+				role = id.Role
+			}
+
+			scope, ok := Resolve(role, action)
+			if !ok {
+				if !authenticated {
+					platform.WriteProblem(w, r, http.StatusUnauthorized, "MISSING_TOKEN", "authentication is required for this endpoint")
+					return
+				}
+				platform.WriteProblem(w, r, http.StatusForbidden, "INSUFFICIENT_PERMISSION", "your account does not have permission for this action")
+				return
+			}
+
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), dataScopeKey{}, scope)))
+		})
+	}
+}
