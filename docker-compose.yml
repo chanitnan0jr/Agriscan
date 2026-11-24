@@ -1,0 +1,87 @@
+# Local 3-container stack (db + api + frontend).
+# Note: EC2 production runs 2 containers (api + db); frontend is deployed to S3 + CloudFront.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agriscan}
+      POSTGRES_USER: ${POSTGRES_USER:-agriscan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agriscan}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agriscan} -d ${POSTGRES_DB:-agriscan}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *default-logging
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      PORT: "8080"
+      GOMEMLIMIT: "400MiB"
+      DATABASE_URL: postgres://${POSTGRES_USER:-agriscan}:${POSTGRES_PASSWORD:-agriscan}@db:5432/${POSTGRES_DB:-agriscan}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (>=32 chars)}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ORIGIN_VERIFY_SECRET: ${ORIGIN_VERIFY_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    mem_limit: 512m
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
+    mem_limit: 128m
+    logging: *default-logging
+
+volumes:
+  postgres_data:

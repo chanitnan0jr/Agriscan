@@ -1,0 +1,112 @@
+# AgriScan Pro (Rewrite MVP)
+
+ระบบบริหารจัดการและวิเคราะห์ข้อมูลการปนเปื้อนสารพิษจากเชื้อรา (Mycotoxins 41 ชนิด) บนสถาปัตยกรรม **Go 1.26 Modular Monolith + PostgreSQL 16 + React 19 / TypeScript (Vite / Bun)** ที่ปรับโครงสร้างใหม่จากระบบเดิมแบบ Greenfield
+
+| ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
+|---|---|---|
+| **Backend Runtime** | Go `1.26.11` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
+| **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
+| **Frontend Scaffold** | React `19.3` + TypeScript `7.0` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
+| **Phase 1–4 Verification** | `9/9` Go packages PASS (`cmd/agriscan`, `platform`, `rbac`, `auth`, `samples`, `ingestion`, `export`, `dashboard`, `weather` `100.0%`), `golangci-lint` `0` issues, `govulncheck` `0` affected, `gremlins` `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
+
+---
+
+## สถานะการพัฒนา
+
+- **Phase 1–4 (Implemented & Verified):**
+  - Single-Binary Entrypoint ([`cmd/agriscan`](./backend/cmd/agriscan/README.md))
+  - Core Platform, Security Middleware & `HMACSigner` ([`internal/platform`](./backend/internal/platform/README.md))
+  - Action + DataScope RBAC ([`internal/rbac`](./backend/internal/rbac/README.md))
+  - Auth & Invite-Only Google OIDC ([`internal/auth`](./backend/internal/auth/README.md))
+  - Samples List/Detail & 41-Toxin Catalog ([`internal/samples`](./backend/internal/samples/README.md))
+  - Streaming CSV/XLSX Import & Templates ([`internal/ingestion`](./backend/internal/ingestion/README.md))
+  - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
+  - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
+  - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
+- **Frontend:** โครงสร้าง Vite + React + Caddy scaffold พร้อมใช้งาน ([`frontend/README.md`](./frontend/README.md)); หน้าจอ UI กำลังเชื่อมเข้า API ในเฟสถัดไป
+- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`) และ Debounced/Daily S3 Backups (`internal/backup`)
+
+---
+
+## เริ่มต้นใช้งานตามบทบาท
+
+### สำหรับผู้ตรวจสเปกและทีม QA (Product & Verification)
+- **ภาพรวมและเงื่อนไขรับงาน (Q1–Q7):** [บันทึกส่งต่อ (Agent Handoff)](./doc/agent.md) · [User Stories (12 Stories)](./doc/UserStory/USER_STORIES.md)
+- **สัญญาข้อมูลและสิทธิ์:** [API Contract & File Spec](./doc/APIContract/README.md) · [Permission Matrix](./doc/PermissionMatrix/README.md)
+- **สถานะ Hardening & Security Gates:** [Code Review & Hardening Ledger](./doc/CODE_REVIEW.md)
+
+### สำหรับนักพัฒนา (Golden Path Quick Start)
+
+1. คัดลอกไฟล์ environment และตั้งค่า `JWT_SECRET` (อย่างน้อย `32` ตัวอักษร) รวมถึงพอร์ต local (`DB_PORT=5436`, `API_PORT=8082`, `FRONTEND_PORT=5173`):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. รันฐานข้อมูล PostgreSQL 16 และ API container (อ้างอิง [docker-compose.yml](./docker-compose.yml) และ [.env.example](./.env.example)):
+
+   ```bash
+   docker compose up -d --build db api
+   ```
+
+3. รัน SQL migrations (`00001`, `00002`) ด้วย `goose`:
+
+   ```bash
+   set -a && source .env && set +a
+   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
+   ```
+
+4. ตรวจสอบสุขภาพระบบ API:
+
+   ```bash
+   curl -i http://127.0.0.1:${API_PORT:-8082}/health
+   ```
+
+5. *(ทางเลือก)* รัน Frontend dev server แบบแยก:
+
+   ```bash
+   cd frontend && bun install --frozen-lockfile && bun run dev
+   ```
+
+### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
+- **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md)
+- **สถาปัตยกรรมและลำดับการทำงาน:** [System Architecture & ADRs](./doc/ArchitectureDiagram/README.md) · [Sequence Diagrams](./doc/SequenceDiagram/README.md) · [Infrastructure Tech Stack](./doc/TechStack/Infrastructure.md)
+
+---
+
+## เอกสารรายโมดูลในโค้ด (`backend/`)
+
+| แพ็กเกจ | ขอบเขตหน้าที่ |
+|---|---|
+| [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck`), wiring routes, timeouts, rate limiters, Docker runtime |
+| [`internal/platform`](./backend/internal/platform/README.md) | RFC 9457 `WriteProblem`, `SecurityHeaders`, `OriginVerify`, `IPRateLimiter`, `HMACSigner` |
+| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 3 Roles × 7 Actions, `ScopeFilter`, Middleware `Require(action)` |
+| [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh` (`token_version`), Bearer middleware, Google OIDC |
+| [`internal/samples`](./backend/internal/samples/README.md) | Sample list/detail (`own_samples` / `lab_all_samples`), single-pass lateral counts, 41 toxins |
+| [`internal/ingestion`](./backend/internal/ingestion/README.md) | Templates CSV/XLSX, Stateless Preview, Signed Token, Streaming Parser, Exact Decimal & `<LOD` |
+| [`internal/export`](./backend/internal/export/README.md) | Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX, `REPEATABLE READ` snapshot, Exact Decimal/`<LOD` & `audit_logs` |
+| [`internal/dashboard`](./backend/internal/dashboard/README.md) | Internal Dashboard (`schema_version: 2`), Scoped `filter_options`, KPIs, Regional/Commodity/Toxin/Heatmap & Co-Contamination |
+| [`internal/weather`](./backend/internal/weather/README.md) | NASA POWER Hourly API Client, 77-Province Coordinates Catalog, `external_weather_cache` (`fresh \| stale \| unavailable`) |
+
+---
+
+## Engineering & Quality Gates
+
+### Backend (`backend/`)
+
+```bash
+set -a && source .env && set +a
+cd backend
+gofmt -l .
+go test -race -count=1 -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out && rm -f coverage.out
+golangci-lint run ./...
+govulncheck ./...
+```
+
+### Frontend (`frontend/`)
+
+```bash
+cd frontend
+bun run typecheck && bun run lint && bun run build
+```

@@ -1,0 +1,28 @@
+# Environment files (keep secrets out of VCS)
+.env
+.env.local
+.env.*.local
+.env.ec2
+
+# Go / Backend
+backend/bin/
+backend/agriscan
+backend/coverage.out
+*.exe
+*.test
+*.out
+
+# Frontend / Bun / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
