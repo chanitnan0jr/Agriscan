@@ -16,6 +16,9 @@ backend/coverage.out
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/coverage/
+frontend/reports/
+frontend/.stryker-tmp/
 *.tsbuildinfo
 
 # Editor / OS

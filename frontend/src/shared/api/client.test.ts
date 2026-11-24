@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, apiRequest } from './client'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('ApiError', () => {
+  it('uses detail as message when provided and falls back to code when detail is empty', () => {
+    const withDetail = new ApiError(401, 'INVALID_CREDENTIALS', 'bad password')
+    expect(withDetail.name).toBe('ApiError')
+    expect(withDetail.status).toBe(401)
+    expect(withDetail.code).toBe('INVALID_CREDENTIALS')
+    expect(withDetail.detail).toBe('bad password')
+    expect(withDetail.message).toBe('bad password')
+
+    const codeOnly = new ApiError(500, 'INTERNAL_ERROR', '')
+    expect(codeOnly.message).toBe('INTERNAL_ERROR')
+  })
+})
+
+describe('apiRequest', () => {
+  it('sends GET with default credentials, omits body property, and returns parsed JSON', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    )
+
+    const result = await apiRequest('/api/v1/health')
+    expect(result).toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/health')
+    expect(init?.method).toBe('GET')
+    expect(init?.credentials).toBe('same-origin')
+    expect(init?.headers).toEqual({})
+    expect(init && 'body' in init).toBe(false)
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('sends JSON body, Authorization bearer header, and external signal when provided', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ saved: 1 }), { status: 200 }),
+    )
+
+    const result = await apiRequest('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email: 'a@b.com' },
+      accessToken: 'tok-123',
+      signal: controller.signal,
+    })
+
+    expect(result).toEqual({ saved: 1 })
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toEqual({
+      Authorization: 'Bearer tok-123',
+      'Content-Type': 'application/json',
+    })
+    expect(init?.body).toBe('{"email":"a@b.com"}')
+    expect(init?.signal).toBe(controller.signal)
+  })
+
+  it('short-circuits 204 No Content without reading response body and returns null for empty 200 bodies', async () => {
+    const noContentRes = new Response(null, { status: 204 })
+    const textSpy = vi.spyOn(noContentRes, 'text')
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(noContentRes)
+      .mockResolvedValueOnce(new Response('', { status: 200 }))
+
+    expect(await apiRequest('/api/v1/auth/logout', { method: 'POST' })).toBeNull()
+    expect(textSpy).not.toHaveBeenCalled()
+    expect(await apiRequest('/api/v1/empty')).toBeNull()
+  })
+
+  it('returns null when 200 response contains invalid JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('not-json', { status: 200 }))
+    expect(await apiRequest('/api/v1/plain')).toBeNull()
+  })
+
+  it('throws ApiError populated from RFC 9457 Problem Details payload', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ code: 'INVALID_CREDENTIALS', detail: 'invalid email or password' }),
+        { status: 401 },
+      ),
+    )
+
+    await expect(apiRequest('/api/v1/auth/login', { method: 'POST' })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+      detail: 'invalid email or password',
+    })
+  })
+
+  it('falls back to HTTP status code when problem fields are empty, non-string, or non-object', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: '', detail: '' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 123, detail: 456 }), { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'RATE_LIMIT_EXCEEDED' }), { status: 429 }))
+      .mockResolvedValueOnce(new Response('upstream gateway error', { status: 502 }))
+
+    await expect(apiRequest('/a')).rejects.toMatchObject({
+      status: 503,
+      code: 'HTTP_503',
+      detail: 'HTTP_503',
+    })
+    await expect(apiRequest('/b')).rejects.toMatchObject({
+      status: 400,
+      code: 'HTTP_400',
+      detail: 'HTTP_400',
+    })
+    await expect(apiRequest('/c')).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMIT_EXCEEDED',
+      detail: 'RATE_LIMIT_EXCEEDED',
+    })
+    await expect(apiRequest('/d')).rejects.toMatchObject({
+      status: 502,
+      code: 'HTTP_502',
+      detail: 'HTTP 502',
+    })
+  })
+
+  it('propagates network errors when fetch rejects', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('network down'))
+    await expect(apiRequest('/api/v1/auth/refresh', { method: 'POST' })).rejects.toThrow('network down')
+  })
+})
