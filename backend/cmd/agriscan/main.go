@@ -1,0 +1,201 @@
+// Command agriscan is the single-binary entrypoint for AgriScan Pro.
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/auth"
+	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
+	"github.com/agriscan-pro/agriscan/backend/internal/export"
+	"github.com/agriscan-pro/agriscan/backend/internal/ingestion"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/weather"
+)
+
+type appHandlers struct {
+	auth      *auth.Handler
+	samples   *samples.Handler
+	ingestion *ingestion.Handler
+	export    *export.Handler
+	dashboard *dashboard.Handler
+	weather   *weather.Handler
+}
+
+var exitFunc = os.Exit
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "agriscan: %v\n", err)
+		exitFunc(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: agriscan <serve|healthcheck>")
+	}
+	switch args[0] {
+	case "serve":
+		return runServe(ctx)
+	case "healthcheck":
+		return runHealthcheck(ctx)
+	default:
+		return fmt.Errorf("unknown command %q (expected: serve, healthcheck)", args[0])
+	}
+}
+
+func resolvePort(raw string) (int, error) {
+	trimmed := cmp.Or(strings.TrimPrefix(strings.TrimSpace(raw), ":"), "8080")
+	portNum, err := strconv.Atoi(trimmed)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return 0, fmt.Errorf("invalid PORT %q", trimmed)
+	}
+	return portNum, nil
+}
+
+func runServe(ctx context.Context) error {
+	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if dsn == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	portNum, err := resolvePort(os.Getenv("PORT"))
+	if err != nil {
+		return err
+	}
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	secureCookies := strings.EqualFold(strings.TrimSpace(os.Getenv("COOKIE_SECURE")), "true")
+
+	signer, err := platform.NewHMACSigner(jwtSecret)
+	if err != nil {
+		return fmt.Errorf("init token signer: %w", err)
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("connect db: %w", err)
+	}
+	defer pool.Close()
+
+	tokens := auth.NewTokenManager(signer)
+	handlers := appHandlers{
+		auth: auth.NewHandler(auth.NewService(auth.NewPGStore(pool), tokens, auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
+			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
+		})), secureCookies),
+		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool))),
+		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{})),
+		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{})),
+		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool))),
+		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{})),
+	}
+
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", portNum),
+		Handler:           newHandler(pool.Ping, os.Getenv("ORIGIN_VERIFY_SECRET"), logger, handlers),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		return errors.Join(srv.Shutdown(shutdownCtx), <-errCh)
+	}
+}
+
+func newHandler(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if err := ping(ctx); err != nil {
+			logger.Warn("health ping failed", "error", err)
+			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database unavailable")
+			return
+		}
+		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	trustedHops := 0
+	if strings.TrimSpace(originSecret) != "" {
+		trustedHops = 1
+	}
+
+	handlers.samples.Register(mux)
+	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.weather.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.auth.Register(mux, platform.NewIPRateLimiter(1, 5, trustedHops), platform.NewIPRateLimiter(10, 20, trustedHops))
+
+	h := handlers.auth.Middleware(mux)
+	h = platform.OriginVerify(originSecret)(h)
+	h = platform.Recover(logger)(h)
+	h = platform.SecurityHeaders(h)
+	h = platform.Logger(logger)(h)
+	h = platform.RequestID(h)
+	return h
+}
+
+func runHealthcheck(ctx context.Context) error {
+	portNum, err := resolvePort(os.Getenv("PORT"))
+	if err != nil {
+		return err
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	// #nosec G704 -- loopback healthcheck against validated integer TCP port.
+	req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", portNum), nil)
+	if secret := os.Getenv("ORIGIN_VERIFY_SECRET"); secret != "" {
+		req.Header.Set(platform.HeaderOriginVerify, secret)
+	}
+	// #nosec G704 -- loopback healthcheck request.
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
+}

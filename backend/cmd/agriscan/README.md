@@ -1,0 +1,93 @@
+# `cmd/agriscan` — Single-Binary API Entrypoint & Container Runtime
+
+แพ็กเกจ `main` ของ **AgriScan Pro Backend** รวม Auth, Samples และ Import เป็นไบนารี `agriscan` สำหรับให้บริการ HTTP API และตรวจสอบการเชื่อมต่อ PostgreSQL
+
+[API Contract](../../../doc/APIContract/README.md) · [Architecture](../../../doc/ArchitectureDiagram/README.md) · [Infrastructure](../../../doc/TechStack/Infrastructure.md)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|
+| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
+
+---
+
+## 2. Subcommands & Configuration
+
+| คำสั่ง | หน้าที่ | พฤติกรรมสำคัญ |
+|---|---|---|
+| `agriscan serve` | เปิด HTTP API Server และเชื่อมต่อ `pgxpool` | รอรับ `SIGINT` / `SIGTERM` เพื่อทำ graceful shutdown ภายใน `25s` และปิด pool อัตโนมัติ |
+| `agriscan healthcheck` | เรียก `GET http://127.0.0.1:<PORT>/health` | ใช้ timeout `3s` และแนบ `X-Origin-Verify` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` ใช้เป็น Docker `HEALTHCHECK` |
+
+### Environment Variables
+
+| ตัวแปร | บังคับ | ค่าเริ่มต้น | รายละเอียด |
+|---|---|---|---|
+| `DATABASE_URL` | ใช่ (`serve`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool.New` |
+| `JWT_SECRET` | ใช่ (`serve`) | — | secret อย่างน้อย `32` ไบต์หลังตัดช่องว่างรอบค่า ใช้ลงลายเซ็น HMAC ให้ token ของ [`auth`](../../internal/auth/README.md) และ Import Preview อายุ `15m` |
+| `PORT` | ไม่ | `8080` | พอร์ต TCP (`1..65535`) สำหรับทั้ง `serve` และ `healthcheck` |
+| `COOKIE_SECURE` | ไม่ | `false` | เมื่อเป็น `"true"` จะตั้ง flag `Secure` บน cookies (`ag_refresh`, `ag_oauth_state`) |
+| `ORIGIN_VERIFY_SECRET` | ไม่ | ว่าง | หากไม่ว่างจะบังคับ `X-Origin-Verify` และตั้ง `trustedHops = 1` ใน `IPRateLimiter` |
+| `GOOGLE_CLIENT_ID` | เฉพาะ OIDC | ว่าง | Google OAuth Client ID |
+| `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
+| `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
+| `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
+
+---
+
+## 3. HTTP Middleware Pipeline, Limits & Rate Limiting
+
+```mermaid
+flowchart LR
+    REQ["HTTP Request"] --> RID["RequestID (X-Request-ID)"]
+    RID --> LOG["Logger (slog JSON)"]
+    LOG --> SEC["SecurityHeaders (nosniff / DENY / no-referrer)"]
+    SEC --> REC["Recover (500 INTERNAL_ERROR)"]
+    REC --> ORG["OriginVerify (X-Origin-Verify)"]
+    ORG --> AUTH["auth.Middleware (Bearer Token)"]
+    AUTH --> MUX["http.ServeMux (/health + Feature Routes)"]
+```
+
+- **`http.Server` timeouts และขนาด header**
+  - `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 60s`, `IdleTimeout: 120s`, `MaxHeaderBytes: 64 KiB`
+  - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
+- **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
+  - `POST /api/v1/auth/login` ได้ `1 req/s` และ burst `5`
+  - Refresh, Logout และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
+  - Import Preview และ Commit ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
+  - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
+  - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
+- **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
+- **สถานะงาน MVP ที่รอพัฒนา** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
+
+---
+
+## 4. Docker Runtime & Migrations
+
+- **Builder** ใช้ `golang:1.26.11-bookworm` และ `CGO_ENABLED=0` เพื่อสร้างไบนารี `/usr/local/bin/agriscan`
+- **Runtime** ใช้ `debian:bookworm-slim` พร้อม `postgresql-client-16` และเก็บ SQL migrations ที่ `/app/db/migrations` บริการ API รันด้วย UID `10001` ภายใต้ `no-new-privileges:true`, `cap_drop: [ALL]`, `read_only: true`, พื้นที่ชั่วคราว `/tmp:rw,noexec,nosuid,size=64m` และ `GOMEMLIMIT=400MiB` (ภายใน `mem_limit: 512m`) [Dockerfile](../../Dockerfile) · [Compose](../../../docker-compose.yml)
+- **Local ports** กำหนด `DB_PORT=5436`, `API_PORT=8082` และ `FRONTEND_PORT=5173` ใน `.env` ที่ root ของ repo ให้ `DATABASE_URL` บน host ชี้พอร์ต `5436` ส่วน API ใน Compose ฟังพอร์ต `8080` ภายใน container [ตัวอย่างตัวแปร](../../../.env.example)
+
+เมื่อ PostgreSQL 16 สำหรับโปรเจกต์พร้อม ให้รัน migration จาก `backend/` ด้วย `goose` ก่อนใช้งาน API คำสั่ง `serve` เปิดบริการ HTTP และ `/health` ตรวจการเชื่อมต่อฐานข้อมูล ส่วน migration รันจากคำสั่งด้านล่าง [Initial schema](../../db/migrations/00001_initial_schema.sql) · [Sample indexes](../../db/migrations/00002_samples_received_at_indexes.sql)
+
+```bash
+set -a
+source ../.env
+set +a
+GOOSE_DRIVER=postgres GOOSE_DBSTRING="$DATABASE_URL" goose -dir db/migrations up
+```
+
+---
+
+## 5. การทดสอบและการตรวจสอบ
+
+รันจาก `backend/` ด้วย Go `1.26.11` เทส CLI และ HTTP healthcheck เปิดพอร์ต loopback ชั่วคราว
+
+```bash
+go test -race -count=1 -coverprofile=/tmp/agriscan-cmd-coverage.out ./cmd/agriscan
+go tool cover -func=/tmp/agriscan-cmd-coverage.out
+golangci-lint run ./cmd/agriscan
+```
+
