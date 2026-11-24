@@ -4,17 +4,14 @@ import { homeCopy } from './copy'
 import { Highlights } from './Highlights'
 
 describe('Highlights', () => {
-  it('renders all 3 feature cards with zero-padded indices and all 5 summary metrics', () => {
+  it('shows all 3 research highlights and all 5 institutional metrics', () => {
     render(<Highlights copy={homeCopy.en} />)
 
     expect(screen.getByRole('heading', { level: 2, name: homeCopy.en.highlights })).toBeInTheDocument()
     const articles = screen.getAllByRole('article')
     expect(articles).toHaveLength(3)
-    expect(articles[0]).toHaveTextContent('01')
     expect(articles[0]).toHaveTextContent('University')
-    expect(articles[1]).toHaveTextContent('02')
     expect(articles[1]).toHaveTextContent('Interdisciplinary Research')
-    expect(articles[2]).toHaveTextContent('03')
     expect(articles[2]).toHaveTextContent('International')
 
     expect(screen.getByText('18')).toBeInTheDocument()

@@ -6,7 +6,12 @@ describe('storyData', () => {
     expect(news).toHaveLength(3)
     for (const item of news) {
       expect(item.kind).toBe('news')
-      expect(item.title.length).toBeGreaterThan(0)
+      for (const { date, title, body } of Object.values(item.copy)) {
+        expect(date.trim()).not.toBe('')
+        expect(title.trim()).not.toBe('')
+        expect(body.trim()).not.toBe('')
+      }
+      expect(item.copy.th.title).not.toBe(item.copy.en.title)
       expect(item.width).toBeGreaterThan(0)
       expect(item.height).toBeGreaterThan(0)
     }

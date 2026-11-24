@@ -1,51 +1,34 @@
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { homeCopy } from './copy'
 import { Stories } from './Stories'
 import { news, projects } from './storyData'
 
 describe('Stories', () => {
-  it('toggles news detail panel without funder and collapses when clicked again', async () => {
-    const user = userEvent.setup()
-    render(<Stories copy={homeCopy.en} />)
+  it.each(['en', 'th'] as const)('shows news, projects, and funding on the homepage in %s', (locale) => {
+    const copy = homeCopy[locale]
+    render(<Stories copy={copy} locale={locale} />)
 
-    const newsDetail = document.getElementById('news-detail')
-    expect(newsDetail).not.toBeNull()
-    expect(newsDetail).toHaveAttribute('hidden')
+    const newsSection = within(screen.getByRole('region', { name: copy.news }))
+    const projectsSection = within(screen.getByRole('region', { name: copy.projects }))
+    expect(newsSection.getAllByRole('article')).toHaveLength(3)
+    expect(projectsSection.getAllByRole('article')).toHaveLength(3)
 
-    const firstNewsBtn = screen.getByRole('button', { name: news[0].title })
-    expect(firstNewsBtn).toHaveAttribute('aria-expanded', 'false')
-    expect(firstNewsBtn).toHaveAttribute('aria-controls', 'news-detail')
+    for (const item of news) {
+      const { title, date, body } = item.copy[locale]
+      expect(newsSection.getByRole('heading', { level: 3, name: title })).toBeVisible()
+      expect(newsSection.getByText(date)).toBeVisible()
+      expect(newsSection.getByText(body)).toBeVisible()
+    }
 
-    await user.click(firstNewsBtn)
-    expect(firstNewsBtn).toHaveAttribute('aria-expanded', 'true')
-    expect(newsDetail).not.toHaveAttribute('hidden')
-    expect(screen.getByRole('heading', { level: 3, name: news[0].title })).toBeInTheDocument()
-    expect(newsDetail).not.toHaveTextContent('Funder ·')
+    for (const item of projects) {
+      const { title, date, body } = item.copy[locale]
+      expect(projectsSection.getByRole('heading', { level: 3, name: title })).toBeVisible()
+      expect(projectsSection.getByText(date)).toBeVisible()
+      expect(projectsSection.getByText(body)).toBeVisible()
+      expect(projectsSection.getByText(copy.funder + ' · ' + item.funder)).toBeVisible()
+    }
 
-    await user.click(firstNewsBtn)
-    expect(firstNewsBtn).toHaveAttribute('aria-expanded', 'false')
-    expect(newsDetail).toHaveAttribute('hidden')
-  })
-
-  it('shows funder detail for project stories and switches between project cards', async () => {
-    const user = userEvent.setup()
-    render(<Stories copy={homeCopy.th} />)
-
-    const firstProjectBtn = screen.getByRole('button', { name: projects[0].title })
-    const secondProjectBtn = screen.getByRole('button', { name: projects[1].title })
-
-    await user.click(firstProjectBtn)
-    const detail = document.getElementById('projects-detail')
-    expect(detail).not.toBeNull()
-    expect(detail).not.toHaveAttribute('hidden')
-    expect(detail).toHaveTextContent('แหล่งทุน · IAEA')
-
-    await user.click(secondProjectBtn)
-    expect(firstProjectBtn).toHaveAttribute('aria-expanded', 'false')
-    expect(secondProjectBtn).toHaveAttribute('aria-expanded', 'true')
-    expect(detail).toHaveTextContent('แหล่งทุน · PMU-B')
+    expect(newsSection.queryByText(new RegExp(copy.funder))).not.toBeInTheDocument()
   })
 })
-

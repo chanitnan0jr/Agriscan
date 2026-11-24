@@ -1,24 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { homeCopy } from './copy'
 import { PartnerNetwork } from './PartnerNetwork'
 
 describe('PartnerNetwork', () => {
-  it('renders marquee tracks with accessible hidden duplicate, expands directory, and updates sandboxed OpenStreetMap bbox/layer/marker', async () => {
+  it('renders one country list, expands the directory, and updates the sandboxed map', async () => {
     const user = userEvent.setup()
-    render(<PartnerNetwork copy={homeCopy.en} />)
+    render(<PartnerNetwork copy={homeCopy.en} locale="en" />)
 
-    // Verify marquee renders 20 accessible articles + 20 aria-hidden duplicate articles
-    const visibleArticles = screen.getAllByRole('article')
-    const allArticles = screen.getAllByRole('article', { hidden: true })
-    expect(visibleArticles).toHaveLength(20)
-    expect(allArticles).toHaveLength(40)
-    expect(visibleArticles[0]?.parentElement).toHaveAttribute('aria-hidden', 'false')
-    expect(allArticles[20]?.parentElement).toHaveAttribute('aria-hidden', 'true')
-    expect(visibleArticles[0]).toHaveTextContent('🇹🇭')
-    expect(visibleArticles[0]).toHaveTextContent('Thailand')
-    expect(visibleArticles[0]).toHaveTextContent('BIOTEC · MTEC')
+    const countries = screen.getByRole('region', { name: 'Partner countries' })
+    expect(within(countries).getAllByRole('listitem')).toHaveLength(20)
+    expect(within(countries).getByRole('button', { name: 'Thailand' })).toBeVisible()
+    expect(within(countries).getByText(/BIOTEC · MTEC/)).toBeVisible()
 
     const toggleBtn = screen.getByRole('button', { name: 'View all partners' })
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
@@ -46,7 +40,7 @@ describe('PartnerNetwork', () => {
     fireEvent.change(select, { target: { value: 'InvalidCountry' } })
     expect(new URL(iframe.getAttribute('src') ?? '').searchParams.get('marker')).toBe('36.2,138.3')
 
-    const italyBtn = screen.getByRole('button', { name: 'Italy' })
+    const italyBtn = screen.getByRole('button', { name: 'Italy', pressed: false })
     expect(italyBtn).toHaveAttribute('aria-pressed', 'false')
     await user.click(italyBtn)
     expect(italyBtn).toHaveAttribute('aria-pressed', 'true')
@@ -61,5 +55,20 @@ describe('PartnerNetwork', () => {
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByTitle('Partner location map')).not.toBeInTheDocument()
   })
-})
 
+  it('localizes the strip, map selector and directory controls in Thai', async () => {
+    const user = userEvent.setup()
+    render(<PartnerNetwork copy={homeCopy.th} locale="th" />)
+
+    const countries = screen.getByRole('region', { name: 'ประเทศในเครือข่ายพันธมิตร' })
+    expect(within(countries).getByRole('button', { name: 'ญี่ปุ่น' })).toBeVisible()
+    await user.click(within(countries).getByRole('button', { name: 'ญี่ปุ่น' }))
+
+    const select = screen.getByRole('combobox', { name: 'เลือกประเทศเพื่อดูตำแหน่งของสถาบันพันธมิตร' })
+    expect(within(select).getByRole('option', { name: 'ญี่ปุ่น', selected: true })).toBeVisible()
+    expect(select).toHaveValue('Japan')
+    expect(screen.getByRole('button', { name: 'ญี่ปุ่น', pressed: true })).toBeVisible()
+    expect(screen.getByTitle('แผนที่สถาบันพันธมิตร')).toHaveAttribute('src', expect.stringContaining('marker=36.2%2C138.3'))
+    expect(screen.getByRole('link', { name: 'Frontier Laboratories' })).toBeVisible()
+  })
+})

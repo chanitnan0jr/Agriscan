@@ -7,6 +7,7 @@ import { HeroBanner } from './HeroBanner'
 import { Highlights } from './Highlights'
 import { PartnerNetwork } from './PartnerNetwork'
 import { Stories } from './Stories'
+import './HomePage.css'
 
 type HomePageProps = {
   onHeroVisibilityChange?: (visible: boolean) => void
@@ -36,18 +37,18 @@ export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
     <>
       <HeroBanner copy={copy} ref={hero} />
       <Highlights copy={copy} />
-      <Stories copy={copy} />
-      <PartnerNetwork copy={copy} />
+      <Stories copy={copy} locale={locale} />
+      <PartnerNetwork copy={copy} locale={locale} />
 
-      <section id="about" className="mx-auto grid max-w-[1280px] scroll-mt-28 items-center gap-10 px-4 py-16 md:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:px-8">
-        <img src={laboratoryResearch} alt="" width={1024} height={1024} loading="lazy" className="min-h-80 w-full rounded-2xl object-cover shadow-card" />
+      <section id="about" aria-labelledby="about-title" className="mx-auto grid max-w-[1280px] scroll-mt-28 items-center gap-8 px-4 py-16 md:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-12 lg:px-8">
+        <img src={laboratoryResearch} alt="" width={1024} height={1024} loading="lazy" decoding="async" className="aspect-[4/3] w-full rounded-2xl object-cover shadow-card" />
         <div>
           <p className="home-eyebrow">{copy.about}</p>
-          <h2 className="mt-3 text-3xl leading-tight font-bold tracking-tight text-brand">{copy.aboutTitle}</h2>
+          <h2 id="about-title" className="mt-3 text-3xl leading-tight font-bold tracking-tight text-editorial md:text-4xl">{copy.aboutTitle}</h2>
           <p className="mt-5 max-w-xl leading-relaxed">{copy.aboutText}</p>
-          <ul className="mt-6 flex flex-wrap gap-5 text-sm font-semibold text-editorial">
-            <li><span aria-hidden="true" className="mr-2 text-brand">✓</span>{copy.secure}</li>
-            <li><span aria-hidden="true" className="mr-2 text-brand">✓</span>{copy.sharedData}</li>
+          <ul className="mt-6 flex flex-wrap gap-4 text-sm font-semibold text-editorial">
+            <li className="border-l-2 border-accent pl-3">{copy.secure}</li>
+            <li className="border-l-2 border-accent pl-3">{copy.sharedData}</li>
           </ul>
           <div className="mt-7 flex flex-wrap gap-3">
             <ActionLink href="#highlights" variant="outline">{copy.overview} →</ActionLink>

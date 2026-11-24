@@ -30,6 +30,7 @@ export type HomeMessages = AppMessages & {
   readonly funder: string
   readonly partnersTitle: string
   readonly partnersIntro: string
+  readonly partnerCountries: string
   readonly showPartners: string
   readonly hidePartners: string
   readonly partnerMap: string
@@ -70,6 +71,7 @@ export const homeCopy = {
     funder: 'Funder',
     partnersTitle: 'CoE-GFS international collaboration networks',
     partnersIntro: 'Leading research institutions, industry partners, and international organizations across more than 20 countries.',
+    partnerCountries: 'Partner countries',
     showPartners: 'View all partners',
     hidePartners: 'Show fewer partners',
     partnerMap: 'Partner location map',
@@ -108,6 +110,7 @@ export const homeCopy = {
     funder: 'แหล่งทุน',
     partnersTitle: 'เครือข่ายความร่วมมือระดับนานาชาติของ CoE-GFS',
     partnersIntro: 'สถาบันวิจัยชั้นนำ ภาคีเครือข่ายอุตสาหกรรม และองค์กรระหว่างประเทศในกว่า 20 ประเทศ',
+    partnerCountries: 'ประเทศในเครือข่ายพันธมิตร',
     showPartners: 'ดูพันธมิตรทั้งหมด',
     hidePartners: 'ย่อรายการพันธมิตร',
     partnerMap: 'แผนที่สถาบันพันธมิตร',

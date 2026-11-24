@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { institutionMapsQuery, isPartnerCountry, partnerByCountry, partners } from './partners'
+import { institutionMapsQuery, isPartnerCountry, partnerByCountry, partnerMapUrl, partners } from './partners'
 
 describe('partners module', () => {
   it('exposes 20 unique partner countries with valid coordinates and non-empty institutions', () => {
     expect(partners).toHaveLength(20)
     for (const entry of partners) {
       expect(partnerByCountry[entry.country]).toBe(entry)
+      expect(entry.thaiName).toMatch(/[ก-๙]/)
       expect(entry.flag.length).toBeGreaterThan(0)
       expect(entry.institutions.length).toBeGreaterThan(0)
       expect(entry.lat).toBeGreaterThanOrEqual(-90)
@@ -13,6 +14,11 @@ describe('partners module', () => {
       expect(entry.lng).toBeGreaterThanOrEqual(-180)
       expect(entry.lng).toBeLessThanOrEqual(180)
     }
+  })
+
+  it('lists the University of British Columbia with Canadian partners', () => {
+    expect(partnerByCountry.Canada.institutions).toContain('University of British Columbia')
+    expect(partnerByCountry['United States'].institutions).not.toContain('University of British Columbia')
   })
 
   it('validates partner countries with isPartnerCountry and rejects invalid/prototype keys', () => {
@@ -41,6 +47,18 @@ describe('partners module', () => {
     ['FoSTAT', 'Thailand', 'FoSTAT Thailand'],
   ] as const)('resolves Google Maps query for %s (%s)', (institution, country, expected) => {
     expect(institutionMapsQuery(institution, country)).toBe(expected)
+  })
+
+  it('builds OpenStreetMap embed URL with exact bounding box, layer, and marker coordinates', () => {
+    const url = new URL(partnerMapUrl('Thailand'))
+    expect(`${url.origin}${url.pathname}`).toBe('https://www.openstreetmap.org/export/embed.html')
+    expect(url.searchParams.get('bbox')).toBe('96.6,11,104.6,17')
+    expect(url.searchParams.get('layer')).toBe('mapnik')
+    expect(url.searchParams.get('marker')).toBe('14,100.6')
+
+    const usUrl = new URL(partnerMapUrl('United States'))
+    expect(usUrl.searchParams.get('bbox')).toBe('-124.5,40.9,-116.5,46.9')
+    expect(usUrl.searchParams.get('marker')).toBe('43.9,-120.5')
   })
 })
 

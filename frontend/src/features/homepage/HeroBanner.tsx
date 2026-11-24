@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import emblem from '../../shared/assets/thammasat-emblem.png'
+import emblem from '../../shared/assets/thammasat-emblem.webp'
 import { ActionLink } from '../../shared/ui/ActionLink'
 import riceFieldSampling from './assets/rice-field-sampling.webp'
 import type { HomeCopy } from './copy'
