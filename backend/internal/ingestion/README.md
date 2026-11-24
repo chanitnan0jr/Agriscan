@@ -11,10 +11,10 @@
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
-| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด ค้นรหัสซ้ำเป็นชุด และตรวจไฟล์ครบก่อนบันทึกทีละแถว |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด ค้นรหัสซ้ำเป็นชุด และประมวลผลทีละแถวผ่าน `createCommitter` (`createNewRow`, `skipConfirmedRow`, `overwriteConfirmedRow`) หลังตรวจไฟล์ครบ |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ `pgx.CollectRows`, `FOR UPDATE` row lock, unnest bulk upsert และ `audit_logs` |
-| Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ อ่านข้อมูลทีละแถว และตรวจหัวตาราง LC-MS/MS, UTF-8 และจำนวนช่อง CSV |
-| XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ของชีตแรกแบบสตรีม |
+| Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ, แยก `forEachCSVRecord`/`forEachXLSXRecord`, ตรวจหัวตาราง LC-MS/MS (`resolveTwoRowColumnDef`), `applyColumnCell`, UTF-8 และจำนวนช่อง CSV |
+| XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ชีตแรกแบบสตรีม (`resolveCellStyle` สแกน attribute รอบเดียว, `parseTypedXLSXDate`/`parseExcelSerialDate` และ hoisted `xlsxDateLayouts`) |
 | Exact Decimal | [`decimal.go`](./decimal.go) | [`decimal_test.go`](./decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
 | Preview Proof | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | `issuePreviewToken`/`verifyPreviewToken` ใช้ `*platform.HMACSigner` ร่วมกับระบบกลาง (อายุตาม `Config.PreviewTTL`, default `15m`) |
 

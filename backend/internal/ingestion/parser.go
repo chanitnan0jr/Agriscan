@@ -202,17 +202,15 @@ func loadImportFile(filename string, r io.Reader, mode Mode, maxBytes int64) (im
 func boundCSVColumns(data []byte) error {
 	line, start, fields, quoted := 1, 1, 1, false
 	for _, ch := range data {
-		switch ch {
-		case '"':
+		switch {
+		case ch == '"':
 			quoted = !quoted
-		case ',':
-			if !quoted {
-				fields++
-				if fields > excelize.MaxColumns {
-					return fmt.Errorf("%w: CSV record at line %d exceeds %d columns", ErrInvalidFileFormat, start, excelize.MaxColumns)
-				}
+		case ch == ',' && !quoted:
+			fields++
+			if fields > excelize.MaxColumns {
+				return fmt.Errorf("%w: CSV record at line %d exceeds %d columns", ErrInvalidFileFormat, start, excelize.MaxColumns)
 			}
-		case '\n':
+		case ch == '\n':
 			line++
 			if !quoted {
 				start, fields = line, 1
@@ -290,23 +288,30 @@ func (f importFile) scan(mode Mode, emit func(ParsedRow, *FailedRow) error) (int
 
 func forEachRecord(ext string, data []byte, emit func(int, []string, *workbookRow) error) error {
 	if ext == ".csv" {
-		cr := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, utf8BOM)))
-		cr.FieldsPerRecord = -1
-		for {
-			rec, err := cr.Read()
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			line, _ := cr.FieldPos(0)
-			if err := emit(line, rec, nil); err != nil {
-				return err
-			}
+		return forEachCSVRecord(data, emit)
+	}
+	return forEachXLSXRecord(data, emit)
+}
+
+func forEachCSVRecord(data []byte, emit func(int, []string, *workbookRow) error) error {
+	cr := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, utf8BOM)))
+	cr.FieldsPerRecord = -1
+	for {
+		rec, err := cr.Read()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		line, _ := cr.FieldPos(0)
+		if err := emit(line, rec, nil); err != nil {
+			return err
 		}
 	}
+}
 
+func forEachXLSXRecord(data []byte, emit func(int, []string, *workbookRow) error) error {
 	xf, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
 		RawCellValue:      true,
 		UnzipSizeLimit:    maxXLSXUnzipBytes,
@@ -450,30 +455,11 @@ func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *i
 	n1 := samples.NormalizeHeaderToken(r1)
 	n2 := samples.NormalizeHeaderToken(r2)
 
-	// In 2-row LC-MS/MS headers, row 2 disambiguates sub-columns under a toxin or sample group.
 	if twoRow {
-		if n2 == "acqdatetime" || n2 == "acqdate" || n2 == "datetime" || n2 == "analyzedat" {
-			return columnDef{name: displayName, kind: colIgnore}
-		}
-		if kind, ok := metadataAliases[n2]; ok {
-			return columnDef{name: displayName, kind: kind}
-		}
-		if n2 == "name" && isSampleHeaderGroup(n1) {
-			return columnDef{name: displayName, kind: colSampleID}
-		}
-		// The first cell of a merged instrument heading holds the compound
-		// name. Its blank continuation can still hold the concentration below.
-		if r1 == "" && n2 == "finalconc" && groupCode != "" {
-			return columnDef{name: groupCode + " " + displayName, kind: colToxin, toxinCode: groupCode}
-		}
-		if code, ok := samples.ResolveToxinCode(r1); ok {
-			if n2 == "" || n2 == "finalconc" {
-				return columnDef{name: displayName, kind: colToxin, toxinCode: code}
-			}
-			return columnDef{name: displayName, kind: colIgnore}
+		if def, matched := resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode); matched {
+			return def
 		}
 	}
-
 	if n1 == "sample" && *sampleIDFallback < 0 {
 		*sampleIDFallback = idx
 	}
@@ -484,6 +470,32 @@ func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *i
 		return columnDef{name: displayName, kind: colToxin, toxinCode: code}
 	}
 	return columnDef{name: displayName, kind: colIgnore}
+}
+
+// In 2-row LC-MS/MS headers, row 2 disambiguates sub-columns under a toxin or sample group.
+func resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode string) (columnDef, bool) {
+	switch n2 {
+	case "acqdatetime", "acqdate", "datetime", "analyzedat":
+		return columnDef{name: displayName, kind: colIgnore}, true
+	}
+	if kind, ok := metadataAliases[n2]; ok {
+		return columnDef{name: displayName, kind: kind}, true
+	}
+	if n2 == "name" && isSampleHeaderGroup(n1) {
+		return columnDef{name: displayName, kind: colSampleID}, true
+	}
+	// The first cell of a merged instrument heading holds the compound
+	// name. Its blank continuation can still hold the concentration below.
+	if r1 == "" && n2 == "finalconc" && groupCode != "" {
+		return columnDef{name: groupCode + " " + displayName, kind: colToxin, toxinCode: groupCode}, true
+	}
+	if code, ok := samples.ResolveToxinCode(r1); ok {
+		if n2 == "" || n2 == "finalconc" {
+			return columnDef{name: displayName, kind: colToxin, toxinCode: code}, true
+		}
+		return columnDef{name: displayName, kind: colIgnore}, true
+	}
+	return columnDef{}, false
 }
 
 func isSampleHeaderGroup(token string) bool {
@@ -551,56 +563,7 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 	for i, def := range spec.cols {
 		val := cellAt(rec, i)
 		rawRow[def.name] = val
-
-		switch def.kind {
-		case colIgnore:
-		case colSampleID:
-		case colFoodFeedType:
-			assignOptionalEnum(val, "food_feed_type", validFoodFeed, &out.FoodFeedType, setErr)
-		case colSubType:
-			out.SubType = val
-		case colRegion:
-			out.Region = val
-		case colProvince:
-			out.Province = val
-		case colDistrict:
-			out.District = val
-		case colCollectionDate:
-			if val != "" {
-				parsedDate, err := parseCollectionDate(val, rowNum, i+1, workbook)
-				if err != nil {
-					setErr("INVALID_DATE", fmt.Sprintf("collection_date %q must match YYYY-MM-DD", val))
-				} else {
-					out.CollectionDate = &parsedDate
-				}
-			}
-		case colPurpose:
-			assignOptionalEnum(val, "purpose", validPurpose, &out.Purpose, setErr)
-		case colSampleType:
-			assignOptionalEnum(val, "sample_type", validSampleType, &out.SampleType, setErr)
-		case colProcessingType:
-			assignOptionalEnum(val, "processing_type", validProcessing, &out.ProcessingType, setErr)
-		case colCollectedBy:
-			assignOptionalText(val, 255, "collected_by", &out.CollectedBy, setErr)
-		case colAdditionalInfo:
-			assignOptionalText(val, 4096, "additional_info", &out.AdditionalInfo, setErr)
-		case colScreeningResult:
-			assignOptionalEnum(val, "screening_result", validScreening, &out.ScreeningResult, setErr)
-		case colToxin:
-			cell, err := ParseToxinCell(val)
-			if err != nil {
-				setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", def.toxinCode, val))
-				continue
-			}
-			if _, dup := seenToxins[def.toxinCode]; !dup {
-				seenToxins[def.toxinCode] = struct{}{}
-				out.Results = append(out.Results, ParsedToxin{
-					Code:       def.toxinCode,
-					Value:      cell.Value,
-					IsBelowLOD: cell.IsBelowLOD,
-				})
-			}
-		}
+		applyColumnCell(def, val, rowNum, i+1, workbook, &out, seenToxins, setErr)
 	}
 
 	validateParsedRow(mode, &out, spec.hasUpdatable, seenIDs, setErr)
@@ -615,6 +578,75 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 		}
 	}
 	return out, nil
+}
+
+func applyColumnCell(
+	def columnDef,
+	val string,
+	rowNum, colNum int,
+	workbook *workbookRow,
+	out *ParsedRow,
+	seenToxins map[string]struct{},
+	setErr func(string, string),
+) {
+	switch def.kind {
+	case colIgnore, colSampleID:
+	case colFoodFeedType:
+		assignOptionalEnum(val, "food_feed_type", validFoodFeed, &out.FoodFeedType, setErr)
+	case colSubType:
+		out.SubType = val
+	case colRegion:
+		out.Region = val
+	case colProvince:
+		out.Province = val
+	case colDistrict:
+		out.District = val
+	case colCollectionDate:
+		assignOptionalDate(val, rowNum, colNum, workbook, &out.CollectionDate, setErr)
+	case colPurpose:
+		assignOptionalEnum(val, "purpose", validPurpose, &out.Purpose, setErr)
+	case colSampleType:
+		assignOptionalEnum(val, "sample_type", validSampleType, &out.SampleType, setErr)
+	case colProcessingType:
+		assignOptionalEnum(val, "processing_type", validProcessing, &out.ProcessingType, setErr)
+	case colCollectedBy:
+		assignOptionalText(val, 255, "collected_by", &out.CollectedBy, setErr)
+	case colAdditionalInfo:
+		assignOptionalText(val, 4096, "additional_info", &out.AdditionalInfo, setErr)
+	case colScreeningResult:
+		assignOptionalEnum(val, "screening_result", validScreening, &out.ScreeningResult, setErr)
+	case colToxin:
+		appendParsedToxin(def.toxinCode, val, out, seenToxins, setErr)
+	}
+}
+
+func assignOptionalDate(val string, rowNum, colNum int, workbook *workbookRow, dst **time.Time, setErr func(string, string)) {
+	if val == "" {
+		return
+	}
+	parsedDate, err := parseCollectionDate(val, rowNum, colNum, workbook)
+	if err != nil {
+		setErr("INVALID_DATE", fmt.Sprintf("collection_date %q must match YYYY-MM-DD", val))
+		return
+	}
+	*dst = &parsedDate
+}
+
+func appendParsedToxin(code, val string, out *ParsedRow, seenToxins map[string]struct{}, setErr func(string, string)) {
+	cell, err := ParseToxinCell(val)
+	if err != nil {
+		setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", code, val))
+		return
+	}
+	if _, dup := seenToxins[code]; dup {
+		return
+	}
+	seenToxins[code] = struct{}{}
+	out.Results = append(out.Results, ParsedToxin{
+		Code:       code,
+		Value:      cell.Value,
+		IsBelowLOD: cell.IsBelowLOD,
+	})
 }
 
 func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map[string]int, setErr func(string, string)) {

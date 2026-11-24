@@ -295,64 +295,90 @@ func (s *Service) Commit(ctx context.Context, actor rbac.Identity, authenticated
 	return resp, err
 }
 
+type createCommitter struct {
+	store          Store
+	actorID        int64
+	policy         DuplicatePolicy
+	overwriteScope rbac.ScopeFilter
+	confirmedIDs   []string
+	existingToSkip map[string]ExistingSample
+	skipLookupErr  error
+}
+
 func (s *Service) commitCreate(ctx context.Context, actor rbac.Identity, req CommitRequest, upload importFile, resp *CommitResponse) error {
 	if err := verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload.sha256, req.ConfirmedDuplicateIDs, time.Now()); err != nil {
 		return ErrPreviewInvalid
 	}
 
-	confirmedIDs := normalizeIDSet(req.ConfirmedDuplicateIDs)
-	var existingToSkip map[string]ExistingSample
-	var skipLookupErr error
-	var overwriteScope rbac.ScopeFilter
+	committer := createCommitter{
+		store:        s.store,
+		actorID:      actor.UserID,
+		policy:       req.DuplicatePolicy,
+		confirmedIDs: normalizeIDSet(req.ConfirmedDuplicateIDs),
+	}
 	if req.DuplicatePolicy == PolicyOverwrite {
 		resolved, _ := rbac.Resolve(actor.Role, rbac.ActionSampleImportResults)
-		overwriteScope = rbac.ScopeFilter{ActorID: actor.UserID, Scope: resolved}
-	} else if len(confirmedIDs) > 0 {
-		existingToSkip, skipLookupErr = s.store.FindExistingBySampleIDs(ctx, confirmedIDs)
+		committer.overwriteScope = rbac.ScopeFilter{ActorID: actor.UserID, Scope: resolved}
+	} else if len(committer.confirmedIDs) > 0 {
+		committer.existingToSkip, committer.skipLookupErr = s.store.FindExistingBySampleIDs(ctx, committer.confirmedIDs)
 	}
 
 	_, err := upload.scan(ModeCreate, func(row ParsedRow, failure *FailedRow) error {
 		if err := ctx.Err(); err != nil || failure != nil {
 			return err
 		}
-		if _, confirmed := slices.BinarySearch(confirmedIDs, row.SampleID); !confirmed {
-			switch err := s.store.CreateSampleRow(ctx, row, actor.UserID); {
-			case err == nil:
-				resp.CreatedCount++
-			case errors.Is(err, ErrDuplicateRace):
-				appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
-			default:
-				appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to save sample row")
-			}
-			return nil
-		}
-
-		if req.DuplicatePolicy == PolicySkip {
-			switch _, exists := existingToSkip[row.SampleID]; {
-			case skipLookupErr != nil:
-				appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to verify confirmed sample still exists")
-			case !exists:
-				appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
-			default:
-				resp.SkippedCount++
-			}
-			return nil
-		}
-
-		// ponytail: all MVP roles holding sample:import_create also hold sample:import_results.
-		switch err := s.store.OverwriteSampleRow(ctx, row, actor.UserID, overwriteScope); {
-		case err == nil:
-			resp.OverwrittenCount++
-		case errors.Is(err, ErrScopeForbidden):
-			appendFailure(&resp.FailedRows, row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
-		case errors.Is(err, ErrDuplicateRace):
-			appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
-		default:
-			appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to overwrite sample row")
-		}
+		committer.applyRow(ctx, row, resp)
 		return nil
 	})
 	return err
+}
+
+func (c *createCommitter) applyRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
+	if _, confirmed := slices.BinarySearch(c.confirmedIDs, row.SampleID); !confirmed {
+		c.createNewRow(ctx, row, resp)
+		return
+	}
+	if c.policy == PolicySkip {
+		c.skipConfirmedRow(row, resp)
+		return
+	}
+	c.overwriteConfirmedRow(ctx, row, resp)
+}
+
+func (c *createCommitter) createNewRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
+	switch err := c.store.CreateSampleRow(ctx, row, c.actorID); {
+	case err == nil:
+		resp.CreatedCount++
+	case errors.Is(err, ErrDuplicateRace):
+		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
+	default:
+		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to save sample row")
+	}
+}
+
+func (c *createCommitter) skipConfirmedRow(row ParsedRow, resp *CommitResponse) {
+	switch _, exists := c.existingToSkip[row.SampleID]; {
+	case c.skipLookupErr != nil:
+		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to verify confirmed sample still exists")
+	case !exists:
+		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
+	default:
+		resp.SkippedCount++
+	}
+}
+
+func (c *createCommitter) overwriteConfirmedRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
+	// ponytail: all MVP roles holding sample:import_create also hold sample:import_results.
+	switch err := c.store.OverwriteSampleRow(ctx, row, c.actorID, c.overwriteScope); {
+	case err == nil:
+		resp.OverwrittenCount++
+	case errors.Is(err, ErrScopeForbidden):
+		appendFailure(&resp.FailedRows, row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
+	case errors.Is(err, ErrDuplicateRace):
+		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
+	default:
+		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to overwrite sample row")
+	}
 }
 
 func (s *Service) updateRow(ctx context.Context, actorID int64, scope rbac.ScopeFilter, row ParsedRow, resp *CommitResponse) {

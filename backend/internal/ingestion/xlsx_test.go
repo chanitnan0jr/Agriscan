@@ -83,7 +83,7 @@ func TestXLSXDateCellTypesAndInheritedStyles(t *testing.T) {
 		<sheetData>
 			<row r="1" s="1"><c r="A1"/><c r="B1"/><c r="C1" t="d"/></row>
 			<row r="2"><c r="A2"/><c r="B2" t="s" s="1"/><c r="C2" s="1"/></row>
-			<row r="3" s="1"><c t="d"/><c s="1"/><c s="1"/><c s="0"/></row>
+			<row r="3" s="1"><c t="d"/><c s="1"/><c s="1"/><c s="0"/><c t="d"/></row>
 		</sheetData>
 	</worksheet>`
 	workbook := &workbookRow{metadata: &xlsxCellReader{
@@ -104,6 +104,7 @@ func TestXLSXDateCellTypesAndInheritedStyles(t *testing.T) {
 		{3, 2, "-10", ""},
 		{3, 3, "NaN", ""},
 		{3, 4, "46154", ""},
+		{3, 5, "not-a-date", ""},
 		{4, 1, "46154", ""},
 	} {
 		got, err := parseCollectionDate(tc.value, tc.row, tc.column, workbook)
