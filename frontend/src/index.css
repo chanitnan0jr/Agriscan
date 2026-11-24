@@ -27,7 +27,7 @@
   }
 }
 
-.home-dark {
+.app-dark {
   color-scheme: dark;
   --color-brand: #ffd88c;
   --color-brand-hover: #a52a2a;
@@ -38,7 +38,7 @@
   --color-editorial: #faf1f4;
 }
 
-.home-dark .bg-brand.text-white { color: #321511; }
+.app-dark .bg-brand.text-white { color: #321511; }
 
 .home-hub {
   background: radial-gradient(ellipse at 88% 4%, rgb(255 199 44 / 16%), transparent 28%);

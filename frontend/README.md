@@ -2,7 +2,7 @@
 
 ส่วนหน้า **AgriScan Pro (Rewrite MVP)** ใช้ **React 19 + TypeScript strict + Vite + Tailwind CSS v4 + Bun** พร้อม static hosting และ reverse proxy ผ่าน **Caddy**
 
-หน้า `/` ใช้ดีไซน์ Homepage จาก AgriScan Legacy เริ่มจาก Header แบบลอยและ Hero ซ้อนการ์ดบนภาพ ตามด้วย Highlights และแถบตัวเลข ข่าว โครงการ พันธมิตร About และ Footer [หน้าแรก](./src/features/homepage/HomePage.tsx) · [กติกาการวางไฟล์ Frontend](./AGENTS.md)
+หน้า `/` ใช้ดีไซน์ Homepage จาก AgriScan Legacy ครอบด้วย App Shell กลาง (`AppLayout`, `AppHeader`, `AppFooter`) เริ่มจาก Hero ซ้อนการ์ดบนภาพ ตามด้วย Highlights และแถบตัวเลข ข่าว โครงการ พันธมิตร และ About [App Layout](./src/app/AppLayout.tsx) · [หน้าแรก](./src/features/homepage/HomePage.tsx) · [กติกาการวางไฟล์ Frontend](./AGENTS.md)
 
 เมนูพาไปยังส่วนต่าง ๆ ของหน้าแรก ตัวเลข ข่าว และโครงการมาจากข้อมูลตั้งต้นของ Legacy ส่วนพันธมิตรเปิดแผนที่แบบฝังและลิงก์ตำแหน่งสถาบันได้ [Highlights](./src/features/homepage/Highlights.tsx) · [ข่าวและโครงการ](./src/features/homepage/Stories.tsx) · [เครือข่ายพันธมิตร](./src/features/homepage/PartnerNetwork.tsx)
 

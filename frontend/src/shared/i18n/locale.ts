@@ -1,0 +1,59 @@
+import { createContext, useContext } from 'react'
+
+export type Locale = 'en' | 'th'
+
+export type LocaleContextValue = {
+  readonly locale: Locale
+  readonly setLocale: (next: Locale) => void
+}
+
+export const LocaleContext = createContext<LocaleContextValue | null>(null)
+
+export function useLocale(): LocaleContextValue {
+  const value = useContext(LocaleContext)
+  if (!value) {
+    throw new Error('useLocale must be used within LocaleProvider')
+  }
+  return value
+}
+
+const en = {
+  university: 'Thammasat University',
+  skip: 'Skip to content',
+  language: 'Page language',
+  menu: 'Toggle menu',
+  theme: 'Toggle color theme',
+  signIn: 'Sign in',
+  home: 'Home',
+  overview: 'Overview',
+  news: 'News & resources',
+  projects: 'Research projects',
+  partners: 'Partners & networks',
+  about: 'About Us',
+  platform: 'Platform',
+  research: 'Research',
+  footerTagline: 'A research platform for safer food systems, stronger evidence, and earlier action.',
+} as const
+
+export type AppMessages = { readonly [K in keyof typeof en]: string }
+
+export const appCopy = {
+  en,
+  th: {
+    university: 'มหาวิทยาลัยธรรมศาสตร์',
+    skip: 'ข้ามไปยังเนื้อหา',
+    language: 'ภาษาของหน้าเว็บ',
+    menu: 'เปิดหรือปิดเมนู',
+    theme: 'สลับธีมสี',
+    signIn: 'เข้าสู่ระบบ',
+    home: 'หน้าแรก',
+    overview: 'ภาพรวม',
+    news: 'ข่าวสารและบทความ',
+    projects: 'โครงการวิจัย',
+    partners: 'พันธมิตรและเครือข่าย',
+    about: 'เกี่ยวกับเรา',
+    platform: 'แพลตฟอร์ม',
+    research: 'งานวิจัย',
+    footerTagline: 'แพลตฟอร์มวิจัยเพื่อระบบอาหารที่ปลอดภัยและยั่งยืน',
+  },
+} as const satisfies Record<Locale, AppMessages>

@@ -1,16 +1,15 @@
 import type { Ref } from 'react'
+import emblem from '../../shared/assets/thammasat-emblem.png'
 import { ActionLink } from '../../shared/ui/ActionLink'
 import riceFieldSampling from './assets/rice-field-sampling.webp'
-import emblem from './assets/thammasat-emblem.png'
-import type { HomeCopy, Locale } from './copy'
+import type { HomeCopy } from './copy'
 import './HeroBanner.css'
 
-export function HeroBanner({ copy, locale, ref }: { copy: HomeCopy; locale: Locale; ref: Ref<HTMLElement> }) {
+export function HeroBanner({ copy, ref }: { copy: HomeCopy; ref: Ref<HTMLElement> }) {
   return (
     <section
       ref={ref}
       aria-labelledby="home-title"
-      lang={locale}
       className="home-hero relative isolate flex w-full flex-col overflow-hidden px-5 pt-7 pb-8 text-white sm:px-10 sm:pt-9 sm:pb-12 lg:px-12 xl:px-16"
     >
       <img
