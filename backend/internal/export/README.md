@@ -1,0 +1,81 @@
+# `internal/export` — Server-Side Streaming CSV/XLSX Export & Audit Log
+
+โมดูลส่งออกข้อมูล Sample และผลตรวจสารพิษล่าสุด (`GET /api/v1/samples/export`) รองรับทั้ง **Bulk Export** และ **Filter Export** เป็นไฟล์ **CSV (UTF-8 BOM)** และ **XLSX** โดยบังคับสิทธิ์ `sample:export_records` ฝั่งเซิร์ฟเวอร์, รักษาความแม่นยำทศนิยมฐาน 10 (`0.00001`), แสดงค่าต่ำกว่า LOD เป็น `"<LOD"`, ตัดคอลัมน์ EU Risk Level (Q5) และบันทึก `audit_logs`
+
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#L30) · [Export User Stories](../../../doc/UserStory/Export.md) · [Permission Matrix](../../../doc/PermissionMatrix/README.md#matrix) · [`toxins.go`](../samples/toxins.go)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|---|
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require`), query parsing ผ่าน `samples.ParseQueryFilter`, deferred `openSink`, abort stream ด้วย `http.ErrAbortHandler` และ RFC 9457 error mapping |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | `Export(ctx, format, filter, openSink)` ตรวจ `samples.QueryFilter`/`sample_ids` (`slices.Sort`+`Compact`) + `ActorID > 0`, semaphore (`MaxConcurrentExports = 2`), `MaxXLSXRows = 10000`, `OrderToxinCodes`, `WriteAuditLog` (`WithoutCancel`, `Aborted`) |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ภายใน `REPEATABLE READ READ ONLY` tx: cross-owner guard, `samples.BuildWhere` / `OrderBySQL`, index-ordered `pgx.ForEachRow` ลง `Row.Meta` + `json_object_agg`, `audit_logs` |
+| Format Writers | [`writer.go`](./writer.go) | [`writer_test.go`](./writer_test.go) | `csvRowWriter` (UTF-8 BOM + RFC 4180), `xlsxRowWriter` (`excelize.StreamWriter` + `Flush()` check), และ `excelNumericOrText` (15-digit, `-0`/subnormal text guard) |
+
+---
+
+## 2. Endpoint & Flow การทำงาน (`GET /api/v1/samples/export`)
+
+```mermaid
+flowchart LR
+    REQ["GET /api/v1/samples/export"] --> MW["NoStore -> IPRateLimiter -> rbac.Require (sample:export_records)"]
+    MW --> H["handler.go (parse query + openSink / ErrAbortHandler)"]
+    H --> S["service.go (validate + semaphore=2 + MaxXLSXRows + OrderToxinCodes)"]
+    S --> ST["store.go (REPEATABLE READ READ ONLY tx)"]
+    ST -->|"1. scope check + EXISTS + active toxins"| PG["PostgreSQL 16"]
+    ST -->|"2. index cursor + LATERAL json_object_agg"| W["writer.go (CSV UTF-8 BOM / XLSX StreamWriter)"]
+    W -->|"3. flush bytes -> WriteAuditLog (WithoutCancel + Aborted flag)"| PG
+```
+
+### Query Parameters
+
+| พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
+|---|---|---|
+| `format` *(บังคับ)* | `csv` \| `xlsx` | รูปแบบไฟล์ส่งออก (ถ้าเว้นว่างหรือผิดรูปคืน `400 VALIDATION_ERROR`; โหมด `xlsx` จำกัด `10,000` แถวเพื่อคุม RAM ใน container) |
+| `sample_ids` *(ตัวเลือก)* | repeated หรือ comma-separated (สูงสุด `1000`) | ส่งออกเฉพาะรหัสที่ระบุ หาก `Researcher` (`own_samples`) ระบุรหัสนอกขอบเขตหรือไม่มีเจ้าของคืน `403 SCOPE_FORBIDDEN` |
+| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort` | ชุดเดียวกับ `GET /api/v1/samples` | Escape `\`, `%`, `_` ใน `ILIKE`; `from <= to`; whitelist 6 sort modes |
+
+---
+
+## 3. Domain, Precision & Security Guarantees
+
+- **Zero TOCTOU & True Index Streaming:** `PGStore.StreamSamples` ทำงานใน `REPEATABLE READ READ ONLY` tx โดยแยก query แรก (`EXISTS` + distinct normalized active toxins) ออกจาก query ที่สอง (stream ตรงจาก `samples` + `LEFT JOIN LATERAL` + `json_object_agg` ด้วย index โดยไม่มี `COUNT(*) OVER ()` ที่บังคับ PG materialize แถว)
+- **Deferred HTTP Sink & Safe Mid-Stream Abort:** ยังไม่ส่ง `200 OK` จนกว่า `403`/`404` และ (สำหรับ XLSX) `sw.Flush()` จะผ่านเรียบร้อย หากเกิด `ErrAuditLog` หลังส่งไฟล์ครบแล้วจะ log และคืนสถานะปกติ แต่หาก stream ขาดกลางทางจะ log และทำ `panic(http.ErrAbortHandler)` (ซึ่ง `platform.Recover` ส่งต่อโดยไม่ปน JSON ลงไฟล์)
+- **Resource & OOM Protection:** จำกัด `MaxConcurrentExports = 2`, `MaxXLSXRows = 10000` (แนะนำ `csv` สำหรับชุดข้อมูลใหญ่), ทำงานคู่กับ `tmpfs /tmp` `64m` และ `GOMEMLIMIT=400MiB`
+- **Canonical Columns (16 Metadata + Active Toxins):**
+  - `sample_id`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date` (`NULL` → `""` ไม่ใช่ `"null"`), `purpose`, `sample_type`, `processing_type`, `collected_by`, `additional_info`, `screening_result`, `status`, `recorded_by` (`name` หรือ fallback เป็น `email`), `received_at` (RFC 3339 UTC)
+  - ตามด้วยคอลัมน์สารพิษที่มีผลตรวจในชุดข้อมูลที่ส่งออก เรียงลำดับมาตรฐานจาก [`samples.OrderToxinCodes`](../samples/toxins.go) (ไม่มีคอลัมน์ `Risk Level` ตาม Q5)
+- **Exact Decimal & `<LOD`:** อ่านค่าจาก PostgreSQL ด้วย `trim_scale(mr.value)::text` และ normalize รหัสด้วย `UPPER(BTRIM(mr.toxin_code))`, ค่าที่มี `is_below_lod = true` ส่งออกเป็น `"<LOD"`, ค่า `0` จริงคง `"0"`, ช่องที่ไม่ได้ตรวจในแถวเป็น `""`:
+  - **CSV:** ใช้ RFC 4180 + UTF-8 BOM (`\xEF\xBB\xBF`) คงค่าดิบตรงฐานข้อมูลเพื่อ Import ↔ Export round-trip 100% (`US-EXP-01`); แนะนำให้ผู้ใช้เปิด `.xlsx` เป็นค่าเริ่มต้นใน Excel (`.xlsx` เขียนข้อความเป็น `inlineStr` ไม่ประเมินสูตร)
+  - **XLSX:** ใช้ `excelNumericOrText` เฉพาะเลขไม่ติดลบที่ `>= 0x1p-1022` (ตัด `-0` และ IEEE-754 subnormal ออก), `<= 15` significant digits และ round-trip ผ่าน `strconv.FormatFloat(f, 'f', -1, 64)` ได้ค่าเดิมตรงทุกตัวอักษร
+- **Server-Side Audit Log:** บันทึก `action = 'sample.export_records'` ลง `audit_logs` ด้วย `context.WithoutCancel(ctx)` + timeout `3s` (ครอบคลุมทั้งกรณีสำเร็จและกรณี client ตัดการเชื่อมต่อหลังส่งแถวออกไปแล้วด้วย `aborted: true`)
+
+---
+
+## 4. Error Mapping
+
+| Condition | HTTP Status | Problem `code` |
+|---|---|---|
+| Invalid `format`, empty/oversized `sample_ids`, `MaxXLSXRows` exceeded, bad date/enum/sort | `400` | `VALIDATION_ERROR` |
+| Unauthenticated (`Guest`) | `401` | `MISSING_TOKEN` |
+| Authenticated without `sample:export_records` | `403` | `INSUFFICIENT_PERMISSION` |
+| `Researcher` requesting `sample_ids` outside `own_samples` | `403` | `SCOPE_FORBIDDEN` |
+| Zero rows match scope + filters (no `audit_logs` written) | `404` | `NO_RECORDS_TO_EXPORT` |
+| Per-IP limiter or `MaxConcurrentExports` saturated (`Retry-After`) | `429` | `RATE_LIMIT_EXCEEDED` |
+| PostgreSQL or XLSX flush error before response headers open | `503` | `SERVICE_UNAVAILABLE` |
+
+---
+
+## 5. การทดสอบและการตรวจสอบ
+
+```bash
+export PATH="$HOME/.bun/bin:$HOME/go/bin:$PATH"
+set -a && source ../.env && set +a
+go test -race -count=1 -coverprofile=coverage.out ./internal/export && go tool cover -func=coverage.out && rm -f coverage.out
+go test -fuzz=^FuzzExcelNumericOrText$ -fuzztime=10s ./internal/export
+go test -run='^$' -bench=BenchmarkExport -benchmem ./internal/export
+gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/export
+```
