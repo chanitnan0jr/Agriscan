@@ -1,14 +1,36 @@
 # AgriScan Pro — Frontend (`frontend/`)
 
-ส่วนหน้า **AgriScan Pro (Rewrite MVP)** ใช้ **React 19 + TypeScript strict + Vite + Tailwind CSS v4 + Bun** พร้อม static hosting และ reverse proxy ผ่าน **Caddy**
+ส่วนหน้า **AgriScan Pro (Rewrite MVP)** พัฒนาด้วย **React 19 + TypeScript 7 strict + Vite 8 + Tailwind CSS v4 + Bun 1.4** พร้อม static hosting และ reverse proxy ผ่าน **Caddy 2.10**
 
-หน้า `/` ใช้ดีไซน์ Homepage จาก AgriScan Legacy ครอบด้วย App Shell กลาง (`AppLayout`, `AppHeader`, `AppFooter`) เริ่มจาก Hero ซ้อนการ์ดบนภาพ ตามด้วย Highlights และแถบตัวเลข ข่าว โครงการ พันธมิตร และ About [App Layout](./src/app/AppLayout.tsx) · [หน้าแรก](./src/features/homepage/HomePage.tsx) · [กติกาการวางไฟล์ Frontend](./AGENTS.md)
-
-เมนูพาไปยังส่วนต่าง ๆ ของหน้าแรก ตัวเลข ข่าว และโครงการมาจากข้อมูลตั้งต้นของ Legacy ส่วนพันธมิตรเปิดแผนที่แบบฝังและลิงก์ตำแหน่งสถาบันได้ [Highlights](./src/features/homepage/Highlights.tsx) · [ข่าวและโครงการ](./src/features/homepage/Stories.tsx) · [เครือข่ายพันธมิตร](./src/features/homepage/PartnerNetwork.tsx)
+> **เอกสารอ้างอิง:** [Frontend AGENTS.md](./AGENTS.md) · [Frontend Tech Stack](../doc/TechStack/Frontend.md) · [API Contract](../doc/APIContract/README.md) · [Homepage User Stories](../doc/UserStory/Homepage.md)
 
 ---
 
-## 1. Tech Stack & Runtime Versions
+## 1. สถาปัตยกรรมและเอกสารรายโมดูล (`app → features → shared`)
+
+```mermaid
+flowchart LR
+    MAIN["main.tsx -> App.tsx"] --> APP["src/app/ (AppLayout, AppHeader, AppFooter, useTheme)"]
+    APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, auth.ts)"]
+    APP --> HOME["src/features/homepage/ (HomePage, Hero, Highlights, Stories, PartnerNetwork)"]
+    AUTH --> SHARED["src/shared/ (api/client, i18n, ui, assets)"]
+    HOME --> SHARED
+    APP --> SHARED
+```
+
+| ชั้น / โมดูล | เอกสาร | หน้าที่หลัก |
+|---|---|---|
+| **App Shell** | [`src/app/README.md`](./src/app/README.md) | `AppLayout`, `AppHeader` (`NAV_LINKS`, `MobileNav`), `AppFooter` และ `useTheme` (`.app-dark`) |
+| **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (boot refresh race guard + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC `redirect_to`) |
+| **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
+| **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และ `thammasat-emblem.webp` |
+
+- **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
+- **สถานะงาน MVP ที่รอพัฒนา:** หน้า `/dashboard` (Internal + Public Snapshot v2), หน้า `/samples` (List, Two-Phase Import, Bulk/Filter Export) และ React Router v7
+
+---
+
+## 2. Tech Stack & Runtime Versions
 
 อ้างอิงจาก [`package.json`](./package.json) และ [`Dockerfile`](./Dockerfile):
 
@@ -16,44 +38,50 @@
 |---|---|
 | Package Manager / Runner | Bun `1.4` (`oven/bun:1.4-slim`) |
 | UI Framework | React `^19.3.1`, React DOM `^19.3.1` |
-| Language & Linter | TypeScript `~7.0.2`, Oxlint `^1.90.0` (`--deny-warnings`, `perf` + `jsx-a11y`) |
-| Testing & Mutation | Vitest `^5.1.1` (100% v8 coverage per file), Testing Library, StrykerJS `^10.1.1` (≥ 90%) |
+| Language & Linter | TypeScript `~7.0.2` (strict + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`), Oxlint `^1.90.0` (`--deny-warnings`, `correctness: error`, `perf: error`, `jsx-a11y`) |
+| Testing & Mutation | Vitest `^5.1.1` (**100.0%** per-file v8 coverage), Testing Library (`@testing-library/react`, `user-event`), StrykerJS `^10.1.1` (gate `>= 90%`) |
 | Bundler & Styling | Vite `^8.3.6` (`@vitejs/plugin-react`), Tailwind CSS `^4.3.5` (`@tailwindcss/vite`) |
 | Container Web Server (Local) | Caddy `2.10.0-alpine` ([`Caddyfile`](./Caddyfile)) |
 
 ---
 
-## 2. คำสั่งพัฒนาและตรวจสอบคุณภาพ
+## 3. คำสั่งพัฒนาและตรวจสอบคุณภาพ
 
 ```bash
+export PATH="$HOME/.bun/bin:$PATH"
 cd frontend
 bun install --frozen-lockfile
 ```
 
-| คำสั่ง | สคริปต์เบื้องหลัง | หน้าที่ |
+| คำสั่ง | สคริปต์เบื้องหลัง | หน้าที่ / เกณฑ์ผ่าน |
 |---|---|---|
-| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) สำหรับพัฒนา |
-| `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript แบบ strict โดยไม่สร้างไฟล์ output |
-| `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ด้วย Oxlint (0 errors, 0 warnings) |
-| `bun run test` | `vitest run --coverage` | รัน unit/component tests พร้อมตรวจ coverage 100.0% รายไฟล์ |
-| `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย StrykerJS (gate ≥ 90%) |
-| `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build ไฟล์ static ลง `dist/` |
+| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts)) |
+| `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
+| `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint 159 กฎรวม `perf` และ `jsx-a11y` (`0 errors, 0 warnings`) |
+| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`21/21` ไฟล์, `102/102` tests, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
+| `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย [`stryker.config.mjs`](./stryker.config.mjs) (gate `>= 90%`, ปิด TS checker เพราะ TS 7 native ไม่มี JS API `parseConfigFileTextToJson` โดยแยกตรวจผ่าน `typecheck`) |
+| `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build static assets ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |
-
-Vite ส่งคำขอ `/api` และ `/health` ไปที่ `http://127.0.0.1:8082` โดยค่าเริ่มต้น กำหนด `VITE_API_PROXY_TARGET` เพื่อเปลี่ยนปลายทางสำหรับการพัฒนา [Vite config](./vite.config.ts)
 
 ---
 
-## 3. Container & Reverse Proxy (`Dockerfile` & `Caddyfile`)
+## 4. Container, Security Headers & Reverse Proxy (`Dockerfile` & `Caddyfile`)
 
 - **Local 3-Container Compose ([`docker-compose.yml`](../docker-compose.yml)):**
   - เปิดพอร์ต `127.0.0.1:${FRONTEND_PORT:-5173}:8080` (ค่าตัวอย่างใน [`.env.example`](../.env.example))
-  - [`Caddyfile`](./Caddyfile) ส่งต่อ `/api/*` และ `/health` ไปยัง service `api:8080` ส่วน route อื่นใช้ `try_files {path} /index.html` สำหรับ SPA
+  - [`Caddyfile`](./Caddyfile) แยก route เป็น 3 บล็อกชัดเจนพร้อมแชร์ `(security_headers)` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`, `CSP` ที่อนุญาต `frame-src https://www.openstreetmap.org`):
+    1. `@api path /api/* /health` → `reverse_proxy api:8080`
+    2. `handle /assets/*` → `Cache-Control "public, max-age=31536000, immutable"` + `file_server` (ไม่มี `try_files` เพื่อป้องกัน chunk เก่าคืน `index.html` `200 OK`)
+    3. `handle` (SPA fallback) → `Cache-Control "no-cache"` + `try_files {path} /index.html` + `file_server`
   - Hardened runtime: non-root `uid 10001` (`app`), `no-new-privileges:true`, `cap_drop: [ALL]` (strip `cap_net_bind_service` ใน [`Dockerfile`](./Dockerfile)), `read_only: true`, `mem_limit: 128m`
+- **ตรวจ compiled Caddy config หลังแก้ไข `Caddyfile`:**
+  ```bash
+  docker run --rm -i caddy:2.10.0-alpine caddy adapt --adapter caddyfile --config /dev/stdin --pretty < frontend/Caddyfile
+  ```
 - **Production Deployment:** Build static assets ไปยัง S3 + CloudFront (OAC) โดยไม่ต้องรัน container frontend บน EC2
 
 ---
 
-## 4. เอกสารที่เกี่ยวข้อง
+## 5. เอกสารที่เกี่ยวข้อง
 
-- [Root README](../README.md) · [Frontend Tech Stack](../doc/TechStack/Frontend.md) · [API Contract](../doc/APIContract/README.md)
+- [Root README](../README.md) · [Frontend AGENTS.md](./AGENTS.md) · [Frontend Tech Stack](../doc/TechStack/Frontend.md) · [API Contract](../doc/APIContract/README.md)

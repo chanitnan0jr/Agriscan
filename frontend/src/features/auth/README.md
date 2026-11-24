@@ -1,0 +1,60 @@
+# `src/features/auth` — Memory-Only Auth Context & Sign-In Modal
+
+โมดูลจัดการเซสชันฝั่ง Client แบบ **Memory-Only Access Token** (ไม่เก็บ token ใน `localStorage`/`sessionStorage`), ฟื้นเซสชันอัตโนมัติผ่าน `httpOnly` cookie (`POST /api/v1/auth/refresh`), ตรวจสิทธิ์ `can(action)` แบบ `O(1)` และ Modal เข้าสู่ระบบด้วยอีเมล/รหัสผ่าน หรือ Google OIDC
+
+> **เอกสารอ้างอิง:** [Backend `internal/auth`](../../../../backend/internal/auth/README.md) · [API Contract](../../../../doc/APIContract/README.md) · [Shared API Client](../../shared/README.md)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|
+| [`auth.ts`](./auth.ts) | [`auth.test.tsx`](./auth.test.tsx) | ชนิดข้อมูล (`AuthUser`, `AuthPermission`, `AuthSession`, `AuthContextValue`), `AuthContext`, `useAuth()` และ runtime validator (`parseAuthSession`, `parseUser`, `parsePermissions`, `isNonBlankString`) โดยใช้ `isRecord` ร่วมจาก `shared/api/client.ts` |
+| [`AuthProvider.tsx`](./AuthProvider.tsx) | [`AuthProvider.test.tsx`](./AuthProvider.test.tsx) | จัดการ `session` + `initializing`, ยิง boot refresh (`POST /api/v1/auth/refresh`) พร้อม `AbortController`, กัน race condition ด้วย `setSession((prev) => prev ?? parseAuthSession(body))`, expose `login`, `logout` และ memoize `allowedActions` (`Set`) ให้ `can(action)` เป็น `O(1)` |
+| [`SignInDialog.tsx`](./SignInDialog.tsx) | [`SignInDialog.test.tsx`](./SignInDialog.test.tsx) | `<dialog>` รองรับ TH/EN, ใช้ `runAction()` รวม `try/catch`/pending/close ไว้จุดเดียว, `readCredentials()` ตรวจ `FormData`, ลิงก์ Google SSO แนบ `?redirect_to=<pathname+search>` ผ่าน `buildGoogleStartHref()`, ป้องกัน double-submit และใส่ `aria-labelledby` บนทั้ง `<dialog>` และ `<form>` |
+
+---
+
+## 2. ลำดับการทำงานของเซสชันและ Modal
+
+```mermaid
+sequenceDiagram
+    participant P as AuthProvider
+    participant API as Go API (/api/v1/auth/*)
+    participant D as SignInDialog
+
+    Note over P: Mount (initializing = true)
+    P->>API: POST /api/v1/auth/refresh (same-origin cookie)
+    alt Valid ag_refresh cookie
+        API-->>P: 200 AuthSession
+        P->>P: setSession(prev => prev ?? parseAuthSession(body))
+    else 401 / Network error
+        P->>P: stay guest (session = null)
+    end
+    Note over P: initializing = false
+
+    D->>P: login(email, password)
+    P->>API: POST /api/v1/auth/login
+    API-->>P: 200 AuthSession + Set-Cookie ag_refresh
+    P->>P: parseAuthSession -> setSession -> rebuild O(1) allowedActions Set
+    D->>D: form.reset() & dialog.close()
+```
+
+---
+
+## 3. กติกาความปลอดภัยและการเข้าถึง
+
+- **ห้ามเก็บ Access Token ใน Web Storage:** เก็บเฉพาะใน React state (`AuthProvider`) เท่านั้น และใช้ `credentials: 'same-origin'` สำหรับ cookie `ag_refresh`
+- **ป้องกัน Race Condition ตอนเปิดหน้า:** ปุ่ม Auth บน `AppHeader` จะ `disabled` + `aria-busy` ระหว่าง `initializing` และผลตอบกลับช้าของ boot refresh จะไม่ทับเซสชันที่ผู้ใช้เพิ่ง `login()` สำเร็จ
+- **รักษาบริบทหน้าเดิมหลัง Google OIDC:** ปุ่ม `Continue with Google` แนบ `redirect_to` ของ path + query ปัจจุบันเสมอ (ตาม `US-HOME-02` AC #3)
+
+---
+
+## 4. การทดสอบและการตรวจสอบ
+
+```bash
+cd frontend
+bun run test -- src/features/auth
+bun run test:mutation
+```
