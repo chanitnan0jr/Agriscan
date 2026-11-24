@@ -46,16 +46,17 @@
 
 ```text
 frontend/src/
-├── app/                 # Router, QueryClientProvider, AuthProvider, Locale
+├── app/                 # Single App Shell (AppLayout, AppHeader, AppFooter, useTheme) และ Router (เมื่อขยาย)
 ├── features/
-│   ├── auth/            # LoginModal, Google OAuth callback, can(action)
-│   ├── homepage/        # US-HOME-01..02 (หน้าแรกกระชับ + ทางลัดตามสิทธิ์)
+│   ├── auth/            # AuthProvider (memory-only + can(action)), SignInDialog, auth.ts
+│   ├── homepage/        # US-HOME-01..02 (หน้าแรก TH/EN, Hero, Highlights, Stories, PartnerNetwork)
 │   ├── samples/         # US-IMP-01..03 (Preview -> Overwrite/Skip -> Commit), US-EXP-01..02 (Table + Export)
 │   └── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
 └── shared/
-    ├── api/             # client.ts (~30-line typed fetch wrapper + RFC 9457 error parser) & types.ts
-    ├── i18n/            # Typed TH/EN dictionary + useLocale()
-    └── ui/              # เฉพาะ shadcn/ui components ที่ใช้งานจริง
+    ├── api/             # client.ts (typed fetch wrapper + RFC 9457 ApiError + isRecord)
+    ├── assets/          # สินทรัพย์ภาพร่วมหลายชั้น (เช่น thammasat-emblem.webp)
+    ├── i18n/            # Typed TH/EN dictionary (appCopy) + LocaleProvider + useLocale()
+    └── ui/              # Pure UI primitives (ActionLink, LanguageSwitch และ shadcn/ui เมื่อใช้งานจริง)
 ```
 
 ### กติกาหลักที่ต้องยึด
@@ -74,5 +75,6 @@ frontend/src/
 |---|---|---|
 | ติดตั้งแพ็กเกจ | `bun install --frozen-lockfile` | ล็อกเวอร์ชันจาก `bun.lock` |
 | Dev / Build | `bun run dev` · `bun run build` (`bunx --bun vite`) | สร้าง Static SPA ใน `dist/` |
-| Type Check & Lint | `bun run typecheck` · `bun run lint` | `tsc --noEmit` + ESLint v9 |
-| Test & Audit | `bun test` · `bun audit` | ครอบคลุม Snapshot Zod validation, `can(action)`, Overwrite/Skip dialog, Filter 0-result |
+| Type Check & Lint | `bun run typecheck` · `bun run lint` | `tsc --noEmit` (TypeScript 7 strict) + Oxlint (`--deny-warnings`, `correctness`/`perf`/`jsx-a11y`) |
+| Unit & Coverage | `bun run test` | Vitest + Testing Library + v8 coverage (**100.0%** Stmts/Branch/Funcs/Lines รายไฟล์แบบ 1:1) |
+| Mutation Testing | `bun run test:mutation` | StrykerJS (`>= 90%` mutation score gate) |

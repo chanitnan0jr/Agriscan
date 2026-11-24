@@ -6,8 +6,8 @@
 |---|---|---|
 | **Backend Runtime** | Go `1.26.11` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
 | **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
-| **Frontend Scaffold** | React `19.3` + TypeScript `7.0` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
-| **Phase 1–4 Verification** | `9/9` Go packages PASS (`cmd/agriscan`, `platform`, `rbac`, `auth`, `samples`, `ingestion`, `export`, `dashboard`, `weather` `100.0%`), `golangci-lint` `0` issues, `govulncheck` `0` affected, `gremlins` `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
+| **Frontend** | React `19.3` + TypeScript `7.0` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
+| **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `21/21` test files (`102` tests) `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
 
 ---
 
@@ -23,8 +23,8 @@
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
-- **Frontend:** โครงสร้าง Vite + React + Caddy scaffold พร้อมใช้งาน ([`frontend/README.md`](./frontend/README.md)); หน้าจอ UI กำลังเชื่อมเข้า API ในเฟสถัดไป
-- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`) และ Debounced/Daily S3 Backups (`internal/backup`)
+- **Frontend (Implemented & Verified):** Single App Shell ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; หน้า `/dashboard` และ `/samples` อยู่ในเฟสถัดไป
+- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Frontend `/dashboard` + `/samples`
 
 ---
 
@@ -69,7 +69,7 @@
    ```
 
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
-- **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md)
+- **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)
 - **สถาปัตยกรรมและลำดับการทำงาน:** [System Architecture & ADRs](./doc/ArchitectureDiagram/README.md) · [Sequence Diagrams](./doc/SequenceDiagram/README.md) · [Infrastructure Tech Stack](./doc/TechStack/Infrastructure.md)
 
 ---
@@ -90,6 +90,18 @@
 
 ---
 
+## เอกสารรายโมดูลในโค้ด (`frontend/`)
+
+| โมดูล | ขอบเขตหน้าที่ |
+|---|---|
+| [`frontend/README.md`](./frontend/README.md) | สถาปัตยกรรม `app → features → shared`, Tech Stack, Quality Gates และ Caddyfile / Docker hardening |
+| [`src/app`](./frontend/src/app/README.md) | Single App Shell (`AppLayout`, `AppHeader`, `AppFooter`) และ `useTheme` (`.app-dark`) |
+| [`src/features/auth`](./frontend/src/features/auth/README.md) | Memory-only `AuthProvider` (`O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC) |
+| [`src/features/homepage`](./frontend/src/features/homepage/README.md) | หน้าแรก TH/EN (`HomePage`, `HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`), `HomePage.css` และสินทรัพย์ `.webp` |
+| [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และโลโก้ `.webp` |
+
+---
+
 ## Engineering & Quality Gates
 
 ### Backend (`backend/`)
@@ -107,6 +119,9 @@ govulncheck ./...
 ### Frontend (`frontend/`)
 
 ```bash
+export PATH="$HOME/.bun/bin:$PATH"
 cd frontend
 bun run typecheck && bun run lint && bun run build
+bun run test
+bun run test:mutation
 ```
