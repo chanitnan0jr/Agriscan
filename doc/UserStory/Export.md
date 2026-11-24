@@ -1,0 +1,119 @@
+# User Stories: Export Sample (`US-EXP-*`)
+
+> **เอกสารหลัก**: [USER_STORIES.md](./USER_STORIES.md)  
+> **สถานะเอกสาร**: ฉบับปรับปรุงตามข้อสรุป Q1–Q7 (22 พฤศจิกายน 2026) — อ้างอิงหลักฐานจากการอ่านโค้ดและไฟล์เทสต์ใน repository โดยยังไม่ได้รันชุดทดสอบจริง
+
+---
+
+## สรุป Actor และ Action ที่เกี่ยวข้อง
+
+| Actor | Action ที่เกี่ยวข้อง | ขอบเขตข้อมูลใน MVP (Q3) | หมายเหตุ |
+|---|---|---|---|
+| `Researcher` | `sample:export_records` | `own_samples` | **แยกอิสระจากสิทธิ์ดูยอดสรุป `dashboard:view_internal`** `[ทีมยืนยัน]` |
+| `Administrator` | `sample:export_records` | `lab_all_samples` | ส่งออกข้อมูลรายตัวอย่างได้ทั้งแล็บ |
+| `Custom Role (Future)` | `sample:export_records` *(หลัง MVP)* | กำหนดเปิด/ปิดและขอบเขตแยกได้ | เช่น *Lab Viewer* ที่ดู Dashboard สรุปได้แต่ส่งออกรายตัวอย่างไม่ได้ |
+
+---
+
+## รายละเอียด User Stories
+
+<a id="us-exp-01"></a>
+
+### `US-EXP-01`: ส่งออกข้อมูล Sample และผลตรวจที่นำเข้าเป็นไฟล์ CSV/XLSX ที่เทียบย้อนกลับได้
+- **ที่มาของกติกา**: `[ทีมยืนยัน]` (Q1, Q3, Q4, Q5)
+- **User Story**:  
+  **ในฐานะ** `Researcher` หรือ `Administrator`  
+  **ฉันต้องการ** ส่งออกรายการ Sample ที่ระบบบันทึกไว้ล่าสุด ทั้งแบบส่งออกทั้งหมดในขอบเขต (Bulk Export) หรือเฉพาะตามตัวกรองที่เลือก (Filter Export) เป็นไฟล์ CSV หรือ Excel (`.xlsx`) ที่มีทั้งข้อมูลตัวอย่างและผลตรวจสารพิษครบถ้วน  
+  **เพื่อ** นำข้อมูลไปวิเคราะห์ต่อ จัดทำรายงานใน Excel และตรวจสอบความถูกต้องย้อนกลับกับไฟล์ที่นำเข้าด้วย `Sample ID` เดียวกันได้
+- **ความหมายของ Export ที่ทีมยืนยัน (`[ทีมยืนยัน]` · Q1, Q4)**:  
+  Export ในรุ่น Rewrite หมายถึง **การส่งออกข้อมูลที่บันทึกและประมวลผลล่าสุดในระบบ (Structured Lab Data Export สำหรับใช้งานต่อใน Excel)** โดยไม่ต้องจัดเก็บไฟล์ดิบต้นฉบับและไม่ต้องมีตัวเลือกรอบนำเข้า รองรับทั้ง **Bulk Export ทั้งหมด** และ **Filter Export ตามตัวกรอง** ค่าที่ต่ำกว่าขีดจำกัดการตรวจวัด (รวมช่องว่างที่บันทึกเป็น `<LOD`) แสดงเป็นข้อความ **`"<LOD"`**
+- **เกณฑ์การเทียบค่าระหว่างไฟล์นำเข้า (Import) กับไฟล์ส่งออก (Export) สำหรับ `Sample ID` เดียวกัน**:
+
+| กลุ่มข้อมูล | ค่าจากไฟล์นำเข้า / ระบบบันทึก | ค่าที่ต้องเทียบกันได้ในไฟล์ส่งออก (`Sample ID` เดียวกัน) | หมายเหตุเทียบระบบเดิม |
+|---|---|---|---|
+| ตัวระบุตัวอย่าง | `Sample ID` | `Sample ID` ตรงกันทุกตัวอักขระ | ต้องคง ID เดิมหลัง Import (`US-IMP-01`) |
+| ข้อมูลตัวอย่างหลัก | `Type (Food/Feed)`, `Sub-type`, `Region`, `Province`, `District`, `Collection Date`, `Purpose`, `Sample Type`, `Processing Type`, `Additional Info` | ค่าล่าสุดทุกฟิลด์ตรงกับที่บันทึก (หาก `Collection Date` ว่าง ต้องออกเป็นช่องว่าง ไม่ใช่ `"null"`) | ระบบเดิม `SampleListSerializer` ขาด `purpose`, `sample_type`, `additional_info` |
+| สถานะและผลคัดกรอง | `Status`, `Result (Positive/Negative)` | `Status` และ `Screening Result` ตรงตามค่าล่าสุดที่บันทึก | ระบบเดิมไม่มี `screening_result` ใน `getExportData()` |
+| ผลตรวจสารพิษรายชนิด | ค่าความเข้มข้นและหน่วย (เช่น `AFB1`, `DON`, `FB1`, `ZEA`, `OTA`, `T-2` และสารอื่นที่ตรวจ) | ค่าความเข้มข้นล่าสุดในหน่วย `ug/kg` และแสดง **`"<LOD"`** สำหรับค่าต่ำกว่าขีดจำกัดการตรวจวัด (Q4) *(คอลัมน์ `Risk Level` ที่อิงเกณฑ์ EU ตัดออกในรุ่นแรกให้สอดคล้องกับ Q5 — ดู [ประเด็นย่อย](./USER_STORIES.md#follow-ups))* | **ระบบเดิมไม่มีคอลัมน์ผลตรวจสารพิษใน Export เลย** |
+| ข้อมูลติดตาม | ผู้บันทึก, เวลาที่ระบบรับข้อมูล | `Recorded By`, `Received At` | ระบบเดิมส่งออก `recorded_by`, `received_at`, `last_updated_by` |
+
+- **สิทธิ์และขอบเขตข้อมูลที่เกี่ยวข้อง**:
+  - Action: `sample:export_records` (**แยกจากสิทธิ์ดูยอดสรุป `dashboard:view_*`** `[ทีมยืนยัน]`)
+  - ขอบเขตข้อมูลใน MVP (Q3): `Researcher` = `own_samples`, `Administrator` = `lab_all_samples` (ร่วมกับตัวกรองที่ผู้ใช้เลือก)
+- **Acceptance Criteria (Given / When / Then)**:
+  1. **ติดตาม `Sample ID` เดียวกันจาก Import ถึง Export ด้วยค่าล่าสุดและ `<LOD`** `[ทีมยืนยัน]` (Q1, Q4):  
+     **Given** นักวิจัย A นำเข้า `LAB-2026-001` จากแม่แบบ โดยมี `AFB1 = 7.5`, `DON = 500` และสารอื่นที่เว้นว่างบันทึกเป็น `<LOD` ต่อมา Admin อัปเดตเฉพาะ `AFB1 = 8.0` [แถวนำเข้า](./Import.md#us-imp-01)
+     **When** ผู้ใช้ที่มีสิทธิ์ `sample:export_records` ส่งออกเป็นไฟล์ CSV หรือ XLSX  
+     **Then** A ยังส่งออกแถว `LAB-2026-001` ได้ทั้ง CSV และ XLSX โดยมี `region = Central`, `province = Bangkok` และข้อมูลลงทะเบียนอื่นตรงกับแถวต้นทาง ค่า `AFB1 = 8`, `DON = 500` และ `"<LOD"` ตรงกับผลล่าสุด `recorded_by` ยังเป็น A และ `received_at` ตรงกับเวลาลงทะเบียนครั้งแรก นักวิจัย B ที่ส่งออกทั้งหมดจะไม่ได้แถวนี้
+     - ทดสอบความละเอียดด้วย Sample อีกหนึ่งรหัสที่มีผลเดียว `AFB1 = 0.00001` เมื่ออ่านไฟล์แต่ละรูปแบบกลับต้องได้จำนวน `0.00001` และ Sample นี้นับเป็น Positive
+  2. **รองรับทั้ง Bulk Export ทั้งหมดและ Filter Export ตามตัวกรอง** `[ทีมยืนยัน]` (Q1):  
+     **Given** ผู้ใช้มี Sample ในขอบเขตสิทธิ์ 3 รายการ (Bangkok 2 รายการ และ Chiang Mai 1 รายการ)  
+     **When** กดส่งออกทั้งหมดโดยไม่กรอง (Bulk Export) และลองอีกครั้งโดยเลือกกรอง `Province = Bangkok` (Filter Export)  
+     **Then** การส่งออกทั้งหมดได้ครบ 3 แถว และการส่งออกตามตัวกรองได้เพียง 2 แถวของ Bangkok โดยไม่รวม Chiang Mai และจำนวนแถวตรงกับจำนวนที่แสดงในตาราง
+  3. **จัดการค่าว่าง ภาษาไทย และอักขระพิเศษใน CSV/Excel ได้ถูกต้อง** `[ทีมยืนยัน]`:  
+     **Given** Sample มี `Collection Date = null` และมีข้อความภาษาไทยหรือเครื่องหมาย `,` และ `"` อยู่ใน `Additional Info`  
+     **When** ส่งออกเป็น CSV  
+     **Then** ไฟล์มี UTF-8 BOM เปิดภาษาไทยใน Excel ได้ไม่เพี้ยน, escape เครื่องหมาย `"` ถูกต้องตามมาตรฐาน CSV, และคอลัมน์ `Collection Date` แสดงเป็นช่องว่าง (ไม่ใช่ข้อความ `"null"`)
+  4. **กรณีไม่มีข้อมูลตรงตัวกรอง**:  
+     **Given** ตัวกรองให้ผลลัพธ์ `0` รายการ  
+     **When** ผู้ใช้พยายามกดส่งออก  
+     **Then** ระบบแจ้งว่าไม่มีข้อมูลสำหรับส่งออก (หรือปิดการใช้งานปุ่มส่งออก) แทนการสร้างไฟล์ว่างโดยไม่แจ้งเตือน
+- **หลักฐานจากระบบเดิม**:
+  - `frontend/src/features/samples/components/SampleList.tsx` (`getExportData` บรรทัด 286-316, `handleExportCSV` บรรทัด 319-341, `handleExportXLSX` บรรทัด 344-396, `filteredSamples` บรรทัด 277-283)
+  - `backend/samples/serializers.py` (`SampleListSerializer.Meta.fields` บรรทัด 543-562)
+  - `frontend/src/lib/mycotoxinRisk.ts` (`getThresholdRiskLevel`)
+  - `backend/samples/tasks.py` (`sync_process_dashboard_import_file` บรรทัด 79-86)
+  - **ช่องว่างระบบเดิมที่พบ (สำคัญ)**:
+    1. `getExportData()` ส่งออกเพียง 15 คอลัมน์ข้อมูลทั่วไป + `Risk Level` รวม **ไม่มีคอลัมน์ผลตรวจสารพิษรายชนิด (`mycotoxin_results`) และไม่มี `screening_result`** ทำให้ไม่สามารถเทียบค่าความเข้มข้นที่นำเข้าจากไฟล์ส่งออกได้เลย
+    2. `SampleListSerializer` (`backend/samples/serializers.py`) ไม่ส่งฟิลด์ `purpose`, `sample_type`, `additional_info` ออกมาใน API รายการ (`GET /api/samples/`) ส่งผลให้คอลัมน์ `Purpose`, `Sample Type`, `Additional Info` ในไฟล์ส่งออกของ `SampleList.tsx` กลายเป็น `'-'` ทุกแถวแม้มีข้อมูลในฐานข้อมูล
+    3. `handleExportCSV()` ครอบข้อความด้วย `"${cell}"` โดยไม่ escape เครื่องหมาย `"` ภายในค่า, ไม่ใส่ UTF-8 BOM สำหรับ Excel, และพิมพ์ `sample.collection_date` ที่เป็น `null` ออกมาเป็น `"null"`
+    4. ระบบเดิมลบไฟล์ดิบออกจาก S3 ทันทีหลังนำเข้า *(Q1 ยืนยันแล้วว่าไม่ต้องเก็บไฟล์ดิบต้นฉบับ)*
+
+---
+
+<a id="us-exp-02"></a>
+
+### `US-EXP-02`: ควบคุมสิทธิ์และขอบเขตข้อมูลในการส่งออกรายตัวอย่างแยกจากการดูยอดสรุป
+- **ที่มาของกติกา**: `[ทีมยืนยัน]` (Q3 — สิทธิ์ดูยอดสรุปกับสิทธิ์ส่งออกผลตรวจรายตัวอย่างเป็นคนละการกระทำ, `Researcher` = `own_samples`, `Administrator` = `lab_all_samples`) + `[ข้อเสนอรอยืนยัน]` (Audit Log)
+- **User Story**:  
+  **ในฐานะ** `Administrator` (หรือเจ้าของระบบ / ผู้ดูแลข้อมูลแล็บ)  
+  **ฉันต้องการ** แยกสิทธิ์การส่งออกข้อมูลรายตัวอย่างออกจากสิทธิ์การดูยอดสรุปบน Dashboard และบังคับตรวจสิทธิ์ + ขอบเขตข้อมูลที่ฝั่งเซิร์ฟเวอร์ทุกครั้ง  
+  **เพื่อ** ป้องกันไม่ให้ผู้ที่มีสิทธิ์ดูเพียงภาพรวมหรือไม่มีสิทธิ์เข้าถึงข้อมูลของผู้อื่นสามารถดึงข้อมูลผลตรวจรายตัวอย่างออกไปได้
+- **สิทธิ์และขอบเขตข้อมูลที่เกี่ยวข้อง**:
+  - Action: `sample:export_records` (อิสระจาก `dashboard:view_internal` และ `dashboard:view_public`)
+  - ขอบเขตข้อมูลใน MVP (Q3): `Researcher` = `own_samples`, `Administrator` = `lab_all_samples`
+- **Acceptance Criteria (Given / When / Then)**:
+  1. **ผู้ที่มีสิทธิ์ดูยอดสรุปอย่างเดียวไม่สามารถส่งออกรายตัวอย่างได้** `[ทีมยืนยัน]`:  
+     **Given** ผู้ใช้มีบทบาทที่มีสิทธิ์ `dashboard:view_internal` หรือ `dashboard:view_public` แต่ไม่มีสิทธิ์ `sample:export_records` (เช่น `Custom Role` ในอนาคตอย่าง *Lab Viewer*)  
+     **When** ใช้งานระบบหรือส่งคำขอไปยัง endpoint ส่งออกข้อมูลรายตัวอย่างโดยตรง  
+     **Then** หน้าจอไม่แสดงปุ่มส่งออกข้อมูลรายตัวอย่าง และ API ปฏิเสธคำขอด้วย `403 Forbidden`
+  2. **ป้องกันการส่งออกข้อมูลนอกขอบเขตสิทธิ์ข้ามผู้ใช้งาน** `[ทีมยืนยัน]` (Q3):  
+     **Given** นักวิจัย A (`Researcher`, ขอบเขต `own_samples`) และนักวิจัย B นำเข้า Sample คนละหนึ่งรหัสในแล็บเดียวกัน  
+     **When** นักวิจัย A สั่ง Bulk Export ทั้งหมด หรือส่งพารามิเตอร์ขอส่งออกเฉพาะรหัส Sample ของนักวิจัย B  
+     **Then** เซิร์ฟเวอร์ส่งออกให้เฉพาะ Sample ของนักวิจัย A เท่านั้น (และปฏิเสธด้วย `403 Forbidden` หากระบุเจาะจงเฉพาะรหัสของนักวิจัย B) โดยไม่เปิดเผยข้อมูลของนักวิจัย B ส่วน `Administrator` (`lab_all_samples`) ส่งออกได้ทั้งสองรหัส
+  3. **ผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ (`Guest`) ถูกปฏิเสธ** `[ทีมยืนยัน]`:  
+     **Given** ผู้ใช้เป็น `Guest` (ยังไม่ได้เข้าสู่ระบบ)  
+     **When** เรียก endpoint ส่งออกข้อมูล  
+     **Then** ระบบปฏิเสธด้วย `401 Unauthorized`
+  4. **บันทึกประวัติการส่งออกเพื่อการตรวจสอบ** `[ข้อเสนอรอยืนยัน]`:  
+     **Given** ผู้ใช้ที่มีสิทธิ์ `sample:export_records` ส่งออกไฟล์สำเร็จ  
+     **When** การส่งออกเสร็จสมบูรณ์  
+     **Then** ระบบบันทึก Audit Log ระบุผู้ส่งออก เวลา เงื่อนไขตัวกรอง และจำนวน Sample ที่ส่งออก
+- **หลักฐานจากระบบเดิม**:
+  - `frontend/src/features/samples/components/SampleList.tsx` (ปุ่ม Export บรรทัด 453-478 ตรวจเพียง `isAuthenticated` และประกอบไฟล์ฝั่ง Client จาก `filteredSamples` โดยไม่มี endpoint Export เฉพาะฝั่ง Backend และไม่มี `AuditLog`)
+  - `backend/samples/views.py` (`SampleViewSet.get_queryset` ไม่มีการกรองเจ้าของข้อมูล) + `backend/core/permissions.py` (`IsOwnerOrAdmin` บรรทัด 89-95 อนุญาต `SAFE_METHODS` ทั้งหมดให้ทุก Role ใน `SAMPLE_ACCESS_ROLES`)
+  - **ช่องว่างระบบเดิมที่พบ**: `research_assistant` สามารถดึงรายการและกดส่งออก Sample ของผู้ใช้ทุกคนในแล็บได้จากหน้า `/samples` ซึ่งขัดกับตารางสิทธิ์ใน `README.md` (บรรทัด 131) ที่ระบุว่า `research_assistant` เข้าถึงได้เฉพาะ `"Own samples only"`
+
+---
+
+## ช่องว่างระบบเดิมและข้อสรุปที่เกี่ยวข้อง
+
+### ช่องว่างเฉพาะกลุ่ม Export
+- ไฟล์ Export เดิมไม่มีคอลัมน์ผลตรวจสารพิษรายชนิดและ `screening_result`, ฟิลด์ `Purpose`/`Sample Type`/`Additional Info` กลายเป็น `'-'`, CSV ขาด BOM และ escaping, และค่าว่างของ `collection_date` ออกเป็น `"null"`
+- การ Export ทำฝั่ง Client ทั้งหมด ไม่มีการแยกสิทธิ์ส่งออกรายตัวอย่างออกจากสิทธิ์ดูตาราง/Dashboard และไม่มี Audit Log การส่งออก
+
+### ข้อสรุปที่มีผลต่อกลุ่ม Export (ดูรายละเอียดใน [USER_STORIES.md](./USER_STORIES.md#open-decisions))
+- **Q1 (ยืนยันแล้ว)**: Export คือข้อมูลที่บันทึกไว้ล่าสุด (Structured CSV/XLSX) รองรับทั้ง Bulk Export ทั้งหมดและ Filter Export ตามตัวกรอง ไม่เก็บไฟล์ดิบต้นฉบับ
+- **Q3 (ยืนยันแล้ว)**: `Researcher` ส่งออกได้เฉพาะ `own_samples`, `Administrator` ส่งออกได้ `lab_all_samples`, `Guest` ถูกปฏิเสธ `401`
+- **Q4 (ยืนยันแล้ว)**: ค่าต่ำกว่า LOD (รวมช่องว่างที่ตีความเป็น `<LOD`) แสดงเป็นข้อความ `"<LOD"` ในไฟล์ Export
+- **Q5 (ยืนยันแล้ว)**: รุ่นแรกไม่ใช้เกณฑ์ EU Safety Threshold บน Dashboard (เสนอตัดคอลัมน์ `Risk Level` ที่อิงเกณฑ์ EU ออกจากไฟล์ส่งออกรุ่นแรกด้วย)

@@ -1,0 +1,209 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" pages="2">
+  <diagram id="system-architecture" name="Lean System Architecture">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1360" pageHeight="750" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="zone-edge" value="AWS Edge &amp; Static Delivery (CDN + OAC)" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#1e6f9f;fillColor=#f8fcff;strokeColor=#1e6f9f;strokeWidth=1.5;dashed=1;"><mxGeometry x="252" y="54" width="288" height="416" as="geometry" /></mxCell>
+        <mxCell id="zone-ec2" value="AWS EC2 (Elastic IP · 2 Containers: api + db · SSM)" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#1d7a5f;fillColor=#f8fcfa;strokeColor=#1d7a5f;strokeWidth=1.5;dashed=1;"><mxGeometry x="600" y="54" width="424" height="620" as="geometry" /></mxCell>
+        <mxCell id="zone-ext" value="External Dependencies" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#5c6b7a;fillColor=#f8fafc;strokeColor=#5c6b7a;strokeWidth=1.5;dashed=1;"><mxGeometry x="1072" y="54" width="264" height="244" as="geometry" /></mxCell>
+        <mxCell id="zone-ops" value="AWS Backup, Registry &amp; Alerts" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#a86b18;fillColor=#fffcf5;strokeColor=#a86b18;strokeWidth=1.5;dashed=1;"><mxGeometry x="1072" y="324" width="264" height="350" as="geometry" /></mxCell>
+        <mxCell id="actor-guest" value="&lt;div style=&quot;font-size:11px;color:#36505c;font-weight:bold;&quot;&gt;Unauthenticated&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#17343d;font-weight:bold;&quot;&gt;Guest&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#48616b;&quot;&gt;Homepage แบบกระชับ&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#48616b;&quot;&gt;Public Dashboard (≥ 5)&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f4f7f9;strokeColor=#36505c;strokeWidth=1.7;"><mxGeometry x="24" y="90" width="184" height="92" as="geometry" /></mxCell>
+        <mxCell id="actor-lab" value="&lt;div style=&quot;font-size:11px;color:#36505c;font-weight:bold;&quot;&gt;JWT + httpOnly Cookie&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#17343d;font-weight:bold;&quot;&gt;Researcher / Admin&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#48616b;&quot;&gt;Import (Overwrite/Skip)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#48616b;&quot;&gt;Bulk &amp;amp; Filter Export&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#48616b;&quot;&gt;Internal Dashboard + NASA&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f4f7f9;strokeColor=#36505c;strokeWidth=1.7;"><mxGeometry x="24" y="240" width="184" height="110" as="geometry" /></mxCell>
+        <mxCell id="actor-ci" value="&lt;div style=&quot;font-size:11px;color:#a86b18;font-weight:bold;&quot;&gt;GitHub Actions (OIDC)&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#4d3008;font-weight:bold;&quot;&gt;CI/CD &amp;amp; Scheduler&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;Build &amp;amp; Push Go/FE Image&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;Hourly Snapshot Trigger&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;Verify v2 manifest + SHA-256&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fef6e6;strokeColor=#a86b18;strokeWidth=1.7;"><mxGeometry x="24" y="506" width="184" height="116" as="geometry" /></mxCell>
+        <mxCell id="cf-main" value="&lt;div style=&quot;font-size:11px;color:#1e6f9f;font-weight:bold;&quot;&gt;HTTPS · Custom Origin&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#0f3a54;font-weight:bold;&quot;&gt;Main CloudFront&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;/* → Frontend S3&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;/api/* (No Cache + Verify)&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#e8f4fb;strokeColor=#1e6f9f;strokeWidth=1.7;"><mxGeometry x="272" y="94" width="248" height="92" as="geometry" /></mxCell>
+        <mxCell id="s3-fe" value="&lt;div style=&quot;font-size:11px;color:#1e6f9f;font-weight:bold;&quot;&gt;Private Bucket + OAC&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#0f3a54;font-weight:bold;&quot;&gt;Frontend S3 Bucket&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;React 19 + TS + Vite + TW v4&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;Static SPA (dist/ via Bun)&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#e8f4fb;strokeColor=#1e6f9f;strokeWidth=1.7;"><mxGeometry x="272" y="222" width="248" height="84" as="geometry" /></mxCell>
+        <mxCell id="cf-snap" value="&lt;div style=&quot;font-size:11px;color:#1e6f9f;font-weight:bold;&quot;&gt;HTTPS + Private S3 (OAC)&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#0f3a54;font-weight:bold;&quot;&gt;Snapshot CloudFront + S3&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;v2/manifest.json + versioned JSON&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3b657d;&quot;&gt;SHA-256 · Online แม้ EC2 ล่ม&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#e8f4fb;strokeColor=#1e6f9f;strokeWidth=1.7;"><mxGeometry x="272" y="344" width="248" height="106" as="geometry" /></mxCell>
+        <mxCell id="ec2-api" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;Container 1 · Go 1.26.11 (cmd/agriscan)&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Go API + CLI (net/http · pgx/v5 · excelize)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;Middleware: X-Origin-Verify · MaxBytes 20MB · rate limit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;RBAC Map (own/lab) · Sync Import · Streaming Export (&amp;lt;LOD)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;In-process Debounced Backup (+5m) · GET /health&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;CLI via SSM/Cron: snapshot publish · daily pg_dump&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="620" y="98" width="384" height="176" as="geometry" /></mxCell>
+        <mxCell id="ec2-db" value="&lt;div style=&quot;font-size:11px;color:#6b4ca8;font-weight:bold;&quot;&gt;Container 2: Named Volume (EBS gp3)&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#2d1d4f;font-weight:bold;&quot;&gt;PostgreSQL 16 · ฐานละหนึ่งแล็บ&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#5b4880;&quot;&gt;users · user_auth_providers (token_version)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#5b4880;&quot;&gt;samples · mycotoxin_results (Partial Index &amp;gt; 0)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#5b4880;&quot;&gt;external_weather_cache · audit_logs&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f2eefb;strokeColor=#6b4ca8;strokeWidth=1.7;"><mxGeometry x="620" y="334" width="384" height="146" as="geometry" /></mxCell>
+        <mxCell id="ec2-res" value="&lt;div style=&quot;font-size:11px;color:#b03253;font-weight:bold;&quot;&gt;Host &amp;amp; Container Guardrails&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#521324;font-weight:bold;&quot;&gt;Restart · Systemd · Backup Verification&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;restart: unless-stopped + mem_limit + log rotation (10m×5)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;systemd auto-up หลัง Reboot · SSM Session Only (ปิด SSH)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;pg_advisory_lock + pg_restore --list ก่อนอัปโหลด S3&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fdeef1;strokeColor=#b03253;strokeWidth=1.7;"><mxGeometry x="620" y="514" width="384" height="138" as="geometry" /></mxCell>
+        <mxCell id="ext-nasa" value="&lt;div style=&quot;font-size:11px;color:#5c6b7a;font-weight:bold;&quot;&gt;Timeout 5–10s + Stale Cache&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#1e293b;font-weight:bold;&quot;&gt;NASA POWER API&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#4e5c6b;&quot;&gt;T2M · RH2M · PRECTOTCORR · TS&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f1f3f6;strokeColor=#5c6b7a;strokeWidth=1.7;"><mxGeometry x="1092" y="94" width="224" height="84" as="geometry" /></mxCell>
+        <mxCell id="ext-google" value="&lt;div style=&quot;font-size:11px;color:#5c6b7a;font-weight:bold;&quot;&gt;Invite-Only OIDC&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#1e293b;font-weight:bold;&quot;&gt;Google OAuth 2.0&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#4e5c6b;&quot;&gt;Fallback: Email/Password&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f1f3f6;strokeColor=#5c6b7a;strokeWidth=1.7;"><mxGeometry x="1092" y="196" width="224" height="84" as="geometry" /></mxCell>
+        <mxCell id="aws-backup" value="&lt;div style=&quot;font-size:11px;color:#a86b18;font-weight:bold;&quot;&gt;Private · Encrypted · Versioned&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#4d3008;font-weight:bold;&quot;&gt;DB Backup S3 Bucket&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;On-Demand (+5m) + Daily 02:00&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;จุดกู้คืนตามสำเนาล่าสุดที่กู้ได้&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fef6e6;strokeColor=#a86b18;strokeWidth=1.7;"><mxGeometry x="1092" y="362" width="224" height="84" as="geometry" /></mxCell>
+        <mxCell id="aws-dlm" value="&lt;div style=&quot;font-size:11px;color:#a86b18;font-weight:bold;&quot;&gt;Block-Level Volume Backup&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#4d3008;font-weight:bold;&quot;&gt;AWS DLM (EBS Snapshot)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;Daily Snapshot เก็บ 7–14 วัน&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fef6e6;strokeColor=#a86b18;strokeWidth=1.7;"><mxGeometry x="1092" y="462" width="224" height="76" as="geometry" /></mxCell>
+        <mxCell id="aws-cw" value="&lt;div style=&quot;font-size:11px;color:#a86b18;font-weight:bold;&quot;&gt;ECR/GHCR · SSM · Alarms&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#4d3008;font-weight:bold;&quot;&gt;AWS Ops &amp;amp; Auto-Recovery&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;CloudWatch Auto-Recover/Reboot&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;SNS · Budgets · .env ใน SSM&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fef6e6;strokeColor=#a86b18;strokeWidth=1.7;"><mxGeometry x="1092" y="554" width="224" height="98" as="geometry" /></mxCell>
+        <mxCell id="a-guest-cf" value="HTTPS" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#1e6f9f;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#1e6f9f;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="208" y="125" as="sourcePoint" />
+            <mxPoint x="272" y="125" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-guest-snap" value="JSON" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#1e6f9f;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#1e6f9f;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="116" y="182" as="sourcePoint" />
+            <mxPoint x="272" y="396" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="116" y="206" />
+              <mxPoint x="232" y="206" />
+              <mxPoint x="232" y="396" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-lab-cf" value="/api/v1/*" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#1e6f9f;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#1e6f9f;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="208" y="286" as="sourcePoint" />
+            <mxPoint x="272" y="155" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="222" y="286" />
+              <mxPoint x="222" y="155" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-cf-s3" value="/*" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#1e6f9f;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#1e6f9f;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="396" y="186" as="sourcePoint" />
+            <mxPoint x="396" y="222" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-cf-api" value="X-Origin-Verify" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#b03253;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#b03253;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="520" y="140" as="sourcePoint" />
+            <mxPoint x="620" y="140" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-api-snap" value="S3 Put" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#1e6f9f;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#1e6f9f;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="620" y="232" as="sourcePoint" />
+            <mxPoint x="520" y="396" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="570" y="232" />
+              <mxPoint x="570" y="396" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-api-db" value="pgxpool (SQL)" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#48616b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="812" y="274" as="sourcePoint" />
+            <mxPoint x="812" y="334" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-api-nasa" value="HTTPS" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#48616b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1004" y="136" as="sourcePoint" />
+            <mxPoint x="1092" y="136" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-api-google" value="" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#48616b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1004" y="238" as="sourcePoint" />
+            <mxPoint x="1092" y="238" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-api-bkp" value="pg_dump" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1004" y="260" as="sourcePoint" />
+            <mxPoint x="1092" y="404" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1046" y="260" />
+              <mxPoint x="1046" y="404" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-db-dlm" value="EBS" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1004" y="468" as="sourcePoint" />
+            <mxPoint x="1092" y="500" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1046" y="468" />
+              <mxPoint x="1046" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-ci-fe" value="Deploy SPA" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="116" y="506" as="sourcePoint" />
+            <mxPoint x="272" y="264" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="116" y="488" />
+              <mxPoint x="246" y="488" />
+              <mxPoint x="246" y="264" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-ci-ec2" value="OIDC → SSM Deploy &amp; Hourly Snapshot" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="208" y="566" as="sourcePoint" />
+            <mxPoint x="600" y="566" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a-cw-ec2" value="Recover" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1092" y="602" as="sourcePoint" />
+            <mxPoint x="1004" y="602" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="backend-architecture" name="Lean Go Modular Monolith">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="676" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="z-http" value="1. HTTP Edge &amp; Middleware (Go stdlib net/http.ServeMux)" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#b03253;fillColor=#fdf6f8;strokeColor=#b03253;strokeWidth=1.5;dashed=1;"><mxGeometry x="24" y="54" width="1152" height="112" as="geometry" /></mxCell>
+        <mxCell id="z-domain" value="2. Lean Modular Monolith Services (internal/* — Single Binary cmd/agriscan)" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#1d7a5f;fillColor=#f7fcfa;strokeColor=#1d7a5f;strokeWidth=1.5;dashed=1;"><mxGeometry x="24" y="192" width="1152" height="266" as="geometry" /></mxCell>
+        <mxCell id="z-infra" value="3. Data Access &amp; External Adapters" vertex="1" parent="1" style="rounded=1;arcSize=4;container=0;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=6;fontStyle=1;fontSize=13;fontFamily=Noto Sans Thai;fontColor=#6b4ca8;fillColor=#f9f7fe;strokeColor=#6b4ca8;strokeWidth=1.5;dashed=1;"><mxGeometry x="24" y="484" width="1152" height="130" as="geometry" /></mxCell>
+        <mxCell id="h-mux" value="&lt;div style=&quot;font-size:14px;color:#521324;font-weight:bold;&quot;&gt;net/http.ServeMux (1.22+)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;Method + Path Params · encoding/json&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fdeef1;strokeColor=#b03253;strokeWidth=1.7;"><mxGeometry x="46" y="88" width="248" height="62" as="geometry" /></mxCell>
+        <mxCell id="h-edge" value="&lt;div style=&quot;font-size:14px;color:#521324;font-weight:bold;&quot;&gt;Edge Guards (Stdlib)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;X-Origin-Verify · MaxBytes 20MB · slog&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fdeef1;strokeColor=#b03253;strokeWidth=1.7;"><mxGeometry x="330" y="88" width="252" height="62" as="geometry" /></mxCell>
+        <mxCell id="h-auth" value="&lt;div style=&quot;font-size:14px;color:#521324;font-weight:bold;&quot;&gt;Auth Middleware&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;JWT Access + Cookie (token_version)&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fdeef1;strokeColor=#b03253;strokeWidth=1.7;"><mxGeometry x="618" y="88" width="254" height="62" as="geometry" /></mxCell>
+        <mxCell id="h-rbac" value="&lt;div style=&quot;font-size:14px;color:#521324;font-weight:bold;&quot;&gt;RBAC Policy Map Guard&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#82384c;&quot;&gt;Inject DataScope (own / lab) เข้า ctx&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fdeef1;strokeColor=#b03253;strokeWidth=1.7;"><mxGeometry x="908" y="88" width="246" height="62" as="geometry" /></mxCell>
+        <mxCell id="m-auth" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/auth · internal/rbac&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Auth &amp;amp; Policy Map&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;Argon2id / legacy PBKDF2 + OIDC&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;15-line map[Role]map[Action]Scope&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="46" y="228" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="m-samp" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/samples&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Samples &amp;amp; 41 Toxins (Go)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;List/Detail กรองตาม own/lab&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;Embedded toxins.go (0 DB joins)&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="426" y="228" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="m-ing" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/ingestion&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Stateless Preview + Sync Import&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;excelize/csv (ช่องว่าง = &amp;lt;LOD)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;ยืนยันรหัสซ้ำ + ตรวจสิทธิ์รายแถว&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="806" y="228" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="m-exp" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/export&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Streaming Server-Side Export&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;Bulk / Filter ค่าล่าสุด (Q1)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;CSV UTF-8 BOM &amp;amp; XLSX · &quot;&amp;lt;LOD&quot;&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="46" y="344" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="m-dash" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/dashboard · weather&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Analytics &amp;amp; NASA POWER&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;นับทุก Sample · Positive เมื่อพบ &amp;gt; 0&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;DB Cache (ON CONFLICT) + Stale&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="426" y="344" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="m-snap" value="&lt;div style=&quot;font-size:11px;color:#1d7a5f;font-weight:bold;&quot;&gt;internal/snapshot · backup&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#103e30;font-weight:bold;&quot;&gt;Snapshot CLI &amp;amp; Backup (+5m)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;ปกปิดกลุ่มเล็กก่อนเผยแพร่ v2&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#3a6859;&quot;&gt;Timer 5–15m · pg_dump 16 → S3&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#eaf6f1;strokeColor=#1d7a5f;strokeWidth=1.7;"><mxGeometry x="806" y="344" width="348" height="94" as="geometry" /></mxCell>
+        <mxCell id="i-pgx" value="&lt;div style=&quot;font-size:11px;color:#6b4ca8;font-weight:bold;&quot;&gt;pgx/v5 (pgxpool + CollectRows) + goose&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#2d1d4f;font-weight:bold;&quot;&gt;PostgreSQL 16 (6 MVP Tables)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#5b4880;&quot;&gt;Direct SQL · Partial Index (value &amp;gt; 0) · pg_advisory_lock&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f2eefb;strokeColor=#6b4ca8;strokeWidth=1.7;"><mxGeometry x="46" y="518" width="460" height="80" as="geometry" /></mxCell>
+        <mxCell id="i-ext" value="&lt;div style=&quot;font-size:11px;color:#5c6b7a;font-weight:bold;&quot;&gt;net/http (Timeout 5–10s)&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#1e293b;font-weight:bold;&quot;&gt;External HTTP Clients&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#4e5c6b;&quot;&gt;NASA POWER · Google OIDC&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#f1f3f6;strokeColor=#5c6b7a;strokeWidth=1.7;"><mxGeometry x="546" y="518" width="274" height="80" as="geometry" /></mxCell>
+        <mxCell id="i-s3" value="&lt;div style=&quot;font-size:11px;color:#a86b18;font-weight:bold;&quot;&gt;aws-sdk-go-v2/s3&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#4d3008;font-weight:bold;&quot;&gt;S3 Client (Snapshot &amp;amp; Backup)&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#7d5723;&quot;&gt;Version-first JSON · Verified pg_dump&lt;/div&gt;" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fontFamily=Noto Sans Thai;fillColor=#fef6e6;strokeColor=#a86b18;strokeWidth=1.7;"><mxGeometry x="860" y="518" width="294" height="80" as="geometry" /></mxCell>
+        <mxCell id="b-1" value="" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#b03253;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#b03253;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="294" y="119" as="sourcePoint" />
+            <mxPoint x="330" y="119" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-2" value="" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#b03253;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#b03253;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="582" y="119" as="sourcePoint" />
+            <mxPoint x="618" y="119" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-3" value="" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#b03253;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#b03253;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="872" y="119" as="sourcePoint" />
+            <mxPoint x="908" y="119" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-l1-l2" value="ctx(actorID, DataScope)" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#b03253;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#b03253;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1031" y="150" as="sourcePoint" />
+            <mxPoint x="600" y="192" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1031" y="176" />
+              <mxPoint x="600" y="176" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-pg" value="Scoped SQL" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#48616b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276" y="458" as="sourcePoint" />
+            <mxPoint x="276" y="518" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-ext" value="NASA / OIDC" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.7;endArrow=open;endFill=0;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#48616b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="683" y="438" as="sourcePoint" />
+            <mxPoint x="683" y="518" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b-s3" value="S3 Put" edge="1" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#a86b18;strokeWidth=1.7;endArrow=open;endFill=0;dashed=1;dashPattern=5 3;fontFamily=Noto Sans Thai;fontSize=11;fontColor=#a86b18;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1007" y="438" as="sourcePoint" />
+            <mxPoint x="1007" y="518" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

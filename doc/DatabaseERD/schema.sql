@@ -1,0 +1,124 @@
+-- =============================================================================
+-- AgriScan Pro (Rewrite MVP) — Lean PostgreSQL 16 Schema (goose migration)
+-- Reference: MigrateDoc/DatabaseERD/README.md · MigrateDoc/TechStack/Database.md
+-- Scope: 6 Domain Tables (pruned from 26 legacy Django tables)
+-- =============================================================================
+
+-- +goose Up
+
+-- -----------------------------------------------------------------------------
+-- 1. Auth & Users (one laboratory per database, invite-only, RBAC policy in Go)
+-- -----------------------------------------------------------------------------
+CREATE TABLE users (
+    id            BIGSERIAL    PRIMARY KEY,
+    email         VARCHAR(255) NOT NULL,
+    name          VARCHAR(255) NOT NULL,
+    password_hash TEXT         NULL, -- Argon2id for new passwords, Django PBKDF2-SHA256 during migration, NULL for external login
+    role          VARCHAR(32)  NOT NULL DEFAULT 'researcher' CHECK (role IN ('administrator', 'researcher')),
+    token_version INT          NOT NULL DEFAULT 1, -- increment on logout/revocation to invalidate refresh cookies
+    is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX uq_users_email_ci ON users (LOWER(email));
+
+CREATE TABLE user_auth_providers (
+    id               BIGSERIAL    PRIMARY KEY,
+    user_id          BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider         VARCHAR(32)  NOT NULL CHECK (provider IN ('google')),
+    provider_user_id VARCHAR(255) NOT NULL,
+    email            VARCHAR(255) NOT NULL DEFAULT '',
+    last_used_at     TIMESTAMPTZ  NULL,
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_provider_external_id UNIQUE (provider, provider_user_id),
+    CONSTRAINT uq_user_provider UNIQUE (user_id, provider)
+);
+
+-- -----------------------------------------------------------------------------
+-- 2. Core Lab Data (Samples & Mycotoxin Results — 41 toxins validated in Go)
+-- -----------------------------------------------------------------------------
+CREATE TABLE samples (
+    id               BIGSERIAL    PRIMARY KEY,
+    sample_id        VARCHAR(64)  NOT NULL UNIQUE CHECK (sample_id !~* '^TEST-'),
+    food_feed_type   VARCHAR(10)  NULL CHECK (food_feed_type IN ('food', 'feed')),
+    sub_type         VARCHAR(100) NOT NULL, -- unified from legacy vegetation_variety + sub_type
+    region           VARCHAR(100) NOT NULL,
+    province         VARCHAR(100) NOT NULL,
+    district         VARCHAR(100) NOT NULL DEFAULT '',
+    collection_date  DATE         NULL,     -- never auto-filled from import date or sample_id
+    purpose          VARCHAR(50)  NULL CHECK (purpose IN ('research', 'customer')),
+    sample_type      VARCHAR(20)  NULL CHECK (sample_type IN ('field', 'market', 'storage', 'export')),
+    processing_type  VARCHAR(20)  NULL CHECK (processing_type IN ('raw', 'dried', 'milled', 'processed', 'fermented')),
+    status           VARCHAR(20)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'flagged')),
+    screening_result VARCHAR(10)  NULL CHECK (screening_result IN ('positive', 'negative')),
+    collected_by     VARCHAR(255) NULL,
+    additional_info  TEXT         NULL,
+    recorded_by_id   BIGINT       NULL REFERENCES users(id) ON DELETE SET NULL, -- registration owner, preserved by imports
+    updated_by_id    BIGINT       NULL REFERENCES users(id) ON DELETE SET NULL, -- actor who last changed this sample
+    received_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(), -- original receipt time, preserved by imports
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- Scope & Filter Indexes (Researcher own_samples + Admin lab_all_samples)
+CREATE INDEX idx_samples_owner_date ON samples (recorded_by_id, collection_date DESC NULLS LAST);
+CREATE INDEX idx_samples_owner_province ON samples (recorded_by_id, province);
+CREATE INDEX idx_samples_region_province_date ON samples (region, province, collection_date);
+CREATE INDEX idx_samples_sub_type ON samples (sub_type);
+CREATE INDEX idx_samples_status ON samples (status);
+
+-- Note Q4 & Q5: Empty cells and LOD map to value = 0, is_below_lod = TRUE (exported as "<LOD").
+-- EU threshold / risk_level columns intentionally omitted in MVP (Q5).
+CREATE TABLE mycotoxin_results (
+    id           BIGSERIAL     PRIMARY KEY,
+    sample_id    BIGINT        NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
+    toxin_code   VARCHAR(16)   NOT NULL,
+    value        NUMERIC       NOT NULL CHECK (value >= 0 AND value < 'Infinity'::numeric),
+    is_below_lod BOOLEAN       NOT NULL DEFAULT FALSE,
+    unit         VARCHAR(10)   NOT NULL DEFAULT 'ug_kg' CHECK (unit IN ('ug_kg', 'ng_g', 'ppb')),
+    notes        TEXT          NOT NULL DEFAULT '',
+    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_sample_toxin UNIQUE (sample_id, toxin_code),
+    CONSTRAINT chk_below_lod_zero CHECK (NOT is_below_lod OR value = 0)
+);
+
+-- Partial Indexes for Q5 Positive Samples (> 0) KPI & Co-contamination
+CREATE INDEX idx_results_positive_sample_toxin ON mycotoxin_results (sample_id, toxin_code) WHERE value > 0;
+CREATE INDEX idx_results_positive_toxin ON mycotoxin_results (toxin_code, sample_id) WHERE value > 0;
+
+-- -----------------------------------------------------------------------------
+-- 3. External Weather Cache (NASA POWER) & Audit Logs
+-- -----------------------------------------------------------------------------
+CREATE TABLE external_weather_cache (
+    id         BIGSERIAL    PRIMARY KEY,
+    source     VARCHAR(32)  NOT NULL DEFAULT 'NASA_POWER',
+    cache_key  VARCHAR(255) NOT NULL,
+    payload    JSONB        NOT NULL,
+    fetched_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT uq_weather_source_key UNIQUE (source, cache_key)
+);
+
+CREATE INDEX idx_weather_cache_source_expires ON external_weather_cache (source, expires_at);
+
+CREATE TABLE audit_logs (
+    id            BIGSERIAL    PRIMARY KEY,
+    actor_id      BIGINT       NULL REFERENCES users(id) ON DELETE SET NULL,
+    action        VARCHAR(64)  NOT NULL,
+    resource_type VARCHAR(64)  NOT NULL,
+    resource_id   VARCHAR(128) NOT NULL DEFAULT '',
+    metadata      JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_audit_logs_created ON audit_logs (created_at DESC);
+CREATE INDEX idx_audit_logs_actor_action ON audit_logs (actor_id, action, created_at DESC);
+
+-- +goose Down
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS external_weather_cache;
+DROP TABLE IF EXISTS mycotoxin_results;
+DROP TABLE IF EXISTS samples;
+DROP TABLE IF EXISTS user_auth_providers;
+DROP TABLE IF EXISTS users;

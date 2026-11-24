@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 550" width="1140" height="550" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro  /  นำเข้าและส่งออก Sample</title>
+  <desc id="desc">ผู้ใช้แล็บนำเข้าตัวอย่างใหม่ (ถามก่อนเขียนทับหรือข้ามเมื่อพบรหัสซ้ำ) หรืออัปเดตผลตรวจ รายงานแถวที่ผิดเป็นข้อเสนอตามเงื่อนไข การส่งออกข้อมูลล่าสุดทำได้ทั้งชุดหรือตามตัวกรองและเรียกตรวจสิทธิ์กับขอบเขตข้อมูลทุกครั้ง</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#48616b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+  <rect width="1140" height="550" fill="#ffffff" />
+  <rect x="238" y="15" width="886" height="518" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
+  <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  นำเข้าและส่งออก Sample</text>
+  <g id="edge-lab-UC-IMP-01">
+    <title>lab — UC-IMP-01</title>
+    <path d="M 147.00 240.44 L 341.86 165.21" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-IMP-02">
+    <title>lab — UC-IMP-02</title>
+    <path d="M 147.00 240.44 L 301.23 261.88" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-EXP-01">
+    <title>lab — UC-EXP-01</title>
+    <path d="M 147.00 240.44 L 372.73 387.33" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-UC-IMP-03-UC-IMP-01">
+    <title>UC-IMP-03 extend UC-IMP-01</title>
+    <path d="M 793.73 180.72 L 587.57 147.69" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5" />
+    <text x="691" y="142" font-size="14" fill="#48616b" font-weight="400" text-anchor="middle">«extend»</text>
+  </g>
+  <g id="edge-UC-IMP-03-UC-IMP-02">
+    <title>UC-IMP-03 extend UC-IMP-02</title>
+    <path d="M 793.39 227.04 L 587.88 259.55" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5" />
+    <text x="691" y="225" font-size="14" fill="#48616b" font-weight="400" text-anchor="middle">«extend»</text>
+  </g>
+  <g id="edge-UC-EXP-01-UC-EXP-02">
+    <title>UC-EXP-01 include UC-EXP-02</title>
+    <path d="M 602.00 435.00 L 778.00 435.00" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5" />
+    <text x="691" y="426" font-size="14" fill="#48616b" font-weight="400" text-anchor="middle">«include»</text>
+  </g>
+  <g id="lab">
+    <circle cx="123" cy="226" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 234 V 257 M 100 240.5 H 146 M 123 257 L 107 282 M 123 257 L 139 282" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="305" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้แล็บตามสิทธิ์</text>
+    <text x="123.0" y="325" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
+    <text x="123.0" y="345" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+  </g>
+  <g id="UC-IMP-01">
+    <ellipse cx="446.0" cy="125.0" rx="156.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="446.0" y="105.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-IMP-01</text>
+    <text x="446.0" y="131.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">นำเข้า Sample ใหม่จากไฟล์</text>
+    <text x="446.0" y="154.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:import_create · ยืนยันรหัสซ้ำ</text>
+  </g>
+  <g id="UC-IMP-02">
+    <ellipse cx="446.0" cy="282.0" rx="156.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="446.0" y="262.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-IMP-02</text>
+    <text x="446.0" y="288.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อัปเดตผลตรวจของ Sample เดิม</text>
+    <text x="446.0" y="311.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:import_results</text>
+  </g>
+  <g id="UC-IMP-03">
+    <ellipse cx="939.0" cy="204.0" rx="161.0" ry="54.0" fill="#fff5df" stroke="#91631c" stroke-width="1.7" />
+    <text x="939.0" y="184.0" font-size="13" fill="#91631c" font-weight="600" text-anchor="middle">UC-IMP-03</text>
+    <text x="939.0" y="210.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">รับรายงานแถวที่นำเข้าไม่สำเร็จ</text>
+    <text x="939.0" y="233.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ข้อเสนอ · เมื่อพบแถวผิดและขอรายงาน</text>
+  </g>
+  <g id="UC-EXP-01">
+    <ellipse cx="446.0" cy="435.0" rx="156.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="446.0" y="415.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-EXP-01</text>
+    <text x="446.0" y="441.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ส่งออกชุด Sample ที่เลือก</text>
+    <text x="446.0" y="464.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">CSV/XLSX · ทั้งหมดหรือตามตัวกรอง</text>
+  </g>
+  <g id="UC-EXP-02">
+    <ellipse cx="939.0" cy="435.0" rx="161.0" ry="54.0" fill="#f0f2f6" stroke="#667381" stroke-width="1.7" />
+    <text x="939.0" y="415.0" font-size="13" fill="#667381" font-weight="600" text-anchor="middle">UC-EXP-02</text>
+    <text x="939.0" y="441.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ตรวจสิทธิ์ส่งออกและขอบเขตข้อมูล</text>
+    <text x="939.0" y="464.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:export_records · ตน / แล็บ</text>
+  </g>
+</svg>

@@ -1,0 +1,78 @@
+# Tech Stack: Frontend (AgriScan Pro รุ่น Rewrite)
+
+> **สถานะเอกสาร**: บันทึก Tech Stack ฝั่ง Frontend ฉบับกระชับสำหรับรุ่น MVP (22 พฤศจิกายน 2026)  
+> **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [API Contract](../APIContract/README.md) · [User Stories](../UserStory/USER_STORIES.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
+
+---
+
+## 1. Core Stack ที่ยืนยัน (`[ทีมยืนยัน]`)
+
+| ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
+|---|---|---|
+| **UI Library** | **React 19** | ต่อยอดจากฐานความรู้ของทีมในระบบเดิม (อัปเกรดจาก React 18) |
+| **Language** | **TypeScript (strict mode)** | คุม type safety ตลอด API DTO, ตัวกรอง และพจนานุกรมภาษา TH/EN |
+| **Runtime & Package Manager** | **Bun** (`bun install`, `bun run`, `bun test`) | ติดตั้งแพ็กเกจเร็ว ใช้ lockfile เดียว (`bun.lock`) และรัน script/test ได้ไว |
+| **Bundler & Dev Server** | **Vite** (รันผ่าน `bunx --bun vite`) | ใช้ Vite สำหรับ React HMR, `@tailwindcss/vite`, code-splitting กราฟ/แผนที่ และสร้าง static build (`dist/`) |
+| **Styling** | **Tailwind CSS v4** (`@tailwindcss/vite`) | CSS-first configuration ไม่ต้องมี `postcss.config.js` / `autoprefixer` |
+
+---
+
+## 2. ชุดไลบรารีระดับ MVP (Zero Bloat)
+
+| หมวด | แพ็กเกจที่เลือก | เหตุผลที่ผูกกับความต้องการ MVP |
+|---|---|---|
+| **UI Primitives** | **shadcn/ui** + **Lucide React** | คัดลอกเฉพาะ component ที่ใช้จริง (`Button`, `Dialog`, `AlertDialog` สำหรับถาม Overwrite/Skip, `Table`, `Select`, `Input`, `Badge`, `Tabs`, `Sonner`) |
+| **Data Fetching & Cache** | **TanStack Query v5** + **Typed `fetch` wrapper (~30 บรรทัด)** | แคชผล Dashboard ตามตัวกรอง + ยิง NASA POWER ขนาน + invalidate หลัง Import (ไม่ต้องมี OpenAPI codegen pipeline สำหรับ ~12 API calls) |
+| **Schema Validation** | **Zod** | ตรวจ schema และ SHA-256 checksum ของ Public Dashboard Snapshot (`US-DASH-04`) |
+| **Sample Table** | **Plain shadcn `<table>`** | ตาราง Sample เป็น server-paginated read-only 1 หน้า ไม่ต้องลง `@tanstack/react-table` |
+| **Charts** | **Recharts** | ต่อยอดกราฟสรุปและกราฟสภาพอากาศ NASA POWER (`T2M`, `RH2M`, `PRECTOTCORR`, `TS`) จากระบบเดิมได้ทันที |
+| **Routing** | **React Router v7** *(Library mode)* | ทีมคุ้นอยู่แล้วจากระบบเดิม |
+| **Thailand Map** | **SVG Thailand Map (GeoJSON)** | เบา โหลดเร็ว ไม่พึ่ง external map tile server โดยเฉพาะบน Public Dashboard |
+| **i18n (TH/EN)** | **Typed TS Dictionary** (`Record<'th' \| 'en', Messages>`) | คอมไพเลอร์ตรวจ key ครบทั้ง TH/EN โดยไม่ต้องลงไลบรารี i18n เพิ่ม |
+
+---
+
+## 3. สิ่งที่ตัดออกจาก Frontend ระบบเดิม
+
+อ้างอิงจาก [frontend/package.json](../../frontend/package.json):
+1. **ตัด `exceljs` และ `papaparse`** → ย้ายการอ่านไฟล์ CSV/XLSX (Import) และการสร้างไฟล์ Export (CSV UTF-8 BOM / XLSX พร้อม `"<LOD"` และตรวจสิทธิ์) ไปทำฝั่ง **Go Backend** ที่เดียว
+2. **ตัด `axios`** → ใช้ native `fetch` wrapper ที่แนบ Bearer token และจัดการ refresh cookie ได้ตรงไปตรงมา
+3. **ตัดไลบรารีส่วนเกินจาก boilerplate เดิม:** `lovable-tagger`, `framer-motion`, `vaul`, `embla-carousel-react`, `cmdk`, `input-otp`, `react-resizable-panels` และ `@radix-ui/*` กว่า 20 ตัวที่ไม่ได้ใช้ใน MVP
+4. **ไม่ขึ้นโครงหน้านอก MVP:** `/prediction`, หน้าประชาสัมพันธ์ CoE-GFS, CMS แก้ไขหน้าแรก (`US-HOME-03`), Threshold Simulation (`US-DASH-03`) และการ์ดเกณฑ์ EU Safety Threshold (Q5)
+
+---
+
+## 4. สถาปัตยกรรม Frontend สำหรับ MVP
+
+```text
+frontend/src/
+├── app/                 # Router, QueryClientProvider, AuthProvider, Locale
+├── features/
+│   ├── auth/            # LoginModal, Google OAuth callback, can(action)
+│   ├── homepage/        # US-HOME-01..02 (หน้าแรกกระชับ + ทางลัดตามสิทธิ์)
+│   ├── samples/         # US-IMP-01..03 (Preview -> Overwrite/Skip -> Commit), US-EXP-01..02 (Table + Export)
+│   └── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
+└── shared/
+    ├── api/             # client.ts (~30-line typed fetch wrapper + RFC 9457 error parser) & types.ts
+    ├── i18n/            # Typed TH/EN dictionary + useLocale()
+    └── ui/              # เฉพาะ shadcn/ui components ที่ใช้งานจริง
+```
+
+### กติกาหลักที่ต้องยึด
+- **Permission-Driven UI (`US-HOME-02`, `US-EXP-02`):** อ่านรายการ `permissions[]` จาก `GET /api/v1/auth/me` แล้วใช้ `can('sample:export_records')` คุมปุ่มและทางลัดทุกจุด (ไม่เดาสิทธิ์จากชื่อ Role)
+- **Routing (`US-HOME-01..02`, `US-DASH-04`):** `/` เปิดสาธารณะ, `/dashboard` โหลด Public Snapshot JSON (Zod + SHA-256) สำหรับ `Guest` และโหลด Internal API สำหรับผู้มีสิทธิ์, `/samples` แจ้งให้เข้าสู่ระบบหรือปฏิเสธสิทธิ์ชัดเจนไม่เด้งกลับ `/` เงียบ ๆ, และคงบริบทหน้าเดิมหลังเข้าสู่ระบบ
+- **Dashboard 0-Result Safety (`US-DASH-02`):** คงแถบตัวกรองไว้เสมอแม้ผลลัพธ์เป็น `0` รายการ
+- **Import Overwrite/Skip** โหมด `create` เก็บไฟล์เดิม, `preview_token` และรายการ `duplicate_sample_ids` จาก Preview ให้ผู้ใช้เห็นรหัสก่อนเลือก แล้วส่งรายการนั้นเป็น `confirmed_duplicate_ids` พร้อม `duplicate_policy` ตอน Commit หากเปลี่ยนไฟล์ให้ Preview ใหม่ แสดง `DUPLICATE_REQUIRES_CONFIRMATION` ข้างแถวที่เพิ่งชน [สัญญา Import](../APIContract/README.md#import-confirmation)
+- **ผลตรวจและ Snapshot** แสดงผลรายสารจาก decimal string ของ API และใช้ `is_below_lod` แสดง `<LOD` ตัวอ่าน Zod ฝั่ง Guest รองรับ KPI ที่เป็น `null` และอาร์เรย์ว่างเมื่อกลุ่มถูกปกปิด ให้แสดงสถานะปกปิดแทนตัวเลขศูนย์ ตั้ง URL รุ่น v2 พร้อมการปล่อยตัวอ่านรุ่นนี้ [ลำดับการปล่อย](./Infrastructure.md#snapshot-cutover)
+- **Export UX (`US-EXP-01..02`):** ปุ่ม Bulk Export / Filter Export ยิง `GET /api/v1/samples/export` ตรง (ปิดปุ่มหรือแจ้งเตือนเมื่อผลกรองเป็น `0` รายการ)
+
+---
+
+## 5. Build, Testing และ CI/CD (Bun)
+
+| ขั้นตอน | คำสั่ง | หมายเหตุ |
+|---|---|---|
+| ติดตั้งแพ็กเกจ | `bun install --frozen-lockfile` | ล็อกเวอร์ชันจาก `bun.lock` |
+| Dev / Build | `bun run dev` · `bun run build` (`bunx --bun vite`) | สร้าง Static SPA ใน `dist/` |
+| Type Check & Lint | `bun run typecheck` · `bun run lint` | `tsc --noEmit` + ESLint v9 |
+| Test & Audit | `bun test` · `bun audit` | ครอบคลุม Snapshot Zod validation, `can(action)`, Overwrite/Skip dialog, Filter 0-result |

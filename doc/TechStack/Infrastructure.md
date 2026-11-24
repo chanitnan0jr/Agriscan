@@ -1,0 +1,121 @@
+# Tech Stack: Infrastructure, Backup และ Error Handling (AgriScan Pro รุ่น Rewrite)
+
+> **สถานะเอกสาร**: บันทึกโครงสร้าง Hosting, แผนสำรองข้อมูลฐานข้อมูล และการรับมือความขัดข้องฉบับกระชับสำหรับรุ่น MVP — เหลือเพียง **2 Containers บน EC2** (`api` + `db`) (22 พฤศจิกายน 2026)  
+> **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Frontend](./Frontend.md) · [Backend](./Backend.md) · [Database](./Database.md) · เอกสารอ้างอิงเดิม: `docs/V2/ARCHITECTURE.md` (ใน repository เดิม)
+
+---
+
+## 1. โครงสร้าง Infrastructure รุ่น MVP (`[ทีมยืนยัน]`)
+
+คงโครงสร้างหลักแบบ **AWS V2** ที่ประหยัดงบ โดยลด container บน EC2 เหลือเพียง **2 ตัว (`api` + `db`)** และปิดช่องโหว่ด้านความปลอดภัย การกู้คืน และ Backup:
+
+```text
+Browser ── Main CloudFront (HTTPS)
+   ├── default /*        ── Frontend S3 Bucket (React/Vite Static SPA + OAC)
+   ├── /api/* (No Cache) ── EC2 Elastic IP (Go API: X-Origin-Verify + MaxBytes 20MB) ── PostgreSQL 16
+   └── /health           ── EC2 Elastic IP (Go GET /health -> pgxpool.Ping)
+
+Guest Dashboard ── Snapshot CloudFront (HTTPS) ── Private Snapshot S3 Bucket (OAC)
+
+GitHub Actions (OIDC) ── Build Image → ECR/GHCR ── SSM Deploy (docker pull + pre-migration pg_dump + goose up)
+GitHub Actions (OIDC) ── AWS SSM Fixed Document ── Go Snapshot CLI on EC2 ── Snapshot S3 Bucket
+
+Go API (+5m Debounced On-Demand) / Daily Cron / Pre-Deploy ── pg_dump -Fc (Verified) ── Private DB Backup S3
+AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
+```
+
+| องค์ประกอบ | แนวทางในรุ่น Rewrite | สิ่งที่ปรับจาก V2 เดิม |
+|---|---|---|
+| **Frontend Hosting** | Private S3 + Main CloudFront (OAC) | คงเดิม แยกถัง S3 ออกจาก Snapshot ชัดเจน |
+| **App & Database Host** | Single EC2 + Elastic IP + Docker Compose (**2 containers:** `api`, `db`) จัดการผ่าน AWS SSM | เปลี่ยนเป็น Go binary เดียว (ดึง image จาก ECR/GHCR แทน build บน prod), บังคับ `X-Origin-Verify` + `MaxBytesReader` ใน Go middleware (ไม่ต้องเพิ่ม Caddy/Nginx หรือ `autoheal` container), เพิ่ม `healthcheck`, `mem_limit` และ log rotation |
+| **Public Snapshot Pipeline** | Dedicated Private S3 + CloudFront OAC + GitHub Actions OIDC → SSM Document | เพิ่มปลายทาง v2 ควบคู่กับ v1 พร้อมปรับ CLI, ตัวตรวจ workflow และตัวอ่านหน้าเว็บตาม [ลำดับการปล่อย](#snapshot-cutover) |
+| **Secrets & Env** | สำรอง `.env.ec2` ไว้ใน **AWS SSM Parameter Store / Secrets Manager** | ป้องกันค่าตั้งต้นหายหากต้องสร้าง EC2 ใหม่ |
+| **Database Backup** | **เพิ่มใหม่** 2 ชั้น: Logical `pg_dump` (On-Demand +5m & Daily) ลง S3 + EBS Snapshot via AWS DLM | V2 เดิมยังไม่มีระบบสำรองข้อมูล PostgreSQL อัตโนมัติบน EC2 |
+
+---
+
+## 2. การรับมือความขัดข้องระดับ Container (Container-Level Failure)
+
+1. **Single Health Endpoint (`GET /health`):** ตรวจ process + `pgxpool.Ping()` ไปยัง PostgreSQL (คืน `200 OK` หรือ `503 Service Unavailable`) ใช้ร่วมกันทั้ง Docker `healthcheck`, CI post-deploy check และ external uptime monitor
+2. **Auto-Restart & Graceful Shutdown:**
+   - ทั้ง `api` และ `db` ตั้ง `restart: unless-stopped` + `healthcheck` (ไม่ต้องมี `autoheal` sidecar แยก; หาก `/health` พังต่อเนื่องให้ external monitor แจ้งเตือน)
+   - เมื่อได้รับ `SIGINT`/`SIGTERM` ให้หยุดรับ request และพยายามทำ backup ที่ค้างภายใน `stop_grace_period: 30s` ถ้าหมดเวลาหรือ process ถูกหยุดกะทันหัน ให้ใช้จุดกู้คืนล่าสุดที่ตรวจสอบได้
+3. **กัน OOM Killer และดิสก์เต็ม:**
+   - ตั้ง `mem_limit` ให้ `api` แยกจาก `db` เพื่อกันไฟล์ใหญ่กิน RAM จน OOM killer ฆ่า PostgreSQL
+   - ตั้ง Docker log rotation ทุก container (`driver: json-file`, `max-size: 10m`, `max-file: 5`)
+4. **กรณี PostgreSQL Container ล่ม:** `db` รีสตาร์ตอัตโนมัติบน named volume (`postgres_data`), `pgxpool` ทำ auto-reconnect และ `GET /health` คืน `503` จนกว่า DB จะพร้อม
+
+---
+
+## 3. การรับมือความขัดข้องระดับ EC2 Server (Host-Level Failure)
+
+### 3.1 การกู้คืนอัตโนมัติบน AWS (Automated Host Recovery)
+
+| อาการที่เกิดขึ้น | ตัวตรวจจับ (CloudWatch Alarm) | การตอบสนองอัตโนมัติ |
+|---|---|---|
+| **Hardware / Hypervisor AWS ล่ม** | `StatusCheckFailed_System >= 1` ติดต่อกัน 2 นาที | **EC2 Auto-Recovery (`Recover`)** — ย้ายเครื่องโดยคง Instance ID, Elastic IP และ EBS Volume เดิม + แจ้งเตือน SNS |
+| **OS ค้าง / Kernel Panic / OOM Freeze** | `StatusCheckFailed_Instance >= 1` ติดต่อกัน 3–5 นาที | **EC2 Auto-Reboot (`Reboot`)** + แจ้งเตือน SNS |
+| **หลังเครื่อง Reboot กลับมา** | `systemd` ของ Ubuntu | เปิด `systemctl enable docker` และ `agriscan.service` สั่ง `docker compose -f docker-compose.ec2.yml up -d` อัตโนมัติ |
+| **ดิสก์หรือ RAM ใกล้เต็ม** | CloudWatch Agent: `DiskUsed > 80%`, `MemUsed > 85%`, `CPU > 85%` (10 นาที) | แจ้งเตือน SNS ก่อนเครื่องล่ม |
+
+> **ข้อบังคับเรื่อง Elastic IP:** ห้าม release หรือถอด Elastic IP ระหว่าง stop/start เพื่อให้ CloudFront `/api/*` origin ใช้ได้ต่อเนื่องหลังรีสตาร์ต
+
+### 3.2 ผลกระทบต่อผู้ใช้ระหว่าง EC2 ล่ม (Graceful Degradation)
+- **`Guest`** ยังเปิด Homepage และ snapshot ที่เผยแพร่แล้วผ่าน S3/CloudFront เมื่อ EC2 หยุดทำงาน หน้า Dashboard แสดงสถานะล่าช้าเมื่อเลย `expires_at` หรือแจ้งว่าไม่มีข้อมูลพร้อมแสดงเมื่อโหลด snapshot ไม่ได้
+- **`Researcher` / `Administrator` (`/api/*`):** CloudFront คืน `502`/`503`/`504` → Frontend แสดงแบนเนอร์แจ้งระบบกำลังกู้คืนพร้อมปุ่มลองใหม่โดยไม่เด้งหน้าขาว
+
+### 3.3 กรณี EC2 หรือ EBS เสียหายถาวร (Disaster Recovery Runbook)
+1. สร้าง EC2 ใหม่จาก AMI/CloudFormation และผูก **Elastic IP** เดิม
+2. ดึง `.env.ec2` จาก **AWS SSM Parameter Store / Secrets Manager** และ pull Docker image ล่าสุดจาก ECR/GHCR
+3. กู้ฐานข้อมูลจาก **S3 Logical Backup (`pg_restore`)** ล่าสุด (หรือสร้าง volume จาก **AWS DLM EBS Snapshot**)
+4. รัน `docker compose up -d`, ตรวจ `https://<main-cloudfront>/health` ให้ได้ `200 OK`, และรัน `agriscan snapshot publish` 1 รอบ
+
+---
+
+<a id="backup-recovery-point"></a>
+
+## 4. แผนสำรองข้อมูลฐานข้อมูล (Database Backup & Snapshot)
+
+| ชั้น Backup | วิธีการและปลายทาง | ความถี่และการเก็บรักษา | เป้าหมาย |
+|---|---|---|---|
+| **ชั้นที่ 1: Logical DB Backup (หลัก)** | `pg_dump -Fc --no-owner` บีบอัดแล้วอัปโหลดขึ้น **Private S3 Backup Bucket** (SSE-AES256/KMS, Versioning, Block Public Access) พร้อม `pg_advisory_lock` กันรันซ้อน | 1) **On-Demand (+Delay 5 นาที Debounce):** ทุกครั้งที่ Import Sample สำเร็จ (max wait 15 นาที) เก็บ `on-demand/` 7 วัน<br>2) **Daily:** วันละ 1 ครั้ง (02:00 น. UTC+7) เก็บ `daily/` 30 วัน, รายสัปดาห์ 12 สัปดาห์<br>3) **Pre-Migration:** รันก่อน `goose up` ทุกครั้ง | ปกป้อง Sample ใหม่เกือบจะทันทีหลังนำเข้า, กู้ข้ามเครื่องได้, กัน human error |
+| **ชั้นที่ 2: Block-Level EBS Snapshot** | **AWS Data Lifecycle Manager (DLM)** ทำ Snapshot ของ EBS Volume อัตโนมัติ | **วันละ 1 ครั้ง** · เก็บย้อนหลัง 7–14 วัน | กู้ทั้งเครื่องและ volume กลับได้เร็วเมื่อ OS/filesystem เสียหาย |
+
+- **เวลาตั้งงานสำรอง** เริ่มนับ 5 นาทีจาก commit ล่าสุดและให้ timer ครบกำหนดภายใน 15 นาทีจาก commit แรกในชุด ระยะรอล็อก เวลา dump และการส่งขึ้น S3 ยังต้องนับต่อ หาก host หรือ process หยุดก่อนสำรองเสร็จ timer ในหน่วยความจำอาจสูญหาย
+- **จุดกู้คืนจริง** วัดจากเวลา snapshot ของสำเนาล่าสุดที่อัปโหลดสำเร็จและกู้คืนได้ บันทึกทั้งเวลาเริ่ม snapshot และเวลาที่อัปโหลดเสร็จ หากสำเนา On-Demand ขาดช่วง ให้ตรวจ Daily หรือ EBS ล่าสุดที่ใช้ได้ ซึ่งอาจย้อนหลังถึงรอบรายวันหรือนานกว่านั้นหากงานสำรองล้มเหลว แจ้งเตือนเมื่อสำรองล้มเหลวหรืองานรายวันขาดรอบ
+- **RTO:** Container crash < 30 วินาที · EC2 Reboot/Recover 3–10 นาที · Rebuild + `pg_restore` 20–45 นาที
+- **การตรวจความสมบูรณ์** Runtime image ติดตั้ง `postgresql-client-16` จาก PGDG สำหรับ server 16 ตรวจสารบัญด้วย `pg_restore --list` ก่อนอัปโหลด ใน CI ซ้อม `pg_dump -Fc` และ `pg_restore --exit-on-error` ลงฐาน PostgreSQL 16 ว่างจาก image ที่จะ deploy แล้วเทียบจำนวน Sample กับผลตรวจ ซ้อมกู้สำเนาจาก S3 อย่างน้อยไตรมาสละครั้ง [ข้อจำกัดรุ่นของ pg_dump](https://www.postgresql.org/docs/16/app-pgdump.html) · [PostgreSQL Apt สำหรับ Debian](https://www.postgresql.org/download/linux/debian/)
+
+---
+
+## 5. ความขัดข้องภายนอก, Security และ Ops Hardening
+
+| ประเด็น | แนวทางในรุ่น Rewrite |
+|---|---|
+| **Origin Security & TLS** | EC2 Security Group เปิดรับเฉพาะ CloudFront Origin-Facing Prefix List + CloudFront แนบ `X-Origin-Verify` ให้ Go middleware ตรวจ (5 บรรทัด) + จำกัดไฟล์ 20 MB และใช้ `http.MaxBytesReader` คุมขนาด multipart รวมตามสัญญา Import (และเปิด Go `autocert` / origin TLS `:443` เมื่อผูก domain) |
+| **CloudFront Cache & Timeout** | `/api/*` ตั้ง `CachingDisabled` เสมอ (กันข้อมูล `own_samples` หลุดแคช) + Export ใช้ Streaming เริ่มส่ง byte แรกทันทีไม่ติด timeout 30 วินาที |
+| **CI Image Build & Fast Rollback** | GitHub Actions build Go image → push ECR/GHCR → EC2 แค่ `docker pull` + `pg_dump` + `goose up` + recreate (downtime ~2–5 วินาที ไม่มีโหลด compile บน prod) |
+| **NASA POWER & Google OAuth** | NASA POWER timeout 5–10s แล้วใช้แคชหรือแสดงสถานะ unavailable ส่วน Google OAuth ขัดข้อง ผู้ที่ตั้งรหัสผ่านไว้ยังล็อกอินด้วย email ได้ บัญชี Google-only ใช้ OIDC เมื่อบริการกลับมา |
+| **Public Snapshot Safety** | อัปโหลด `versions/<id>.json` พร้อม SHA-256 ก่อนเขียน `manifest.json` เสมอ (พังกลางทาง `Guest` ยังดูชุดเดิมได้ต่อเนื่อง) |
+| **Cost Guardrail & Hygiene** | ตั้ง **AWS Budgets Alert** (50% / 80% / 100%), ปิด SSH port 22 (SSM Session Manager only), ล็อก EC2 IAM Role เฉพาะ S3/SSM ของแอปนี้, External Uptime Monitor เช็ก `/health` ทุก 1–5 นาที และล็อกหน้าต่าง Ubuntu security reboot นอกเวลางาน |
+| **Scaling Readiness (MVP)** | คำขอ HTTP เชื่อมฐานข้อมูลผ่าน `DATABASE_URL` ส่วน timer สำรองอยู่ในหน่วยความจำของ process ปัจจุบัน แบบ MVP ใช้ API instance เดียว |
+
+---
+
+<a id="snapshot-cutover"></a>
+
+### การสลับ Public Dashboard จาก v1 เป็น v2
+
+1. ให้ v1 เสิร์ฟ manifest เดิมที่ `<prefix>/manifest.json` แล้วเปิดปลายทางคู่ขนานที่ `<prefix>/v2/` สำหรับ publisher ใหม่ ตรวจสิทธิ์ S3/CloudFront และ lifecycle ของ prefix ใหม่ ให้ `agriscan snapshot publish` เขียน `v2/versions/<id>.json` ก่อน `v2/manifest.json` เสมอ ค่า `snapshot_url` เป็น path จาก root ของ distribution ที่รวม prefix และรุ่น
+2. เพิ่มงานตรวจ v2 ให้ดึง manifest และไฟล์ที่ manifest ชี้ ตรวจ `schema_version == 2` ทั้งคู่ ตรวจ `snapshot_id`, SHA-256 และอายุไฟล์ ตรวจตัวอย่างกลุ่มเล็กที่ระดับ JSON ด้วย ระหว่างนี้ให้ตัวตรวจ v1 ตรวจปลายทางเดิมต่อ เพราะ workflow และตัวอ่านหน้าเว็บเดิมรับเฉพาะรุ่น 1 (อ้างอิง repository เดิม: `.github/workflows/dashboard-snapshot.yml` · `frontend/src/lib/dashboardSnapshot.ts`) · [ตัวอย่างข้อมูลที่ปกปิด](../APIContract/README.md#public-privacy)
+3. เมื่อ v2 ผ่านการตรวจผ่าน CloudFront ให้ปล่อย frontend ที่มี schema v2 และตั้ง `VITE_DASHBOARD_SNAPSHOT_URL` ไปที่ `<prefix>/v2` ทดสอบ Guest จากหน้าแรกถึง Dashboard คง publisher และ endpoint v1 ระหว่างช่วงสลับ หากย้อนกลับให้คืน frontend รุ่นก่อนพร้อม URL v1 ปิดงาน v1 เมื่อพ้นช่วงย้อนกลับและ client เก่าเลิกใช้งาน
+
+## 6. ตารางสรุป Failure Matrix
+
+| สถานการณ์ | ระบบกู้อัตโนมัติไหม | ข้อมูลหายไหม | ผู้ใช้เห็นอะไร |
+|---|---|---|---|
+| Go API process crash | **อัตโนมัติ** (`restart: unless-stopped`) < 10 วินาที | ไม่หาย | Error ชั่วครู่แล้วใช้งานต่อได้ |
+| PostgreSQL container ล่ม | **อัตโนมัติ** (`restart` + volume เดิม) < 30 วินาที | ไม่หาย (WAL recovery) | `/health` คืน 503 ชั่วครู่; Guest ยังดู Public Dashboard ได้ |
+| EC2 OS ค้าง | **อัตโนมัติ** (CloudWatch `Reboot` + `systemd`) ~5 นาที | ไม่หาย (ข้อมูลที่ commit แล้วอยู่ครบ) | งานภายในหยุดชั่วคราว; **Guest ยังเปิด Homepage + Public Dashboard ได้** |
+| EC2 Hardware AWS ล่ม | **อัตโนมัติ** (EC2 `Auto-Recovery`) ~5–10 นาที | ไม่หาย (EBS Volume + EIP เดิม) | งานภายในหยุดชั่วคราว; **Guest ยังใช้งานได้** |
+| EBS เสียหาย / ลบข้อมูลผิดพลาด | **Manual Runbook** (~20–45 นาที) | สูญเสียการแก้ไขหลังจุดกู้คืนล่าสุดที่ใช้ได้ก่อนเหตุการณ์ | เลือก S3 dump หรือ DLM EBS Snapshot แล้วตรวจยอดและผลตรวจหลังกู้ |

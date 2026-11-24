@@ -1,0 +1,141 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 676" width="1200" height="676" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro (Rewrite MVP)  /  Lean Go Modular Monolith</title>
+  <desc id="desc">โครงสร้าง Go Single Binary แบบ Stdlib-first: net/http + RBAC Policy Map, 6 โมดูลโดเมน และ pgx/v5 คุยกับ PostgreSQL 6 ตาราง</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#48616b" stroke-width="1.6" stroke-linecap="round"/></marker>
+    <marker id="arr-sec" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#b03253" stroke-width="1.6" stroke-linecap="round"/></marker>
+    <marker id="arr-aws" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#a86b18" stroke-width="1.6" stroke-linecap="round"/></marker>
+    <marker id="arr-blue" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round"/></marker>
+  </defs>
+  <rect width="1200" height="676" fill="#ffffff" />
+  <text x="24" y="34" font-size="19.5" fill="#17343d" font-weight="700">AgriScan Pro (Rewrite MVP)  /  Lean Go Modular Monolith</text>
+  <rect x="24" y="54" width="1152" height="112" rx="8" fill="#fdf6f8" stroke="#b03253" stroke-width="1.5" stroke-dasharray="7 5" />
+  <text x="38" y="76" font-size="13" fill="#b03253" font-weight="700">1. HTTP Edge &amp; Middleware (Go stdlib net/http.ServeMux)</text>
+  <rect x="24" y="192" width="1152" height="266" rx="8" fill="#f7fcfa" stroke="#1d7a5f" stroke-width="1.5" stroke-dasharray="7 5" />
+  <text x="38" y="214" font-size="13" fill="#1d7a5f" font-weight="700">2. Lean Modular Monolith Services (internal/* — Single Binary cmd/agriscan)</text>
+  <rect x="24" y="484" width="1152" height="130" rx="8" fill="#f9f7fe" stroke="#6b4ca8" stroke-width="1.5" stroke-dasharray="7 5" />
+  <text x="38" y="506" font-size="13" fill="#6b4ca8" font-weight="700">3. Data Access &amp; External Adapters</text>
+  <g id="h-mux">
+    <rect x="46" y="88" width="248" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+    <text x="170.0" y="114" font-size="14.5" fill="#521324" font-weight="700" text-anchor="middle">net/http.ServeMux (1.22+)</text>
+    <text x="170.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">Method + Path Params · encoding/json</text>
+  </g>
+  <g id="h-edge">
+    <rect x="330" y="88" width="252" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+    <text x="456.0" y="114" font-size="14.5" fill="#521324" font-weight="700" text-anchor="middle">Edge Guards (Stdlib)</text>
+    <text x="456.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">X-Origin-Verify · MaxBytes 20MB · slog</text>
+  </g>
+  <g id="h-auth">
+    <rect x="618" y="88" width="254" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+    <text x="745.0" y="114" font-size="14.5" fill="#521324" font-weight="700" text-anchor="middle">Auth Middleware</text>
+    <text x="745.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">JWT Access + Cookie (token_version)</text>
+  </g>
+  <g id="h-rbac">
+    <rect x="908" y="88" width="246" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+    <text x="1031.0" y="114" font-size="14.5" fill="#521324" font-weight="700" text-anchor="middle">RBAC Policy Map Guard</text>
+    <text x="1031.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">Inject DataScope (own / lab) เข้า ctx</text>
+  </g>
+  <g id="m-auth">
+    <rect x="46" y="228" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="220.0" y="248" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/auth · internal/rbac</text>
+    <text x="220.0" y="268" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Auth &amp; Policy Map</text>
+    <text x="220.0" y="287" font-size="11.5" fill="#3a6859" text-anchor="middle">Argon2id / legacy PBKDF2 + OIDC</text>
+    <text x="220.0" y="303" font-size="11.5" fill="#3a6859" text-anchor="middle">15-line map[Role]map[Action]Scope</text>
+  </g>
+  <g id="m-samp">
+    <rect x="426" y="228" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="600.0" y="248" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/samples</text>
+    <text x="600.0" y="268" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Samples &amp; 41 Toxins (Go)</text>
+    <text x="600.0" y="287" font-size="11.5" fill="#3a6859" text-anchor="middle">List/Detail กรองตาม own/lab</text>
+    <text x="600.0" y="303" font-size="11.5" fill="#3a6859" text-anchor="middle">Embedded toxins.go (0 DB joins)</text>
+  </g>
+  <g id="m-ing">
+    <rect x="806" y="228" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="980.0" y="248" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/ingestion</text>
+    <text x="980.0" y="268" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Stateless Preview + Sync Import</text>
+    <text x="980.0" y="287" font-size="11.5" fill="#3a6859" text-anchor="middle">excelize/csv (ช่องว่าง = &lt;LOD)</text>
+    <text x="980.0" y="303" font-size="11.5" fill="#3a6859" text-anchor="middle">ยืนยันรหัสซ้ำ + ตรวจสิทธิ์รายแถว</text>
+  </g>
+  <g id="m-exp">
+    <rect x="46" y="344" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="220.0" y="364" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/export</text>
+    <text x="220.0" y="384" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Streaming Server-Side Export</text>
+    <text x="220.0" y="403" font-size="11.5" fill="#3a6859" text-anchor="middle">Bulk / Filter ค่าล่าสุด (Q1)</text>
+    <text x="220.0" y="419" font-size="11.5" fill="#3a6859" text-anchor="middle">CSV UTF-8 BOM &amp; XLSX · "&lt;LOD"</text>
+  </g>
+  <g id="m-dash">
+    <rect x="426" y="344" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="600.0" y="364" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/dashboard · weather</text>
+    <text x="600.0" y="384" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Analytics &amp; NASA POWER</text>
+    <text x="600.0" y="403" font-size="11.5" fill="#3a6859" text-anchor="middle">นับทุก Sample · Positive เมื่อพบ &gt; 0</text>
+    <text x="600.0" y="419" font-size="11.5" fill="#3a6859" text-anchor="middle">DB Cache (ON CONFLICT) + Stale</text>
+  </g>
+  <g id="m-snap">
+    <rect x="806" y="344" width="348" height="94" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+    <text x="980.0" y="364" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">internal/snapshot · backup</text>
+    <text x="980.0" y="384" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Snapshot CLI &amp; Backup (+5m)</text>
+    <text x="980.0" y="403" font-size="11.5" fill="#3a6859" text-anchor="middle">ปกปิดกลุ่มเล็กก่อนเผยแพร่ v2</text>
+    <text x="980.0" y="419" font-size="11.5" fill="#3a6859" text-anchor="middle">Timer 5–15m · pg_dump 16 → S3</text>
+  </g>
+  <g id="i-pgx">
+    <rect x="46" y="518" width="460" height="80" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
+    <text x="276.0" y="538" font-size="11" fill="#6b4ca8" font-weight="700" text-anchor="middle">pgx/v5 (pgxpool + CollectRows) + goose</text>
+    <text x="276.0" y="558" font-size="14.5" fill="#2d1d4f" font-weight="700" text-anchor="middle">PostgreSQL 16 (6 MVP Tables)</text>
+    <text x="276.0" y="577" font-size="11.5" fill="#5b4880" text-anchor="middle">Direct SQL · Partial Index (value &gt; 0) · pg_advisory_lock</text>
+  </g>
+  <g id="i-ext">
+    <rect x="546" y="518" width="274" height="80" rx="7" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.7" />
+    <text x="683.0" y="538" font-size="11" fill="#5c6b7a" font-weight="700" text-anchor="middle">net/http (Timeout 5–10s)</text>
+    <text x="683.0" y="558" font-size="14.5" fill="#1e293b" font-weight="700" text-anchor="middle">External HTTP Clients</text>
+    <text x="683.0" y="577" font-size="11.5" fill="#4e5c6b" text-anchor="middle">NASA POWER · Google OIDC</text>
+  </g>
+  <g id="i-s3">
+    <rect x="860" y="518" width="294" height="80" rx="7" fill="#fef6e6" stroke="#a86b18" stroke-width="1.7" />
+    <text x="1007.0" y="538" font-size="11" fill="#a86b18" font-weight="700" text-anchor="middle">aws-sdk-go-v2/s3</text>
+    <text x="1007.0" y="558" font-size="14.5" fill="#4d3008" font-weight="700" text-anchor="middle">S3 Client (Snapshot &amp; Backup)</text>
+    <text x="1007.0" y="577" font-size="11.5" fill="#7d5723" text-anchor="middle">Version-first JSON · Verified pg_dump</text>
+  </g>
+  <g id="b-1">
+    <path d="M 294 119 L 330 119" fill="none" stroke="#b03253" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-sec)" />
+  </g>
+  <g id="b-2">
+    <path d="M 582 119 L 618 119" fill="none" stroke="#b03253" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-sec)" />
+  </g>
+  <g id="b-3">
+    <path d="M 872 119 L 908 119" fill="none" stroke="#b03253" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-sec)" />
+  </g>
+  <g id="b-l1-l2">
+    <path d="M 1031 150 L 1031 176 L 600 176 L 600 192" fill="none" stroke="#b03253" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-sec)" />
+    <rect x="749.0" y="158" width="134.0" height="16" rx="3" fill="#ffffff" fill-opacity="0.94" />
+    <text x="816" y="170" font-size="11" fill="#b03253" font-weight="600" text-anchor="middle">ctx(actorID, DataScope)</text>
+  </g>
+  <g id="b-pg">
+    <path d="M 276 458 L 276 518" fill="none" stroke="#48616b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr)" />
+    <rect x="239.0" y="480" width="74.0" height="16" rx="3" fill="#ffffff" fill-opacity="0.94" />
+    <text x="276" y="492" font-size="11" fill="#48616b" font-weight="600" text-anchor="middle">Scoped SQL</text>
+  </g>
+  <g id="b-ext">
+    <path d="M 683 438 L 683 518" fill="none" stroke="#48616b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr)" />
+    <rect x="644.0" y="480" width="78.0" height="16" rx="3" fill="#ffffff" fill-opacity="0.94" />
+    <text x="683" y="492" font-size="11" fill="#48616b" font-weight="600" text-anchor="middle">NASA / OIDC</text>
+  </g>
+  <g id="b-s3">
+    <path d="M 1007 438 L 1007 518" fill="none" stroke="#a86b18" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-aws)" stroke-dasharray="5 3" />
+    <rect x="982.0" y="480" width="50.0" height="16" rx="3" fill="#ffffff" fill-opacity="0.94" />
+    <text x="1007" y="492" font-size="11" fill="#a86b18" font-weight="600" text-anchor="middle">S3 Put</text>
+  </g>
+  <rect x="24" y="620" width="1152" height="40" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
+  <rect x="40.0" y="633" width="14" height="14" rx="3" fill="#fdeef1" stroke="#b03253" stroke-width="1.5" />
+  <text x="60.0" y="644" font-size="11.5" fill="#334155">Stdlib HTTP / Auth / RBAC</text>
+  <rect x="228.0" y="633" width="14" height="14" rx="3" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.5" />
+  <text x="248.0" y="644" font-size="11.5" fill="#334155">Domain Service (Go)</text>
+  <rect x="416.0" y="633" width="14" height="14" rx="3" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.5" />
+  <text x="436.0" y="644" font-size="11.5" fill="#334155">PostgreSQL 16 (6 Tables)</text>
+  <rect x="604.0" y="633" width="14" height="14" rx="3" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.5" />
+  <text x="624.0" y="644" font-size="11.5" fill="#334155">External HTTP</text>
+  <rect x="792.0" y="633" width="14" height="14" rx="3" fill="#fef6e6" stroke="#a86b18" stroke-width="1.5" />
+  <text x="812.0" y="644" font-size="11.5" fill="#334155">AWS S3</text>
+  <line x1="980.0" y1="640" x2="1000.0" y2="640" stroke="#a86b18" stroke-width="1.8" stroke-dasharray="5 3" />
+  <text x="1006.0" y="644" font-size="11.5" fill="#334155">S3 Publish / Backup</text>
+</svg>

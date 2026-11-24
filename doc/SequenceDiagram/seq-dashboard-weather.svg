@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 886" width="1220" height="886" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">Sequence 3  /  Internal Dashboard &amp; Parallel NASA POWER</title>
+  <desc id="desc">ลำดับการโหลด Dashboard ภายในแบบแยกสาย KPI กับสภาพอากาศ NASA POWER</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10 Z" fill="#334155" /></marker>
+    <marker id="arr-open" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round"/></marker>
+    <marker id="arr-sec" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10 Z" fill="#b03253" /></marker>
+    <marker id="arr-aws" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10 Z" fill="#a86b18" /></marker>
+  </defs>
+  <rect width="1220" height="886" fill="#ffffff" />
+  <text x="26" y="32" font-size="18.5" fill="#17343d" font-weight="700">Sequence 3  /  Internal Dashboard &amp; Parallel NASA POWER</text>
+  <text x="26" y="54" font-size="12" fill="#64748b">View → Handler (RBAC) → Service → Repository (pgx) → PostgreSQL &amp; NASA POWER</text>
+  <rect x="26" y="546" width="1168" height="236" rx="7" fill="#f4fbf8" fill-opacity="0.75" stroke="#1d7a5f" stroke-width="1.3" stroke-dasharray="6 4" />
+  <rect x="26" y="546" width="46" height="21" rx="4" fill="#1d7a5f" />
+  <text x="49.0" y="560.5" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">alt</text>
+  <text x="82" y="560.5" font-size="12" fill="#1d7a5f" font-weight="700">Cache Hit vs Cache Miss (Upsert Cache + Stale Fallback)</text>
+  <line x1="26" y1="622" x2="1194" y2="622" stroke="#1d7a5f" stroke-width="1.2" stroke-dasharray="5 4" />
+  <text x="38" y="638" font-size="11.5" fill="#1d7a5f" font-weight="700">Cache Miss → ยิง NASA POWER พร้อม timeout 5–10s</text>
+  <line x1="102.0" y1="122" x2="102.0" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <line x1="305.2" y1="122" x2="305.2" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <line x1="508.4" y1="122" x2="508.4" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <line x1="711.6" y1="122" x2="711.6" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <line x1="914.8" y1="122" x2="914.8" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <line x1="1118.0" y1="122" x2="1118.0" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
+  <rect x="22.5" y="74" width="159" height="48" rx="7" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.7" />
+  <text x="102.0" y="95" font-size="13" fill="#0f3a54" font-weight="700" text-anchor="middle">View (React)</text>
+  <text x="102.0" y="111" font-size="10.5" fill="#1e6f9f" text-anchor="middle">Dashboard + Filters</text>
+  <rect x="225.7" y="74" width="159" height="48" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+  <text x="305.2" y="95" font-size="13" fill="#521324" font-weight="700" text-anchor="middle">Handler + RBAC</text>
+  <text x="305.2" y="111" font-size="10.5" fill="#b03253" text-anchor="middle">net/http Middleware</text>
+  <rect x="428.9" y="74" width="159" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+  <text x="508.4" y="95" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">Dashboard / Weather</text>
+  <text x="508.4" y="111" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Service Layer (Go)</text>
+  <rect x="632.1" y="74" width="159" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
+  <text x="711.6" y="95" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
+  <text x="711.6" y="111" font-size="10.5" fill="#6b4ca8" text-anchor="middle">pgx/v5 Direct SQL</text>
+  <rect x="835.3" y="74" width="159" height="48" rx="7" fill="#ede9fe" stroke="#5b21b6" stroke-width="1.7" />
+  <text x="914.8" y="95" font-size="13" fill="#2e1065" font-weight="700" text-anchor="middle">PostgreSQL 16</text>
+  <text x="914.8" y="111" font-size="10.5" fill="#5b21b6" text-anchor="middle">Samples + Cache</text>
+  <rect x="1038.5" y="74" width="159" height="48" rx="7" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.7" />
+  <text x="1118.0" y="95" font-size="13" fill="#1e293b" font-weight="700" text-anchor="middle">NASA POWER</text>
+  <text x="1118.0" y="111" font-size="10.5" fill="#5c6b7a" text-anchor="middle">External API</text>
+  <rect x="22.5" y="814" width="159" height="48" rx="7" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.7" />
+  <text x="102.0" y="835" font-size="13" fill="#0f3a54" font-weight="700" text-anchor="middle">View (React)</text>
+  <text x="102.0" y="851" font-size="10.5" fill="#1e6f9f" text-anchor="middle">Dashboard + Filters</text>
+  <rect x="225.7" y="814" width="159" height="48" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
+  <text x="305.2" y="835" font-size="13" fill="#521324" font-weight="700" text-anchor="middle">Handler + RBAC</text>
+  <text x="305.2" y="851" font-size="10.5" fill="#b03253" text-anchor="middle">net/http Middleware</text>
+  <rect x="428.9" y="814" width="159" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
+  <text x="508.4" y="835" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">Dashboard / Weather</text>
+  <text x="508.4" y="851" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Service Layer (Go)</text>
+  <rect x="632.1" y="814" width="159" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
+  <text x="711.6" y="835" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
+  <text x="711.6" y="851" font-size="10.5" fill="#6b4ca8" text-anchor="middle">pgx/v5 Direct SQL</text>
+  <rect x="835.3" y="814" width="159" height="48" rx="7" fill="#ede9fe" stroke="#5b21b6" stroke-width="1.7" />
+  <text x="914.8" y="835" font-size="13" fill="#2e1065" font-weight="700" text-anchor="middle">PostgreSQL 16</text>
+  <text x="914.8" y="851" font-size="10.5" fill="#5b21b6" text-anchor="middle">Samples + Cache</text>
+  <rect x="1038.5" y="814" width="159" height="48" rx="7" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.7" />
+  <text x="1118.0" y="835" font-size="13" fill="#1e293b" font-weight="700" text-anchor="middle">NASA POWER</text>
+  <text x="1118.0" y="851" font-size="10.5" fill="#5c6b7a" text-anchor="middle">External API</text>
+  <line x1="26" y1="156" x2="1194" y2="156" stroke="#cbd5e1" stroke-width="1.2" />
+  <rect x="417.8" y="145" width="384.4" height="22" rx="11" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" />
+  <text x="610.0" y="160" font-size="11.5" fill="#334155" font-weight="700" text-anchor="middle">สายที่ 1: KPI และกราฟหลัก (เร็ว — ไม่รอ External API)</text>
+  <line x1="102.0" y1="188" x2="305.2" y2="188" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="62.4" y="168" width="282.4" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="203.6" y="180" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">1. GET /api/v1/dashboard?province=&amp;from=&amp;to=</text>
+  <line x1="305.2" y1="230" x2="508.4" y2="230" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="268.6" y="210" width="276.3" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="406.8" y="222" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">2. ผ่าน RBAC → GetDashboard(filters, scope)</text>
+  <line x1="508.4" y1="272" x2="711.6" y2="272" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="484.1" y="252" width="251.9" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="610.0" y="264" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">3. นับหนึ่งครั้งต่อ Sample ในขอบเขต</text>
+  <line x1="711.6" y1="314" x2="914.8" y2="314" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="681.1" y="294" width="264.1" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="813.2" y="306" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">Total = ทุก Sample · Positive = EXISTS(value > 0)</text>
+  <line x1="508.4" y1="356" x2="102.0" y2="356" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
+  <rect x="176.2" y="336" width="258.0" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="305.2" y="348" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">4. 200 OK (ถ้า 0 แถวยังคง FilterBar ไว้)</text>
+  <line x1="26" y1="398" x2="1194" y2="398" stroke="#cbd5e1" stroke-width="1.2" />
+  <rect x="445.0" y="387" width="330.0" height="22" rx="11" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" />
+  <text x="610.0" y="402" font-size="11.5" fill="#334155" font-weight="700" text-anchor="middle">สายที่ 2 (ขนานกัน): สภาพอากาศ NASA POWER (Q7)</text>
+  <line x1="102.0" y1="430" x2="305.2" y2="430" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="50.2" y="410" width="306.8" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="203.6" y="422" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">5. GET /api/v1/dashboard/weather?province=&amp;from=</text>
+  <line x1="305.2" y1="472" x2="508.4" y2="472" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="296.1" y="452" width="221.4" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="406.8" y="464" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">6. GetWeather(province, dateRange)</text>
+  <line x1="508.4" y1="514" x2="711.6" y2="514" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="496.2" y="494" width="227.5" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="610.0" y="506" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">7. FindFreshCache(key) → PostgreSQL</text>
+  <line x1="508.4" y1="588" x2="102.0" y2="588" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
+  <rect x="188.4" y="568" width="233.6" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="305.2" y="580" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">Cache Hit → 200 OK คืนข้อมูลแคชทันที</text>
+  <line x1="508.4" y1="660" x2="1118.0" y2="660" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
+  <rect x="687.2" y="640" width="251.9" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="813.2" y="652" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">8. GET NASA POWER (T2M, RH2M, RAIN, TS)</text>
+  <line x1="1118.0" y1="702" x2="508.4" y2="702" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
+  <rect x="641.5" y="682" width="343.4" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="813.2" y="694" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">200 JSON → Upsert external_weather_cache (ON CONFLICT)</text>
+  <line x1="508.4" y1="744" x2="102.0" y2="744" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
+  <rect x="118.2" y="724" width="373.9" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
+  <text x="305.2" y="736" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">9. 200 OK (หาก NASA พัง → ใช้ Stale Cache หรือ unavailable)</text>
+</svg>

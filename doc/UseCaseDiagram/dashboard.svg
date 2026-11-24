@@ -1,0 +1,68 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 536" width="1140" height="536" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro  /  Dashboard</title>
+  <desc id="desc">ผู้ใช้แล็บดูและกรองยอดสรุปภายในพร้อมกราฟสภาพอากาศ NASA POWER โดยไม่มีตัวชี้วัดเกณฑ์ EU ผู้เยี่ยมชม (Guest) ดูยอดรวมสาธารณะที่ปกปิดกลุ่มขนาดเล็ก ส่วนการจำลองเกณฑ์เลื่อนไปหลังรุ่นแรก</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#48616b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+  <rect width="1140" height="536" fill="#ffffff" />
+  <rect x="238" y="15" width="886" height="504" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
+  <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  Dashboard</text>
+  <g id="edge-lab-UC-DASH-01">
+    <title>lab — UC-DASH-01</title>
+    <path d="M 147.00 155.44 L 299.82 175.15" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-visitor-UC-DASH-04">
+    <title>visitor — UC-DASH-04</title>
+    <path d="M 147.00 387.44 L 292.99 397.48" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-UC-DASH-02-UC-DASH-01">
+    <title>UC-DASH-02 extend UC-DASH-01</title>
+    <path d="M 793.05 139.80 L 588.20 171.79" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5" />
+    <text x="691" y="137" font-size="14" fill="#48616b" font-weight="400" text-anchor="middle">«extend»</text>
+  </g>
+  <g id="edge-UC-DASH-03-UC-DASH-01">
+    <title>UC-DASH-03 extend UC-DASH-01</title>
+    <path d="M 794.42 251.24 L 586.93 217.15" stroke="#8a96a3" stroke-width="1.65" fill="none" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5" />
+    <text x="691" y="220" font-size="14" fill="#667381" font-weight="400" text-anchor="middle">«extend»</text>
+  </g>
+  <g id="lab">
+    <circle cx="123" cy="141" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 149 V 172 M 100 155.5 H 146 M 123 172 L 107 197 M 123 172 L 139 197" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="220" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้แล็บตามสิทธิ์</text>
+    <text x="123.0" y="240" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
+    <text x="123.0" y="260" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+  </g>
+  <g id="visitor">
+    <circle cx="123" cy="373" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 381 V 404 M 100 387.5 H 146 M 123 404 L 107 429 M 123 404 L 139 429" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="452" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">Guest</text>
+    <text x="123.0" y="472" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ผู้เยี่ยมชมภายนอก</text>
+  </g>
+  <g id="UC-DASH-01">
+    <ellipse cx="446.0" cy="194.0" rx="156.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="446.0" y="174.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-DASH-01</text>
+    <text x="446.0" y="200.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ดูยอดสรุป Sample ภายใน</text>
+    <text x="446.0" y="223.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">dashboard:view_internal · NASA POWER</text>
+  </g>
+  <g id="UC-DASH-02">
+    <ellipse cx="939.0" cy="117.0" rx="161.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="939.0" y="97.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-DASH-02</text>
+    <text x="939.0" y="123.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">กรองและเจาะดูยอดสรุป</text>
+    <text x="939.0" y="146.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ช่วงเวลา · พื้นที่ · ชนิดสินค้า</text>
+  </g>
+  <g id="UC-DASH-03">
+    <ellipse cx="939.0" cy="275.0" rx="161.0" ry="54.0" fill="#ffffff" stroke="#8a96a3" stroke-width="1.7" stroke-dasharray="7 5" />
+    <text x="939.0" y="255.0" font-size="13" fill="#667381" font-weight="600" text-anchor="middle">UC-DASH-03</text>
+    <text x="939.0" y="281.0" font-size="17" fill="#52626d" font-weight="650" text-anchor="middle">จำลองผลจากการปรับเกณฑ์</text>
+    <text x="939.0" y="304.0" font-size="13" fill="#667381" font-weight="400" text-anchor="middle">เลื่อนไปหลังรุ่นแรก (Q7)</text>
+  </g>
+  <g id="UC-DASH-04">
+    <ellipse cx="446.0" cy="408.0" rx="156.0" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="446.0" y="388.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-DASH-04</text>
+    <text x="446.0" y="414.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ดูยอดสรุปสาธารณะ</text>
+    <text x="446.0" y="437.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">dashboard:view_public · ปกปิดกลุ่มเล็ก</text>
+  </g>
+</svg>

@@ -1,0 +1,66 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 805 572" width="805" height="572" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro  /  Homepage</title>
+  <desc id="desc">Guest และผู้ใช้แล็บเข้าหน้าแรกแบบกระชับได้ ผู้ใช้แล็บเข้าสู่ระบบเพื่อเปิดทางลัดตามสิทธิ์ ส่วนการแก้ไขเนื้อหาหน้าแรกเลื่อนไปหลังรุ่นแรก</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" markerWidth="9" markerHeight="9" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#48616b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+  </defs>
+  <rect width="805" height="572" fill="#ffffff" />
+  <rect x="238" y="15" width="551" height="540" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
+  <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  Homepage</text>
+  <g id="edge-visitor-UC-HOME-01">
+    <title>visitor — UC-HOME-01</title>
+    <path d="M 147.00 81.44 L 376.21 106.37" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-staff-UC-HOME-01">
+    <title>staff — UC-HOME-01</title>
+    <path d="M 147.00 229.44 L 410.58 160.70" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-staff-UC-HOME-02">
+    <title>staff — UC-HOME-02</title>
+    <path d="M 147.00 229.44 L 371.91 248.29" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-editor-UC-HOME-03">
+    <title>editor — UC-HOME-03</title>
+    <path d="M 147.00 415.44 L 372.30 434.88" stroke="#8a96a3" stroke-width="1.65" fill="none" stroke-linecap="round" stroke-dasharray="6 5" />
+  </g>
+  <g id="visitor">
+    <circle cx="123" cy="67" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 75 V 98 M 100 81.5 H 146 M 123 98 L 107 123 M 123 98 L 139 123" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="146" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">Guest</text>
+    <text x="123.0" y="166" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ผู้เยี่ยมชมภายนอก</text>
+  </g>
+  <g id="staff">
+    <circle cx="123" cy="215" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 223 V 246 M 100 229.5 H 146 M 123 246 L 107 271 M 123 246 L 139 271" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="294" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้แล็บตามสิทธิ์</text>
+    <text x="123.0" y="314" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
+    <text x="123.0" y="334" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+  </g>
+  <g id="editor">
+    <circle cx="123" cy="401" r="8" fill="#fff" stroke="#667381" stroke-width="2.2" />
+    <path d="M 123 409 V 432 M 100 415.5 H 146 M 123 432 L 107 457 M 123 432 L 139 457" fill="none" stroke="#667381" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="480" font-size="15" fill="#52626d" font-weight="650" text-anchor="middle">Administrator</text>
+    <text x="123.0" y="500" font-size="13" fill="#667381" font-weight="400" text-anchor="middle">หลังรุ่นแรก · homepage:edit</text>
+  </g>
+  <g id="UC-HOME-01">
+    <ellipse cx="547.5" cy="125.0" rx="182.5" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="105.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-HOME-01</text>
+    <text x="547.5" y="131.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">เข้าชมหน้าแรก</text>
+    <text x="547.5" y="154.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">homepage:view_public</text>
+  </g>
+  <g id="UC-HOME-02">
+    <ellipse cx="547.5" cy="263.0" rx="182.5" ry="54.0" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="243.0" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-HOME-02</text>
+    <text x="547.5" y="269.0" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">เข้าสู่ระบบและเปิดพื้นที่ทำงาน</text>
+    <text x="547.5" y="292.0" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">เข้าสู่ระบบ · ทางลัดตามสิทธิ์</text>
+  </g>
+  <g id="UC-HOME-03">
+    <ellipse cx="547.5" cy="450.0" rx="182.5" ry="54.0" fill="#ffffff" stroke="#8a96a3" stroke-width="1.7" stroke-dasharray="7 5" />
+    <text x="547.5" y="430.0" font-size="13" fill="#667381" font-weight="600" text-anchor="middle">UC-HOME-03</text>
+    <text x="547.5" y="456.0" font-size="17" fill="#52626d" font-weight="650" text-anchor="middle">แก้ไขและเผยแพร่เนื้อหาหน้าแรก</text>
+    <text x="547.5" y="479.0" font-size="13" fill="#667381" font-weight="400" text-anchor="middle">เลื่อนไปหลังรุ่นแรก (Q6) · homepage:edit</text>
+  </g>
+</svg>

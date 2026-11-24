@@ -1,0 +1,154 @@
+# API Contract & CSV/XLSX File Specification (AgriScan Pro รุ่น Rewrite MVP)
+
+เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — ตัด OpenAPI YAML แบบเขียนมือออกเพื่อไม่ให้เอกสารเพี้ยนจากโค้ด และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
+
+---
+
+## 1. กติกามาตรฐานของ API
+
+- **Versioning & URIs:** ใช้ prefix **`/api/v1/`** + คำนามพหูพจน์/kebab-case ยกเว้น `GET /health`
+- **Naming:** **`snake_case` 100%** ทุก JSON field และ query parameter (ไม่มี `camelCase` ปนเหมือนระบบเดิม)
+- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
+- **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
+- **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง
+- **Errors (RFC 9457):** `application/problem+json` → `{ type, title, status, code, detail, request_id, errors? }` พร้อม header `X-Request-ID`
+
+---
+
+## 2. รายการ Endpoints ฉบับ MVP (15 Operations)
+
+| กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
+|---|---|---|---|
+| **Health** | `GET /health` | Public (`X-Origin-Verify`) | `pgxpool.Ping()` → `200 { status: "ok" }` หรือ `503` |
+| **Auth** | `POST /api/v1/auth/login` | Public (`rate limit`) | `{ email, password }` → `200 { access_token, expires_in, user, permissions[] }` + `Set-Cookie: ag_refresh` |
+| **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only) | Google OIDC redirect → ตรวจบัญชีใน `users` → ตั้ง cookie `ag_refresh` → redirect กลับหน้าเดิม (`redirect_to`) |
+| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` → `200 { access_token, user, permissions[] }` |
+| **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
+| **Auth** | `GET /api/v1/auth/me` | Authenticated | `200 { user, permissions: [{ action, data_scope }] }` สำหรับ FE `can(action)` |
+| **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort` → `{ data, total, page, page_size }` |
+| **Samples** | `GET /api/v1/samples/{sample_id}` | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample + `mycotoxin_results[]` ค่าล่าสุด (`403` ถ้านอกขอบเขต, `404` ถ้าไม่พบ) |
+| **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) | Query: `format=csv\|xlsx`, `sample_ids?`, และ filter params เดียวกับ `GET /samples` → Stream CSV (UTF-8 BOM) / XLSX แสดง `"<LOD"` + เขียน `audit_logs` (`404` เมื่อได้ 0 แถว) |
+| **Import** | `GET /api/v1/import-templates` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ |
+| **Import** | `POST /api/v1/imports/preview` | Action ของโหมด | `multipart/form-data` รับ `mode`, `file` ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[] }` และ `preview_token` สำหรับ `create` |
+| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | บันทึกรายแถวจาก `mode`, `file` และฟิลด์การยืนยันด้านล่าง คืน `200 { created_count, overwritten_count, updated_count, skipped_count, unmatched_sample_ids[], failed_rows[] }` ตั้งเวลาสำรองเมื่อมีแถวที่เขียนสำเร็จ |
+| **Dashboard** | `GET /api/v1/dashboard` | `dashboard:view_internal` (`own`/`lab`) | Query: `region`, `province`, `sub_type`, `from`, `to` → ยอดสรุป `Positive > 0` (ไม่มีเกณฑ์ EU), Map, Toxins, Co-contamination และ `filter_options` เสมอแม้ได้ 0 แถว |
+| **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) | Query: `region`, `province`, `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points } \| null`) |
+
+ขีดจำกัดอัปโหลด 20 MB ใช้กับเนื้อหาของ multipart field `file` ให้กำหนดเพดานขนาดคำขอรวมแยกเพื่อเผื่อ token และรายการรหัสที่ใช้ยืนยัน
+
+ไฟล์ที่มีจำนวนแถวหรือช่องข้อมูลมากจนรายงานข้อผิดพลาดอาจเกินขีดจำกัดจะได้ `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนข้อมูล เมื่อเซิร์ฟเวอร์กำลังประมวลผลเต็มจำนวนงานพร้อมกัน คำขอจะได้ `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After`
+
+ในตาราง `own` และ `lab` ย่อจากค่า `data_scope` บน API คือ `own_samples` และ `lab_all_samples` ตามลำดับ
+
+ผลตรวจรายสารส่ง `{ toxin_code, label, value, is_below_lod, unit, updated_at }` โดย `value` เป็น **decimal string** เช่น `"0.00001"` หน้าเว็บใช้ข้อความนี้โดยตรง และแสดง `"<LOD"` เมื่อ `is_below_lod=true` ส่วนจำนวนและร้อยละใน Dashboard เป็น JSON number
+
+<a id="import-confirmation"></a>
+
+### การยืนยันรหัสซ้ำระหว่าง Preview และ Commit
+
+- `create` ใช้ `sample:import_create` ทุกครั้ง Preview ส่งรายการรหัสซ้ำที่พบในไฟล์และ `preview_token` ที่เซิร์ฟเวอร์ลงลายเซ็นผูกกับผู้ใช้ โหมด SHA-256 ของไบต์ไฟล์ ชุดรหัสซ้ำ และเวลาหมดอายุ โดยไม่ต้องมีตาราง staging
+- ตอน Commit ส่งไฟล์เดิม, `preview_token`, `confirmed_duplicate_ids` (multipart field ที่เป็น JSON array ของรหัสทั้งหมดที่แสดงให้ผู้ใช้ เช่น `["LAB-2026-001"]`) และ `duplicate_policy=skip|overwrite` ซึ่งมีผลเฉพาะชุดนี้ ถ้า Preview ไม่พบรหัสซ้ำ ให้ส่ง `[]` กับ `skip` เซิร์ฟเวอร์ตรวจลายเซ็นและเปรียบเทียบชุดรหัสแบบไม่ขึ้นกับลำดับก่อนเริ่มเขียน ไฟล์ ชุดรหัส ผู้ใช้ หรือโหมดที่ไม่ตรงกัน รวมถึง token หมดอายุ ได้ `422 PREVIEW_INVALID` และผู้ใช้ Preview ใหม่
+- ตอนบันทึกแต่ละแถว ให้ใช้ `UNIQUE(sample_id)` ตัดสินการชนจริง ถ้ารหัสเพิ่งซ้ำหลัง Preview หรือรหัสเดิมที่ยืนยันหายไป ให้คืนแถวนั้นใน `failed_rows` ด้วย `DUPLICATE_REQUIRES_CONFIRMATION` เพื่อให้ Preview ใหม่ แถวอื่นทำต่อได้ สำหรับรหัสที่ยืนยันแล้ว `skip` คงข้อมูลเดิม และ `overwrite` ต้องล็อกแถว ตรวจ `sample:import_results` กับขอบเขตของเจ้าของเดิม แล้วค่อยเขียน Sample ผลตรวจ และ audit ใน transaction เดียวของแถวนั้น
+- `update` ใช้ `sample:import_results` กับ Sample ที่มีอยู่ทีละรหัส รับ `mode` กับ `file` โดยตรง และอัปเดตเฉพาะคอลัมน์ที่ส่งมา รหัสที่หาไม่พบอยู่ใน `unmatched_sample_ids` รหัสนอกขอบเขตอยู่ใน `failed_rows` การแก้ผลหรือเขียนทับคง `recorded_by_id` และ `received_at` และบันทึกผู้แก้ใน `updated_by_id`
+
+---
+
+## 3. โครงสร้าง JSON หลัก (Dashboard, Public Snapshot v2 & Errors)
+
+### 3.1 Internal Dashboard & Public Snapshot (`schema_version: 2`, ตัด EU Threshold & LLM ออกตาม Q5)
+
+- **Internal (`GET /api/v1/dashboard`):** `{ schema_version: 2, data_scope, sections }`
+- **Public Manifest (`<SNAPSHOT_URL>/manifest.json`):** `{ schema_version: 2, snapshot_id, generated_at, expires_at, snapshot_url, checksum_sha256 }`
+- **Public Snapshot (`<SNAPSHOT_URL>/versions/<id>.json`):** `{ schema_version: 2, snapshot_id, generated_at, data_through, expires_at, sections, weather }`
+- **โครงสร้าง `sections` ที่ใช้ร่วมกัน:**
+  - `filter_options`: `{ commodities[], regions[], provinces[], date_range: { from, to } | null }`
+  - `kpis`: `{ total_samples, positive_samples, positive_pct, provinces_covered, active_toxins_detected }`
+  - `regional`: `{ provinces: [{ province, region, sample_count, positive_count, positive_pct, dominant_toxin, dominant_commodity }], regions: [...], suppressed_count }`
+  - `commodities`: `{ distribution: [{ commodity, sample_count, positive_count, positive_pct }], suppressed_count }`
+  - `toxins`: `{ distribution: [{ toxin_code, label, tested_count, positive_count, positive_pct }] }`
+  - `heatmap`: `{ cells: [{ region, commodity, sample_count, positive_pct }], regions[], commodities[] }`
+  - `co_contamination`: `{ summary: { avg_toxins_per_sample, pct_two_plus, pct_three_plus, most_common_pair }, toxins_per_sample, intersections[], network: { nodes[], links[] } }`
+
+<a id="dashboard-counts"></a>
+
+**ฐานนับ KPI ภายใน** เลือก Sample ตามสิทธิ์และตัวกรองก่อน หนึ่ง `sample_id` นับหนึ่งครั้งใน `total_samples` รวม Sample ที่ไม่มีผลตรวจและที่มีแต่ `<LOD` ส่วน `positive_samples` นับเฉพาะ Sample ที่มีผลอย่างน้อยหนึ่งค่า `> 0` (`EXISTS`) และ `positive_pct = 100 × positive_samples / total_samples` เมื่อยอดรวมเป็นศูนย์ให้คืน `0` และคงตัวเลือกสำหรับล้างตัวกรอง ตัวอย่าง 2 Sample ที่ตัวแรกพบสองสารและตัวที่สองมีแต่ `<LOD` ต้องได้ `2`, `1`, `50` ตามลำดับ
+
+<a id="public-privacy"></a>
+
+**Public Snapshot v2** สร้าง JSON หลังปกปิดกลุ่มที่มีน้อยกว่า 5 Sample และกลุ่มเพิ่มเติมที่จำเป็นเพื่อป้องกันการคำนวณย้อนจากยอดรวม ตรวจจำนวน Sample ในแต่ละกลุ่ม รวมถึงจำนวนบวกและส่วนที่เหลือ หากกลุ่มมี 8 Sample และมีผลบวกเพียง 2 ให้ปกปิดจำนวนบวก ร้อยละ และค่าที่ใช้คำนวณย้อนกลับได้ ใช้ผลหลังปกปิดกับ KPI, `filter_options`, ป้ายและแกนกราฟ, ตัวเลขย่อย, co-contamination และสถานที่ในข้อมูลอากาศด้วย ตัวเลขที่ต้องปกปิดใช้ `null` หรือเว้นรายการจากอาร์เรย์ ส่วนศูนย์ใช้กับยอดที่เปิดเผยได้จริง
+
+ตัวอย่าง `sections` และ `weather` ที่ Guest ได้เมื่อมีเพียง 4 Sample ใน Bangkok จังหวัดเดียว ไม่มีพื้นที่หรือวันที่ที่เผยแพร่ได้ ในกรณีนี้ `data_through` ของ snapshot เป็น `null`
+
+```json
+{
+  "sections": {
+    "filter_options": {"commodities": [], "regions": [], "provinces": [], "date_range": null},
+    "kpis": null,
+    "regional": {"provinces": [], "regions": [], "suppressed_count": null},
+    "commodities": {"distribution": [], "suppressed_count": null},
+    "toxins": {"distribution": []},
+    "heatmap": {"cells": [], "regions": [], "commodities": []},
+    "co_contamination": {"summary": null, "toxins_per_sample": [], "intersections": [], "network": {"nodes": [], "links": []}}
+  },
+  "weather": null
+}
+```
+
+เผยแพร่ไฟล์ v2 ใต้ prefix แยกรุ่น และให้ตัวอ่านกับ workflow ตรวจทั้ง manifest และ payload รุ่นเดียวกันก่อนสลับหน้าเว็บ [ลำดับการปล่อย Public Dashboard](../TechStack/Infrastructure.md#snapshot-cutover)
+
+### 3.2 Error Catalog (`application/problem+json`)
+
+| HTTP | `code` | ความหมาย |
+|---|---|---|
+| `400` / `422` | `VALIDATION_ERROR`, `INVALID_FILE_FORMAT` | พารามิเตอร์ผิดรูปแบบ, ไฟล์ไม่ใช่ CSV/XLSX, หรือขาดคอลัมน์บังคับ |
+| `401` | `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS` | `Guest` เรียก API ภายใน, Token หมดอายุ หรือถูกเพิกถอน (`token_version` ไม่ตรง) |
+| `403` | `INSUFFICIENT_PERMISSION`, `SCOPE_FORBIDDEN`, `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | ขาด Action ที่ต้องใช้, ขอข้อมูลนอกขอบเขต `own_samples`, บัญชีไม่ได้รับเชิญ/ถูกปิด, หรือไม่ผ่าน `X-Origin-Verify` |
+| `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` หรือตัวกรอง Export ได้ 0 แถว |
+| `413` | `FILE_TOO_LARGE` | ไฟล์ คำขออัปโหลด หรือขนาดรายงานข้อผิดพลาดที่ประมาณไว้เกินขีดจำกัด |
+| `422` | `PREVIEW_INVALID` | หลักฐานยืนยัน `create` ใช้กับคำขอนี้ไม่ได้ ให้ Preview ไฟล์เดิมหรือไฟล์ที่แก้แล้วอีกครั้ง |
+| `429` | `RATE_LIMIT_EXCEEDED` | เกิน rate limit (แนบ `Retry-After`) |
+| `500` | `INTERNAL_ERROR` | ข้อผิดพลาดที่ไม่คาดคิดภายในเซิร์ฟเวอร์ (เช่น panic recovery หรือ Google account resolution error) |
+| `503` | `SERVICE_UNAVAILABLE` | PostgreSQL ชั่วคราวไม่พร้อม หรือ Google OIDC ยังไม่ถูกตั้งค่า |
+
+ดูรายละเอียดการอิมพลีเมนต์รายโมดูลได้ที่: [`platform`](../../backend/internal/platform/README.md) · [`rbac`](../../backend/internal/rbac/README.md) · [`auth`](../../backend/internal/auth/README.md) · [`samples`](../../backend/internal/samples/README.md) · [`ingestion`](../../backend/internal/ingestion/README.md) · [`export`](../../backend/internal/export/README.md)
+
+---
+
+## 4. CSV / XLSX File Contract (Template ↔ Import ↔ Export)
+
+ทั้ง Template, ตัวอ่าน Import และไฟล์ Export ใช้ **Canonical Columns ชุดเดียวกัน**:
+
+ตัวอย่างไฟล์ลงทะเบียนของนักวิจัย A ด้านล่างยกมา 3 คอลัมน์สารพิษ ช่อง `OTA` มีอยู่ในไฟล์และเว้นว่าง จึงบันทึกเป็น `<LOD`
+
+```csv
+sample_id,food_feed_type,sub_type,region,province,district,collection_date,purpose,sample_type,AFB1,DON,OTA
+LAB-2026-001,food,Rice,Central,Bangkok,Chatuchak,2026-05-12,research,field,7.5,500,
+```
+
+ตัวอย่างไฟล์อัปเดตของ Admin หลังนำเข้าชุดนี้แล้ว `DON` และ `OTA` ของ A ยังมีค่าเดิม
+
+```csv
+sample_id,AFB1
+LAB-2026-001,8
+```
+
+| หัวตารางมาตรฐาน | โหมด `create` | โหมด `update` | Export | กติกาและค่าที่รองรับ |
+|---|---|---|---|---|
+| `sample_id` | **บังคับ** | **บังคับ** | **มี** | ห้ามขึ้นต้นด้วย `TEST-`, คงอักขระตรงต้นฉบับทุกตัว |
+| `food_feed_type` | ตัวเลือก | — | **มี** | `food` \| `feed` |
+| `sub_type` | **บังคับ** | — | **มี** | ชนิดสินค้า (เช่น `Rice`, `Maize`) |
+| `region`, `province` | **บังคับ** | — | **มี** | ผู้กรอกระบุทั้งภูมิภาคและจังหวัด เช่น `Central`, `Bangkok` หากขาดค่าใดให้รายงานแถวนั้น |
+| `district` | ตัวเลือก | — | **มี** | อำเภอ/เขต |
+| `collection_date` | ตัวเลือก | — | **มี** | `YYYY-MM-DD` · ว่าง = `NULL` และ Export เป็นช่องว่าง `""` (ห้าม `"null"`) |
+| `purpose`, `sample_type`, `processing_type` | ตัวเลือก | — | **มี** | `research\|customer` · `field\|market\|storage\|export` · `raw\|dried\|milled\|processed\|fermented` |
+| `collected_by`, `additional_info` | ตัวเลือก | — | **มี** | รองรับภาษาไทย, `,` และ `"` (RFC 4180 escaping) |
+| `screening_result` | ตัวเลือก | ตัวเลือก | **มี** | `positive` \| `negative` (ค่าอื่น เช่น `Maybe` ปฏิเสธเป็นแถวผิด) |
+| **คอลัมน์สารพิษ (41 สารใน `toxins.go`)** เช่น `AFB1`, `DON`, `FB1`, `ZEA`, `OTA`, `T-2`, … | ตัวเลือก | ตัวเลือก | **มีทุกสารที่มีผลในชุด** | หน่วย `ug/kg` รับค่าทศนิยม finite ที่ `>= 0` ตามความละเอียดของไฟล์และขอบเขต PostgreSQL `NUMERIC` ช่องว่างในคอลัมน์ที่มีอยู่, `LOD`, `<LOD`, `ND`, `BDL`, `<x` บันทึกเป็น `0` พร้อม `is_below_lod=true` และส่งออกเป็น `"<LOD"` ค่าเลข `0` จริงคง flag เป็น `false` |
+| `status` | ระบบกำหนด | ระบบอัปเดตตามผลตรวจ | **มี** | คง `flagged` เมื่อได้รับผลเพิ่มเติม |
+| `recorded_by`, `received_at` | ระบบกำหนดตอนลงทะเบียน | คงเจ้าของและเวลารับเดิม | **มี** | ทั้งสองช่องอ่านอย่างเดียวในไฟล์ ผู้แก้ผลล่าสุดอยู่ใน `updated_by_id` ของฐานข้อมูล |
+
+ตัวอ่านแปลงค่าจากข้อความทศนิยมที่ไฟล์เก็บโดยตรง รายงานค่าที่เกินช่วงที่เก็บได้ใน `failed_rows` CSV ส่งเลขทศนิยมเต็ม ส่วน XLSX ใช้ cell ตัวเลขเมื่ออ่านกลับได้ค่าเดิมภายในความละเอียดของ Excel หากเกินให้ใช้ cell ข้อความทศนิยม เช่น `0.00001` ต้องกลับมาเป็นค่าเดียวกันและยังนับ Positive เมื่อไฟล์ `update` ไม่มีหัวคอลัมน์ `DON` ให้คงผล `DON` เดิม
+
+- **2-Row LC-MS/MS Header (`US-IMP-02`):** รองรับทั้งหัวตารางแถวเดียวและ 2 แถวจากเครื่องแล็บ (`Final Conc.`) โดยเทียบกับ aliases ใน `toxins.go`
+- **CSV Encoding:** UTF-8 พร้อม BOM (`\xEF\xBB\xBF`) เพื่อให้เปิดภาษาไทยใน Microsoft Excel ไม่เพี้ยน
+- **Failed Rows Download (`US-IMP-03`):** `failed_rows[]` มี `row_number`, `sample_id`, `code`, `import_error`, `raw_row` เฉพาะแถวจากไฟล์ที่ผู้ใช้ส่ง Frontend ใช้ข้อมูลนี้ทำรายงาน CSV ตามข้อเสนอที่รอยืนยันใน User Story

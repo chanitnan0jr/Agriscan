@@ -1,0 +1,107 @@
+# AgriScan Pro — บันทึกส่งต่องาน Rewrite
+
+**สถานะ ณ 22 พฤศจิกายน 2026** เอกสาร MVP พร้อมใช้ขึ้นโครง React + Go + PostgreSQL ครอบคลุม 12 User Story (10 เรื่องในรุ่นแรก) จับคู่กับ Use Case, Permission Matrix, Tech Stack, Architecture, Sequence, ERD/SQL และ API Contract งานแรกคือเดิน Sample เดียวให้ผ่านการนำเข้า แก้ผล ส่งออก และนับบน Dashboard ตาม [กรณีตรวจรับด้านล่าง](#first-flow)
+
+## ขอบเขตรุ่นแรก (MVP) ที่ทีมยืนยันแล้ว
+
+| งาน | สิ่งที่ผู้ใช้ต้องทำได้ | เอกสารสำหรับรับช่วง |
+|---|---|---|
+| Import → Export Sample | นำเข้า Sample (ถามก่อนเขียนทับหรือข้ามเมื่อพบรหัสซ้ำ, ช่องสารพิษว่าง = `<LOD`) และส่งออกข้อมูลที่บันทึกไว้ล่าสุดทั้งชุด (Bulk) หรือตามตัวกรองเป็น CSV/XLSX โดยแสดงค่าต่ำกว่า LOD เป็น `"<LOD"` และเทียบกลับด้วย Sample ID เดียวกันได้ | [Import](UserStory/Import.md) · [Export](UserStory/Export.md) |
+| Dashboard | ดูยอดสรุปบน Dashboard ภายในพร้อมตัวกรองและกราฟสภาพอากาศ NASA POWER และเปิด Public Dashboard ให้ Guest ดูยอดรวมที่ปกปิดกลุ่มขนาดเล็ก (`< 5`) นับ `Positive Samples` จากค่าสารพิษ `> 0` โดยตัดตัวชี้วัดเกณฑ์ EU และ Threshold Simulation ออกจากรุ่นแรก | [Dashboard](UserStory/Dashboard.md) |
+| Homepage | หน้าแรกแบบกระชับสำหรับ Guest และบุคลากร แนะนำระบบ สลับภาษา TH/EN มีปุ่มไป Dashboard ปุ่มเข้าสู่ระบบ และทางลัดงานแล็บตามสิทธิ์ (ไม่รวมหน้าประชาสัมพันธ์ CoE-GFS และระบบแก้เนื้อหาหน้าแรก) | [Homepage](UserStory/Homepage.md) |
+
+**สิทธิ์รุ่นแรก (MVP):** ใช้ 3 Role คือ `Guest` (ผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ), `Researcher` (ขอบเขตเฉพาะ Sample ของตน `own_samples` ทั้ง 4 งาน) และ `Administrator` (ขอบเขต Sample ทั้งแล็บ `lab_all_samples`) ระบบยังออกแบบด้วย Action + Data Scope เพื่อให้เพิ่ม `Custom Role (Future)` ได้หลังรุ่นแรก และแยกสิทธิ์ดูยอดสรุป (`dashboard:view_internal`) ออกจากสิทธิ์ส่งออกรายตัวอย่าง (`sample:export_records`)
+
+**นอกขอบเขตรุ่นแรก:** ระบบคาดการณ์ความเสี่ยงด้วย ML, การจัดการบัญชีผู้ใช้, การแจ้งเตือนเชิงลึก, การแก้ข้อมูลรายช่องแบบเต็มรูปแบบ, หน้าประชาสัมพันธ์ CoE-GFS และ CMS หน้าแรก (`US-HOME-03`), Threshold Simulation (`US-DASH-03`), ตัวชี้วัดเกณฑ์ความปลอดภัย EU บน Dashboard, การจัดเก็บไฟล์นำเข้าดิบต้นฉบับ และ Custom Role ในรุ่น MVP [ขอบเขตและ Actor](UserStory/USER_STORIES.md)
+
+## อ่านเอกสารตามงานที่รับต่อ
+
+| เมื่อจะทำอะไร | เปิดเอกสารใด |
+|---|---|
+| ตรวจเป้าหมาย เกณฑ์รับงาน และมติ Q1–Q7 | เริ่มที่สารบัญ 12 User Story (10 เรื่องในรุ่นแรก + 2 เรื่องที่เลื่อนไปหลังรุ่นแรก) แล้วเปิด Story ของงานนั้น เก็บป้าย `[ทีมยืนยัน]`, `[พบในระบบเดิม]`, `[ข้อเสนอรอยืนยัน]` และ `[เลื่อนไปหลังรุ่นแรก]` ไว้เมื่ออ้างกติกา [สารบัญ User Story](UserStory/USER_STORIES.md) |
+| ดูว่าใครทำอะไรและเงื่อนไขใดเป็นทางเลือก | Use Case ทั้ง 12 กรณีแบ่งเป็นสามภาพและจับคู่กับ Story ตามรหัส เช่น `UC-EXP-01` คู่กับ `US-EXP-01` วงรีสีฟ้าคืองานรุ่นแรก วงรีเส้นประคืองานที่เลื่อนไปหลังรุ่นแรก มีไฟล์สำหรับแก้แผนภาพทั้งสามหน้า [Use Case และภาพ SVG](UseCaseDiagram/README.md) · [ต้นฉบับ draw.io](UseCaseDiagram/AgriScan-Use-Cases.drawio) |
+| ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 7 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
+| ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.26.11 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
+| ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) · [Code Review & Hardening](CODE_REVIEW.md) |
+| ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
+| ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 6 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
+| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract 15 Operations (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
+
+## สรุปการตัดสินใจของทีม (Q1–Q7)
+
+| รหัส | ข้อสรุปที่ยืนยัน (22 พ.ย. 2026) |
+|---|---|
+| Q1 · ไฟล์ส่งออก | ส่งออกข้อมูลที่ระบบบันทึกไว้ (Structured CSV/XLSX) ใช้ **ค่าล่าสุด** รองรับทั้ง **Bulk Export ทั้งหมด** และ **Filter Export ตามตัวกรอง** (ไม่เก็บไฟล์ดิบต้นฉบับและไม่ต้องเลือกรอบนำเข้า) |
+| Q2 · Sample ID ซ้ำ | แยกตามโหมดและแยกความล้มเหลวรายแถว: โหมดลงทะเบียนใหม่เมื่อพบ `Sample ID` ซ้ำให้ **ถามผู้ใช้ก่อนว่าจะเขียนทับหรือข้าม** (การเขียนทับต้องตรวจสิทธิ์ขอบเขตของ Sample เดิมก่อน) ส่วนโหมดอัปเดตผลตรวจเขียนทับเฉพาะสารพิษที่ส่งมาในไฟล์ |
+| Q3 · สิทธิ์และ Role รุ่นแรก | MVP ใช้ 3 Role: `Administrator` (ขอบเขตทั้งแล็บ), `Researcher` (ขอบเขตเฉพาะ Sample ของตนทั้ง 4 งาน), และ `Guest` (ผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ เปลี่ยนชื่อจาก `Public Visitor`) โดยคงสถาปัตยกรรม Action + Data Scope ไว้รองรับ Custom Role ภายหลัง |
+| Q4 · ช่องผลตรวจว่างและ `<LOD` | ช่องว่างในคอลัมน์สารพิษตีความเป็น `<LOD` (`0.0`, `is_below_lod=True`) ตามรูปแบบไฟล์ Excel ของแล็บ และในไฟล์ Export แสดงค่าต่ำกว่า LOD เป็นข้อความ `"<LOD"` |
+| Q5 · Positive Samples และเกณฑ์ EU | นับ `Positive Samples` จากค่าสารพิษ `> 0` และ **ตัดการ์ด/ตัวชี้วัดที่อิงเกณฑ์ EU (`Above Safety Threshold`, `Risk Level`) ออกจาก Dashboard รุ่นแรกทั้งหมด** |
+| Q6 · หน้าที่ของ Homepage | หน้าแรกแบบกระชับ: แนะนำระบบ + ปุ่มไป Dashboard + ปุ่มเข้าสู่ระบบ + ทางลัดงานแล็บตามสิทธิ์ ไม่รวมหน้าประชาสัมพันธ์ CoE-GFS และเลื่อนระบบแก้ไขเนื้อหาหน้าแรก (`US-HOME-03`) ไปหลังรุ่นแรก |
+| Q7 · ขอบเขต Dashboard | (1) **เปิด Public Dashboard** ให้ Guest ดูยอดรวมที่ปกปิดกลุ่มเล็ก (`< 5`) (2) **เลื่อน Threshold Simulation** (`US-DASH-03`) ไปหลังรุ่นแรก (3) **รวมกราฟสภาพอากาศ NASA POWER** ในรุ่นแรก |
+
+รายละเอียดคำตอบและประเด็นย่อยที่ยังรอยืนยัน (เช่น การระบุเจ้าของ Sample เก่าที่ไม่มี `recorded_by`, ปุ่มดาวน์โหลดรายงานแถวผิด, Audit Log ของการส่งออก) อยู่ใน [สรุป Q1–Q7 และประเด็นย่อย](UserStory/USER_STORIES.md#open-decisions)
+
+## จุดอ้างอิงในระบบเดิม
+
+ส่วนหน้าเดิมใช้ React และ TypeScript ส่วน API ใช้ Django REST Framework ข้อสังเกตด้านล่างใช้ติดตามที่มาของเกณฑ์รับงาน (อ้างอิง `CLAUDE.md` ใน repository เดิม) · [บันทึกการตรวจ User Story](UseCaseDiagram/README.md#review)
+
+- **Import** หัวตารางในแม่แบบลงทะเบียนกับชื่อคอลัมน์ที่ตัวอ่านรู้จักต่างกัน แถวที่กรอกในแม่แบบจึงถูกข้ามจนหน้าจอรายงานว่านำเข้า 0 Sample ได้ ส่วนการตีความช่องว่างเป็น `<LOD` ตรงกับที่ระบบเดิมทำและทีมยืนยันใน Q4 (อ้างอิง repository เดิม: `frontend/src/features/samples/components/UnifiedImportForm.tsx` · `frontend/src/lib/dataImport.ts` · `backend/samples/services/ingestion_service.py`)
+- **Export** หน้ารายการเดิมสร้าง CSV/XLSX ฝั่ง Client โดยขาดผลตรวจรายสารและไม่มีการตรวจสิทธิ์ฝั่งเซิร์ฟเวอร์ รุ่นใหม่ต้องย้ายการตรวจสิทธิ์และขอบเขตไปฝั่งเซิร์ฟเวอร์และส่งออกผลตรวจรายสารด้วย `"<LOD"` ตาม Q1/Q3/Q4 (อ้างอิง repository เดิม: `frontend/src/features/samples/components/SampleList.tsx` · `backend/samples/tasks.py`)
+- **Dashboard** สูตรเดิมใช้ยอดเกินเกณฑ์ EU เป็น `positive_pct` และจุด fallback ของ Public Snapshot อาจทำให้กลุ่ม `< 5` หลุดแสดง ส่วน NASA POWER มีบริการและแคชพร้อมใช้งานแล้วในระบบเดิม (อ้างอิง repository เดิม: `backend/samples/services/analytics_service.py` · `backend/samples/services/dashboard_payload_service.py` · `backend/samples/services/nasa_power_service.py` · `frontend/src/components/surveillance/EnvironmentalKinetics.tsx`)
+- **Homepage** ลิงก์ประชาสัมพันธ์เดิมพังทั้งหมดและมีปุ่มพาผู้เยี่ยมชมไปหน้าต้องล็อกอิน ในรุ่นแรกตัดหน้าประชาสัมพันธ์ออกเหลือเฉพาะทางเข้าหลักและทางลัดตามสิทธิ์ (Q6) (อ้างอิง repository เดิม: `frontend/src/App.tsx` · `frontend/src/pages/Homepage.tsx`)
+
+<a id="first-flow"></a>
+
+## กรณีตรวจรับแรกจากแม่แบบถึง Dashboard
+
+| ขั้น | สิ่งที่ต้องตรวจได้ |
+|---|---|
+| 1. นักวิจัย A ลงทะเบียน | `LAB-2026-001` เป็น Rice, `region=Central`, `province=Bangkok`, `district=Chatuchak`, `AFB1=7.5`, `DON=500` µg/kg คอลัมน์สารที่มีในแม่แบบและเว้นว่างเป็น `<LOD` ให้บันทึกเจ้าของ A และเวลารับแรกไว้เทียบ [แถวแม่แบบ](UserStory/Import.md#us-imp-01) |
+| 2. Admin แก้เฉพาะ `AFB1` | ไฟล์ `update` มีเพียง `sample_id,AFB1` และค่าใหม่ `8` ค่า `DON` ยังเป็น `500` เจ้าของและเวลารับเดิม ส่วน `updated_by_id` เป็น Admin [การอัปเดตผล](UserStory/Import.md#us-imp-02) |
+| 3. A และ B ส่งออก | ทั้ง CSV และ XLSX ของ A มีรหัสเดิม `AFB1=8`, `DON=500` และ `<LOD` ตรงกับ flag ส่วน B ส่งออกทั้งหมดแล้วไม่มีแถวของ A [การตรวจไฟล์ส่งออก](UserStory/Export.md#us-exp-01) |
+| 4. เปิด Dashboard | ให้ B มีอีก 1 Sample ที่มีแต่ `<LOD` Dashboard ภายในของ A ได้ `1/1` Positive ของ B ได้ `0/1` และของ Admin ได้ `1/2 = 50%` จำนวนผลรายสารไม่เปลี่ยนตัวหาร Guest เห็นเฉพาะข้อมูลที่ผ่านการปกปิดแล้ว [สูตร KPI](APIContract/README.md#dashboard-counts) · [ตัวอย่าง JSON สาธารณะ](APIContract/README.md#public-privacy) |
+| 5. ทดสอบขอบเขตของไฟล์ | ใช้ชุดข้อมูลแยกที่มีผลบวกเดียว `0.00001` ต้องอ่านกลับจาก CSV/XLSX ได้ค่าเดิมและยังนับเป็น Positive หากรหัสใหม่ชนหลัง Preview ให้รายงานเฉพาะแถวนั้นและคงข้อมูลเดิมไว้ [กติกา Preview/Commit](APIContract/README.md#import-confirmation) |
+
+**สมมติฐานสำหรับเริ่มพัฒนา** ใช้หนึ่งฐานข้อมูลต่อหนึ่งแล็บ ผู้กรอกระบุ `region` และ `province` ในโหมดลงทะเบียน เก็บทศนิยมตามความละเอียดที่ไฟล์ให้มา หากเปลี่ยนมาใช้ฐานเดียวกันหลายแล็บ ให้ทบทวนขอบเขต `lab_all_samples` และความเป็นเอกลักษณ์ของ `sample_id` ก่อน [Permission Matrix](PermissionMatrix/README.md#matrix) · [Database ERD](DatabaseERD/README.md)
+
+**ก่อนสลับระบบ** ทดสอบบัญชีผู้ใช้ใหม่ (Argon2id + Google OIDC โดยไม่ต้องทำ legacy Django PBKDF2 migration เพราะไม่มีผู้ใช้เก่าที่ต้องย้ายรหัสผ่าน) ปล่อย publisher/ตัวอ่าน/ตัวตรวจ Snapshot v2 ตามลำดับ และซ้อมกู้ dump ลง PostgreSQL 16 จุดกู้คืนอ้างอิงสำเนาที่กู้ได้จริง ส่วน 5 นาทีเป็นเวลาตั้งงานสำรอง [ย้ายบัญชี](DatabaseERD/README.md#account-migration) · [สลับ Snapshot](TechStack/Infrastructure.md#snapshot-cutover) · [จุดกู้คืน](TechStack/Infrastructure.md#backup-recovery-point)
+
+---
+
+## กติกาวิศวกรรมที่ยืนยันระหว่างพัฒนา (Engineering Rules)
+
+รายละเอียดฉบับเต็มอยู่ใน [AGENTS.md](../AGENTS.md), [backend/AGENTS.md](../backend/AGENTS.md) และ [`.agents/rules/`](../.agents/rules/):
+
+1. **Clean 3-Layer Go Architecture (`Handler → Service → Store`)**:
+   - `handler.go` ทำหน้าที่ HTTP Controller เท่านั้น (ถือแค่ `svc *Service` ห้ามมี Business Logic, SQL หรือ Crypto/Token logic)
+   - `service.go` ถือ Business Logic ทั้งหมดโดยไม่ผูกกับ `net/http`
+   - `store.go` ถือ `Store` interface และ `PGStore` (`pgx/v5`)
+2. **1:1 Test Files (`<file>.go` ↔ `<file>_test.go`)**:
+   - แยกไฟล์เทสคู่กับไฟล์โค้ดแบบ 1:1 เสมอ ห้ามยุบรวมเทสทั้ง package ไว้ในไฟล์เดียว
+3. **100.0% Statement Coverage & No Lazy Testing**:
+   - ทุกไฟล์และทุกฟังก์ชันใน `backend/` ต้องได้ Statement Coverage **100.0%** (`go test -race -coverprofile=coverage.out ./...`) และ `golangci-lint run ./...` = **0 issues**
+   - `store_test.go` ต้องทดสอบกับ PostgreSQL 16 จริงครบทุก transaction/constraint error branch ห้ามใช้ mock DB ปั่น coverage
+4. **Greenfield Password Auth (Argon2id เท่านั้น)**:
+   - ไม่มีผู้ใช้เก่าจากระบบเดิมให้ migrate รหัสผ่าน จึงใช้ Argon2id ล้วน (ตัด `pbkdf2_sha256` และ auto-upgrade ออก)
+5. **Flexible & Data-Driven Design + Stdlib-First (`/ponytail`)**:
+   - ออกแบบให้ยืดหยุ่นด้วย **Accept Interfaces, Return Structs** (Dependency Injection ผ่าน Consumer Interface ขนาดเล็ก), **Data-Driven Catalogs** (รวมตารางสิทธิ์ RBAC, รายชื่อ 41 สารพิษ + aliases และพิกัดภูมิภาคไว้จุดเดียว ไม่กระจาย `if/else` หลายไฟล์) และ **Config Injection**
+   - ใช้ Go 1.26 Standard Library ก่อนเสมอ (เช่น HMAC-SHA256 tokens ด้วย `crypto/hmac` แทน external JWT library) และตัด dead branch ที่ไม่เกิดจริงออกทั้งหมด
+
+---
+
+## สถานะการพัฒนาและเอกสารรายฟีเจอร์
+
+> ดูสรุปผลการปรับปรุงความปลอดภัยและ Gate ทั้งหมดได้ที่ [Code Review & Hardening Ledger](CODE_REVIEW.md)
+
+| Phase | ฟีเจอร์ / โมดูล | สถานะ | เอกสารรายละเอียด |
+|---|---|---|---|
+| **Phase 1–2** | Single-Binary Entrypoint, Wiring, Timeouts & Docker Runtime | **เสร็จสมบูรณ์ (100% cov)** | [`backend/cmd/agriscan/README.md`](../backend/cmd/agriscan/README.md) |
+| **Phase 1** | Core HTTP Platform, Security Headers, Rate Limiter & `HMACSigner` | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/platform/README.md`](../backend/internal/platform/README.md) |
+| **Phase 1** | RBAC Action × DataScope Policy & Middleware | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/rbac/README.md`](../backend/internal/rbac/README.md) |
+| **Phase 1** | Argon2id Auth, Refresh Rotation (`token_version`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
+| **Phase 2** | Sample List/Detail & 41-Mycotoxin Catalog | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/samples/README.md`](../backend/internal/samples/README.md) |
+| **Phase 2** | Templates, Stateless Preview & Streaming CSV/XLSX Import | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/ingestion/README.md`](../backend/internal/ingestion/README.md) |
+| **Scaffold** | React 19 + TypeScript + Vite + Tailwind CSS v4 + Caddy | **พร้อมเชื่อม API เฟสถัดไป** | [`frontend/README.md`](../frontend/README.md) · [Frontend Tech Stack](TechStack/Frontend.md) |
+| **Phase 3** | Streaming Export CSV (UTF-8 BOM) & XLSX + Audit Log | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/export/README.md`](../backend/internal/export/README.md) |
+| **Phase 4** | Internal Dashboard, NASA POWER Cache & Public Snapshot v2 | เตรียมพัฒนา | [Dashboard Story](UserStory/Dashboard.md) · [API Contract](APIContract/README.md#31-internal-dashboard--public-snapshot-schema_version-2-ตัด-eu-threshold--llm-ออกตาม-q5) |
+| **Phase 5** | Debounced On-Demand & Daily `pg_dump` S3 Backup | เตรียมพัฒนา | [Infrastructure](TechStack/Infrastructure.md) |
