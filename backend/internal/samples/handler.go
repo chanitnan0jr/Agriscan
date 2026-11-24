@@ -3,6 +3,7 @@ package samples
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -73,19 +74,25 @@ func parseListFilter(r *http.Request, sf rbac.ScopeFilter) (ListFilter, error) {
 	if err != nil {
 		return ListFilter{}, err
 	}
-	f := ListFilter{QueryFilter: qf}
-
-	for _, p := range []struct {
-		key string
-		dst *int
-	}{{"page", &f.Page}, {"page_size", &f.PageSize}} {
-		if raw := strings.TrimSpace(q.Get(p.key)); raw != "" {
-			v, err := strconv.Atoi(raw)
-			if err != nil || v < 1 {
-				return ListFilter{}, errors.New(p.key + " must be a positive integer")
-			}
-			*p.dst = v
-		}
+	page, err := parsePositiveIntParam(q, "page")
+	if err != nil {
+		return ListFilter{}, err
 	}
-	return f, nil
+	pageSize, err := parsePositiveIntParam(q, "page_size")
+	if err != nil {
+		return ListFilter{}, err
+	}
+	return ListFilter{QueryFilter: qf, Page: page, PageSize: pageSize}, nil
+}
+
+func parsePositiveIntParam(q url.Values, key string) (int, error) {
+	raw := strings.TrimSpace(q.Get(key))
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return 0, errors.New(key + " must be a positive integer")
+	}
+	return v, nil
 }

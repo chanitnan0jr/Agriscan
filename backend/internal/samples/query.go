@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +40,15 @@ type QueryFilter struct {
 
 // ParseQueryFilter extracts shared sample filter parameters and YYYY-MM-DD bounds from q.
 func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
-	f := QueryFilter{
+	from, err := parseOptionalDate(q, "from")
+	if err != nil {
+		return QueryFilter{}, err
+	}
+	to, err := parseOptionalDate(q, "to")
+	if err != nil {
+		return QueryFilter{}, err
+	}
+	return QueryFilter{
 		Scope:        sf,
 		Search:       q.Get("search"),
 		Region:       q.Get("region"),
@@ -49,21 +56,22 @@ func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 		SubType:      q.Get("sub_type"),
 		FoodFeedType: q.Get("food_feed_type"),
 		Status:       q.Get("status"),
+		From:         from,
+		To:           to,
 		Sort:         q.Get("sort"),
+	}, nil
+}
+
+func parseOptionalDate(q url.Values, key string) (*time.Time, error) {
+	raw := strings.TrimSpace(q.Get(key))
+	if raw == "" {
+		return nil, nil
 	}
-	for _, p := range []struct {
-		key string
-		dst **time.Time
-	}{{"from", &f.From}, {"to", &f.To}} {
-		if raw := strings.TrimSpace(q.Get(p.key)); raw != "" {
-			d, err := time.Parse(time.DateOnly, raw)
-			if err != nil {
-				return QueryFilter{}, fmt.Errorf("%w: %s must use YYYY-MM-DD format", ErrValidation, p.key)
-			}
-			*p.dst = &d
-		}
+	d, err := time.Parse(time.DateOnly, raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s must use YYYY-MM-DD format", ErrValidation, key)
 	}
-	return f, nil
+	return &d, nil
 }
 
 // NormalizeAndValidate trims string filter fields and enforces enum, sort, and date-range rules.
@@ -76,10 +84,14 @@ func (f *QueryFilter) NormalizeAndValidate() error {
 	f.Status = strings.TrimSpace(f.Status)
 	f.Sort = strings.TrimSpace(f.Sort)
 
-	if !slices.Contains([]string{"", "food", "feed"}, f.FoodFeedType) {
+	switch f.FoodFeedType {
+	case "", "food", "feed":
+	default:
 		return fmt.Errorf("%w: invalid food_feed_type", ErrValidation)
 	}
-	if !slices.Contains([]string{"", "pending", "in_progress", "completed", "flagged"}, f.Status) {
+	switch f.Status {
+	case "", "pending", "in_progress", "completed", "flagged":
+	default:
 		return fmt.Errorf("%w: invalid status", ErrValidation)
 	}
 	if _, ok := sortClauses[f.Sort]; !ok {

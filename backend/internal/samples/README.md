@@ -1,6 +1,6 @@
 # `internal/samples` — Scoped Sample Query, Detail Lookup & 41-Mycotoxin Catalog
 
-โมดูลอ่านรายการและรายละเอียด Sample ตามสิทธิ์ พร้อมดูแล catalog กลางของสารพิษจากเชื้อรา 41 ชนิดที่ใช้ร่วมกับ [Ingestion](../ingestion/README.md)
+โมดูลอ่านรายการและรายละเอียด Sample ตามสิทธิ์ พร้อมดูแลตัวกรองกลาง (`QueryFilter`) และ catalog สารพิษจากเชื้อรา 41 ชนิดที่ใช้ร่วมกับ [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md) และ [Weather](../weather/README.md)
 
 > **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [PostgreSQL Migrations](../../db/migrations/00001_initial_schema.sql) · [Received-At Index Migration](../../db/migrations/00002_samples_received_at_indexes.sql)
 
@@ -13,7 +13,7 @@
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`rbac.Require`), แปลง query params และส่ง JSON/RFC 9457 |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตั้งค่า pagination ตรวจ filter และ sort ตรวจ scope ของ Sample และเติมชื่อสารพิษ |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | ใช้ parameterized SQL บน PostgreSQL 16 และนับผลตรวจด้วย `LEFT JOIN LATERAL` |
-| Shared Query | [`query.go`](./query.go) | [`query_test.go`](./query_test.go) | `QueryFilter`, `ParseQueryFilter`, `NormalizeAndValidate`, `BuildWhere` และ `OrderBySQL` ใช้ร่วมกับ `export` |
+| Shared Query | [`query.go`](./query.go) | [`query_test.go`](./query_test.go) | `QueryFilter`, `ParseQueryFilter` (`parseOptionalDate`), zero-alloc `NormalizeAndValidate`, `BuildWhere` และ `OrderBySQL` ใช้ร่วมกับ `export`, `dashboard` และ `weather` |
 | Domain Catalog | [`toxins.go`](./toxins.go) | [`toxins_test.go`](./toxins_test.go) | 41 mycotoxin specs, 40 template codes, `ResolveToxinCode` และ `NormalizeHeaderToken` |
 
 ---
