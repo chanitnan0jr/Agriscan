@@ -21,6 +21,9 @@ frontend/reports/
 frontend/.stryker-tmp/
 *.tsbuildinfo
 
+# Agent tooling (local only)
+.agents/
+
 # Editor / OS
 .DS_Store
 Thumbs.db
