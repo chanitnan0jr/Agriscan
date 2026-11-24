@@ -1,0 +1,266 @@
+package platform_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+)
+
+var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+})
+
+func TestWriteJSONStream(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	platform.WriteJSON(rec, http.StatusAccepted, platform.JSONStream(func(w io.Writer) error {
+		_, err := io.WriteString(w, `{"data":[1,2]}`)
+		return err
+	}))
+	if rec.Code != http.StatusAccepted || rec.Header().Get("Content-Type") != "application/json" || rec.Body.String() != `{"data":[1,2]}` {
+		t.Fatalf("streamed JSON: status=%d headers=%v body=%q", rec.Code, rec.Header(), rec.Body.String())
+	}
+}
+
+func TestMiddlewareAndProblem(t *testing.T) {
+	t.Parallel()
+
+	t.Run("RequestID preserves valid ID, replaces absent or >128-char ID, and propagates in context", func(t *testing.T) {
+		t.Parallel()
+		h := platform.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			platform.WriteJSON(w, http.StatusOK, map[string]string{"id": platform.RequestIDFromContext(r.Context())})
+		}))
+
+		cases := []struct {
+			name     string
+			incoming string
+			wantSame bool
+		}{
+			{"absent", "", false},
+			{"too long", strings.Repeat("x", 129), false},
+			{"valid", "custom-req-123", true},
+		}
+		for _, tc := range cases {
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			if tc.incoming != "" {
+				req.Header.Set(platform.HeaderRequestID, tc.incoming)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			hdrID := rec.Header().Get(platform.HeaderRequestID)
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("%s: unmarshal body: %v", tc.name, err)
+			}
+			if rec.Code != http.StatusOK || hdrID == "" || body["id"] != hdrID {
+				t.Fatalf("%s: code=%d header=%q body=%+v", tc.name, rec.Code, hdrID, body)
+			}
+			if tc.wantSame && hdrID != tc.incoming {
+				t.Fatalf("%s: expected incoming ID %q preserved, got %q", tc.name, tc.incoming, hdrID)
+			}
+			if !tc.wantSame && hdrID == tc.incoming {
+				t.Fatalf("%s: expected new generated ID replacing %q", tc.name, tc.incoming)
+			}
+		}
+	})
+
+	t.Run("OriginVerify blocks invalid header and allows valid header", func(t *testing.T) {
+		t.Parallel()
+		h := platform.RequestID(platform.OriginVerify("edge-secret")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})))
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/samples", nil))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", rec.Code)
+		}
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
+			t.Fatalf("unmarshal problem: %v", err)
+		}
+		if prob.Code != "ORIGIN_VERIFY_FAILED" || prob.Status != http.StatusForbidden || prob.RequestID == "" {
+			t.Fatalf("unexpected problem: %+v", prob)
+		}
+
+		reqOK := httptest.NewRequest(http.MethodGet, "/api/v1/samples", nil)
+		reqOK.Header.Set(platform.HeaderOriginVerify, "edge-secret")
+		recOK := httptest.NewRecorder()
+		h.ServeHTTP(recOK, reqOK)
+		if recOK.Code != http.StatusNoContent {
+			t.Fatalf("expected 204, got %d", recOK.Code)
+		}
+	})
+
+	t.Run("Recover logs panic and returns 500 RFC 9457, and works with nil logger", func(t *testing.T) {
+		t.Parallel()
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+		h := platform.RequestID(platform.Logger(logger)(platform.Recover(logger)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		}))))
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic", nil))
+		if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Type") != platform.ProblemContentType {
+			t.Fatalf("expected 500 problem+json, got code=%d ct=%q", rec.Code, rec.Header().Get("Content-Type"))
+		}
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || prob.Code != "INTERNAL_ERROR" || prob.RequestID == "" {
+			t.Fatalf("unexpected panic problem: %+v err=%v", prob, err)
+		}
+		logText := logBuf.String()
+		if !strings.Contains(logText, `"http_panic_recovered"`) || !strings.Contains(logText, `"http_request"`) || !strings.Contains(logText, `"status":500`) {
+			t.Fatalf("expected panic and request log entries, got %s", logText)
+		}
+
+		recNil := httptest.NewRecorder()
+		platform.Recover(nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("nil-logger")
+		})).ServeHTTP(recNil, httptest.NewRequest(http.MethodGet, "/panic2", nil))
+		if recNil.Code != http.StatusInternalServerError {
+			t.Fatalf("expected 500 with nil logger, got %d", recNil.Code)
+		}
+
+		// http.ErrAbortHandler must be re-panicked untouched without appending RFC 9457 JSON or logging panic.
+		var abortBuf bytes.Buffer
+		abortLogger := slog.New(slog.NewJSONHandler(&abortBuf, nil))
+		recAbort := httptest.NewRecorder()
+		var gotPanic any
+		func() {
+			defer func() { gotPanic = recover() }()
+			platform.Recover(abortLogger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte("partial-csv"))
+				panic(http.ErrAbortHandler)
+			})).ServeHTTP(recAbort, httptest.NewRequest(http.MethodGet, "/abort", nil))
+		}()
+		abortErr, ok := gotPanic.(error)
+		if !ok || !errors.Is(abortErr, http.ErrAbortHandler) || recAbort.Body.String() != "partial-csv" || abortBuf.Len() != 0 {
+			t.Fatalf("ErrAbortHandler mismatch: panic=%v body=%q log=%q", gotPanic, recAbort.Body.String(), abortBuf.String())
+		}
+		// Non-abort error value still triggers 500 recovery.
+		recOtherErr := httptest.NewRecorder()
+		platform.Recover(nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(errors.New("other error"))
+		})).ServeHTTP(recOtherErr, httptest.NewRequest(http.MethodGet, "/panic3", nil))
+		if recOtherErr.Code != http.StatusInternalServerError {
+			t.Fatalf("expected 500 for non-abort error panic, got %d", recOtherErr.Code)
+		}
+	})
+
+	t.Run("IPRateLimiter enforces limits, Retry-After floor, trusted rightmost XFF hops, and >4096 reset", func(t *testing.T) {
+		t.Parallel()
+		rl := platform.NewIPRateLimiter(0.5, 1, 1)
+		h := platform.RequestID(rl.Wrap(okHandler))
+		send := func(handler http.Handler, remote, xff string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+			req.RemoteAddr = remote
+			if xff != "" {
+				req.Header.Set("X-Forwarded-For", xff)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			return rec
+		}
+
+		if rec := send(h, "192.0.2.10:1234", ""); rec.Code != http.StatusOK {
+			t.Fatalf("first request status = %d, want 200", rec.Code)
+		}
+		rec429 := send(h, "192.0.2.10:1234", "")
+		var prob429 platform.Problem
+		_ = json.Unmarshal(rec429.Body.Bytes(), &prob429)
+		if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") != "2" || prob429.Code != "RATE_LIMIT_EXCEEDED" {
+			t.Fatalf("second request status=%d Retry-After=%q prob=%+v", rec429.Code, rec429.Header().Get("Retry-After"), prob429)
+		}
+
+		// Nil IPRateLimiter acts as transparent pass-through.
+		var nilRL *platform.IPRateLimiter
+		recNilRL := send(nilRL.Wrap(okHandler), "192.0.2.1:1", "")
+		if recNilRL.Code != http.StatusOK {
+			t.Fatalf("nil IPRateLimiter expected 200, got %d", recNilRL.Code)
+		}
+
+		// Rightmost hop (trustedProxyHops=1) resists XFF prefix spoofing: shared trailing proxy IP triggers 429.
+		if rec := send(h, "", "1.2.3.4, 203.0.113.9"); rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for first rightmost XFF IP, got %d", rec.Code)
+		}
+		if rec := send(h, "", "9.9.9.9, 203.0.113.9"); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("expected 429 for spoofed XFF prefix sharing rightmost trusted hop, got %d", rec.Code)
+		}
+		if rec := send(h, "", "203.0.113.2"); rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for single XFF IP, got %d", rec.Code)
+		}
+		if rec := send(h, "192.0.2.99", ""); rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for bare RemoteAddr, got %d", rec.Code)
+		}
+
+		// trustedProxyHops=0 ignores spoofed XFF completely and limits on RemoteAddr.
+		hNoTrust := platform.NewIPRateLimiter(0.5, 1, 0).Wrap(okHandler)
+		if rec := send(hNoTrust, "192.0.2.20:5000", "198.51.100.1"); rec.Code != http.StatusOK {
+			t.Fatalf("trustedProxyHops=0 first req got %d", rec.Code)
+		}
+		if rec := send(hNoTrust, "192.0.2.20:5001", "198.51.100.2"); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("trustedProxyHops=0 should ignore XFF and rate limit by RemoteAddr host, got %d", rec.Code)
+		}
+
+		// trustedProxyHops=2 with too few hops or blank hop falls back cleanly to RemoteAddr.
+		hTwoHops := platform.NewIPRateLimiter(0.5, 1, 2).Wrap(okHandler)
+		if rec := send(hTwoHops, "192.0.2.30:1000", "203.0.113.5"); rec.Code != http.StatusOK {
+			t.Fatalf("short XFF fallback first req got %d", rec.Code)
+		}
+		if rec := send(hTwoHops, "192.0.2.30:1001", ", 10.0.0.1"); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("blank selected XFF hop should fall back to RemoteAddr host and return 429, got %d", rec.Code)
+		}
+
+		// High-rate limiter (limit >= 1) clamps Retry-After at >= 1 and resets >4096 IPs cleanly.
+		rlFast := platform.NewIPRateLimiter(5, 1, 1)
+		hFast := rlFast.Wrap(okHandler)
+		exhaustFirst := func() int {
+			return send(hFast, "", "198.51.100.1").Code
+		}
+		if code := exhaustFirst(); code != http.StatusOK {
+			t.Fatalf("expected 200 before exhaustion, got %d", code)
+		}
+		if recFast429 := send(hFast, "", "198.51.100.1"); recFast429.Code != http.StatusTooManyRequests || recFast429.Header().Get("Retry-After") != "1" {
+			t.Fatalf("expected 429 Retry-After=1, got code=%d header=%q", recFast429.Code, recFast429.Header().Get("Retry-After"))
+		}
+		for i := range 4100 {
+			if rec := send(hFast, "", "10.0."+strconv.Itoa(i/256)+"."+strconv.Itoa(i%256)); rec.Code != http.StatusOK {
+				t.Fatalf("bucket %d expected 200, got %d", i, rec.Code)
+			}
+		}
+		if code := exhaustFirst(); code != http.StatusOK {
+			t.Fatalf("expected 198.51.100.1 bucket reset back to 200 after >4096 IPs, got %d", code)
+		}
+	})
+
+	t.Run("SecurityHeaders, NoStore, OriginVerify empty, Logger nil, and WriteProblem without RequestID", func(t *testing.T) {
+		t.Parallel()
+		h := platform.SecurityHeaders(platform.Logger(nil)(platform.OriginVerify("")(platform.NoStore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			platform.WriteProblem(w, r, http.StatusBadRequest, "BAD", "bad req")
+		})))))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nostore", nil))
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
+			t.Fatalf("unmarshal problem: %v", err)
+		}
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("Cache-Control") != "no-store" ||
+			rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+			rec.Header().Get("X-Frame-Options") != "DENY" ||
+			rec.Header().Get("Referrer-Policy") != "no-referrer" ||
+			rec.Header().Get("Content-Type") != platform.ProblemContentType ||
+			prob.Code != "BAD" || prob.Detail != "bad req" || prob.RequestID != "" {
+			t.Fatalf("unexpected problem response: code=%d headers=%v prob=%+v", rec.Code, rec.Header(), prob)
+		}
+	})
+}
