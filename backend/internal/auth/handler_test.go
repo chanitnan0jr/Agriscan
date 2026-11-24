@@ -1,0 +1,326 @@
+package auth
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+func findCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("expected cookie %q in response, got %+v", name, rec.Result().Cookies())
+	return nil
+}
+
+func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+	t.Helper()
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d (body=%s)", rec.Code, wantStatus, rec.Body.String())
+	}
+	if rec.Header().Get("Content-Type") != platform.ProblemContentType {
+		t.Fatalf("Content-Type = %q, want %q", rec.Header().Get("Content-Type"), platform.ProblemContentType)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store")
+	}
+	var prob platform.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || prob.Code != wantCode {
+		t.Fatalf("problem = %+v (err=%v), want code=%q", prob, err, wantCode)
+	}
+}
+
+func TestAuthHandlersFlow(t *testing.T) {
+	t.Parallel()
+
+	signer, err := platform.NewHMACSigner("test-jwt-secret-at-least-32-chars!!")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	tm := NewTokenManager(signer)
+	argonHash := testHashPassword(t, "researcherPass")
+	store := newMemStore(
+		User{ID: 1, Email: "admin@lab.th", Name: "Lab Admin", Role: rbac.RoleAdministrator, PasswordHash: &argonHash, TokenVersion: 1, IsActive: true},
+		User{ID: 2, Email: "a@lab.th", Name: "Researcher A", Role: rbac.RoleResearcher, PasswordHash: &argonHash, TokenVersion: 1, IsActive: true},
+		User{ID: 3, Email: "disabled@lab.th", Name: "Disabled", Role: rbac.RoleResearcher, PasswordHash: &argonHash, TokenVersion: 1, IsActive: false},
+		User{ID: 4, Email: "googleonly@lab.th", Name: "Google Only", Role: rbac.RoleResearcher, PasswordHash: nil, TokenVersion: 1, IsActive: true},
+	)
+	gStub := &stubGoogle{id: GoogleIdentity{Sub: "google-sub-4", Email: "googleonly@lab.th", EmailVerified: true, HostedDomain: "lab.th"}}
+	svc := NewService(store, tm, gStub)
+	h := NewHandler(svc, false)
+	mux := http.NewServeMux()
+	h.Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
+	srv := platform.RequestID(h.Middleware(mux))
+
+	// Secure=true cookie flag is forwarded by Handler.
+	recSec := httptest.NewRecorder()
+	NewHandler(svc, true).Login(recSec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"a@lab.th","password":"researcherPass"}`)))
+	if secCookie := findCookie(t, recSec, RefreshCookieName); !secCookie.Secure {
+		t.Fatalf("expected Secure=true cookie when secureCookies=true, got %+v", secCookie)
+	}
+
+	// 1. Login with Argon2id password.
+	reqLogin := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"A@lab.th","password":"researcherPass"}`))
+	recLogin := httptest.NewRecorder()
+	srv.ServeHTTP(recLogin, reqLogin)
+	if recLogin.Code != http.StatusOK || recLogin.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("login status = %d headers=%v", recLogin.Code, recLogin.Header())
+	}
+	var loginResp Session
+	if err := json.Unmarshal(recLogin.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("unmarshal login: %v", err)
+	}
+	if loginResp.AccessToken == "" || loginResp.ExpiresIn != 900 || loginResp.User.ID != 2 ||
+		!slices.Equal(loginResp.Permissions, rbac.PermissionsFor(rbac.RoleResearcher)) {
+		t.Fatalf("unexpected login response: %+v", loginResp)
+	}
+	refreshCookie := findCookie(t, recLogin, RefreshCookieName)
+	if !refreshCookie.HttpOnly || refreshCookie.Path != "/api/v1/auth" || refreshCookie.MaxAge != 7*24*3600 || refreshCookie.SameSite != http.SameSiteLaxMode || refreshCookie.Secure {
+		t.Fatalf("unexpected refresh cookie attrs: %+v", refreshCookie)
+	}
+
+	// 2. GET /api/v1/auth/me (including case-insensitive scheme "bearer ") -> 200 OK with profile + permissions.
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMe.Header.Set("Authorization", "bearer "+loginResp.AccessToken)
+	recMe := httptest.NewRecorder()
+	srv.ServeHTTP(recMe, reqMe)
+	var meResp Session
+	if recMe.Code != http.StatusOK || recMe.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(recMe.Body.Bytes(), &meResp) != nil ||
+		meResp.User.ID != 2 || meResp.User.Email != "a@lab.th" || !slices.Equal(meResp.Permissions, rbac.PermissionsFor(rbac.RoleResearcher)) {
+		t.Fatalf("GET /me mismatch: code=%d resp=%+v", recMe.Code, meResp)
+	}
+
+	// 3. POST /api/v1/auth/refresh -> rotated session JSON + new cookie.
+	reqRef := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	reqRef.AddCookie(refreshCookie)
+	recRef := httptest.NewRecorder()
+	srv.ServeHTTP(recRef, reqRef)
+	var refResp Session
+	if recRef.Code != http.StatusOK || json.Unmarshal(recRef.Body.Bytes(), &refResp) != nil ||
+		refResp.AccessToken == "" || refResp.User.ID != 2 || !slices.Equal(refResp.Permissions, rbac.PermissionsFor(rbac.RoleResearcher)) {
+		t.Fatalf("POST /refresh mismatch: code=%d resp=%+v", recRef.Code, refResp)
+	}
+	_ = findCookie(t, recRef, RefreshCookieName)
+
+	// 4. POST /api/v1/auth/logout -> clears cookie and immediately revokes refresh + access tokens.
+	store.logoutErr = errors.New("database unavailable")
+	reqFailedOut := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	reqFailedOut.AddCookie(refreshCookie)
+	recFailedOut := httptest.NewRecorder()
+	srv.ServeHTTP(recFailedOut, reqFailedOut)
+	assertProblem(t, recFailedOut, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	if len(recFailedOut.Result().Cookies()) != 0 {
+		t.Fatalf("logout failure cleared a cookie needed to retry: %v", recFailedOut.Result().Cookies())
+	}
+	store.logoutErr = nil
+
+	reqOut := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	reqOut.AddCookie(refreshCookie)
+	recOut := httptest.NewRecorder()
+	srv.ServeHTTP(recOut, reqOut)
+	if recOut.Code != http.StatusNoContent || recOut.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("POST /logout status = %d", recOut.Code)
+	}
+	if cleared := findCookie(t, recOut, RefreshCookieName); cleared.MaxAge != -1 {
+		t.Fatalf("expected MaxAge=-1 on cleared cookie, got %+v", cleared)
+	}
+
+	reqRefAfter := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	reqRefAfter.AddCookie(refreshCookie)
+	recRefAfter := httptest.NewRecorder()
+	srv.ServeHTTP(recRefAfter, reqRefAfter)
+	assertProblem(t, recRefAfter, http.StatusUnauthorized, "INVALID_TOKEN")
+	if revokedClear := findCookie(t, recRefAfter, RefreshCookieName); revokedClear.MaxAge != -1 {
+		t.Fatalf("expected revoked refresh to clear cookie with MaxAge=-1, got %+v", revokedClear)
+	}
+
+	reqMeAfter := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMeAfter.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	recMeAfter := httptest.NewRecorder()
+	srv.ServeHTTP(recMeAfter, reqMeAfter)
+	assertProblem(t, recMeAfter, http.StatusUnauthorized, "INVALID_TOKEN")
+
+	// 5. Negative login cases (unknown fields, >16 KiB payload, bad JSON, empty, invalid creds).
+	for _, nc := range []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantCode   string
+	}{
+		{"bad json", `{bad`, http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"unknown json field", `{"email":"a@lab.th","password":"p","extra":1}`, http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"oversized body", `{"email":"` + strings.Repeat("a", 20<<10) + `","password":"p"}`, http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"empty fields", `{"email":"","password":""}`, http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"wrong password", `{"email":"admin@lab.th","password":"wrong"}`, http.StatusUnauthorized, "INVALID_CREDENTIALS"},
+		{"unknown email", `{"email":"nobody@lab.th","password":"researcherPass"}`, http.StatusUnauthorized, "INVALID_CREDENTIALS"},
+		{"disabled account", `{"email":"disabled@lab.th","password":"researcherPass"}`, http.StatusUnauthorized, "INVALID_CREDENTIALS"},
+		{"google-only account", `{"email":"googleonly@lab.th","password":"researcherPass"}`, http.StatusUnauthorized, "INVALID_CREDENTIALS"},
+	} {
+		t.Run(nc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(nc.body)))
+			assertProblem(t, rec, nc.wantStatus, nc.wantCode)
+		})
+	}
+
+	// 6. Rate limiting triggers 429 RATE_LIMIT_EXCEEDED on both /login and /refresh.
+	rlMux := http.NewServeMux()
+	h.Register(rlMux, platform.NewIPRateLimiter(0.5, 1, 0), platform.NewIPRateLimiter(0.5, 1, 0))
+	for i := range 2 {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"a@lab.th","password":"researcherPass"}`))
+		req.RemoteAddr = "198.51.100.55:9999"
+		rec := httptest.NewRecorder()
+		rlMux.ServeHTTP(rec, req)
+		if i == 0 && rec.Code != http.StatusOK {
+			t.Fatalf("first rate-limited request expected 200, got %d", rec.Code)
+		}
+		if i == 1 {
+			assertProblem(t, rec, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+		}
+	}
+	for i := range 2 {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+		req.RemoteAddr = "198.51.100.56:9999"
+		rec := httptest.NewRecorder()
+		rlMux.ServeHTTP(rec, req)
+		if i == 0 {
+			assertProblem(t, rec, http.StatusUnauthorized, "MISSING_TOKEN")
+		}
+		if i == 1 {
+			assertProblem(t, rec, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+		}
+	}
+
+	// 7. Me/Refresh/Middleware error cases with RFC 9457 verification.
+	for _, tc := range []struct {
+		name       string
+		method     string
+		path       string
+		authHeader string
+		cookie     *http.Cookie
+		wantCode   string
+	}{
+		{"me unauthenticated", http.MethodGet, "/api/v1/auth/me", "", nil, "MISSING_TOKEN"},
+		{"me malformed scheme", http.MethodGet, "/api/v1/auth/me", "Basic abc", nil, "INVALID_TOKEN"},
+		{"me empty bearer", http.MethodGet, "/api/v1/auth/me", "Bearer   ", nil, "INVALID_TOKEN"},
+		{"me invalid bearer token", http.MethodGet, "/api/v1/auth/me", "Bearer bad.tok", nil, "INVALID_TOKEN"},
+		{"refresh missing cookie", http.MethodPost, "/api/v1/auth/refresh", "", nil, "MISSING_TOKEN"},
+		{"refresh blank cookie", http.MethodPost, "/api/v1/auth/refresh", "", &http.Cookie{Name: RefreshCookieName, Value: "   "}, "MISSING_TOKEN"},
+		{"refresh invalid cookie", http.MethodPost, "/api/v1/auth/refresh", "", &http.Cookie{Name: RefreshCookieName, Value: "bad.tok"}, "INVALID_TOKEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.authHeader != "" {
+				req.Header.Set("Authorization", tc.authHeader)
+			}
+			if tc.cookie != nil {
+				req.AddCookie(tc.cookie)
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			assertProblem(t, rec, http.StatusUnauthorized, tc.wantCode)
+		})
+	}
+
+	// 8. Bearer-authenticated logout revokes that user's token version even without refresh cookie.
+	adminSess, err := svc.Login(t.Context(), "admin@lab.th", "researcherPass")
+	if err != nil {
+		t.Fatalf("admin Login: %v", err)
+	}
+	reqOutBearer := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	reqOutBearer.Header.Set("Authorization", "Bearer "+adminSess.AccessToken)
+	recOutBearer := httptest.NewRecorder()
+	srv.ServeHTTP(recOutBearer, reqOutBearer)
+	if recOutBearer.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 on bearer logout, got %d", recOutBearer.Code)
+	}
+	reqAdminMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqAdminMe.Header.Set("Authorization", "Bearer "+adminSess.AccessToken)
+	recAdminMe := httptest.NewRecorder()
+	srv.ServeHTTP(recAdminMe, reqAdminMe)
+	assertProblem(t, recAdminMe, http.StatusUnauthorized, "INVALID_TOKEN")
+
+	// 9. Google OIDC HTTP Start & Callback endpoints.
+	reqStart := httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/start?redirect_to=/samples", nil)
+	recStart := httptest.NewRecorder()
+	srv.ServeHTTP(recStart, reqStart)
+	if recStart.Code != http.StatusFound || recStart.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("google start status = %d", recStart.Code)
+	}
+	stateCookie := findCookie(t, recStart, OAuthStateCookieName)
+	if !stateCookie.HttpOnly || stateCookie.Path != "/api/v1/auth/google" {
+		t.Fatalf("unexpected oauth state cookie: %+v", stateCookie)
+	}
+	locURL, err := url.Parse(recStart.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse location: %v", err)
+	}
+	oauthState := locURL.Query().Get("state")
+
+	doCallback := func(state, code string, c *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback?state="+state+"&code="+code, nil)
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Invited user callback -> 302 /samples + ag_refresh cookie set + ag_oauth_state cleared.
+	recCB := doCallback(oauthState, "ok-code", stateCookie)
+	if recCB.Code != http.StatusFound || recCB.Header().Get("Location") != "/samples" {
+		t.Fatalf("google callback status=%d loc=%q, want 302 /samples", recCB.Code, recCB.Header().Get("Location"))
+	}
+	if clearedState := findCookie(t, recCB, OAuthStateCookieName); clearedState.MaxAge != -1 {
+		t.Fatalf("expected ag_oauth_state cleared MaxAge=-1, got %+v", clearedState)
+	}
+	if gRef := findCookie(t, recCB, RefreshCookieName); !gRef.HttpOnly || gRef.Value == "" {
+		t.Fatalf("expected valid ag_refresh cookie on Google callback, got %+v", gRef)
+	}
+
+	// Error mappings across 400, 401, 403 (uninvited + inactive), 500, 503.
+	assertProblem(t, doCallback(oauthState, "ok-code", nil), http.StatusBadRequest, "VALIDATION_ERROR")
+	assertProblem(t, doCallback(oauthState, "ok-code", &http.Cookie{Name: OAuthStateCookieName, Value: "bad"}), http.StatusBadRequest, "VALIDATION_ERROR")
+	assertProblem(t, doCallback("wrong", "ok-code", stateCookie), http.StatusBadRequest, "VALIDATION_ERROR")
+
+	gStub.id = GoogleIdentity{Sub: "stranger-sub", Email: "stranger@gmail.com", EmailVerified: true}
+	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusForbidden, "ACCOUNT_NOT_INVITED")
+
+	gStub.id = GoogleIdentity{Sub: "sub-3", Email: "disabled@lab.th", EmailVerified: true, HostedDomain: "lab.th"}
+	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusForbidden, "ACCOUNT_NOT_INVITED")
+
+	store.forceErr = ErrProviderMismatch
+	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusUnauthorized, "INVALID_CREDENTIALS")
+	store.forceErr = errors.New("dbboom")
+	gStub.id = GoogleIdentity{Sub: "google-sub-4", Email: "googleonly@lab.th", EmailVerified: true}
+	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusInternalServerError, "INTERNAL_ERROR")
+	store.forceErr = nil
+
+	gStub.err = errors.New("exchange failed")
+	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusUnauthorized, "INVALID_CREDENTIALS")
+
+	hNoGoogle := NewHandler(NewService(store, tm, nil), false)
+	recNG1 := httptest.NewRecorder()
+	hNoGoogle.GoogleStart(recNG1, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/start", nil))
+	if recNG1.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", recNG1.Code)
+	}
+	recNG2 := httptest.NewRecorder()
+	hNoGoogle.GoogleCallback(recNG2, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback", nil))
+	if recNG2.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", recNG2.Code)
+	}
+}

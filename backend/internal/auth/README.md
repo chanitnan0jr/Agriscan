@@ -1,0 +1,134 @@
+# `internal/auth` — Authentication, Session Revocation & Invite-Only Google OIDC
+
+โมดูลยืนยันตัวตนแบบ Greenfield (Argon2id + Invite-Only Google OIDC), Access Token อายุสั้น และ `httpOnly` Refresh Cookie ที่เพิกถอนได้ทันทีผ่าน `users.token_version` แยก 3 Layer (`Handler → Service → Store`)
+
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [`internal/platform`](../platform/README.md) · [`internal/rbac`](../rbac/README.md)
+
+---
+
+## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
+|---|---|---|---|
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 6 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | Login, Refresh, Logout revocation, `/me` profile, Google OIDC orchestration |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เพิ่ม session version แบบมีเงื่อนไข และผูก Google subject ใน transaction |
+| Crypto / Hashing | [`password.go`](./password.go) | [`password_test.go`](./password_test.go) | ตรวจ Argon2id PHC (`VerifyPassword`) พร้อมเพดานทรัพยากรและ concurrency semaphore |
+| Tokens | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | ออกและตรวจ Access (`15m`), Refresh (`7d`), OAuth State (`10m`) tokens ผ่าน `*platform.HMACSigner` ที่รับจากภายนอก |
+| External Client | [`google.go`](./google.go) | [`google_test.go`](./google_test.go) | `GoogleExchanger` interface + HTTP OIDC code exchange และดึง userinfo |
+
+---
+
+## 2. Endpoints & Middleware
+
+| Endpoint / Middleware | Rate Limit (Wiring ใน `main.go`) | คำอธิบาย |
+|---|---|---|
+| `POST /api/v1/auth/login` | `loginLimiter` (`1 req/s, burst 5`) | อ่าน JSON max `16 KiB` (`DisallowUnknownFields`), ตรวจ email/Argon2id, ออก `Session` + cookie `ag_refresh` |
+| `POST /api/v1/auth/refresh` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ cookie `ag_refresh` พร้อม `users.token_version` และ `is_active` แล้วออก `Session` และ cookie ใน version เดิม |
+| `POST /api/v1/auth/logout` | `authLimiter` (`10 req/s, burst 20`) | ใช้ version จาก cookie `ag_refresh` ที่ตรวจผ่านเป็นอันดับแรก แล้วใช้ version ของ Bearer ที่ middleware ตรวจแล้วเป็นทางเลือก ฐานข้อมูลเพิ่ม version เฉพาะเมื่อค่าปัจจุบันตรงกัน เมื่อเสร็จจะล้าง cookie และคืน `204` หากการเขียนล้มเหลวจะคืน `503` พร้อมเก็บ cookie ไว้สำหรับลองใหม่ |
+| `GET /api/v1/auth/me` | — | คืน `User` และ `Permissions` จาก `rbac.PermissionsFor` (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) |
+| `GET /api/v1/auth/google/start` | `authLimiter` (`10 req/s, burst 20`) | สร้าง OAuth `state` + sanitize `redirect_to` ลง cookie `ag_oauth_state` (`Path=/api/v1/auth/google`) → `302` |
+| `GET /api/v1/auth/google/callback` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ OAuth `state` แลก token แล้วค้นบัญชีด้วย Google subject การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันอีเมลแล้ว เมื่อสำเร็จจะตั้ง `ag_refresh` และคืน `302 redirect_to` |
+| `Handler.Middleware(next)` | ทุก route | หากมี `Authorization` จะตรวจ Bearer กับ `is_active` และ `token_version` ล่าสุด แล้วแนบ identity และ version ที่ตรวจแล้วลง context คำขอที่ไม่มี header ส่งต่อได้ตามนโยบายของแต่ละ route |
+
+Login และ Refresh คืน `access_token`, `expires_in`, `user` และ `permissions` ส่วน Refresh Token ส่งผ่าน cookie `ag_refresh` ที่ใช้ `Path=/api/v1/auth` ทั้ง `ag_refresh` และ `ag_oauth_state` ตั้ง `HttpOnly`, `SameSite=Lax` และใช้ `Secure` เมื่อ `COOKIE_SECURE=true` ดูตัวแปรตั้งค่า Google OIDC ใน [README ของ CLI](../../cmd/agriscan/README.md)
+
+---
+
+## 3. Authentication Flows
+
+```mermaid
+sequenceDiagram
+    actor U as Client
+    participant H as Auth Handler
+    participant S as Auth Service
+    participant DB as PostgreSQL 16
+
+    U->>H: "POST /api/v1/auth/login (email, password)"
+    H->>S: Login(ctx, email, password)
+    S->>DB: "GetUserByEmail(LOWER(email))"
+    alt User not found, inactive, or Google-only
+        S->>S: "VerifyPassword(password, dummyArgon2Hash)"
+        S-->>H: ErrInvalidCredentials
+        H-->>U: "401 INVALID_CREDENTIALS"
+    else Valid Argon2id hash
+        S->>S: VerifyPassword & Sign Access (15m) + Refresh (7d)
+        S-->>H: Session
+        H-->>U: "200 Session + Set-Cookie ag_refresh (HttpOnly, SameSite=Lax)"
+    end
+```
+
+```mermaid
+sequenceDiagram
+    actor U as Browser
+    participant H as Auth Handler
+    participant S as Auth Service
+    participant G as Google OIDC
+    participant DB as PostgreSQL 16
+
+    U->>H: "GET /api/v1/auth/google/start?redirect_to=/samples"
+    H->>S: StartGoogleOAuth(redirectTo)
+    S-->>H: authURL + signed state token
+    H-->>U: "302 Google + Set-Cookie ag_oauth_state (10m)"
+    U->>H: "GET /api/v1/auth/google/callback?state=...&code=..."
+    H->>S: FinishGoogleOAuth(cookieState, queryState, code)
+    S->>S: parse oauth_state + ConstantTimeCompare
+    S->>G: "ExchangeCode (POST /token -> GET /userinfo)"
+    S->>S: "Check verified email and first-link eligibility"
+    S->>DB: "Look up linked subject or eligible invite"
+    Note over DB: "Lock user row and check subject in upsert"
+    DB-->>S: User
+    S-->>H: refreshToken + sanitized local path
+    H-->>U: "302 redirectTo + Set-Cookie ag_refresh + clear ag_oauth_state"
+```
+
+หลัง Google Callback สำเร็จ ให้เรียก `POST /api/v1/auth/refresh` พร้อม cookie เพื่อรับ Access Token
+
+---
+
+## 4. Security & Robustness Controls
+
+- **Argon2id และเพดานทรัพยากร** ตัวตรวจจำกัด `m <= 128 MiB`, `t <= 10`, `p <= 8`, key `<= 64 B` และประมวลผลได้พร้อมกันสองงาน [`password.go`](./password.go)
+- **เวลาตรวจรหัสผ่าน** เมื่อหาบัญชีไม่พบ บัญชีถูกปิด หรือไม่มี password hash ระบบตรวจเทียบกับ `dummyArgon2Hash` (`$argon2id$v=19$m=65536,t=3,p=4`) ก่อนคืน `ErrInvalidCredentials` [`service.go`](./service.go)
+- **การผูก Google subject** ระบบตรวจ `email_verified` แล้วใช้ `sub` หา link เดิมก่อนค้นอีเมลของบัญชีที่ได้รับเชิญแบบ case-insensitive การผูกครั้งแรกรับอีเมลที่ลงท้าย `@gmail.com` หรือมี `hd` จาก Google Workspace เมื่อเกิด conflict ระบบอัปเดตข้อมูล provider เฉพาะ subject เดิม [`service.go`](./service.go) · [`store.go`](./store.go)
+- **การเพิกถอน session** Logout เพิ่ม `users.token_version` แบบอะตอมด้วยเงื่อนไข `WHERE id = $1 AND token_version = $2` เมื่อ version ตรงกัน Access Token และ Refresh Token ทั้งหมดของผู้ใช้นั้นใน version เดิมจะถูกเพิกถอน การส่ง Logout ซ้ำด้วย cookie ที่เซ็นถูกต้องและยังไม่หมดอายุจะคืน `204` แม้ session นั้นถูกเพิกถอนไปแล้ว [`service.go`](./service.go) · [`store.go`](./store.go)
+- **เพดาน HTTP response จาก Google** อ่านได้สูงสุด `1 MiB` [`google.go`](./google.go)
+- **ปลายทางหลังล็อกอิน** `SanitizeRedirectTo` อนุญาต path ภายในที่ขึ้นต้นด้วย `/` เดียวและผ่านการตรวจอักขระกับ `url.Parse` เมื่อปลายทางไม่ผ่านเงื่อนไขจะใช้ `/dashboard` [`token.go`](./token.go)
+- **Cache และ Secure Cookie** Auth endpoint และ problem response ตั้ง `Cache-Control: no-store` โดย `Handler` รับค่า `secureCookies` แยกออกจาก `Service` [`handler.go`](./handler.go)
+
+---
+
+## 5. Error Mapping
+
+| Domain Error | HTTP Status | Problem `code` |
+|---|---|---|
+| Bad JSON / missing field / `ErrInvalidOAuthState` | `400` | `VALIDATION_ERROR` |
+| Refresh ไม่มี cookie หรือ `/me` ไม่มี identity | `401` | `MISSING_TOKEN` |
+| Expired/invalid/revoked token / malformed Bearer | `401` | `INVALID_TOKEN` |
+| `ErrInvalidCredentials` / `ErrProviderMismatch` | `401` | `INVALID_CREDENTIALS` |
+| `ErrAccountNotInvited` / `ErrAccountInactive` | `403` | `ACCOUNT_NOT_INVITED` |
+| Rate limiter exceeded | `429` | `RATE_LIMIT_EXCEEDED` |
+| Unresolved DB failure on OIDC lookup | `500` | `INTERNAL_ERROR` |
+| Google OIDC credentials not configured (`ErrOAuthUnconfigured`) or logout write failure | `503` | `SERVICE_UNAVAILABLE` |
+
+---
+
+## 6. การทดสอบและการตรวจสอบ
+
+รันจาก root ของ repo โดยใช้ Go เวอร์ชันใน [`go.mod`](../../go.mod) เริ่ม PostgreSQL 16 สำหรับ dev ที่ `127.0.0.1:5436` และ apply [migrations](../../db/migrations) ก่อนรันเทส Store ชุด Google HTTP ใช้ loopback server สำหรับจำลองการตอบกลับจาก Google
+
+```bash
+cd backend
+set -a && source ../.env && set +a
+go test -race -count=1 -v -coverprofile=coverage.out ./internal/auth
+go tool cover -func=coverage.out
+golangci-lint run ./internal/auth
+```
+
+ใช้ผล `TestPGStoreIntegration` ตรวจว่าทดสอบกับฐานข้อมูลสำเร็จ เทสจะแจ้ง `SKIP` เมื่อเชื่อมต่อฐานข้อมูลไม่ได้
+
+Mutation test สำหรับเครื่องที่ติดตั้ง `gremlins`
+
+```bash
+gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/auth
+```
