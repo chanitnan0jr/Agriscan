@@ -79,6 +79,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
   }
 
   const pending = submitState === 'pending'
+  const googleStartHref = `/api/v1/auth/google/start?redirect_to=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`
 
   return (
     <dialog
@@ -105,7 +106,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             {pending ? labels.working : session ? labels.signOut : labels.signIn}
           </button>
           {!session && (
-            <a href="/api/v1/auth/google/start" className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10">
+            <a href={googleStartHref} className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10">
               {labels.google}
             </a>
           )}

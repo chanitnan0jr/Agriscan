@@ -12,7 +12,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     void apiRequest('/api/v1/auth/refresh', { method: 'POST', signal: controller.signal })
       .then((body) => {
-        if (active) setSession(parseAuthSession(body))
+        if (active) setSession((prev) => prev ?? parseAuthSession(body))
       })
       .catch(() => undefined)
       .finally(() => {

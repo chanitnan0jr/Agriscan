@@ -2,13 +2,15 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly detail: string
+  readonly requestId: string | null
 
-  constructor(status: number, code: string, detail: string) {
+  constructor(status: number, code: string, detail: string, requestId: string | null = null) {
     super(detail || code)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.detail = detail
+    this.requestId = requestId
   }
 }
 
@@ -16,13 +18,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function parseProblem(body: unknown, status: number): ApiError {
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+function parseProblem(body: unknown, status: number, headerRequestId: string | null): ApiError {
+  const fallbackId = nonEmptyString(headerRequestId)
   if (isRecord(body)) {
-    const code = typeof body['code'] === 'string' && body['code'].length > 0 ? body['code'] : `HTTP_${status}`
-    const detail = typeof body['detail'] === 'string' && body['detail'].length > 0 ? body['detail'] : code
-    return new ApiError(status, code, detail)
+    const code = nonEmptyString(body['code']) ?? `HTTP_${status}`
+    const detail = nonEmptyString(body['detail']) ?? code
+    const requestId = nonEmptyString(body['request_id']) ?? fallbackId
+    return new ApiError(status, code, detail, requestId)
   }
-  return new ApiError(status, `HTTP_${status}`, `HTTP ${status}`)
+  return new ApiError(status, `HTTP_${status}`, `HTTP ${status}`, fallbackId)
 }
 
 export type RequestOptions = {
@@ -68,9 +76,8 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!response.ok) {
-    throw parseProblem(parsed, response.status)
+    throw parseProblem(parsed, response.status, response.headers.get('X-Request-ID'))
   }
 
   return parsed
 }
-

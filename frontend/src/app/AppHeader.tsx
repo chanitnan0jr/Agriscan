@@ -19,7 +19,7 @@ function readActiveHash(): string {
 
 export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) {
   const { locale } = useLocale()
-  const { session } = useAuth()
+  const { session, initializing } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [activeHash, setActiveHash] = useState<string>(readActiveHash)
   const t = appCopy[locale]
@@ -57,7 +57,7 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
             <span className="hidden text-[11px] font-semibold text-muted sm:block">{t.university}</span>
           </span>
         </a>
-        <nav aria-label={t.home} className="hidden flex-wrap items-center justify-center gap-4 text-sm font-semibold xl:flex">
+        <nav aria-label={t.mainNav} className="hidden flex-wrap items-center justify-center gap-4 text-sm font-semibold xl:flex">
           {navItems.map(({ href, label }) => {
             const active = activeHash === href
             return (
@@ -88,8 +88,10 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn }: AppHeaderProps) 
           </button>
           <button
             type="button"
+            disabled={initializing}
+            aria-busy={initializing}
             onClick={onOpenSignIn}
-            className="cursor-pointer rounded-full border border-brand px-2.5 py-2 text-xs font-bold text-brand hover:bg-brand/10 sm:px-4"
+            className="cursor-pointer rounded-full border border-brand px-2.5 py-2 text-xs font-bold text-brand hover:bg-brand/10 disabled:cursor-wait disabled:opacity-60 sm:px-4"
           >
             {session ? session.user.name : t.signIn}
           </button>
