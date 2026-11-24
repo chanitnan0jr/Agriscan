@@ -7,7 +7,7 @@
     "dev": "bunx --bun vite",
     "build": "tsc --noEmit && bunx --bun vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint",
+    "lint": "oxlint --deny-warnings",
     "test": "vitest run --coverage",
     "test:mutation": "stryker run",
     "preview": "bunx --bun vite preview"

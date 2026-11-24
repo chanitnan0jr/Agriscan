@@ -16,7 +16,8 @@
 |---|---|
 | Package Manager / Runner | Bun `1.4` (`oven/bun:1.4-slim`) |
 | UI Framework | React `^19.3.1`, React DOM `^19.3.1` |
-| Language & Linter | TypeScript `~7.0.2`, Oxlint `^1.90.0` |
+| Language & Linter | TypeScript `~7.0.2`, Oxlint `^1.90.0` (`--deny-warnings`, `perf` + `jsx-a11y`) |
+| Testing & Mutation | Vitest `^5.1.1` (100% v8 coverage per file), Testing Library, StrykerJS `^10.1.1` (≥ 90%) |
 | Bundler & Styling | Vite `^8.3.6` (`@vitejs/plugin-react`), Tailwind CSS `^4.3.5` (`@tailwindcss/vite`) |
 | Container Web Server (Local) | Caddy `2.10.0-alpine` ([`Caddyfile`](./Caddyfile)) |
 
@@ -33,7 +34,9 @@ bun install --frozen-lockfile
 |---|---|---|
 | `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) สำหรับพัฒนา |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript แบบ strict โดยไม่สร้างไฟล์ output |
-| `bun run lint` | `oxlint` | ตรวจ lint ด้วย Oxlint |
+| `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ด้วย Oxlint (0 errors, 0 warnings) |
+| `bun run test` | `vitest run --coverage` | รัน unit/component tests พร้อมตรวจ coverage 100.0% รายไฟล์ |
+| `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย StrykerJS (gate ≥ 90%) |
 | `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build ไฟล์ static ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |
 
