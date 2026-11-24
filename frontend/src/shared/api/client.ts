@@ -1,3 +1,5 @@
+const DEFAULT_TIMEOUT_MS = 15_000
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -14,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
@@ -33,6 +35,34 @@ function parseProblem(body: unknown, status: number, headerRequestId: string | n
   return new ApiError(status, `HTTP_${status}`, `HTTP ${status}`, fallbackId)
 }
 
+function buildRequestInit(options: RequestOptions): RequestInit {
+  const headers: Record<string, string> = {}
+  if (options.accessToken) {
+    headers['Authorization'] = `Bearer ${options.accessToken}`
+  }
+
+  const init: RequestInit = {
+    method: options.method ?? 'GET',
+    credentials: 'same-origin',
+    headers,
+    signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  }
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    init.body = JSON.stringify(options.body)
+  }
+  return init
+}
+
+function parseJsonOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Non-JSON or empty bodies remain null.
+    return null
+  }
+}
+
 export type RequestOptions = {
   readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   readonly body?: unknown
@@ -41,43 +71,14 @@ export type RequestOptions = {
 }
 
 export async function apiRequest(path: string, options: RequestOptions = {}): Promise<unknown> {
-  const headers: Record<string, string> = {}
-  if (options.accessToken) {
-    headers['Authorization'] = `Bearer ${options.accessToken}`
-  }
-
-  let bodyPayload: string | undefined
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-    bodyPayload = JSON.stringify(options.body)
-  }
-
-  const init: RequestInit = {
-    method: options.method ?? 'GET',
-    credentials: 'same-origin',
-    headers,
-    signal: options.signal ?? AbortSignal.timeout(15_000),
-  }
-  if (bodyPayload !== undefined) {
-    init.body = bodyPayload
-  }
-
-  const response = await fetch(path, init)
+  const response = await fetch(path, buildRequestInit(options))
   if (response.status === 204) {
     return null
   }
 
-  let parsed: unknown = null
-  const text = await response.text()
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    // Non-JSON or empty bodies remain null.
-  }
-
+  const parsed = parseJsonOrNull(await response.text())
   if (!response.ok) {
     throw parseProblem(parsed, response.status, response.headers.get('X-Request-ID'))
   }
-
   return parsed
 }
