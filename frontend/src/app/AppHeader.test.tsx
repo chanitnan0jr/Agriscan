@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthSession } from '../features/auth/auth'
@@ -15,6 +15,7 @@ const signedInSession: AuthSession = {
 function renderHeader(options: {
   dark?: boolean
   session?: AuthSession | null
+  initializing?: boolean
   onToggleDark?: () => void
   onOpenSignIn?: () => void
 } = {}) {
@@ -26,7 +27,7 @@ function renderHeader(options: {
         <AuthContext
           value={{
             session: options.session ?? null,
-            initializing: false,
+            initializing: options.initializing ?? false,
             login: async () => undefined,
             logout: async () => undefined,
             can: () => false,
@@ -57,7 +58,7 @@ describe('AppHeader', () => {
     window.location.hash = '#unknown'
     const { onToggleDark, onOpenSignIn, unmount } = renderHeader({ dark: false })
 
-    const desktopNav = screen.getByRole('navigation', { name: 'Home' })
+    const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
     const expectedLinks = [
       ['#main-content', 'Home'],
       ['#highlights', 'Overview'],
@@ -67,14 +68,12 @@ describe('AppHeader', () => {
       ['#about', 'About Us'],
     ] as const
     for (const [href, label] of expectedLinks) {
-      const link = desktopNav.querySelector(`a[href="${href}"]`)
-      expect(link).toHaveTextContent(label)
+      expect(within(desktopNav).getByRole('link', { name: label })).toHaveAttribute('href', href)
     }
 
-    const homeLink = desktopNav.querySelector('a[href="#main-content"]')
-    const overviewLink = desktopNav.querySelector('a[href="#highlights"]')
-    const projectsLink = desktopNav.querySelector('a[href="#projects"]')
-    if (!homeLink || !overviewLink || !projectsLink) throw new Error('expected nav links')
+    const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
+    const overviewLink = within(desktopNav).getByRole('link', { name: 'Overview' })
+    const projectsLink = within(desktopNav).getByRole('link', { name: 'Research projects' })
     expect(homeLink).toHaveAttribute('aria-current', 'page')
     expect(homeLink.className).toBe('text-brand underline decoration-accent decoration-2 underline-offset-6')
     expect(overviewLink).not.toHaveAttribute('aria-current')
@@ -104,11 +103,25 @@ describe('AppHeader', () => {
     await user.click(themeBtn)
     expect(onToggleDark).toHaveBeenCalledTimes(1)
 
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    const signInBtn = screen.getByRole('button', { name: 'Sign in' })
+    expect(signInBtn).not.toBeDisabled()
+    expect(signInBtn).toHaveAttribute('aria-busy', 'false')
+    await user.click(signInBtn)
     expect(onOpenSignIn).toHaveBeenCalledTimes(1)
 
     unmount()
     expect(removeSpy).toHaveBeenCalledWith('hashchange', expect.any(Function))
+  })
+
+  it('disables auth button with aria-busy while auth session is initializing', async () => {
+    const user = userEvent.setup()
+    const { onOpenSignIn } = renderHeader({ initializing: true })
+
+    const signInBtn = screen.getByRole('button', { name: 'Sign in' })
+    expect(signInBtn).toBeDisabled()
+    expect(signInBtn).toHaveAttribute('aria-busy', 'true')
+    await user.click(signInBtn)
+    expect(onOpenSignIn).not.toHaveBeenCalled()
   })
 
   it('toggles mobile drawer, updates active hash on mobile/brand click, and displays signed-in user + sun icon', async () => {
@@ -118,34 +131,32 @@ describe('AppHeader', () => {
 
     expect(screen.getByRole('button', { name: 'Toggle color theme' })).toHaveTextContent('☀')
     expect(screen.getByRole('button', { name: 'Dr. Nida' })).toBeInTheDocument()
-    const desktopNav = screen.getByRole('navigation', { name: 'Home' })
-    expect(desktopNav.querySelector('a[href="#about"]')).toHaveAttribute('aria-current', 'page')
+    const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(desktopNav).getByRole('link', { name: 'About Us' })).toHaveAttribute('aria-current', 'page')
 
     const menuBtn = screen.getByRole('button', { name: 'Toggle menu' })
-    const mobileNav = document.getElementById('app-menu')
-    if (!mobileNav) throw new Error('expected mobile nav')
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false')
     expect(menuBtn).toHaveTextContent('☰')
-    expect(mobileNav).toHaveAttribute('hidden')
+    expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
 
     await user.click(menuBtn)
     expect(menuBtn).toHaveAttribute('aria-expanded', 'true')
     expect(menuBtn).toHaveTextContent('×')
-    expect(mobileNav).not.toHaveAttribute('hidden')
+    const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
+    expect(mobileNav).toBeVisible()
 
-    const mobileNewsLink = mobileNav.querySelector('a[href="#news"]')
-    if (!mobileNewsLink) throw new Error('expected mobile news link')
+    const mobileNewsLink = within(mobileNav).getByRole('link', { name: 'News & resources' })
     mobileNewsLink.addEventListener('click', (e) => e.preventDefault())
     await user.click(mobileNewsLink)
-    expect(mobileNav).toHaveAttribute('hidden')
-    expect(desktopNav.querySelector('a[href="#news"]')).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
+    expect(within(desktopNav).getByRole('link', { name: 'News & resources' })).toHaveAttribute('aria-current', 'page')
 
     await user.click(menuBtn)
-    expect(mobileNav).not.toHaveAttribute('hidden')
+    expect(screen.getByRole('navigation', { name: 'Toggle menu' })).toBeVisible()
     const brandLink = screen.getByRole('link', { name: 'CoE-GFS — Thammasat University' })
     brandLink.addEventListener('click', (e) => e.preventDefault())
     await user.click(brandLink)
-    expect(mobileNav).toHaveAttribute('hidden')
-    expect(desktopNav.querySelector('a[href="#main-content"]')).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
+    expect(within(desktopNav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
   })
 })

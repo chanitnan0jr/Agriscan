@@ -194,5 +194,32 @@ describe('AuthProvider', () => {
     rejectFetch(new DOMException('aborted', 'AbortError'))
     await Promise.resolve()
   })
+
+  it('does not let a slow initial refresh overwrite a session created by login()', async () => {
+    const user = userEvent.setup()
+    let resolveRefresh!: (value: Response) => void
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRefresh = resolve
+          }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify(sampleSession), { status: 200 }))
+
+    render(
+      <AuthProvider>
+        <Harness />
+      </AuthProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'do-login' }))
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+
+    // Late boot refresh resolving with empty/invalid payload must not wipe out active login session
+    resolveRefresh(new Response(JSON.stringify({}), { status: 200 }))
+    await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
+    expect(screen.getByTestId('user')).toHaveTextContent('Nida')
+  })
 })
 

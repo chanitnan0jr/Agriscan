@@ -6,16 +6,18 @@ afterEach(() => {
 })
 
 describe('ApiError', () => {
-  it('uses detail as message when provided and falls back to code when detail is empty', () => {
-    const withDetail = new ApiError(401, 'INVALID_CREDENTIALS', 'bad password')
+  it('uses detail as message, defaults requestId to null, and falls back to code when detail is empty', () => {
+    const withDetail = new ApiError(401, 'INVALID_CREDENTIALS', 'bad password', 'req-1')
     expect(withDetail.name).toBe('ApiError')
     expect(withDetail.status).toBe(401)
     expect(withDetail.code).toBe('INVALID_CREDENTIALS')
     expect(withDetail.detail).toBe('bad password')
+    expect(withDetail.requestId).toBe('req-1')
     expect(withDetail.message).toBe('bad password')
 
     const codeOnly = new ApiError(500, 'INTERNAL_ERROR', '')
     expect(codeOnly.message).toBe('INTERNAL_ERROR')
+    expect(codeOnly.requestId).toBeNull()
   })
 })
 
@@ -79,11 +81,15 @@ describe('apiRequest', () => {
     expect(await apiRequest('/api/v1/plain')).toBeNull()
   })
 
-  it('throws ApiError populated from RFC 9457 Problem Details payload', async () => {
+  it('throws ApiError with JSON request_id taking precedence over X-Request-ID header', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
-        JSON.stringify({ code: 'INVALID_CREDENTIALS', detail: 'invalid email or password' }),
-        { status: 401 },
+        JSON.stringify({
+          code: 'INVALID_CREDENTIALS',
+          detail: 'invalid email or password',
+          request_id: 'body-req-42',
+        }),
+        { status: 401, headers: { 'X-Request-ID': 'header-req-99' } },
       ),
     )
 
@@ -92,35 +98,50 @@ describe('apiRequest', () => {
       status: 401,
       code: 'INVALID_CREDENTIALS',
       detail: 'invalid email or password',
+      requestId: 'body-req-42',
     })
   })
 
-  it('falls back to HTTP status code when problem fields are empty, non-string, or non-object', async () => {
+  it('falls back to HTTP status and X-Request-ID header when problem fields are empty, non-string, or non-object', async () => {
     vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: '', detail: '' }), { status: 503 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 123, detail: 456 }), { status: 400 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: '', detail: '', request_id: '' }), {
+          status: 503,
+          headers: { 'X-Request-ID': 'hdr-503' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 123, detail: 456, request_id: 789 }), { status: 400 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'RATE_LIMIT_EXCEEDED' }), { status: 429 }))
-      .mockResolvedValueOnce(new Response('upstream gateway error', { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response('upstream gateway error', {
+          status: 502,
+          headers: { 'X-Request-ID': 'hdr-502' },
+        }),
+      )
 
     await expect(apiRequest('/a')).rejects.toMatchObject({
       status: 503,
       code: 'HTTP_503',
       detail: 'HTTP_503',
+      requestId: 'hdr-503',
     })
     await expect(apiRequest('/b')).rejects.toMatchObject({
       status: 400,
       code: 'HTTP_400',
       detail: 'HTTP_400',
+      requestId: null,
     })
     await expect(apiRequest('/c')).rejects.toMatchObject({
       status: 429,
       code: 'RATE_LIMIT_EXCEEDED',
       detail: 'RATE_LIMIT_EXCEEDED',
+      requestId: null,
     })
     await expect(apiRequest('/d')).rejects.toMatchObject({
       status: 502,
       code: 'HTTP_502',
       detail: 'HTTP 502',
+      requestId: 'hdr-502',
     })
   })
 

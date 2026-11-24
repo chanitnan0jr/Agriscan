@@ -48,19 +48,24 @@ function renderDialog(options: {
 }
 
 afterEach(() => {
+  window.history.replaceState({}, '', '/')
   vi.restoreAllMocks()
 })
 
 describe('SignInDialog', () => {
-  it('submits credentials, resets form, closes dialog, and exposes Google SSO link in EN and TH', async () => {
+  it('submits credentials, resets form, closes dialog, and exposes Google SSO link with encoded redirect_to', async () => {
     const user = userEvent.setup()
+    window.history.replaceState({}, '', '/dashboard?region=North')
     const { login } = renderDialog({ locale: 'en' })
 
     await user.click(screen.getByRole('button', { name: 'open' }))
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveAttribute('open')
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute('href', '/api/v1/auth/google/start')
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/api/v1/auth/google/start?redirect_to=%2Fdashboard%3Fregion%3DNorth',
+    )
 
     const emailInput = screen.getByLabelText('Email address')
     const passwordInput = screen.getByLabelText('Password')

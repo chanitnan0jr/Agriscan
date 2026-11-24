@@ -7,16 +7,15 @@ import { PartnerNetwork } from './PartnerNetwork'
 describe('PartnerNetwork', () => {
   it('renders marquee tracks with accessible hidden duplicate, expands directory, and updates sandboxed OpenStreetMap bbox/layer/marker', async () => {
     const user = userEvent.setup()
-    const { container } = render(<PartnerNetwork copy={homeCopy.en} />)
+    render(<PartnerNetwork copy={homeCopy.en} />)
 
-    // Verify marquee renders 2 tracks: first visible (20 articles), second aria-hidden="true"
-    const track = container.querySelector('.home-marquee-track')
-    if (!track) throw new Error('expected marquee track')
-    expect(track.children).toHaveLength(2)
-    expect(track.children[0]).toHaveAttribute('aria-hidden', 'false')
-    expect(track.children[1]).toHaveAttribute('aria-hidden', 'true')
+    // Verify marquee renders 20 accessible articles + 20 aria-hidden duplicate articles
     const visibleArticles = screen.getAllByRole('article')
+    const allArticles = screen.getAllByRole('article', { hidden: true })
     expect(visibleArticles).toHaveLength(20)
+    expect(allArticles).toHaveLength(40)
+    expect(visibleArticles[0]?.parentElement).toHaveAttribute('aria-hidden', 'false')
+    expect(allArticles[20]?.parentElement).toHaveAttribute('aria-hidden', 'true')
     expect(visibleArticles[0]).toHaveTextContent('🇹🇭')
     expect(visibleArticles[0]).toHaveTextContent('Thailand')
     expect(visibleArticles[0]).toHaveTextContent('BIOTEC · MTEC')
