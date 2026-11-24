@@ -1,6 +1,6 @@
 # AgriScan Pro — Frontend Agent Rules (`frontend/AGENTS.md`)
 
-ใช้กติกานี้กับงานทั้งหมดใน `frontend/` ควบคู่กับ [AGENTS.md ของ repo](../AGENTS.md) รายละเอียดเครื่องมือและขั้นตอนรันอยู่ใน [Frontend README](./README.md) สัญญาระบบอยู่ใน [Frontend Tech Stack](../doc/TechStack/Frontend.md) และ [API Contract](../doc/APIContract/README.md)
+ใช้กติกานี้กับงานทั้งหมดใน `frontend/` ควบคู่กับ [AGENTS.md ของ repo](../AGENTS.md), [Code Quality & Performance Rule](../.agents/rules/code-quality-and-performance.md) และบทเรียนกันพลาดซ้ำใน [Frontend Lessons & Guardrails](../.agents/rules/frontend-lessons-and-guardrails.md) รายละเอียดเครื่องมือและขั้นตอนรันอยู่ใน [Frontend README](./README.md) สัญญาระบบอยู่ใน [Frontend Tech Stack](../doc/TechStack/Frontend.md) และ [API Contract](../doc/APIContract/README.md)
 
 ---
 
@@ -20,7 +20,7 @@ frontend/
     │   ├── dashboard/              # Internal & Public Snapshot dashboard (เมื่อพัฒนา)
     │   └── samples/                # Sample list, import two-phase, export (เมื่อพัฒนา)
     └── shared/
-        ├── assets/                 # โลโก้/ภาพที่ใช้ร่วมหลายชั้น (เช่น thammasat-emblem.png)
+        ├── assets/                 # โลโก้/ภาพที่ใช้ร่วมหลายชั้น (เช่น thammasat-emblem.webp)
         ├── api/                    # typed fetch wrapper และ RFC 9457 error parser
         ├── i18n/                   # Locale type, LocaleProvider, useLocale, appCopy (TH/EN)
         └── ui/                     # Pure UI primitives (ActionLink, LanguageSwitch, shadcn/ui)
@@ -47,12 +47,15 @@ frontend/
   - ส่ง `ref` เป็น prop ปกติใน function component (ห้ามใช้ `forwardRef`)
   - ใช้ `<Context value={...}>` แทน `<Context.Provider>` และ memoize context value ด้วย `useMemo` เมื่อ parent มี state ที่เปลี่ยนบ่อย (เช่น scroll/intersection) เพื่อป้องกัน consumer re-render เกินจำเป็น
   - ใช้ `useActionState` / `useFormStatus` / `use()` เมื่อทำงานกับ async actions หรือ Suspense ที่เหมาะสม
-- **State & Effects ที่สะอาด**:
+- **State, Effects & Render Performance ที่สะอาด**:
   - คำนวณ derived state ตอน render ห้ามเก็บค่าที่คำนวณได้ลง `useState` แล้วซิงก์ด้วย `useEffect` [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect)
+  - Hoist static arrays, variant style maps, option tuples และโครงสร้างเมนูขึ้นระดับ module เพื่อไม่ให้ allocate ใหม่ทุก render; ใช้ functional updater (`setState((prev) => !prev)`); ย้ายการคำนวณของ UI ที่พับอยู่เข้า child component ที่ mount เฉพาะตอนเปิด; และ memoize `Set` สำหรับ lookup สิทธิ์ (`can(action)`) แบบ `O(1)`
+  - ห้ามเขียน JSX ซ้อนลึกเกิน 4 ชั้นหรือ nested ternary — แยก private sub-component ในไฟล์เดิมเพื่อรักษา 1:1 test pairing
   - ใช้ `useEffect` เฉพาะการเชื่อมต่อระบบภายนอก (`document.documentElement.lang`, `IntersectionObserver`, timers, subscriptions) และต้องมี cleanup function เสมอ (รวมถึง reset state ที่ส่งออกนอกหน้าเมื่อ unmount)
   - ป้องกันการกดส่งซ้ำ (double-submit) ระหว่าง pending และใช้ `AbortSignal.timeout` หรือ `AbortController` สำหรับคำขอเครือข่าย
-- **Semantic HTML & Accessibility (W3C APG)**:
-  - ใช้ `<a>` สำหรับนำทาง, `<button type="button|submit">` สำหรับ action, `<label>` คู่ `<input>`, `aria-current="page"`, `aria-pressed`, `aria-expanded`, `aria-controls` และ `role="alert"` ให้ครบ
+- **Semantic HTML, Assets & Accessibility (W3C APG)**:
+  - ใช้แท็ก HTML5 ตรงตามความหมาย (`<a>` นำทาง, `<button type="button|submit">` สำหรับ action, `<section aria-label>` แทน `<div role="region">`, `<form aria-labelledby>`, `<label>` คู่ `<input>`) พร้อม `aria-current="page"` (ทั้งเดสก์ท็อปและมือถือ), `aria-pressed`, `aria-expanded`, `aria-controls` และ `role="alert"`
+  - ภาพ raster ใช้ `.webp` (lossless สำหรับตรา/โลโก้ alpha), ระบุ `width`/`height` จริงทุก `<img>` และใส่ `loading="lazy" decoding="async"` สำหรับภาพ below-the-fold
   - Modal/Dialog ต้องมี `aria-labelledby`, ปิดด้วยคีย์บอร์ด (`Escape`) ได้ และคืน focus ให้จุดเปิดอย่างถูกต้อง [W3C Modal Dialog Pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
 
 ---
@@ -81,7 +84,8 @@ frontend/
   - จัด layout ด้วย `flex`, `grid`, `max-w-*`, `size-*`, `scroll-mt-*`, responsive breakpoints (`sm:`, `md:`, `lg:`, `xl:`) และ ARIA/state variants (`aria-pressed:`, `disabled:`)
   - ใช้ semantic color tokens (`bg-canvas`, `bg-surface`, `text-brand`, `text-body`, `text-muted`, `border-brand/*`) เพื่อให้ `.app-dark` ทำงานสอดคล้องทุกหน้า ห้าม hardcode สีสุ่มที่พังใน dark mode
 - **ขอบเขตของ Custom CSS**:
-  - เก็บใน `index.css` หรือไฟล์ `.css` เฉพาะ feature เฉพาะสิ่งที่เขียนด้วย CSS ล้วนสะอาดกว่า: `@theme`, `.app-dark`, pseudo-element overlay (`::before`), `:lang(th)` typography (สืบทอดจาก `<html lang>` โดยไม่ต้องส่ง prop `lang` ซ้ำลงลูก), `@keyframes` และ `@media (prefers-reduced-motion: reduce)`
+  - `src/index.css` เก็บเฉพาะ global `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` เท่านั้น — กฎเฉพาะ feature (`.home-*`, `@keyframes` เฉพาะหน้า) ต้องแยกไว้ใน `src/features/<feature>/<Feature>.css`
+  - เก็บเฉพาะสิ่งที่เขียนด้วย CSS ล้วนสะอาดกว่า: `@theme`, `.app-dark`, pseudo-element overlay (`::before`), `:lang(th)` typography (สืบทอดจาก `<html lang>` โดยไม่ต้องส่ง prop `lang` ซ้ำลงลูก), `@keyframes` และ `@media (prefers-reduced-motion: reduce)` และห้ามทิ้ง dead CSS / dead Tailwind class (`group` ที่ไม่มี `group-*`) ใน JSX
 
 ---
 
@@ -99,9 +103,9 @@ frontend/
 มาตรฐานคุณภาพฝั่ง Frontend ต้องเข้มงวดเท่าฝั่ง Backend ([backend/AGENTS.md](../backend/AGENTS.md)):
 
 ### 6.1 Static Analysis & Lint (`Oxlint` + `TypeScript`)
-- ใช้ **Oxlint** ([.oxlintrc.json](./.oxlintrc.json)) ด้วย plugin `react`, `typescript`, `oxc` (และเปิด `jsx-a11y` เมื่อขยายกฎการเข้าถึง) พร้อม `react/rules-of-hooks: error` และ `react/only-export-components`
+- ใช้ **Oxlint** ([.oxlintrc.json](./.oxlintrc.json)) ด้วย plugin `react`, `typescript`, `oxc`, `jsx-a11y`, categories `correctness: error` + `perf: error`, พร้อม `react/rules-of-hooks: error` และ `react/only-export-components: error` โดยรันด้วย `oxlint --deny-warnings`
 - แยก non-component exports (context, hooks, types, data) ไว้ไฟล์ `.ts` คนละไฟล์กับ component `.tsx` เพื่อไม่ให้ละเมิด `react/only-export-components` และคง Fast Refresh ให้สมบูรณ์
-- **เกณฑ์ผ่าน**: `bun run typecheck`, `bun run build`, `bun run lint` ต้องได้ **0 errors, 0 warnings** เสมอ
+- **เกณฑ์ผ่าน**: `bun run typecheck`, `bun run build`, `bun run lint` (`oxlint --deny-warnings`) ต้องได้ **0 errors, 0 warnings** เสมอ
 
 ### 6.2 Test Architecture & 1:1 File Pairing
 - **จับคู่ไฟล์เทสแบบ 1:1 เสมอ**: ทุกไฟล์ logic, hook, guard, API client และ component (`<File>.ts` ↔ `<File>.test.ts`, `<Component>.tsx` ↔ `<Component>.test.tsx`) ต้องมีไฟล์เทสคู่กันข้างไฟล์เจ้าของ ห้ามยัดเทสหลายไฟล์รวมในไฟล์เดียว

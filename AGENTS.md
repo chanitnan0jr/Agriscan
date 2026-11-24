@@ -34,6 +34,10 @@
    - ใช้ External Library เฉพาะที่จำเป็นจริงตามสเปก: `pgx/v5`, `golang.org/x/crypto` (Argon2id), `golang.org/x/time/rate`, `excelize/v2` (XLSX streaming), `aws-sdk-go-v2` (S3)
    - ยืดหยุ่นด้วย Interface และ Data Table ที่ใช้งานจริง แต่ห้ามเขียน Dead Code หรือ Unreachable Error Branch (เช่น `crypto/rand.Read` ใน Go 1.26 ไม่คืน error ให้ใช้ `_, _ = rand.Read(...)`)
 
+5. **Flat Control Flow, Tidiness & Hot-Path Performance** ([รายละเอียดเต็ม](./.agents/rules/code-quality-and-performance.md)):
+   - ใช้ early return / guard clauses คุมความลึก nesting (`<= 3`, ห้ามซ้อนลึก `>= 6` หรือ nested ternary) และแยกฟังก์ชันยาว (> ~50 บรรทัด) เป็น private helpers **ในไฟล์เจ้าของเดิม** เพื่อรักษา `1:1` test pairing
+   - หลีกเลี่ยง allocation ที่ไม่จำเป็นบน hot path (Go: struct map keys, stack accumulators, hoist static tables, zero-alloc `switch`, cache `time.Parse`; Frontend: แยก feature CSS จาก `index.css`, hoist static arrays/maps, คำนวณเฉพาะเมื่อเปิดใช้งาน, `O(1)` `Set` lookup, `.webp` + `decoding="async"`, ลบ dead classes ทันที)
+
 ---
 
 ## 2. มาตรฐานการเขียน Test (1:1 Test Files · 100% Coverage · No Lazy Testing)

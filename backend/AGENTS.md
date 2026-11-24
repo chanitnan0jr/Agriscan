@@ -27,4 +27,8 @@
    - ใช้ Argon2id เท่านั้น ห้ามใส่โค้ด Django `pbkdf2_sha256` legacy fallback
 6. **Stdlib-First (`/ponytail`)**:
    - ใช้ stdlib ก่อนเสมอ ห้ามเพิ่ม dependency ใน `go.mod` โดยไม่จำเป็น และห้ามเขียน dead error branch ที่เกิดขึ้นไม่ได้จริง
+7. **Flat Control Flow & Hot-Path Performance** ([Code Quality & Performance Rule](../.agents/rules/code-quality-and-performance.md)):
+   - ใช้ guard clauses / early return คุมความลึก nesting ให้แบน (`<= 3`, ห้าม `>= 6`) และแตกฟังก์ชันยาวหลาย stage เป็น private helper ภายในไฟล์เจ้าของเดิมเพื่อรักษา `1:1` test pairing
+   - ลด allocation บน hot path: ใช้ value-struct map keys แทน string concat + `strings.Cut`, เก็บ precomputed sort key นอก `slices.SortFunc`, ใช้ stack value struct แทน intermediate slice/map ว่าง, แคชการตรวจวันที่ (`time.Parse`) และสแกน attribute รอบเดียว, hoist static tables ขึ้น package scope และใช้ `switch` แทน `slices.Contains([]string{...}, x)`
+   - หลังรีแฟกเตอร์ให้ตรวจซ้ำด้วย `gofmt -l .`, `go test -race -coverprofile=coverage.out ./...` (**100.0%**), `golangci-lint run ./...`, `govulncheck ./...` และ `gremlins unleash` (`>= 90%`)
 
