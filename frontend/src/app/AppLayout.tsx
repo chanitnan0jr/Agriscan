@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { SignInDialog } from '../features/auth/SignInDialog'
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { AppFooter } from './AppFooter'
 import { AppHeader } from './AppHeader'
+import { useTheme } from './useTheme'
 
 type AppLayoutProps = {
   children: ReactNode
@@ -11,11 +12,11 @@ type AppLayoutProps = {
 
 export function AppLayout({ children, headerHidden = false }: AppLayoutProps) {
   const { locale } = useLocale()
-  const [dark, setDark] = useState(false)
+  const { dark, toggle } = useTheme()
   const login = useRef<HTMLDialogElement>(null)
 
   return (
-    <div className={`flex min-h-screen flex-col bg-canvas text-body${dark ? ' app-dark' : ''}`}>
+    <div className="flex min-h-screen flex-col bg-canvas text-body">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-0 focus:left-0 focus:z-30 focus:bg-accent focus:p-3 focus:text-brand"
@@ -26,7 +27,7 @@ export function AppLayout({ children, headerHidden = false }: AppLayoutProps) {
       {!headerHidden && (
         <AppHeader
           dark={dark}
-          onToggleDark={() => setDark((prev) => !prev)}
+          onToggleDark={toggle}
           onOpenSignIn={() => login.current?.showModal()}
         />
       )}
