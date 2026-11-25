@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AuthContext } from '../features/auth/auth'
@@ -14,6 +14,7 @@ function renderLayout(headerHidden?: boolean) {
           session: null,
           initializing: false,
           login: async () => undefined,
+          forgetSession: () => undefined,
           logout: async () => undefined,
           can: () => false,
         }}
@@ -36,7 +37,8 @@ describe('AppLayout', () => {
     renderLayout()
 
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main-content')
-    expect(screen.getByRole('banner')).toBeInTheDocument()
+    const header = within(screen.getByRole('banner'))
+    expect(header.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#highlights')
     const main = screen.getByRole('main')
     expect(main).toHaveTextContent('page body')
     expect(main).toHaveAttribute('tabindex', '-1')

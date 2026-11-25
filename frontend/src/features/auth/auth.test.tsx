@@ -26,6 +26,7 @@ describe('auth module', () => {
           session: null,
           initializing: false,
           login: async () => undefined,
+          forgetSession: () => undefined,
           logout: async () => undefined,
           can: () => false,
         }}

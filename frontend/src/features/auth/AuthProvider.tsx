@@ -52,9 +52,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback((action: string): boolean => allowedActions.has(action), [allowedActions])
 
+  const forgetSession = useCallback(() => setSession(null), [])
+
   const value = useMemo(
-    () => ({ session, initializing, login, logout, can }),
-    [session, initializing, login, logout, can],
+    () => ({ session, initializing, login, logout, can, forgetSession }),
+    [session, initializing, login, logout, can, forgetSession],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

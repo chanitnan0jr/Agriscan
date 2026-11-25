@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthSession } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
@@ -16,31 +17,37 @@ function renderHeader(options: {
   dark?: boolean
   session?: AuthSession | null
   initializing?: boolean
+  showSamples?: boolean
+  homeSectionPrefix?: string
   onToggleDark?: () => void
   onOpenSignIn?: () => void
 } = {}) {
   const onToggleDark = options.onToggleDark ?? vi.fn()
   const onOpenSignIn = options.onOpenSignIn ?? vi.fn()
+  const header = (
+    <LocaleProvider>
+      <AuthContext
+        value={{
+          session: options.session ?? null,
+          initializing: options.initializing ?? false,
+          login: async () => undefined,
+          forgetSession: () => undefined,
+          logout: async () => undefined,
+          can: () => false,
+        }}
+      >
+        <AppHeader
+          dark={options.dark ?? false}
+          onToggleDark={onToggleDark}
+          onOpenSignIn={onOpenSignIn}
+          {...(options.showSamples === undefined ? {} : { showSamples: options.showSamples })}
+          {...(options.homeSectionPrefix === undefined ? {} : { homeSectionPrefix: options.homeSectionPrefix })}
+        />
+      </AuthContext>
+    </LocaleProvider>
+  )
   return {
-    ...render(
-      <LocaleProvider>
-        <AuthContext
-          value={{
-            session: options.session ?? null,
-            initializing: options.initializing ?? false,
-            login: async () => undefined,
-            logout: async () => undefined,
-            can: () => false,
-          }}
-        >
-          <AppHeader
-            dark={options.dark ?? false}
-            onToggleDark={onToggleDark}
-            onOpenSignIn={onOpenSignIn}
-          />
-        </AuthContext>
-      </LocaleProvider>,
-    ),
+    ...render(options.homeSectionPrefix || options.showSamples ? <MemoryRouter initialEntries={['/samples']}>{header}</MemoryRouter> : header),
     onToggleDark,
     onOpenSignIn,
   }
@@ -160,5 +167,22 @@ describe('AppHeader', () => {
     await user.click(brandLink)
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
     expect(within(desktopNav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('uses SPA links prefixed with / on non-home pages in desktop and mobile navs', async () => {
+    const user = userEvent.setup()
+    renderHeader({ showSamples: true, homeSectionPrefix: '/' })
+
+    const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(desktopNav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/#highlights')
+    expect(within(desktopNav).getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current')
+    expect(within(desktopNav).getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
+
+    await user.click(screen.getByRole('button', { name: 'Toggle menu' }))
+    const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
+    expect(within(mobileNav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/#highlights')
+    expect(within(mobileNav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    await user.click(within(mobileNav).getByRole('link', { name: 'Samples' }))
+    expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
   })
 })

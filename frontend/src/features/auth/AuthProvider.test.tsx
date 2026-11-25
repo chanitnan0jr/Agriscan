@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useAuth } from './auth'
@@ -15,7 +16,7 @@ const sampleSession = {
 }
 
 function Harness() {
-  const { session, initializing, login, logout, can } = useAuth()
+  const { session, initializing, login, logout, can, forgetSession } = useAuth()
   return (
     <div>
       <span data-testid="init">{String(initializing)}</span>
@@ -25,6 +26,7 @@ function Harness() {
       <button type="button" onClick={() => void login('researcher@tu.ac.th', 'secret').catch(() => undefined)}>
         do-login
       </button>
+      <button type="button" onClick={forgetSession}>forget-session</button>
       <button type="button" onClick={() => void logout().catch(() => undefined)}>
         do-logout
       </button>
@@ -220,5 +222,35 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
     expect(screen.getByTestId('user')).toHaveTextContent('Nida')
   })
-})
 
+  it('ignores a response from an aborted Strict Mode refresh while the current one is pending', async () => {
+    const pending: { signal: AbortSignal | null | undefined; resolve: (response: Response) => void }[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise<Response>((resolve) => {
+      pending.push({ signal: init?.signal, resolve })
+    }))
+
+    render(<StrictMode><AuthProvider><Harness /></AuthProvider></StrictMode>)
+    expect(pending).toHaveLength(2)
+    const [aborted, current] = pending
+    if (!aborted || !current) throw new Error('Expected two refresh requests')
+    expect(aborted.signal?.aborted).toBe(true)
+    expect(current.signal?.aborted).toBe(false)
+
+    await act(async () => { aborted.resolve(Response.json(sampleSession)) })
+    expect(screen.getByTestId('init')).toHaveTextContent('true')
+    expect(screen.getByTestId('user')).toHaveTextContent('guest')
+
+    await act(async () => { current.resolve(Response.json({ ...sampleSession, user: { ...sampleSession.user, name: 'Current session' } })) })
+    expect(screen.getByTestId('init')).toHaveTextContent('false')
+    expect(screen.getByTestId('user')).toHaveTextContent('Current session')
+  })
+
+  it('clears local permissions when a protected request requires sign-in again', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(sampleSession))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+    await userEvent.click(screen.getByRole('button', { name: 'forget-session' }))
+    expect(screen.getByTestId('user')).toHaveTextContent('guest')
+    expect(screen.getByTestId('can-view')).toHaveTextContent('false')
+  })
+})

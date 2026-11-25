@@ -1,14 +1,14 @@
 import { createContext, useContext } from 'react'
 import { isRecord } from '../../shared/api/client'
 
-export type AuthUser = {
+type AuthUser = {
   readonly id: number
   readonly email: string
   readonly name: string
   readonly role: string
 }
 
-export type AuthPermission = {
+type AuthPermission = {
   readonly action: string
   readonly data_scope: string
 }
@@ -24,6 +24,7 @@ export type AuthContextValue = {
   readonly session: AuthSession | null
   readonly initializing: boolean
   readonly login: (email: string, password: string) => Promise<void>
+  readonly forgetSession: () => void
   readonly logout: () => Promise<void>
   readonly can: (action: string) => boolean
 }

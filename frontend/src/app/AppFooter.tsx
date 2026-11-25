@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
 
 const FOOTER_COLUMNS = [
@@ -22,7 +24,24 @@ const FOOTER_COLUMNS = [
   readonly links: readonly { readonly href: string; readonly labelKey: keyof AppMessages }[]
 }[]
 
-export function AppFooter() {
+function FooterSectionLink({
+  prefix,
+  href,
+  className,
+  children,
+}: {
+  prefix: string
+  href: string
+  className: string
+  children: ReactNode
+}) {
+  if (prefix) {
+    return <Link to={prefix + href} className={className}>{children}</Link>
+  }
+  return <a href={href} className={className}>{children}</a>
+}
+
+export function AppFooter({ homeSectionPrefix = '' }: { homeSectionPrefix?: string }) {
   const { locale } = useLocale()
   const t = appCopy[locale]
 
@@ -31,9 +50,9 @@ export function AppFooter() {
       <div className="mx-auto max-w-[1280px]">
         <div className="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr]">
           <div>
-            <a href="#main-content" className="text-xl font-bold">
+            <FooterSectionLink prefix={homeSectionPrefix} href="#main-content" className="text-xl font-bold">
               CoE<span className="text-accent">-</span>GFS
-            </a>
+            </FooterSectionLink>
             <p className="mt-4 max-w-sm text-sm leading-6 text-white/90">{t.footerTagline}</p>
           </div>
           {FOOTER_COLUMNS.map(({ titleKey, links }) => (
@@ -41,9 +60,9 @@ export function AppFooter() {
               <h2 className="text-xs font-bold tracking-widest text-accent uppercase">{t[titleKey]}</h2>
               <div className="mt-4 grid gap-2 text-sm text-white/85">
                 {links.map(({ href, labelKey }) => (
-                  <a key={href} href={href} className="hover:text-accent">
+                  <FooterSectionLink key={href} prefix={homeSectionPrefix} href={href} className="hover:text-accent">
                     {t[labelKey]}
-                  </a>
+                  </FooterSectionLink>
                 ))}
               </div>
             </div>

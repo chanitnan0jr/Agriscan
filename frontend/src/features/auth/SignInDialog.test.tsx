@@ -31,6 +31,7 @@ function renderDialog(options: {
             session: options.session ?? null,
             initializing: false,
             login,
+            forgetSession: () => undefined,
             logout,
             can: () => false,
           }}
