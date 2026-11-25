@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
@@ -30,6 +30,8 @@ describe('App', () => {
     })
 
     await waitFor(() => expect(screen.getByRole('banner')).toBeInTheDocument())
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#highlights')
+    expect(screen.getByRole('main')).not.toHaveFocus()
   })
 })
 
