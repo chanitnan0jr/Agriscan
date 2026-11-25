@@ -1,0 +1,127 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthContext, type AuthContextValue } from '../auth/auth'
+import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { SamplesBoundary, VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
+
+function ContextProbe() {
+  const { token, scope, signInAgain } = useOutletContext<SamplesOutletContext>()
+  return (
+    <div>
+      <span data-testid="token">{token}</span>
+      <span data-testid="scope">{scope}</span>
+      <button type="button" onClick={signInAgain}>re-auth</button>
+    </div>
+  )
+}
+
+function makeAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
+  return {
+    session: {
+      accessToken: 'access-1',
+      expiresIn: 900,
+      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+      permissions: [{ action: VIEW_SAMPLES_ACTION, data_scope: 'own_samples' }],
+    },
+    initializing: false,
+    login: vi.fn(async () => undefined),
+    logout: vi.fn(async () => undefined),
+    forgetSession: vi.fn(),
+    can: (action) => action === VIEW_SAMPLES_ACTION,
+    ...overrides,
+  }
+}
+
+function renderBoundary(auth: AuthContextValue, onOpenSignIn = vi.fn()) {
+  return {
+    onOpenSignIn,
+    ...render(
+      <MemoryRouter initialEntries={['/samples']}>
+        <LocaleProvider>
+          <AuthContext value={auth}>
+            <Routes>
+              <Route path="/samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
+                <Route index element={<ContextProbe />} />
+              </Route>
+            </Routes>
+          </AuthContext>
+        </LocaleProvider>
+      </MemoryRouter>,
+    ),
+  }
+}
+
+describe('SamplesBoundary', () => {
+  it('shows loading while auth is initializing and prompts guests to sign in', async () => {
+    const user = userEvent.setup()
+    const onOpenSignIn = vi.fn()
+    const { rerender } = renderBoundary(makeAuth({ session: null, initializing: true }), onOpenSignIn)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+
+    rerender(
+      <MemoryRouter initialEntries={['/samples']}>
+        <LocaleProvider>
+          <AuthContext value={makeAuth({ session: null, initializing: false })}>
+            <Routes>
+              <Route path="/samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
+                <Route index element={<ContextProbe />} />
+              </Route>
+            </Routes>
+          </AuthContext>
+        </LocaleProvider>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(onOpenSignIn).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['no permissions', []],
+    ['unrelated action only', [{ action: 'sample:export_records', data_scope: 'own_samples' }]],
+    ['invalid scope', [{ action: VIEW_SAMPLES_ACTION, data_scope: 'public' }]],
+  ])('renders access denied for %s', (_label, permissions) => {
+    const base = makeAuth()
+    renderBoundary(makeAuth({
+      session: base.session ? { ...base.session, permissions } : null,
+      can: () => false,
+    }))
+    expect(screen.getByRole('heading', { name: 'You do not have permission to view samples.' })).toBeVisible()
+    expect(screen.queryByTestId('scope')).not.toBeInTheDocument()
+  })
+
+  it.each(['own_samples', 'lab_all_samples'] as const)(
+    'provides %s outlet context and wires signInAgain to forgetSession + onOpenSignIn',
+    async (scope) => {
+      const user = userEvent.setup()
+      const forgetSession = vi.fn()
+      const base = makeAuth()
+      const { onOpenSignIn } = renderBoundary(
+        makeAuth({
+          forgetSession,
+          session: base.session
+            ? {
+                ...base.session,
+                permissions: [
+                  { action: 'sample:export_records', data_scope: scope },
+                  { action: VIEW_SAMPLES_ACTION, data_scope: scope },
+                ],
+              }
+            : null,
+        }),
+      )
+
+      const container = within(document.body)
+      expect(container.getByTestId('token')).toHaveTextContent('access-1')
+      expect(container.getByTestId('scope')).toHaveTextContent(scope)
+
+      await user.click(screen.getByRole('button', { name: 're-auth' }))
+      expect(forgetSession).toHaveBeenCalledOnce()
+      expect(onOpenSignIn).toHaveBeenCalledOnce()
+    },
+  )
+})
+

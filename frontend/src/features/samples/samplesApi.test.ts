@@ -1,0 +1,52 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getSample, listSamples } from './samplesApi'
+
+const row = {
+  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
+  collection_date: null, status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
+}
+const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
+const detail = { ...row, district: 'Chatuchak', received_at: '2026-05-01T00:00:00Z', screening_result: 'positive', additional_info: null, mycotoxin_results: [toxin] }
+const page = { data: [row], total: 1, page: 1, page_size: 25 }
+const signal = new AbortController().signal
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('Samples API', () => {
+  it('sends scoped requests, accepts max page_size=100, and keeps exact concentration decimals', async () => {
+    const maxPage = { ...page, page_size: 100 }
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(maxPage))
+      .mockResolvedValueOnce(Response.json(detail))
+    expect(await listSamples('province=Bangkok', 'token', signal)).toEqual(maxPage)
+    expect(await getSample('A+B', 'token', signal)).toEqual(detail)
+    expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples?province=Bangkok', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
+    expect(request).toHaveBeenNthCalledWith(2, '/api/v1/sample-details?sample_id=A%2BB', expect.objectContaining({ signal }))
+  })
+
+  it.each([
+    null, { ...page, data: 1 }, { ...page, data: [null] },
+    ...Object.keys(row).map((key) => Object.assign({}, page, { data: [Object.assign({}, row, { [key]: false })] })),
+    { ...page, data: [{ ...row, tested_toxin_count: -1 }] },
+    { ...page, page: 0 }, { ...page, page: -1 }, { ...page, total: -1 }, { ...page, total: 0.1 },
+    { ...page, total: '1' }, { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
+  ])('rejects invalid list bodies', async (body) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
+    await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
+  })
+
+  it.each([
+    null, { ...detail, received_at: null }, { ...detail, district: null },
+    { ...detail, screening_result: 5 }, { ...detail, additional_info: 5 }, { ...detail, status: false },
+    { ...detail, mycotoxin_results: null }, { ...detail, mycotoxin_results: [null] },
+    ...Object.keys(toxin).map((key) => Object.assign({}, detail, { mycotoxin_results: [Object.assign({}, toxin, { [key]: 4 })] })),
+  ])('rejects invalid detail bodies', async (body) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
+    await expect(getSample('A+B', 'token', signal)).rejects.toThrow('Invalid sample detail response')
+  })
+
+  it('keeps problem details on missing records', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'RESOURCE_NOT_FOUND', request_id: 'req-1' }, { status: 404 }))
+    await expect(getSample('missing', 'token', signal)).rejects.toMatchObject({ status: 404, requestId: 'req-1' })
+  })
+})

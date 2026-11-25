@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { parseSampleCriteria, sampleDetailUrl, samplesUrl } from './sampleCriteria'
+
+describe('sample URLs', () => {
+  it('preserves filters and encodes IDs and punctuation separately', () => {
+    const criteria = parseSampleCriteria(new URLSearchParams('province= Bangkok &from=2024-02-29&to=2024-02-29&status=completed&food_feed_type=food&sort=sample_id_asc&page=2&page_size=101'))
+    expect(criteria?.toString()).toBe('province=Bangkok&food_feed_type=food&status=completed&from=2024-02-29&to=2024-02-29&sort=sample_id_asc&page=2&page_size=100')
+    const filtered = new URLSearchParams({ search: 'ข้าว & + %', page: '2' })
+    expect(samplesUrl(filtered)).toBe('/samples?search=%E0%B8%82%E0%B9%89%E0%B8%B2%E0%B8%A7+%26+%2B+%25&page=2')
+    expect(sampleDetailUrl('A+B', filtered)).toContain('/samples/detail?sample_id=A%2BB&search=')
+    expect(samplesUrl(new URLSearchParams())).toBe('/samples')
+    expect(parseSampleCriteria(new URLSearchParams('page=1&sort=received_at_desc&page_size=25&ignored=1&search='))?.toString()).toBe('')
+    expect(parseSampleCriteria(new URLSearchParams('from=2026-05-01'))?.toString()).toBe('from=2026-05-01')
+    expect(parseSampleCriteria(new URLSearchParams('to=2026-05-01'))?.toString()).toBe('to=2026-05-01')
+  })
+
+  it.each([
+    'page=0', 'page=1.2', 'page=%2B1', 'page=1abc', 'page=99999999999999999',
+    'page_size=-1', 'page=2&page=3',
+    'from=bad', 'from=2025-02-29', 'from=2026-05-01T00:00:00Z', 'from=x2026-05-01',
+    'to=bad', 'from=2025-04-02&to=2025-04-01',
+    'food_feed_type=drink', 'status=missing', 'sort=unknown',
+  ])('rejects %s', (query) => {
+    expect(parseSampleCriteria(new URLSearchParams(query))).toBeNull()
+  })
+})
