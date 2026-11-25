@@ -12,8 +12,13 @@ import (
 )
 
 type stubStore struct {
-	listFn func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
-	getFn  func(ctx context.Context, sampleID string) (SampleDetail, error)
+	listFn      func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
+	getFn       func(ctx context.Context, sampleID string) (SampleDetail, error)
+	locationsFn func(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error)
+}
+
+func (s *stubStore) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+	return s.locationsFn(ctx, scope)
 }
 
 func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error) {
@@ -183,4 +188,30 @@ func TestServiceGetBySampleID(t *testing.T) {
 			t.Fatalf("expected empty non-nil results, got %+v err=%v", noRes, err)
 		}
 	})
+}
+
+func TestServiceListLocations(t *testing.T) {
+	t.Parallel()
+	scope := rbac.ScopeFilter{ActorID: 42, Scope: rbac.ScopeOwnSamples}
+	want := SampleLocation{Region: "Northern", Province: "Chiang Mai"}
+	store := &stubStore{locationsFn: func(_ context.Context, got rbac.ScopeFilter) ([]SampleLocation, error) {
+		if got != scope {
+			t.Fatalf("scope = %+v, want %+v", got, scope)
+		}
+		return []SampleLocation{want}, nil
+	}}
+	service := NewService(store)
+	locations, err := service.ListLocations(t.Context(), scope)
+	if err != nil || len(locations) != 1 || locations[0] != want {
+		t.Fatalf("locations = %+v, err = %v", locations, err)
+	}
+	store.locationsFn = func(context.Context, rbac.ScopeFilter) ([]SampleLocation, error) { return nil, nil }
+	locations, err = service.ListLocations(t.Context(), scope)
+	if err != nil || locations == nil || len(locations) != 0 {
+		t.Fatalf("empty locations = %+v, err = %v", locations, err)
+	}
+	store.locationsFn = func(context.Context, rbac.ScopeFilter) ([]SampleLocation, error) { return nil, ErrScopeForbidden }
+	if _, err := service.ListLocations(t.Context(), scope); !errors.Is(err, ErrScopeForbidden) {
+		t.Fatalf("err = %v, want ErrScopeForbidden", err)
+	}
 }

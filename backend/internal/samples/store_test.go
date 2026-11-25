@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -212,5 +214,33 @@ func TestPGStoreIntegration(t *testing.T) {
 	}
 	if _, err := store.GetBySampleID(ctx, "bad\x00id"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected wrapped PG error on NUL byte sample_id, got %v", err)
+	}
+
+	late := SampleLocation{Region: "South-" + ns, Province: "Province-" + ns}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id)
+		SELECT $1 || '-loc-' || n, 'Rice', 'Central', 'Bangkok', $2::bigint FROM generate_series(1, 25) AS n
+		UNION ALL SELECT $1 || '-loc-late', 'Rice', $3, $4, $2
+		UNION ALL SELECT $1 || '-loc-partial', 'Rice', ' Legacy ', $4, $2
+		UNION ALL SELECT $1 || '-loc-blank', 'Rice', '', '', $2`, ns, userAID, late.Region, late.Province); err != nil {
+		t.Fatal(err)
+	}
+	locationsA := []SampleLocation{{Province: late.Province}, {Region: "Central", Province: "Bangkok"}, late}
+	locationsB := []SampleLocation{{Region: "North", Province: "Chiang Mai"}, {Region: "Northeast", Province: "Khon Kaen"}}
+	for id, expected := range map[int64][]SampleLocation{userAID: locationsA, userBID: locationsB, math.MaxInt64: {}} {
+		got, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: id})
+		if err != nil || got == nil || !slices.Equal(got, expected) {
+			t.Fatalf("locations for %d = %+v, err=%v, want %+v", id, got, err, expected)
+		}
+	}
+	all, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples})
+	if err != nil || !slices.Contains(all, late) || !slices.Contains(all, locationsB[0]) {
+		t.Fatalf("lab locations = %+v, err=%v", all, err)
+	}
+	if _, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopePublic}); !errors.Is(err, ErrScopeForbidden) {
+		t.Fatalf("expected ErrScopeForbidden, got %v", err)
+	}
+	if _, err := store.ListLocations(cancelCtx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }

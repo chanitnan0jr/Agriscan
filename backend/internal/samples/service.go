@@ -49,6 +49,18 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 	}, nil
 }
 
+// ListLocations retrieves the filterable locations for the actor's sample scope.
+func (s *Service) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+	locations, err := s.store.ListLocations(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	if locations == nil {
+		return []SampleLocation{}, nil
+	}
+	return locations, nil
+}
+
 // GetBySampleID fetches sample detail, enforces DataScope ownership, and enriches toxin labels.
 func (s *Service) GetBySampleID(ctx context.Context, scope rbac.ScopeFilter, sampleID string) (SampleDetail, error) {
 	id := strings.TrimSpace(sampleID)

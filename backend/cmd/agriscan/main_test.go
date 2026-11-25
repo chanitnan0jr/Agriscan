@@ -36,6 +36,10 @@ func (stubSamplesStore) GetBySampleID(context.Context, string) (samples.SampleDe
 	return samples.SampleDetail{}, samples.ErrNotFound
 }
 
+func (stubSamplesStore) ListLocations(context.Context, rbac.ScopeFilter) ([]samples.SampleLocation, error) {
+	return nil, nil
+}
+
 func TestHealthAndWiring(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -105,6 +109,7 @@ func TestHealthAndWiring(t *testing.T) {
 	for _, target := range []string{
 		"/api/v1/auth/me",
 		"/api/v1/samples",
+		"/api/v1/sample-filter-options",
 		"/api/v1/samples/export?format=csv",
 		"/api/v1/import-templates?mode=create&format=csv",
 		"/api/v1/dashboard",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -78,9 +79,16 @@ type ListResult struct {
 	PageSize int             `json:"page_size"`
 }
 
+// SampleLocation holds filterable geographic values from a scoped sample.
+type SampleLocation struct {
+	Region   string `json:"region"`
+	Province string `json:"province"`
+}
+
 // Store defines the persistence operations required by the samples service.
 type Store interface {
 	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
+	ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error)
 	GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error)
 }
 
@@ -92,6 +100,30 @@ type PGStore struct {
 // NewPGStore creates a PGStore backed by pool.
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
 	return &PGStore{pool: pool}
+}
+
+// ListLocations returns all distinct region–province pairs in scope without pagination.
+func (s *PGStore) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+	where, args, ok := BuildWhere(QueryFilter{Scope: scope}, nil)
+	if !ok {
+		return nil, ErrScopeForbidden
+	}
+
+	// #nosec G202 -- BuildWhere supplies static predicates with positional parameters.
+	query := `
+		WITH locations AS (
+			SELECT DISTINCT
+				CASE WHEN s.region !~ '^[[:space:]]|[[:space:]]$' THEN s.region ELSE '' END AS region,
+				CASE WHEN s.province !~ '^[[:space:]]|[[:space:]]$' THEN s.province ELSE '' END AS province
+			FROM samples s WHERE ` + where + `
+		)
+		SELECT COALESCE(json_agg(locations ORDER BY region, province), '[]'::json)
+		FROM locations WHERE region <> '' OR province <> ''`
+	var locations []SampleLocation
+	if err := s.pool.QueryRow(ctx, query, args...).Scan(&locations); err != nil {
+		return nil, fmt.Errorf("list sample locations: %w", err)
+	}
+	return locations, nil
 }
 
 // List returns scoped, filtered, sorted sample summaries and total matching row count.

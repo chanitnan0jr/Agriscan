@@ -137,17 +137,18 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	t.Run("detail error mapping and happy path", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			path       string
+			id         string
 			actor      *rbac.Identity
 			wantStatus int
 			wantCode   string
 		}{
-			{"/api/v1/samples/%20", &researcher, http.StatusBadRequest, "VALIDATION_ERROR"},
-			{"/api/v1/samples/LAB-2026-001", &researcherB, http.StatusForbidden, "SCOPE_FORBIDDEN"},
-			{"/api/v1/samples/MISSING", &admin, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
-			{"/api/v1/samples/DBFAIL", &admin, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
+			{" ", &researcher, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"LAB-2026-001", &researcherB, http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			{"MISSING", &admin, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
+			{"DBFAIL", &admin, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
 		} {
-			assertSampleProblem(t, do(tc.path, tc.actor), tc.wantStatus, tc.wantCode)
+			assertSampleProblem(t, do("/api/v1/samples/"+url.PathEscape(tc.id), tc.actor), tc.wantStatus, tc.wantCode)
+			assertSampleProblem(t, do("/api/v1/sample-details?sample_id="+url.QueryEscape(tc.id), tc.actor), tc.wantStatus, tc.wantCode)
 		}
 
 		rec200 := do("/api/v1/samples/LAB-2026-001", &admin)
@@ -155,9 +156,51 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			t.Fatalf("expected 200 JSON no-store, got %d %v", rec200.Code, rec200.Header())
 		}
 		var d SampleDetail
-		if err := json.Unmarshal(rec200.Body.Bytes(), &d); err != nil || d.SampleID != "LAB-2026-001" ||
+		if err := json.Unmarshal(rec200.Body.Bytes(), &d); err != nil || d.SampleID != "LAB-2026-001" || len(d.MycotoxinResults) != 1 ||
 			d.MycotoxinResults[0].Value != "0.00001" || d.MycotoxinResults[0].Label != "Aflatoxin B1" {
 			t.Fatalf("unexpected detail: %+v err=%v", d, err)
 		}
 	})
+}
+
+func TestListLocationsHTTP(t *testing.T) {
+	t.Parallel()
+	const path = "/api/v1/sample-filter-options"
+	mux := http.NewServeMux()
+	store := &stubStore{locationsFn: func(_ context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+		switch scope.ActorID {
+		case 1:
+			return []SampleLocation{{Region: "North", Province: "Chiang Mai"}}, nil
+		case 2:
+			return nil, ErrScopeForbidden
+		default:
+			return nil, errors.New("database unavailable")
+		}
+	}}
+	NewHandler(NewService(store)).Register(mux)
+	for _, tc := range []struct {
+		id     int64
+		role   rbac.Role
+		status int
+		code   string
+	}{
+		{0, "", 401, "MISSING_TOKEN"},
+		{1, "unknown", 403, "INSUFFICIENT_PERMISSION"},
+		{1, rbac.RoleResearcher, 200, ""},
+		{2, rbac.RoleResearcher, 403, "SCOPE_FORBIDDEN"},
+		{3, rbac.RoleAdministrator, 503, "SERVICE_UNAVAILABLE"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if tc.id != 0 {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: tc.id, Role: tc.role}))
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if tc.code != "" {
+			assertSampleProblem(t, w, tc.status, tc.code)
+		} else if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" ||
+			w.Body.String() != "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}]}\n" {
+			t.Fatalf("unexpected options response %d %s", w.Code, w.Body.String())
+		}
+	}
 }
