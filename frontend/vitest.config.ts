@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.stryker-tmp/**'],
     setupFiles: ['./src/testSetup.ts'],
     coverage: {
       provider: 'v8',

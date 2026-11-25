@@ -16,7 +16,7 @@ const config = {
     '!src/**/*.test.{ts,tsx}',
     '!src/main.tsx',
     '!src/testSetup.ts',
-    '!src/features/homepage/copy.ts',
+    '!src/features/*/copy.ts',
     '!src/features/homepage/storyData.ts',
   ],
   thresholds: {
