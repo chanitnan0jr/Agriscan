@@ -38,11 +38,6 @@ function readCredentials(form: HTMLFormElement): { readonly email: string; reado
   return typeof email === 'string' && typeof password === 'string' ? { email, password } : null
 }
 
-function buildGoogleStartHref(): string {
-  const redirectTo = window.location.pathname + window.location.search
-  return `/api/v1/auth/google/start?redirect_to=${encodeURIComponent(redirectTo)}`
-}
-
 function Field(props: ComponentProps<'input'>) {
   return <input {...props} className="mt-1 w-full rounded-lg border border-brand/25 bg-canvas px-3 py-2.5" required />
 }
@@ -116,7 +111,10 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             {submitLabel}
           </button>
           {!session && (
-            <a href={buildGoogleStartHref()} className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10">
+            <a
+              href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
+              className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10"
+            >
               {labels.google}
             </a>
           )}

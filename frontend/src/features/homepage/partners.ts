@@ -1,4 +1,4 @@
-export type PartnerEntry = {
+type PartnerEntry = {
   readonly flag: string
   readonly country: string
   readonly thaiName: string

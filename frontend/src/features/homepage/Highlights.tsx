@@ -15,7 +15,7 @@ export function Highlights({ copy }: { copy: HomeCopy }) {
       <div className="mx-auto max-w-[1280px]">
         <div className="text-center">
           <p className="home-eyebrow">{copy.highlightsEyebrow}</p>
-          <h2 id="highlights-title" className="home-hub-title mt-4">{copy.highlights}</h2>
+          <h2 id="highlights-title" className="mt-4 text-[clamp(2rem,5.2vw,4.45rem)] leading-[1.08] font-bold tracking-[-0.045em] text-editorial text-balance">{copy.highlights}</h2>
         </div>
         <div className="mt-10 grid divide-y divide-brand/15 border-y border-brand/15 md:mt-14 md:grid-cols-3 md:divide-x md:divide-y-0">
           {FEATURE_INDICES.map((i) => {

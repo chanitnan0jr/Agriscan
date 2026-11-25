@@ -54,16 +54,7 @@ function buildRequestInit(options: RequestOptions): RequestInit {
   return init
 }
 
-function parseJsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    // Non-JSON or empty bodies remain null.
-    return null
-  }
-}
-
-export type RequestOptions = {
+type RequestOptions = {
   readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   readonly body?: unknown
   readonly accessToken?: string
@@ -76,7 +67,12 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     return null
   }
 
-  const parsed = parseJsonOrNull(await response.text())
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(await response.text())
+  } catch {
+    // Non-JSON or empty bodies remain null.
+  }
   if (!response.ok) {
     throw parseProblem(parsed, response.status, response.headers.get('X-Request-ID'))
   }

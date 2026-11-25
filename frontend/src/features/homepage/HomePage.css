@@ -10,15 +10,6 @@
   text-transform: uppercase;
 }
 
-.home-hub-title {
-  color: var(--color-editorial);
-  font-size: clamp(2rem, 5.2vw, 4.45rem);
-  font-weight: 700;
-  letter-spacing: -.045em;
-  line-height: 1.08;
-  text-wrap: balance;
-}
-
 .home-metrics {
   background: linear-gradient(135deg, var(--color-brand-surface), #5f1717);
   box-shadow: 0 18px 40px rgb(82 24 24 / 16%);

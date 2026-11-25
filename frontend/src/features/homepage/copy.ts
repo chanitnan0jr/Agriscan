@@ -1,16 +1,16 @@
 import { appCopy, type AppMessages, type Locale } from '../../shared/i18n/locale'
 
-export type WorkflowStep = {
+type WorkflowStep = {
   readonly title: string
   readonly detail: string
 }
 
-export type FeatureCard = {
+type FeatureCard = {
   readonly title: string
   readonly text: string
 }
 
-export type HomeMessages = AppMessages & {
+export type HomeCopy = AppMessages & {
   readonly heroTitle: readonly [string, string]
   readonly intro: string
   readonly heroImageAlt: string
@@ -120,6 +120,4 @@ export const homeCopy = {
     secure: 'การเข้าถึงงานวิจัยที่ปลอดภัย',
     sharedData: 'ออกแบบมาเพื่อข้อมูลส่วนรวม',
   },
-} as const satisfies Record<Locale, HomeMessages>
-
-export type HomeCopy = HomeMessages
+} as const satisfies Record<Locale, HomeCopy>

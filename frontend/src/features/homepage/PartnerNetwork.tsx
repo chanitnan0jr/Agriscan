@@ -32,18 +32,6 @@ function PartnerCountries({ label, locale, onSelectCountry }: {
   )
 }
 
-function PartnerInstitution({ name, country }: { name: string; country: PartnerCountry }) {
-  const query = encodeURIComponent(institutionMapsQuery(name, country))
-
-  return (
-    <li>
-      <a className="underline-offset-2 hover:underline focus-visible:underline" href={`https://www.google.com/maps/search/?api=1&query=${query}`} target="_blank" rel="noopener noreferrer">
-        {name}
-      </a>
-    </li>
-  )
-}
-
 function PartnerDirectoryEntry({ partner, locale, selected, onSelectCountry }: {
   partner: Partner
   locale: Locale
@@ -59,7 +47,13 @@ function PartnerDirectoryEntry({ partner, locale, selected, onSelectCountry }: {
         {locale === 'th' ? thaiName : country}
       </button>
       <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted">
-        {institutions.map((name) => <PartnerInstitution key={name} name={name} country={country} />)}
+        {institutions.map((name) => (
+          <li key={name}>
+            <a className="underline-offset-2 hover:underline focus-visible:underline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(institutionMapsQuery(name, country))}`} target="_blank" rel="noopener noreferrer">
+              {name}
+            </a>
+          </li>
+        ))}
       </ul>
     </li>
   )

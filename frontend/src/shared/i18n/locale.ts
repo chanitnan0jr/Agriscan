@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 
 export type Locale = 'en' | 'th'
 
-export type LocaleContextValue = {
+type LocaleContextValue = {
   readonly locale: Locale
   readonly setLocale: (next: Locale) => void
 }
@@ -25,6 +25,11 @@ const en = {
   menu: 'Toggle menu',
   theme: 'Toggle color theme',
   signIn: 'Sign in',
+  samples: 'Samples',
+  signInRequired: 'Sign in to view samples',
+  accessDenied: 'You do not have permission to view samples.',
+  notFound: 'Page not found',
+  loading: 'Loading…',
   home: 'Home',
   overview: 'Overview',
   news: 'News & resources',
@@ -48,6 +53,11 @@ export const appCopy = {
     menu: 'เปิดหรือปิดเมนู',
     theme: 'สลับธีมสี',
     signIn: 'เข้าสู่ระบบ',
+    samples: 'ตัวอย่าง',
+    signInRequired: 'เข้าสู่ระบบเพื่อดูตัวอย่าง',
+    accessDenied: 'คุณไม่มีสิทธิ์ดูตัวอย่าง',
+    notFound: 'ไม่พบหน้า',
+    loading: 'กำลังโหลด…',
     home: 'หน้าแรก',
     overview: 'ภาพรวม',
     news: 'ข่าวสารและบทความ',

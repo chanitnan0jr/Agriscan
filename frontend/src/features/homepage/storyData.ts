@@ -19,11 +19,11 @@ type StoryBase = {
   readonly height: number
 }
 
-export type NewsStory = StoryBase & {
+type NewsStory = StoryBase & {
   readonly kind: 'news'
 }
 
-export type ProjectStory = StoryBase & {
+type ProjectStory = StoryBase & {
   readonly kind: 'project'
   readonly funder: string
 }
