@@ -60,7 +60,7 @@ frontend/src/
 ```
 
 ### กติกาหลักที่ต้องยึด
-- **Permission-Driven UI (`US-HOME-02`, `US-EXP-02`):** อ่านรายการ `permissions[]` จาก `GET /api/v1/auth/me` แล้วใช้ `can('sample:export_records')` คุมปุ่มและทางลัดทุกจุด (ไม่เดาสิทธิ์จากชื่อ Role)
+- **Permission-Driven UI (`US-HOME-02`, `US-EXP-02`):** อ่านรายการ `permissions[]` จาก Auth session (`/api/v1/auth/login`, `/api/v1/auth/refresh` หรือ `/api/v1/auth/me`) แล้วใช้ `can(...)` คุมปุ่มและทางลัดทุกจุด (ไม่เดาสิทธิ์จากชื่อ Role)
 - **Routing (`US-HOME-01..02`, `US-DASH-04`):** `/` เปิดสาธารณะ, `/dashboard` โหลด Public Snapshot JSON (Zod + SHA-256) สำหรับ `Guest` และโหลด Internal API สำหรับผู้มีสิทธิ์, `/samples` แจ้งให้เข้าสู่ระบบหรือปฏิเสธสิทธิ์ชัดเจนไม่เด้งกลับ `/` เงียบ ๆ, และคงบริบทหน้าเดิมหลังเข้าสู่ระบบ
 - **Dashboard 0-Result Safety (`US-DASH-02`):** คงแถบตัวกรองไว้เสมอแม้ผลลัพธ์เป็น `0` รายการ
 - **Import Overwrite/Skip** โหมด `create` เก็บไฟล์เดิม, `preview_token` และรายการ `duplicate_sample_ids` จาก Preview ให้ผู้ใช้เห็นรหัสก่อนเลือก แล้วส่งรายการนั้นเป็น `confirmed_duplicate_ids` พร้อม `duplicate_policy` ตอน Commit หากเปลี่ยนไฟล์ให้ Preview ใหม่ แสดง `DUPLICATE_REQUIRES_CONFIRMATION` ข้างแถวที่เพิ่งชน [สัญญา Import](../APIContract/README.md#import-confirmation)

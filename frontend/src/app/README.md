@@ -10,9 +10,10 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`AppLayout.tsx`](./AppLayout.tsx) | [`AppLayout.test.tsx`](./AppLayout.test.tsx) | โครงหลักของแอป: skip link (`#main-content`), ซ่อน/แสดง `AppHeader` ตาม `headerHidden`, `<main tabIndex={-1}>`, `AppFooter` และเป็นเจ้าของ `<SignInDialog>` ผ่าน `useRef<HTMLDialogElement>` |
-| [`AppHeader.tsx`](./AppHeader.tsx) | [`AppHeader.test.tsx`](./AppHeader.test.tsx) | Navigation bar หลัก (`NAV_LINKS` เป็น Single Source of Truth + `VALID_HASHES` derive จากตารางเดียว), sync `hashchange` พร้อม cleanup, `MobileNav` ที่มี `aria-current="page"` เทียบเท่าเดสก์ท็อป, ปุ่มสลับภาษา/ธีม และปุ่ม Auth ที่ล็อก `disabled` + `aria-busy` ระหว่าง `initializing` |
-| [`AppFooter.tsx`](./AppFooter.tsx) | [`AppFooter.test.tsx`](./AppFooter.test.tsx) | Footer สองภาษา (TH/EN) โดย hoist โครงสร้าง `FOOTER_COLUMNS` ขึ้นระดับ module |
+| [`AppRoutes.tsx`](./AppRoutes.tsx) | [`AppRoutes.test.tsx`](./AppRoutes.test.tsx) | Thin route table (`React Router v7`) สำหรับ `/`, `/samples`, `/samples/detail` (lazy-loaded) และ `*` 404 พร้อมรีเซ็ต `heroVisible` และเลื่อนไป `#hash` แบบ SPA |
+| [`AppLayout.tsx`](./AppLayout.tsx) | [`AppLayout.test.tsx`](./AppLayout.test.tsx) | โครงหลักของแอป: skip link (`#main-content`), ซ่อน/แสดง `AppHeader`, `<main ref={mainRef} tabIndex={-1}>` ที่ย้าย focus ตาม `focusKey`, `AppFooter` และเป็นเจ้าของ `<SignInDialog>` |
+| [`AppHeader.tsx`](./AppHeader.tsx) | [`AppHeader.test.tsx`](./AppHeader.test.tsx) | Navigation bar หลัก (`NAV_LINKS` + `VALID_HASHES`), ใช้ React Router `<Link>` เมื่ออยู่หน้าอื่นที่ไม่ใช่ `/` (ไม่ reload หน้าและไม่ล้าง memory token), ลิงก์ `<NavLink to="/samples">` ตามสิทธิ์, `MobileNav`, ปุ่มสลับภาษา/ธีม และปุ่ม Auth |
+| [`AppFooter.tsx`](./AppFooter.tsx) | [`AppFooter.test.tsx`](./AppFooter.test.tsx) | Footer สองภาษา (TH/EN) โดย hoist `FOOTER_COLUMNS` และใช้ `<Link>` แบบ SPA เมื่ออยู่หน้าอื่น |
 | [`useTheme.ts`](./useTheme.ts) | [`useTheme.test.tsx`](./useTheme.test.tsx) | อ่าน/บันทึกธีม (`agriscan-theme`) ลง `localStorage` แบบกัน exception, fallback ด้วย `prefers-color-scheme: dark` และสลับคลาส `.app-dark` บน `<html>` พร้อม cleanup ตอน unmount |
 
 ---
@@ -39,3 +40,4 @@ cd frontend
 bun run test -- src/app
 bun run lint
 ```
+

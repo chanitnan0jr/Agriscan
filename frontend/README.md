@@ -10,23 +10,26 @@
 
 ```mermaid
 flowchart LR
-    MAIN["main.tsx -> App.tsx"] --> APP["src/app/ (AppLayout, AppHeader, AppFooter, useTheme)"]
+    MAIN["main.tsx -> App.tsx (BrowserRouter)"] --> APP["src/app/ (AppRoutes, AppLayout, AppHeader, AppFooter, useTheme)"]
     APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, auth.ts)"]
     APP --> HOME["src/features/homepage/ (HomePage, Hero, Highlights, Stories, PartnerNetwork)"]
+    APP --> SAMPLES["src/features/samples/ (SamplesBoundary, SamplesPage, SampleDetailPage, Filters)"]
     AUTH --> SHARED["src/shared/ (api/client, i18n, ui, assets)"]
     HOME --> SHARED
+    SAMPLES --> SHARED
     APP --> SHARED
 ```
 
 | ชั้น / โมดูล | เอกสาร | หน้าที่หลัก |
 |---|---|---|
-| **App Shell** | [`src/app/README.md`](./src/app/README.md) | `AppLayout`, `AppHeader` (`NAV_LINKS`, `MobileNav`), `AppFooter` และ `useTheme` (`.app-dark`) |
-| **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (boot refresh race guard + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC `redirect_to`) |
+| **App Shell & Router** | [`src/app/README.md`](./src/app/README.md) | `AppRoutes` (React Router v7), `AppLayout` (`mainRef` focus), `AppHeader`/`AppFooter` (SPA `<Link>`), `useTheme` (`.app-dark`) |
+| **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (Strict Mode safe refresh + `forgetSession` + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
+| **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples` และ `/samples/detail` ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และ `thammasat-emblem.webp` |
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
-- **สถานะงาน MVP ที่รอพัฒนา:** หน้า `/dashboard` (Internal + Public Snapshot v2), หน้า `/samples` (List, Two-Phase Import, Bulk/Filter Export) และ React Router v7
+- **สถานะงาน MVP ที่รอพัฒนา:** หน้า `/dashboard` (Internal + Public Snapshot v2), Import Two-Phase UI และ Export UI บน `/samples`
 
 ---
 
@@ -37,7 +40,7 @@ flowchart LR
 | รายการ | เวอร์ชัน / เครื่องมือ |
 |---|---|
 | Package Manager / Runner | Bun `1.4` (`oven/bun:1.4-slim`) |
-| UI Framework | React `^19.3.1`, React DOM `^19.3.1` |
+| UI Framework & Routing | React `^19.3.1`, React DOM `^19.3.1`, React Router `^7.18.4`, TanStack Query `^5.83.0` |
 | Language & Linter | TypeScript `~7.0.2` (strict + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`), Oxlint `^1.90.0` (`--deny-warnings`, `correctness: error`, `perf: error`, `jsx-a11y`) |
 | Testing & Mutation | Vitest `^5.1.1` (**100.0%** per-file v8 coverage), Testing Library (`@testing-library/react`, `user-event`), StrykerJS `^10.1.1` (gate `>= 90%`) |
 | Bundler & Styling | Vite `^8.3.6` (`@vitejs/plugin-react`), Tailwind CSS `^4.3.5` (`@tailwindcss/vite`) |
@@ -58,7 +61,7 @@ bun install --frozen-lockfile
 | `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts)) |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint 159 กฎรวม `perf` และ `jsx-a11y` (`0 errors, 0 warnings`) |
-| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`21/21` ไฟล์, `102/102` tests, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
+| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`30/30` ไฟล์, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
 | `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย [`stryker.config.mjs`](./stryker.config.mjs) (gate `>= 90%`, ปิด TS checker เพราะ TS 7 native ไม่มี JS API `parseConfigFileTextToJson` โดยแยกตรวจผ่าน `typecheck`) |
 | `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build static assets ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |

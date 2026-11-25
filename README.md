@@ -6,8 +6,8 @@
 |---|---|---|
 | **Backend Runtime** | Go `1.26.11` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
 | **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
-| **Frontend** | React `19.3` + TypeScript `7.0` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
-| **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `21/21` test files (`102` tests) `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
+| **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
+| **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `30/30` test files `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
 
 ---
 
@@ -23,8 +23,8 @@
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
-- **Frontend (Implemented & Verified):** Single App Shell ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; หน้า `/dashboard` และ `/samples` อยู่ในเฟสถัดไป
-- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Frontend `/dashboard` + `/samples`
+- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; หน้า `/dashboard` และ Import/Export UI อยู่ในเฟสถัดไป
+- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Frontend `/dashboard` + Import/Export UI
 
 ---
 
@@ -68,6 +68,22 @@
    cd frontend && bun install --frozen-lockfile && bun run dev
    ```
 
+#### บัญชีและข้อมูลจำลองสำหรับ dev
+
+หลังรัน migration แล้ว ให้รัน [seed-dev.sh](./scripts/seed-dev.sh) เพื่อเพิ่มข้อมูลใน PostgreSQL ของ Docker Compose บนเครื่อง
+
+```bash
+./scripts/seed-dev.sh
+```
+
+| อีเมล | สิทธิ์และตัวอย่างที่สร้าง |
+|---|---|
+| `dev-admin@agriscan.invalid` | Administrator เห็นตัวอย่างจำลองทั้ง 30 รายการ |
+| `dev-researcher-a@agriscan.invalid` | Researcher เห็น 26 รายการ ใช้ทดสอบการแบ่งหน้า |
+| `dev-researcher-b@agriscan.invalid` | Researcher เห็น 4 รายการ ใช้ทดสอบสิทธิ์ข้ามบัญชี |
+
+บัญชีใหม่ที่สคริปต์สร้างใช้รหัสผ่าน `AgriScan-dev-only-2026!` สำหรับทดสอบบนเครื่อง เปิด `DEV-MOCK-A-026+QA` เพื่อดูผล `0.00001`, `0` และ `<LOD` ในตัวอย่างเดียว สคริปต์ทำงานใน transaction และข้ามบัญชีหรือตัวอย่างที่มีรหัสเดิมเมื่อรันซ้ำ
+
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
 - **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)
 - **สถาปัตยกรรมและลำดับการทำงาน:** [System Architecture & ADRs](./doc/ArchitectureDiagram/README.md) · [Sequence Diagrams](./doc/SequenceDiagram/README.md) · [Infrastructure Tech Stack](./doc/TechStack/Infrastructure.md)
@@ -95,9 +111,10 @@
 | โมดูล | ขอบเขตหน้าที่ |
 |---|---|
 | [`frontend/README.md`](./frontend/README.md) | สถาปัตยกรรม `app → features → shared`, Tech Stack, Quality Gates และ Caddyfile / Docker hardening |
-| [`src/app`](./frontend/src/app/README.md) | Single App Shell (`AppLayout`, `AppHeader`, `AppFooter`) และ `useTheme` (`.app-dark`) |
-| [`src/features/auth`](./frontend/src/features/auth/README.md) | Memory-only `AuthProvider` (`O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC) |
+| [`src/app`](./frontend/src/app/README.md) | Single App Shell & Router (`AppRoutes`, `AppLayout`, `AppHeader`, `AppFooter`) และ `useTheme` (`.app-dark`) |
+| [`src/features/auth`](./frontend/src/features/auth/README.md) | Memory-only `AuthProvider` (`forgetSession`, `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC) |
 | [`src/features/homepage`](./frontend/src/features/homepage/README.md) | หน้าแรก TH/EN (`HomePage`, `HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`), `HomePage.css` และสินทรัพย์ `.webp` |
+| [`src/features/samples`](./frontend/src/features/samples/README.md) | รายการ/รายละเอียด Sample (`/samples`, `/samples/detail`), `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และโลโก้ `.webp` |
 
 ---

@@ -10,7 +10,7 @@
 
 | หมวด | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
-| **API Transport** | [`api/client.ts`](./api/client.ts) | [`api/client.test.ts`](./api/client.test.ts) | `apiRequest(path, options)` (`credentials: 'same-origin'`, `DEFAULT_TIMEOUT_MS = 15_000`, `buildRequestInit`, `parseJsonOrNull`), `isRecord()` type guard กลาง และ `ApiError` (RFC 9457 `status`, `code`, `detail`, `requestId` พร้อม fallback จาก header `X-Request-ID`) |
+| **API Transport** | [`api/client.ts`](./api/client.ts) | [`api/client.test.ts`](./api/client.test.ts) | `apiRequest(path, options)` (`credentials: 'same-origin'`, `DEFAULT_TIMEOUT_MS = 15_000`, `buildRequestInit`), `isRecord()` type guard กลาง และ `ApiError` (RFC 9457 `status`, `code`, `detail`, `requestId` พร้อม fallback จาก header `X-Request-ID`) |
 | **i18n Context** | [`i18n/locale.ts`](./i18n/locale.ts) | [`i18n/locale.test.tsx`](./i18n/locale.test.tsx) | ชนิด `Locale` (`'en' \| 'th'`), `LocaleContext`, `useLocale()` และพจนานุกรมกลาง `appCopy` (`as const satisfies Record<Locale, AppMessages>`) |
 | **i18n Provider** | [`i18n/LocaleProvider.tsx`](./i18n/LocaleProvider.tsx) | [`i18n/LocaleProvider.test.tsx`](./i18n/LocaleProvider.test.tsx) | จัดการ state ภาษาเริ่มต้น `'en'`, ซิงก์ `document.documentElement.lang` (ให้ CSS `:lang(th)` สืบทอดอัตโนมัติ) และ memoize context value |
 | **UI Primitive** | [`ui/ActionLink.tsx`](./ui/ActionLink.tsx) | [`ui/ActionLink.test.tsx`](./ui/ActionLink.test.tsx) | ปุ่มลิงก์สไตล์หลัก (`primary` / `outline`) โดย hoist `BASE_STYLE` และ `VARIANT_STYLES` ขึ้นระดับ module |
@@ -26,3 +26,4 @@ cd frontend
 bun run test -- src/shared
 bun run lint
 ```
+
