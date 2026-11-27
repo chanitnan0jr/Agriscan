@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSampleCriteria, sampleDetailUrl, samplesUrl } from './sampleCriteria'
+import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
   it('preserves filters and encodes IDs and punctuation separately', () => {
@@ -16,6 +16,20 @@ describe('sample URLs', () => {
 
   it('ignores obsolete page-size parameters, even when invalid or duplicated', () => {
     expect(parseSampleCriteria(new URLSearchParams('page=2&page_size=-1&page_size=10'))?.toString()).toBe('page=2')
+  })
+
+  it('uses the selected record as the ID and preserves the return criteria', () => {
+    const id = 'ข้าว/A+B,2569'
+    const url = new URL(sampleExportUrl(id, new URLSearchParams('sample_id=other&province=Bangkok&page=2')), 'https://example.invalid')
+    expect(url.pathname).toBe('/samples/export')
+    expect(url.searchParams.getAll('sample_id')).toEqual([id])
+    expect(readSampleID(url.searchParams)).toBe(id)
+    expect(url.searchParams.get('province')).toBe('Bangkok')
+    expect(url.searchParams.get('page')).toBe('2')
+  })
+
+  it.each(['', 'sample_id=', 'sample_id=%20', 'sample_id=A&sample_id=B'])('rejects an invalid record selector %s', (query) => {
+    expect(readSampleID(new URLSearchParams(query))).toBeNull()
   })
 
   it.each([

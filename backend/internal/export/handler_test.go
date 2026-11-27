@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,12 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export",
 		"/api/v1/samples/export?format=pdf",
 		"/api/v1/samples/export?format=csv&sample_ids=,",
+		"/api/v1/samples/export?format=csv&sample_id=",
+		"/api/v1/samples/export?format=csv&sample_id=S1&sample_id=%20",
+		"/api/v1/samples/export?format=csv&sample_id=S1&sample_ids=",
+		"/api/v1/samples/export?format=csv&sample_id=%ZZ",
+		"/api/v1/samples/export?format=csv&sample_id=%FF",
+		"/api/v1/samples/export?format=csv&sample_id=S%001",
 		"/api/v1/samples/export?format=csv&from=2026-99-99",
 		"/api/v1/samples/export?format=csv&to=bad",
 		"/api/v1/samples/export?format=csv&from=2026-05-20&to=2026-05-01",
@@ -129,6 +136,16 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 	}
 	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || capturedFilter.Region != "Central" || capturedFilter.From == nil || capturedFilter.To == nil {
 		t.Fatalf("capturedFilter mismatch: %+v", capturedFilter)
+	}
+
+	const exactID = "ข้าว/A+B,2569"
+	selected := url.Values{"format": {"csv"}, "sample_id": {exactID, "..", ".", exactID, "export"}}
+	recSelected := httptest.NewRecorder()
+	withIdentity(researcher, okMux).ServeHTTP(recSelected, httptest.NewRequest(
+		http.MethodGet, "/api/v1/samples/export?"+selected.Encode(), nil,
+	))
+	if recSelected.Code != http.StatusOK || !slices.Equal(capturedFilter.SampleIDs, []string{".", "..", "export", exactID}) {
+		t.Fatalf("sample_id round trip got status %d and IDs %q", recSelected.Code, capturedFilter.SampleIDs)
 	}
 
 	recXLSX := httptest.NewRecorder()

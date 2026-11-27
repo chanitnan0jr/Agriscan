@@ -4,6 +4,8 @@
 
 ## ความคืบหน้า
 
+[แผน Export สำหรับ Home, Dashboard และ Samples](export-home-dashboard-samples.md) ขยายจากงานนำร่องด้านล่างและกำหนดข้อมูล รูปแบบ และสิทธิ์ของแต่ละทางเข้า
+
 - Checkpoint ก่อนย้ายอยู่ที่ `0396730` บน `checkpoint/pre-legacy-frontend` งานย้ายอยู่ที่ `feat/legacy-frontend-migration` ใน `.worktrees/legacy-frontend-migration`
 - Export เปิดทดสอบที่ `http://127.0.0.1:5174/samples/export` ผ่าน Docker preview ที่ใช้ Go API dev เดิม Playwright ดาวน์โหลด CSV/XLSX จริง ครอบคลุมข้อมูล 30 รายการข้ามหน้าและ 26 รายการตาม scope ของ Researcher A พร้อมตรวจ audit จาก PostgreSQL
 - Production entry เปลี่ยนจาก 106.91 เป็น 107.10 kB gzip และ Home ยังไม่โหลด JavaScript ของหน้า Export

@@ -28,7 +28,7 @@
 | **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort` → `{ data, total, page, page_size }` รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม |
 | **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง ตอบ `locations: []` เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
 | **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample + `mycotoxin_results[]` ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403` ถ้านอกขอบเขต, `404` ถ้าไม่พบ) |
-| **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) | Query: `format=csv\|xlsx`, `sample_ids?`, และ filter params เดียวกับ `GET /samples` → Stream CSV (UTF-8 BOM) / XLSX แสดง `"<LOD"` + เขียน `audit_logs` (`404` เมื่อได้ 0 แถว) |
+| **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) | Query: `format=csv\|xlsx`, `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม และ filter params เดียวกับ `GET /samples` → Stream CSV (UTF-8 BOM) / XLSX แสดง `"<LOD"` + เขียน `audit_logs` (`404` เมื่อได้ 0 แถว) |
 | **Import** | `GET /api/v1/import-templates` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ |
 | **Import** | `POST /api/v1/imports/preview` | Action ของโหมด | `multipart/form-data` รับ `mode`, `file` ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[] }` และ `preview_token` สำหรับ `create` |
 | **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | บันทึกรายแถวจาก `mode`, `file` และฟิลด์การยืนยันด้านล่าง คืน `200 { created_count, overwritten_count, updated_count, skipped_count, unmatched_sample_ids[], failed_rows[] }` ตั้งเวลาสำรองเมื่อมีแถวที่เขียนสำเร็จ |
@@ -38,6 +38,8 @@
 ขีดจำกัดอัปโหลด 20 MB ใช้กับเนื้อหาของ multipart field `file` ให้กำหนดเพดานขนาดคำขอรวมแยกเพื่อเผื่อ token และรายการรหัสที่ใช้ยืนยัน
 
 ไฟล์ที่มีจำนวนแถวหรือช่องข้อมูลมากจนรายงานข้อผิดพลาดอาจเกินขีดจำกัดจะได้ `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนข้อมูล เมื่อเซิร์ฟเวอร์กำลังประมวลผลเต็มจำนวนงานพร้อมกัน คำขอจะได้ `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After`
+
+Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อรหัส ใช้ URL encoding กับค่าทุกตัวเพื่อรักษา comma, `+`, `/` และภาษาไทย การส่งรูปแบบนี้ร่วมกับ `sample_ids` หรือส่งรหัสว่าง ข้อความที่ไม่ใช่ UTF-8 หรือ URL encoding ผิดจะได้ `400 VALIDATION_ERROR` ขอบเขตข้อมูลและจำนวนรหัสสูงสุดใช้กติกา Go Export เดิม
 
 ในตาราง `own` และ `lab` ย่อจากค่า `data_scope` บน API คือ `own_samples` และ `lab_all_samples` ตามลำดับ
 

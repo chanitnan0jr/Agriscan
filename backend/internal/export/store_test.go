@@ -61,7 +61,7 @@ func TestPGStoreIntegration(t *testing.T) {
 	adminID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Lab Admin', 'administrator', TRUE) RETURNING id`, strings.ToLower(ns+"-admin@lab.th"))
 	createdUserIDs = []int64{userAID, userBID, adminID}
 
-	sidA := ns + "-A-001"
+	sidA := ns + "-A/ข้าว+1,001"
 	sidB := ns + "-B-002"
 	sidUnowned := ns + "-U-003"
 

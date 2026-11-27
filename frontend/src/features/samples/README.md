@@ -2,7 +2,7 @@
 
 ฟีเจอร์รายการตัวอย่าง (`/samples`) และรายละเอียดผลตรวจสารพิษจากเชื้อรา (`/samples/detail?sample_id=...`) ภายใต้สิทธิ์ `sample:view_list_detail` (`own_samples` / `lab_all_samples`), จัดการแคชด้วย **TanStack Query v5**, คงความละเอียดทศนิยมเป็น exact decimal string และแสดง `"<LOD"` ตาม `is_below_lod`
 
-`/samples/export` ใช้สิทธิ์ `sample:export_records` ของตัวเอง รองรับ CSV/XLSX สำหรับทั้งหมดในขอบเขตสิทธิ์หรือทั้งหมดที่ตรงกับตัวกรองจากหน้า Samples ลิงก์กลับใช้ URL เดิม ส่วนคำขอดาวน์โหลดตัด `page` และ `page_size` ออก ตัวเลือก CSV/XLSX อ้างจาก `frontend/src/features/samples/components/SampleList.tsx` ของ Legacy ที่ commit `a660f88266f2` ไฟล์จริงและ audit มาจาก Go Export API
+`/samples/export` ใช้สิทธิ์ `sample:export_records` ของตัวเอง รองรับ CSV/XLSX สำหรับทั้งหมดในขอบเขตสิทธิ์หรือทั้งหมดที่ตรงกับตัวกรองจากหน้า Samples ลิงก์กลับใช้ URL เดิม ส่วนคำขอดาวน์โหลดตัด `page` และ `page_size` ออก ตัวเลือก CSV/XLSX อ้างจาก `frontend/src/features/samples/components/SampleList.tsx` ของ Legacy ที่ commit `a660f88266f2` ไฟล์จริงและ audit มาจาก Go Export API หน้า Detail แสดงทางลัด CSV/XLSX เมื่อโหลดตัวอย่างสำเร็จและบัญชีมีสิทธิ์ส่งออก ใช้ `sample_id` ของตัวอย่างนั้น ส่วนเงื่อนไขเดิมใช้คืนหน้า Detail และรายการเท่านั้น
 
 > **เอกสารอ้างอิง:** [Backend `internal/samples`](../../../../backend/internal/samples/README.md) · [API Contract](../../../../doc/APIContract/README.md) · [Frontend README](../../../README.md)
 

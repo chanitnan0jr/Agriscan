@@ -39,6 +39,8 @@ export type HomeCopy = AppMessages & {
   readonly aboutText: string
   readonly secure: string
   readonly sharedData: string
+  readonly downloads: string
+  readonly exportSamples: string
 }
 
 export const homeCopy = {
@@ -80,6 +82,8 @@ export const homeCopy = {
     aboutText: 'The Thammasat University Center of Excellence in Global Food Security advances research and knowledge in Food Science, Food Safety and Food Security at regional and international levels.',
     secure: 'Secure research access',
     sharedData: 'Built for shared data',
+    downloads: 'Data downloads',
+    exportSamples: 'Export sample records',
   },
   th: {
     ...appCopy.th,
@@ -119,5 +123,7 @@ export const homeCopy = {
     aboutText: 'ศูนย์ความเป็นเลิศด้านความมั่นคงทางอาหารระดับโลก มหาวิทยาลัยธรรมศาสตร์ ขับเคลื่อนการวิจัยและความรู้ในระดับภูมิภาคและนานาชาติ',
     secure: 'การเข้าถึงงานวิจัยที่ปลอดภัย',
     sharedData: 'ออกแบบมาเพื่อข้อมูลส่วนรวม',
+    downloads: 'ดาวน์โหลดข้อมูล',
+    exportSamples: 'ส่งออกข้อมูลตัวอย่าง',
   },
 } as const satisfies Record<Locale, HomeCopy>

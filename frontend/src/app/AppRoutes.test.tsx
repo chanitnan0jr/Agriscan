@@ -7,6 +7,12 @@ import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
+class FakeObserver {
+  observe() {}
+  disconnect() {}
+  unobserve() {}
+}
+
 const signedIn: AuthContextValue = {
   session: {
     accessToken: 'access',
@@ -58,6 +64,24 @@ it('gates direct export links with the export action independently from the list
   expect(request).not.toHaveBeenCalled()
 })
 
+it('offers the Home export shortcut only with export permission, even without list access', async () => {
+  vi.stubGlobal('IntersectionObserver', FakeObserver)
+  const request = vi.spyOn(globalThis, 'fetch')
+  const viewer = open('/', signedIn)
+  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
+  viewer.unmount()
+
+  const action = 'sample:export_records'
+  open('/', {
+    ...signedIn,
+    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
+    can: (candidate) => candidate === action,
+  })
+  await userEvent.click(screen.getByRole('link', { name: 'Export sample records' }))
+  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('waits for auth and avoids requesting private data for Guest and denied states', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const guest: AuthContextValue = { ...signedIn, session: null, can: () => false }
@@ -95,11 +119,6 @@ it('waits for auth and avoids requesting private data for Guest and denied state
 it('loads /samples directly from session scope without /auth/me, moves focus across routes, and navigates back to home via SPA', async () => {
   const scrollIntoView = vi.fn()
   Element.prototype.scrollIntoView = scrollIntoView
-  class FakeObserver {
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  }
   vi.stubGlobal('IntersectionObserver', FakeObserver)
 
   const sampleRow = {
@@ -125,7 +144,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   detailLink.focus()
   expect(screen.getByRole('main')).not.toHaveFocus()
   await userEvent.click(detailLink)
-  expect(await screen.findByText('No test results have been recorded.')).toBeVisible()
+  expect(await screen.findByText('No test results have been recorded.', {}, { timeout: 4000 })).toBeVisible()
   expect(screen.getByRole('main')).toHaveFocus()
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples', '/api/v1/sample-filter-options', '/api/v1/sample-details?sample_id=A%2BB'])
 

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { sampleCopy, statusCopy } from './copy'
-import { parseSampleCriteria, samplesUrl } from './sampleCriteria'
+import { parseSampleCriteria, readSampleID, sampleExportUrl, samplesUrl } from './sampleCriteria'
 import { SampleError } from './SampleError'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { getSample, type SampleDetail } from './samplesApi'
@@ -86,10 +86,10 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
   )
 }
 
-function DetailContent({ id }: { id: string }) {
+function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope } = useOutletContext<SamplesOutletContext>()
+  const { token, signInAgain, scope, canExport } = useOutletContext<SamplesOutletContext>()
   const query = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal) })
 
   if (query.isPending) {
@@ -114,7 +114,15 @@ function DetailContent({ id }: { id: string }) {
   return (
     <>
       <section className="rounded-2xl border border-brand/15 bg-surface p-5 shadow-card sm:p-6">
-        <h2 className="text-xs font-extrabold tracking-[0.16em] text-brand uppercase">{t.keyInfo}</h2>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xs font-extrabold tracking-[0.16em] text-brand uppercase">{t.keyInfo}</h2>
+          {canExport && (
+            <Link to={sampleExportUrl(detail.sample_id, criteria)}
+              className="inline-flex min-h-10 items-center rounded-md border border-brand/20 bg-surface px-4 text-sm font-semibold text-brand hover:bg-brand/8">
+              {t.exportThisSample}
+            </Link>
+          )}
+        </header>
         <dl className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {fields.map(([label, value]) => (
             <div key={label} className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
@@ -152,9 +160,9 @@ export default function SampleDetailPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   const [params] = useSearchParams()
-  const ids = params.getAll('sample_id')
-  const id = ids.length === 1 ? ids[0]?.trim() : undefined
-  const back = samplesUrl(parseSampleCriteria(params) ?? new URLSearchParams())
+  const id = readSampleID(params)
+  const criteria = parseSampleCriteria(params) ?? new URLSearchParams()
+  const back = samplesUrl(criteria)
 
   return (
     <section className="mx-auto max-w-[1440px] space-y-6 px-4 pt-24 pb-20 sm:px-10 lg:px-12">
@@ -170,7 +178,7 @@ export default function SampleDetailPage() {
         <p className="text-xs font-extrabold tracking-[0.18em] text-brand uppercase">{t.detail}</p>
         <h1 className="samples-heading text-3xl font-extrabold tracking-tight break-words sm:text-4xl">{id || t.detail}</h1>
       </header>
-      {id ? <DetailContent id={id} /> : (
+      {id ? <DetailContent id={id} criteria={criteria} /> : (
         <p role="alert" className="rounded-2xl border border-danger/25 bg-danger/8 p-5 text-sm font-semibold text-danger shadow-card">
           {t.invalidId}
         </p>

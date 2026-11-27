@@ -76,7 +76,23 @@ export function clearedSampleFilters(criteria: URLSearchParams): URLSearchParams
 }
 
 export function sampleDetailUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/detail', id, criteria)
+}
+
+export function sampleExportUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/export', id, criteria)
+}
+
+function sampleRecordUrl(path: string, id: string, criteria: URLSearchParams): string {
   const params = new URLSearchParams({ sample_id: id })
-  criteria.forEach((value, key) => params.set(key, value))
-  return '/samples/detail?' + params.toString()
+  for (const [key, value] of criteria) {
+    if (key !== 'sample_id') params.append(key, value)
+  }
+  return path + '?' + params
+}
+
+export function readSampleID(params: URLSearchParams): string | null {
+  const ids = params.getAll('sample_id')
+  const id = ids[0]?.trim()
+  return ids.length === 1 && id ? id : null
 }

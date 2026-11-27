@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { ActionLink } from '../../shared/ui/ActionLink'
 import laboratoryResearch from './assets/laboratory-research.webp'
@@ -11,9 +12,10 @@ import './HomePage.css'
 
 type HomePageProps = {
   onHeroVisibilityChange?: (visible: boolean) => void
+  sampleExportPath?: string | undefined
 }
 
-export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
+export function HomePage({ onHeroVisibilityChange, sampleExportPath }: HomePageProps) {
   const { locale } = useLocale()
   const hero = useRef<HTMLElement>(null)
   const copy = homeCopy[locale]
@@ -36,6 +38,14 @@ export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
   return (
     <>
       <HeroBanner copy={copy} ref={hero} />
+      {sampleExportPath && (
+        <section id="downloads" aria-labelledby="download-title" className="mx-auto flex w-full max-w-[1280px] scroll-mt-28 flex-wrap items-center justify-between gap-4 px-4 py-8 sm:px-6 lg:px-8">
+          <h2 id="download-title" className="text-xl font-bold text-editorial">{copy.downloads}</h2>
+          <Link to={sampleExportPath} className="inline-flex min-h-11 items-center rounded-full border border-brand/30 px-5 text-sm font-semibold text-brand hover:bg-brand/8">
+            {copy.exportSamples}
+          </Link>
+        </section>
+      )}
       <Highlights copy={copy} />
       <Stories copy={copy} locale={locale} />
       <PartnerNetwork copy={copy} locale={locale} />

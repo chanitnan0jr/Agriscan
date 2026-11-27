@@ -88,3 +88,34 @@ it('blocks downloads with invalid filters instead of broadening their scope', ()
   expect(screen.queryByRole('button', { name: /Export as/ })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
 })
+
+it.each(['sample_id=', 'sample_id=A&sample_id=B', 'sample_ids=A,B'])('blocks unsafe selection %s', (query) => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  open('?' + query)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter one sample ID.')
+  expect(screen.queryByRole('button', { name: /Export as/ })).not.toBeInTheDocument()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('exports only the selected ID and links back to its detail, even if list filters would exclude it', async () => {
+  const id = 'ข้าว/A+B,2569'
+  const input = new URLSearchParams({ sample_id: id, province: 'Chiang Mai', page: '2' })
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 404 }))
+  open('?' + input)
+  expect(screen.getByText('· ' + id, { exact: true })).toBeVisible()
+  expect(screen.queryByRole('group', { name: 'Records to export' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Sample details' })).toHaveAttribute('href', '/samples/detail?' + input)
+  await userEvent.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/samples/export?' + new URLSearchParams({ sample_id: id, format: 'csv' }), expect.any(Object))
+})
+
+it('keeps non-default sorting for the current selection even without filters', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 404 }))
+  open('?sort=sample_id_asc&page=2')
+  expect(screen.getByRole('radio', { name: 'All records in the current sort order' })).toBeChecked()
+  expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/samples/export?sort=sample_id_asc&format=csv', expect.any(Object))
+})

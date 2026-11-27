@@ -29,6 +29,7 @@ export function AppRoutes() {
   const home = pathname === '/'
   const [heroVisible, setHeroVisible] = useState(true)
   const [prevHome, setPrevHome] = useState(home)
+  const sampleExportPath = can(EXPORT_SAMPLES_ACTION) ? '/samples/export' : undefined
 
   if (home !== prevHome) {
     setPrevHome(home)
@@ -51,7 +52,7 @@ export function AppRoutes() {
     >
       {(onOpenSignIn) => (
         <Routes>
-          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} />} />
+          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} sampleExportPath={sampleExportPath} />} />
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />
             <Route path="detail" element={<SampleDetailPage />} />

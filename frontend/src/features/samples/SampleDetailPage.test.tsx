@@ -13,12 +13,12 @@ const detail = {
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 
-function open(path: string) {
+function open(path: string, canExport = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <MemoryRouter initialEntries={[path]}><LocaleProvider><QueryClientProvider client={client}>
       <Routes>
-        <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn() }} />}>
+        <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport }} />}>
           <Route path="/samples/detail" element={<SampleDetailPage />} />
         </Route>
       </Routes>
@@ -60,7 +60,18 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
   expect(screen.getByText('Positive')).toHaveAttribute('data-tone', 'positive')
   expect(screen.getByText('Completed')).toHaveAttribute('data-tone', 'completed')
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
+  expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.any(Object))
+})
+
+it('offers a link for the loaded sample only after a successful response and with export permission', async () => {
+  const id = 'ข้าว/A+B,2569'
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, sample_id: id, mycotoxin_results: [] }))
+  const params = new URLSearchParams({ sample_id: id, province: 'Bangkok', page: '2' })
+  open('/samples/detail?' + params, true)
+  expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Export this sample' })).toHaveAttribute('href', '/samples/export?' + params)
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/sample-details?' + new URLSearchParams({ sample_id: id })])
 })
 
 it('reports errors and allows retry to a record without test results', async () => {

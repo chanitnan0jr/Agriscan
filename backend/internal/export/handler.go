@@ -5,8 +5,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -79,14 +81,37 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 }
 
 func parseRequest(r *http.Request, sf rbac.ScopeFilter) (Format, Filter, error) {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", Filter{}, err
+	}
 	qf, err := samples.ParseQueryFilter(q, sf)
 	if err != nil {
 		return "", Filter{}, err
 	}
-	f := Filter{QueryFilter: qf}
-	for _, raw := range q["sample_ids"] {
-		f.SampleIDs = slices.AppendSeq(f.SampleIDs, strings.SplitSeq(raw, ","))
+	ids, err := parseExportIDs(q)
+	if err != nil {
+		return "", Filter{}, err
 	}
-	return Format(strings.ToLower(strings.TrimSpace(q.Get("format")))), f, nil
+	return Format(strings.ToLower(strings.TrimSpace(q.Get("format")))), Filter{QueryFilter: qf, SampleIDs: ids}, nil
+}
+
+func parseExportIDs(q url.Values) ([]string, error) {
+	if ids, selected := q["sample_id"]; selected {
+		if q.Has("sample_ids") {
+			return nil, errors.New("use only one of sample_id or sample_ids")
+		}
+		for _, id := range ids {
+			if strings.TrimSpace(id) == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+				return nil, errors.New("sample_id must be non-blank UTF-8 text without NUL")
+			}
+		}
+		return ids, nil
+	}
+
+	var ids []string
+	for _, raw := range q["sample_ids"] {
+		ids = slices.AppendSeq(ids, strings.SplitSeq(raw, ","))
+	}
+	return ids, nil
 }
