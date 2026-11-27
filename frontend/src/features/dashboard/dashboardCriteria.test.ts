@@ -14,7 +14,7 @@ it('normalizes and allows only supported Dashboard criteria', () => {
 
 it.each([
   'province=A&province=B', 'from=2026-05-31&to=2026-05-01', 'from=2025-02-29', 'from=2026-13-01',
-  'to=2026-02-31', 'from=2026-05-01T00:00:00Z', 'from=2026-05-01&to=2026-99-99', 'from=-000001-01',
+  'to=2026-02-31', 'from=2026-05-01T00:00:00Z', 'from=2026-05-01&to=2026-99-99', 'from=-000001-01', 'from=%2B010000-01-01',
 ])('bars invalid or ambiguous dates and filters: %s', (query) => {
   expect(parseDashboardCriteria(new URLSearchParams(query)).valid).toBe(false)
 })

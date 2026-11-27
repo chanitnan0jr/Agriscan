@@ -37,3 +37,17 @@ it('handles transport errors and retries into the unavailable state', async () =
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+it('reuses the scoped weather cache that is also available to the atlas', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } })
+  const request = vi.spyOn(globalThis, 'fetch')
+  const summary = { temperature_c: 30, relative_humidity_pct: 80, precipitation_mm_hour: 0, soil_temperature_c: 25, precipitation_total_mm: 19 }
+  client.setQueryData(['dashboard-weather', 'own_samples', 'province=Bangkok'], {
+    status: 'fresh', data: { location: { label: 'Bangkok' }, summary, points: [] },
+  })
+  render(<LocaleProvider><QueryClientProvider client={client}>
+    <WeatherPanel query="province=Bangkok" scope="own_samples" token="test" />
+  </QueryClientProvider></LocaleProvider>)
+  expect(await screen.findByText('Total rainfall equivalent · 19 mm')).toBeVisible()
+  expect(request).not.toHaveBeenCalled()
+})

@@ -51,3 +51,20 @@ it('loads weather separately and validates its status and data', async () => {
   }))
   expect(request).toHaveBeenLastCalledWith('/api/v1/dashboard/weather', expect.any(Object))
 })
+
+it.each(['fresh', 'stale'])('preserves the %s NASA series and passes query cancellation to the transport', async (status) => {
+  const point = { temperature_c: 30.25, relative_humidity_pct: 82.8, precipitation_mm_hour: 0, soil_temperature_c: null }
+  const result = {
+    status, data: {
+      location: { label: 'Bangkok' }, summary: { ...point, precipitation_total_mm: 0 },
+      points: [{ ...point, date: '2026-05-02' }],
+    },
+  }
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(result))
+  const controller = new AbortController()
+  expect(await getWeather('province=Bangkok', 'lab-token', controller.signal)).toEqual(result)
+  expect(request).toHaveBeenCalledWith('/api/v1/dashboard/weather?province=Bangkok', expect.any(Object))
+  const signal = request.mock.calls[0]?.[1]?.signal
+  controller.abort()
+  expect(signal?.aborted).toBe(true)
+})
