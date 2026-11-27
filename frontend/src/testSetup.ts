@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 
 if (typeof HTMLDialogElement !== 'undefined') {
   if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
@@ -18,4 +18,20 @@ if (typeof HTMLDialogElement !== 'undefined') {
 
 afterEach(() => {
   cleanup()
+})
+
+// jsdom does not measure elements. Give responsive charts dimensions to render their SVG.
+if (typeof ResizeObserver === 'undefined') {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+}
+beforeEach(() => {
+  const measure = HTMLElement.prototype.getBoundingClientRect
+  const observer = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('recharts-responsive-container')) return new DOMRect(0, 0, 640, 288)
+    return measure.call(this)
+  })
+  return () => observer.mockRestore()
 })

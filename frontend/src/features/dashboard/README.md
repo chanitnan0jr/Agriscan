@@ -1,11 +1,10 @@
 # Laboratory surveillance dashboard
 
-`/dashboard` exposes the internal lab view. The authorized session requires `dashboard:view_internal` and a scope of `own_samples` or `lab_all_samples`. Go computes the aggregates. The page validates the v2 payload and the returned scope, and separates the query cache by account and scope. Guest access prompts sign-in while the Public Snapshot v2 publisher is being developed.
+The internal `/dashboard` route uses the layout and components from AgriScan Pro Legacy at `a660f88266f2`. It requires `dashboard:view_internal` with `own_samples` or `lab_all_samples`. The page validates Dashboard v2 and scopes its query cache by account and permission. Guest access prompts sign-in pending Public Snapshot v2.
 
-- `DashboardPage` composes the workspace, date and location filters, KPI strip, regional map, tables, heatmap, and weather. URL criteria represent the applied filters. Map and ranking links share the province drill-down.
-- `dashboardApi.ts` validates Dashboard and Weather v2 data at the boundary with Zod. The Weather request and its retry are independent of the headline data.
-- `DashboardGeography` adapts the legacy regional map and ranking from `a660f88266f2`. The source geometry is [Thailand GeoJSON](https://github.com/apisit/thailand.json) and [licensed under MIT](assets/LICENSE-thailand.txt). The asset contains only boundaries. The ranking still lists provinces whose names can't be matched to a boundary.
-- `DashboardAnalytics` adapts the Legacy commodity and mycotoxin breakdown, regional matrix, and co-contamination view using the aggregate counts and percentages from Go. Combinations and pair counts are exposed in keyboard-accessible disclosures.
-- Export sample records links to the existing Export workspace with the current filters. The action requires `sample:export_records`. Dashboard summary files and public downloads are tracked in the [export plan](../../../../doc/plans/export-home-dashboard-samples.md).
+- The legacy filter toolbar uses the current single-region, province and commodity fields. The date range supports direct entry and quarter shortcuts. Applied filters live in the URL and also carry through to the sample-record export link when authorized.
+- `PublicHealthSummary` and `KPICards` use Go aggregates for detection rates, sample counts and coverage. `EnvironmentalKinetics` uses the independent weather request for NASA POWER daily readings and summary values.
+- `RegionalRiskMap` uses Leaflet with [local Thailand boundaries](https://github.com/apisit/thailand.json) ([MIT license](assets/LICENSE-thailand.txt)). The geometry contains all 77 provinces, simplified at 0.0008° with coordinates recorded to four decimals. OpenStreetMap serves only the basemap tiles. Province overlays and ranking use scoped Dashboard v2 data.
+- `MycotoxinAnalysis` and `CoContaminationAnalysis` use the legacy Recharts layouts, heatmap and force-directed network for the new aggregates. A positive sample is a detection per the Go API. EU threshold metrics and simulations are outside the current dashboard contract.
 
-Use `bun run test` from `frontend/` for the API, filter, UI and route tests.
+Run `bun run build`, `bun run lint` and `bun run test` from `frontend/`.

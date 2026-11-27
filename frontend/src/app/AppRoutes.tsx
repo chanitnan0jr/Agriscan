@@ -50,7 +50,7 @@ export function AppRoutes() {
       homeSectionPrefix={home ? '' : '/'}
       showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
-      samplesWorkspace={/^\/(?:samples(?:\/export)?|dashboard)\/?$/i.test(pathname)}
+      samplesWorkspace={/^\/samples(?:\/export)?\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>

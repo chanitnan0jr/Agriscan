@@ -63,7 +63,7 @@ const weather = z.discriminatedUnion('status', [
     status: z.enum(['fresh', 'stale']),
     data: z.object({
       location: z.object({ label: z.string() }),
-      summary: readings,
+      summary: readings.extend({ precipitation_total_mm: z.number().nullable() }),
       points: z.array(readings.extend({ date })),
     }),
   }),

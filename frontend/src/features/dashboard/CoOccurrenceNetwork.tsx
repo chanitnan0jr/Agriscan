@@ -1,0 +1,63 @@
+import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, type SimulationNodeDatum } from 'd3-force'
+import { useLocale } from '../../shared/i18n/locale'
+import { dashboardCopy } from './copy'
+import type { DashboardSections } from './dashboardApi'
+
+type Network = DashboardSections['co_contamination']['network']
+type Node = Network['nodes'][number] & SimulationNodeDatum & { radius: number; x: number; y: number }
+const colors = ['#7a1f1f', '#b45309', '#0369a1', '#047857', '#6d28d9', '#be123c']
+
+export default function CoOccurrenceNetwork({ networkData }: { networkData: Network }) {
+  const { locale } = useLocale()
+  const t = dashboardCopy[locale]
+  if (networkData.links.length === 0) {
+    return <p className="grid h-full place-items-center p-4 text-sm text-gfs-text-muted">{t.unavailableSection}</p>
+  }
+
+  const nodes = layOutNetwork(networkData)
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  return (
+    <svg viewBox="0 0 500 420" role="img" aria-label={t.network} className="h-full w-full">
+      {networkData.links.map(({ source, target, value }) => {
+        const a = byId.get(source)
+        const b = byId.get(target)
+        if (!a || !b) return null
+        return <line key={JSON.stringify([source, target])} x1={a.x} x2={b.x} y1={a.y} y2={b.y}
+          stroke="var(--dashboard-chart-axis)" strokeWidth={2 + Math.sqrt(value)}>
+          <title>{source} · {target} · {value} {t.samples}</title>
+        </line>
+      })}
+      {nodes.map((node, index) => (
+        <g key={node.id} transform={`translate(${node.x},${node.y})`}>
+          <circle r={node.radius} fill={colors[index % colors.length]} />
+          <text textAnchor="middle" dominantBaseline="central" className="fill-white text-xs font-bold">{node.id}</text>
+          <title>{node.label} · {node.frequency} {t.samples}</title>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+function layOutNetwork(network: Network): Node[] {
+  const attached = new Set(network.links.flatMap(({ source, target }) => [source, target]))
+  const maxFrequency = network.nodes.reduce((max, node) => Math.max(max, node.frequency), 1)
+  const nodes = network.nodes.filter(({ id }) => attached.has(id))
+    .map((node, index): Node => ({
+      id: node.id, label: node.label, frequency: node.frequency, radius: 20 + 24 * node.frequency / maxFrequency,
+      x: 250 + Math.cos(index * 2.4) * (20 + index * 3), y: 210 + Math.sin(index * 2.4) * (20 + index * 3),
+    }))
+  const known = new Set(nodes.map(({ id }) => id))
+  const links = network.links.filter(({ source, target }) => known.has(source) && known.has(target)).map(({ source, target, value }) => ({ source, target, value }))
+  // Use the legacy force layout without a live animation or SVG DOM mutations.
+  forceSimulation(nodes).stop()
+    .force('link', forceLink<Node, (typeof links)[number]>(links).id((node) => node.id).distance((link) => 140 - Math.min(link.value, 25)))
+    .force('charge', forceManyBody().strength(-260))
+    .force('center', forceCenter(250, 210))
+    .force('collision', forceCollide<Node>().radius((node) => node.radius + 8))
+    .tick(100)
+  for (const node of nodes) {
+    node.x = Math.max(node.radius, Math.min(500 - node.radius, node.x))
+    node.y = Math.max(node.radius, Math.min(420 - node.radius, node.y))
+  }
+  return nodes
+}

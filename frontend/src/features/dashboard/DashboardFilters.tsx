@@ -1,78 +1,152 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Calendar as CalendarIcon, ChevronDown, Filter, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
-import { dashboardFields, parseDashboardCriteria, type DashboardCriteria } from './dashboardCriteria'
+import { parseDashboardCriteria, type DashboardCriteria } from './dashboardCriteria'
 
-type DashboardFiltersProps = {
-  criteria: DashboardCriteria
-  options?: DashboardSections['filter_options'] | undefined
-  onApply: (query: string) => void
-}
-
-const selects = { region: 'regions', province: 'provinces', sub_type: 'commodities' } as const
-const selectFields = ['region', 'province', 'sub_type'] as const
-const dateFields = ['from', 'to'] as const
+type FilterOptions = DashboardSections['filter_options']
+const selects = [
+  ['sub_type', 'commodities'], ['region', 'regions'], ['province', 'provinces'],
+] as const
 const emptyOptions: readonly string[] = []
-const fieldClass = 'w-full min-h-10 rounded-md border border-brand/20 bg-surface px-2.5 text-sm font-normal text-body'
+const control = 'flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-gfs-maroon/20 bg-white/80 px-5 py-2 text-xs font-bold text-gfs-text-primary hover:bg-gfs-maroon/5 dark:bg-slate-900/80 dark:text-white'
+const quarterEnds = ['03-31', '06-30', '09-30', '12-31']
 
-export function DashboardFilters({ criteria, options, onApply }: DashboardFiltersProps) {
+export function DashboardFilters({ criteria, options, onApply, actions }: {
+  criteria: DashboardCriteria
+  options?: FilterOptions | undefined
+  actions?: ReactNode
+  onApply: (query: string) => void
+}) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const [invalid, setInvalid] = useState(false)
+  const [datesOpen, setDatesOpen] = useState(false)
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const params = new URLSearchParams()
-    for (const field of dashboardFields) {
-      const value = form.get(field)
-      if (typeof value === 'string') params.set(field, value)
-    }
-    const next = parseDashboardCriteria(params)
+  function apply(changes: Partial<DashboardCriteria>) {
+    const next = parseDashboardCriteria(new URLSearchParams({ ...criteria, ...changes }))
     setInvalid(!next.valid)
-    if (next.valid) onApply(next.query)
+    if (!next.valid) return false
+    onApply(next.query)
+    setDatesOpen(false)
+    return true
   }
 
   return (
-    <form aria-label={t.filterTitle} onSubmit={apply} className="dash-panel">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {selectFields.map((field) => (
-          <FilterSelect key={field} name={field} label={t[field]} value={criteria[field]}
-            options={options?.[selects[field]]} all={t.all} />
-        ))}
-        {dateFields.map((field) => (
-          <label key={field} className="grid gap-1.5 text-xs font-semibold">
-            {t[field]}
-            <input name={field} type="date" defaultValue={criteria[field]} className={fieldClass} />
-          </label>
-        ))}
+    <section aria-label={t.filterTitle} className="sticky top-(--dashboard-toolbar-top) z-10 w-full rounded-2xl border border-gfs-maroon/15 bg-white/90 px-4 py-4 font-sans shadow-gfs-card backdrop-blur-xl sm:px-6 dark:border-white/10 dark:bg-slate-900/90">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="rounded-xl bg-gfs-maroon/10 p-2 text-gfs-maroon dark:bg-gfs-gold/15 dark:text-gfs-gold"><Filter className="size-4" /></span>
+          <span className="text-base font-bold tracking-tight text-gfs-maroon dark:text-white">{t.filterTitle}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DateFilter criteria={criteria} range={options?.date_range} open={datesOpen} invalid={invalid} onToggle={(open) => { setInvalid(false); setDatesOpen(open) }} onApply={apply} />
+          {selects.map(([field, list]) => <FilterSelect key={field} label={t[field]} value={criteria[field]}
+            options={options?.[list] ?? emptyOptions} onChange={(value) => apply({ [field]: value })} />)}
+          <QuarterFilter range={options?.date_range} criteria={criteria} onApply={apply} />
+          {actions}
+          {Object.values(criteria).some(Boolean) && (
+            <Link to="/dashboard" aria-label={t.clear} title={t.clear} className={control + ' px-3'}
+              onClick={() => { setDatesOpen(false); setInvalid(false) }}>
+              <X className="size-4 text-gfs-maroon dark:text-gfs-gold" />
+            </Link>
+          )}
+        </div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {invalid && <p role="alert" className="me-auto text-sm text-danger">{t.invalidDates}</p>}
-        <Link to="/dashboard" className="dash-control" onClick={() => setInvalid(false)}>{t.reset}</Link>
-        <button type="submit" className="dash-control dash-primary">{t.apply}</button>
-      </div>
-    </form>
+    </section>
   )
 }
 
-function FilterSelect({ name, label, value, options = emptyOptions, all }: {
-  name: string
+function DateFilter({ criteria, range, open, invalid, onToggle, onApply }: {
+  criteria: DashboardCriteria
+  range: FilterOptions['date_range'] | undefined
+  open: boolean
+  invalid: boolean
+  onToggle: (open: boolean) => void
+  onApply: (changes: Partial<DashboardCriteria>) => boolean
+}) {
+  const { locale } = useLocale()
+  const t = dashboardCopy[locale]
+  const button = useRef<HTMLButtonElement>(null)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const from = data.get('from')
+    const to = data.get('to')
+    if (typeof from === 'string' && typeof to === 'string' && onApply({ from, to })) button.current?.focus()
+  }
+
+  return (
+    <div role="presentation" className="relative" onKeyDown={(event) => {
+      if (event.key !== 'Escape' || !open) return
+      onToggle(false)
+      button.current?.focus()
+    }}>
+      <button ref={button} type="button" className={control} aria-label={t.dateRange} aria-controls="dashboard-date-options"
+        aria-expanded={open} onClick={() => onToggle(!open)}>
+        <CalendarIcon className="size-3.5 text-gfs-maroon dark:text-gfs-gold" />
+        {criteria.from || range?.from || '—'} <span className="opacity-40">–</span> {criteria.to || range?.to || '—'}
+      </button>
+      {open && (
+        <form key={criteria.from + '/' + criteria.to} id="dashboard-date-options" aria-label={t.dateRange} onSubmit={submit}
+          className="absolute start-0 top-full z-10 mt-2 grid w-56 gap-2 rounded-gfs-card border border-gfs-maroon/20 bg-surface p-3 shadow-gfs-card">
+          <label className="grid gap-1 text-xs font-bold">{t.from}<input type="date" name="from" defaultValue={criteria.from} className="dash-control" /></label>
+          <label className="grid gap-1 text-xs font-bold">{t.to}<input type="date" name="to" defaultValue={criteria.to} className="dash-control" /></label>
+          {invalid && <p role="alert" className="text-xs text-danger">{t.invalidDates}</p>}
+          <button type="submit" className="dash-control dash-primary">{t.apply}</button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function FilterSelect({ label, value, options, onChange }: {
   label: string
   value: string
-  options?: readonly string[] | undefined
-  all: string
+  options: readonly string[]
+  onChange: (value: string) => void
 }) {
   const choices = value && !options.includes(value) ? [value, ...options] : options
   return (
-    <label className="grid gap-1.5 text-xs font-semibold">
-      {label}
-      <select name={name} defaultValue={value} className={fieldClass}>
-        <option value="">{all}</option>
+    <div className="relative min-w-0">
+      <select aria-label={label} className={control + ' max-w-44 appearance-none pe-9'} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+        <option value="">{label}</option>
         {choices.map((item) => <option key={item} value={item}>{item}</option>)}
       </select>
-    </label>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-3 -translate-y-1/2 text-gfs-maroon dark:text-gfs-gold" />
+    </div>
   )
+}
+
+function QuarterFilter({ range, criteria, onApply }: {
+  range: FilterOptions['date_range'] | undefined
+  criteria: DashboardCriteria
+  onApply: (changes: Partial<DashboardCriteria>) => boolean
+}) {
+  const { locale } = useLocale()
+  const quarters = useMemo(() => availableQuarters(range), [range])
+  if (quarters.length === 0) return null
+  const selected = quarters.find(({ from, to }) => criteria.from === from && criteria.to === to)
+  return <FilterSelect label={dashboardCopy[locale].quarter} value={selected?.label ?? ''} options={quarters.map(({ label }) => label)}
+    onChange={(label) => {
+      const quarter = quarters.find((item) => item.label === label)
+      onApply({ from: quarter?.from ?? '', to: quarter?.to ?? '' })
+    }} />
+}
+
+function availableQuarters(range: FilterOptions['date_range'] | undefined) {
+  if (!range) return []
+  const quarters: { label: string; from: string; to: string }[] = []
+  const first = Number(range.from.slice(0, 4))
+  const last = Number(range.to.slice(0, 4))
+  for (let year = last; year >= first; year--) {
+    quarterEnds.forEach((end, index) => {
+      const from = String(year).padStart(4, '0') + '-' + String(index * 3 + 1).padStart(2, '0') + '-01'
+      const to = String(year).padStart(4, '0') + '-' + end
+      if (from <= range.to && to >= range.from) quarters.push({ label: year + ' Q' + (index + 1), from, to })
+    })
+  }
+  return quarters
 }

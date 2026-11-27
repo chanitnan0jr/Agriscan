@@ -1,17 +1,30 @@
 .dashboard-workspace {
+  --dashboard-chart-grid: rgb(0 0 0 / 8%);
+  --dashboard-chart-axis: #cbd5e1;
+  --dashboard-toolbar-top: 5.5rem;
   min-height: 100vh;
-  padding: 5.25rem clamp(1rem, 2.1vw, 2rem) 2rem;
-  color: var(--color-body);
-  background: var(--color-canvas);
-  font: 400 0.875rem/1.45 Inter, Sarabun, "Noto Sans Thai", system-ui, sans-serif;
+  padding: 6rem clamp(1rem, 2.1vw, 2rem) 3rem;
+  background: var(--color-gfs-canvas);
+  color: var(--color-gfs-text-primary);
+}
+
+.app-dark .dashboard-workspace {
+  --dashboard-chart-grid: rgb(255 255 255 / 12%);
+  --dashboard-chart-axis: #475569;
+  --color-gfs-canvas: #0f1418;
+  --color-gfs-text-primary: #f8fafc;
+  --color-gfs-text-secondary: #cbd5e1;
+  --color-gfs-text-muted: #a3adc1;
+  --color-gfs-thumb: #334155;
 }
 
 .dash-panel {
   min-width: 0;
-  border: 1px solid var(--samples-border);
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 15%, transparent);
+  border-radius: var(--radius-gfs-card);
   background: var(--color-surface);
-  padding: clamp(0.875rem, 1.75vw, 1.25rem);
+  padding: clamp(.875rem, 1.75vw, 1.25rem);
+  box-shadow: var(--shadow-gfs-card);
 }
 
 .dash-control {
@@ -19,45 +32,26 @@
   align-items: center;
   justify-content: center;
   min-height: 2.375rem;
-  border: 1px solid var(--samples-border);
-  border-radius: 6px;
-  padding: 0.35rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
+  border-radius: 9999px;
+  padding: .35rem .8rem;
   background: var(--color-surface);
   color: var(--color-body);
   cursor: pointer;
-  font-weight: 500;
+  font-size: .75rem;
+  font-weight: 700;
 }
 
 .dash-control:hover { border-color: var(--color-brand); }
-.dash-primary { background: var(--color-brand); color: var(--color-canvas); }
-.dash-primary:hover { background: var(--color-brand-hover); }
+.dash-primary { background: var(--color-gfs-maroon); color: white; }
+.dash-primary:hover { background: var(--color-gfs-maroon-active); }
 
-.dash-table { width: 100%; border-collapse: collapse; }
-.dash-table :is(th, td) { padding: 0.55rem 0.6rem; text-align: start; }
-.dash-table thead { font-size: 0.75rem; color: var(--color-muted); }
-.dash-table tbody tr { border-top: 1px solid var(--samples-border); }
-
-.dash-map {
-  display: block;
-  margin-inline: auto;
+.dashboard-workspace [data-map-shell]:fullscreen {
   width: 100%;
-  max-height: 25rem;
-  color: var(--color-brand);
+  height: 100%;
+  background: var(--color-surface);
+  padding: 1rem;
 }
 
-.dash-map path {
-  fill: var(--color-canvas);
-  stroke: color-mix(in srgb, var(--color-muted) 42%, var(--color-surface));
-  stroke-width: 0.8px;
-  fill-rule: evenodd;
-}
-.dash-map a path {
-  fill: color-mix(in srgb, var(--color-brand) calc(10% + var(--dash-rate, 0%) * .4), var(--color-surface));
-  stroke: var(--color-brand);
-}
-.dash-map a:is(:hover, :focus-visible, [aria-current="true"]) path {
-  fill: var(--color-brand);
-}
-.dash-heat {
-  background: color-mix(in srgb, var(--color-brand) calc(var(--dash-rate, 0%) * .2), var(--color-surface));
-}
+.dashboard-workspace .leaflet-container { background: #f8fafc; }
+.app-dark .dashboard-workspace .leaflet-container { background: #020617; }

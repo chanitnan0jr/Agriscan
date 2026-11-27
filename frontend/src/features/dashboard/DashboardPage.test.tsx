@@ -7,6 +7,9 @@ import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import DashboardPage from './DashboardPage'
 import fixture from './__fixtures__/response.json'
 
+vi.mock('./RegionalRiskMap', () => ({ default: () => null }))
+vi.mock('./DashboardAnalytics', () => ({ DashboardAnalytics: () => <h2>Analytics &amp; Trends</h2> }))
+
 const viewPermission = { action: 'dashboard:view_internal', data_scope: 'own_samples' }
 const auth: AuthContextValue = {
   session: {
@@ -63,7 +66,7 @@ it('waits for auth and keeps analytics private from guests and sessions without 
   expect(request).not.toHaveBeenCalled()
 })
 
-it('applies draft criteria once, retains choices on an empty result, and exports the applied URL only', async () => {
+it('applies filter changes once, retains choices on an empty result, and exports the applied URL only', async () => {
   const changed = {
     ...fixture, data_scope: 'lab_all_samples',
     sections: { ...fixture.sections, kpis: { total_samples: 0, positive_samples: 0, positive_pct: 0, provinces_covered: 0, active_toxins_detected: 0 } },
@@ -80,21 +83,19 @@ it('applies draft criteria once, retains choices on an empty result, and exports
   open('/dashboard', lab, '/samples/export')
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   await screen.findByRole('heading', { name: 'Province ranking' })
-  await screen.findByText('Weather data is unavailable.')
-  expect(screen.getByText('All lab samples')).toBeVisible()
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
+  expect(screen.getAllByText('All lab samples')).not.toHaveLength(0)
   for (const [label, value] of [
     ['Total samples', '4'], ['Positive samples', '2'], ['Detection rate', '50%'],
     ['Provinces covered', '2'], ['Toxins detected', '2'],
   ] as const) {
-    const metric = screen.getByText(label, { selector: 'dt' })
-    expect(metric.nextElementSibling?.textContent).toBe(value)
+    const kpis = within(screen.getByRole('region', { name: 'KPI Summary' }))
+    expect(kpis.getAllByText(label)[0]?.parentElement?.nextElementSibling?.textContent).toBe(value)
   }
+  await screen.findByRole('heading', { name: 'Analytics & Trends' }, { timeout: 4500 })
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export')
   await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
-  expect(request.mock.calls.filter(([path]) => String(path).includes('?'))).toHaveLength(0)
-  expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export')
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByTestId('route')).toHaveTextContent('?region=Northern')
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   expect(screen.queryByRole('heading', { name: 'Province ranking' })).not.toBeInTheDocument()
@@ -105,11 +106,11 @@ it('applies draft criteria once, retains choices on an empty result, and exports
   expect(await screen.findByText('No samples match these filters.')).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Northern')
   expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
-  await screen.findByText('Weather data is unavailable.')
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
   expect(request.mock.calls.filter(([path]) => String(path).includes('?')).map(([path]) => path)).toEqual([
     '/api/v1/dashboard?region=Northern', '/api/v1/dashboard/weather?region=Northern',
   ])
-  await user.click(screen.getByRole('link', { name: 'All time' }))
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
   expect(screen.getByTestId('route')).toBeEmptyDOMElement()
   expect(await screen.findByRole('heading', { name: 'Province ranking' })).toBeVisible()
 })
@@ -119,7 +120,7 @@ it('keeps filters available for an invalid URL without requesting private data',
   open('/dashboard?from=broken', auth, '/samples/export')
   expect(screen.getByText('My samples')).toBeVisible()
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
-  expect(screen.getByRole('form', { name: 'Dashboard filters' })).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Dashboard Filters' })).toBeVisible()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
@@ -172,4 +173,14 @@ it('does not reuse an in-flight dashboard across users', async () => {
   view.rerender(tree('/dashboard', { ...auth, session: b }, view.signIn))
   expect(await screen.findByRole('heading', { name: 'Province ranking' })).toBeVisible()
   expect(signals[0]?.aborted).toBe(true)
+})
+
+it('shows an unavailable top commodity when an aggregate has no commodity breakdown', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (String(path).includes('/weather')) return weatherUnavailable()
+    return Response.json({ ...fixture, sections: { ...fixture.sections, commodities: { distribution: [] } } })
+  })
+  open()
+  const kpis = within(await screen.findByRole('region', { name: 'KPI Summary' }))
+  expect(kpis.getByText('Top Commodity by Sample Count').parentElement?.nextElementSibling).toHaveTextContent('—')
 })

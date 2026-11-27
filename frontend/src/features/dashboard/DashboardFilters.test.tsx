@@ -6,49 +6,89 @@ import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { DashboardFilters } from './DashboardFilters'
 import fixture from './__fixtures__/response.json'
 
-it('uses private filter options, commits only on submit and offers an all-time reset', async () => {
-  const apply = vi.fn()
-  const user = userEvent.setup()
-  render(<MemoryRouter><LocaleProvider><DashboardFilters
-    criteria={{ region: 'Central', province: 'Khon Kaen', sub_type: '', from: '2026-05-01', to: '2026-05-31' }}
-    options={fixture.sections.filter_options} onApply={apply} />
-  </LocaleProvider></MemoryRouter>)
+const empty = { region: '', province: '', sub_type: '', from: '', to: '' }
+const choices = fixture.sections.filter_options
+function open(criteria = empty, options = choices) {
+  const onApply = vi.fn()
+  render(<MemoryRouter><LocaleProvider><DashboardFilters criteria={criteria} options={options} onApply={onApply} /></LocaleProvider></MemoryRouter>)
+  return onApply
+}
+
+it('applies a legacy selector immediately and exposes a reset link', async () => {
+  const apply = open({ ...empty, region: 'Central', province: 'Khon Kaen' })
   const province = screen.getByRole('combobox', { name: 'Province' })
   expect(province).toHaveValue('Khon Kaen')
-  const region = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Region' })
-  expect(within(region).getAllByRole('option', { name: 'All' })).toHaveLength(1)
-  expect(within(region).getAllByRole('option', { name: 'Central' })).toHaveLength(1)
+  const region = screen.getByRole('combobox', { name: 'Region' })
+  expect(within(region).getAllByRole('option').map((item) => item.textContent)).toEqual(['Region', 'Central', 'Northern'])
   expect(region).toHaveValue('Central')
-  expect(region).toHaveClass('min-h-10')
-  region.disabled = true
-  let prevented = false
-  const submit = vi.fn((event: Event) => {
-    prevented = event.defaultPrevented
-    event.preventDefault()
-  })
-  document.addEventListener('submit', submit, { once: true })
-  await user.selectOptions(province, 'Chiang Mai')
-  expect(apply).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
-  expect(apply).toHaveBeenCalledExactlyOnceWith('province=Chiang+Mai&from=2026-05-01&to=2026-05-31')
-  expect(submit).toHaveBeenCalledOnce()
-  expect(prevented).toBe(true)
-  expect(screen.getByRole('link', { name: 'All time' })).toHaveAttribute('href', '/dashboard')
+  await userEvent.selectOptions(province, 'Chiang Mai')
+  expect(apply).toHaveBeenCalledExactlyOnceWith('region=Central&province=Chiang+Mai')
+  await userEvent.click(screen.getByRole('button', { name: 'Date range' }))
+  const clear = screen.getByRole('link', { name: 'Clear filters' })
+  expect(clear).toHaveAttribute('href', '/dashboard')
+  await userEvent.click(clear)
+  expect(screen.queryByRole('form')).not.toBeInTheDocument()
 })
 
-it('preserves a direct filter during loading and rejects a reversed range without applying it', async () => {
-  const apply = vi.fn()
+it('opens dates on demand, rejects invalid dates, and dismisses with Escape', async () => {
+  const apply = open({ ...empty, from: '2026-05-31', to: '2026-05-01' })
   const user = userEvent.setup()
-  render(<MemoryRouter initialEntries={['/dashboard?region=Central']}><LocaleProvider><DashboardFilters
-    criteria={{ region: 'Central', province: '', sub_type: '', from: '2026-05-31', to: '2026-05-01' }}
-    onApply={apply} />
-  </LocaleProvider></MemoryRouter>)
-  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Central')
-  expect(within(screen.getByRole('combobox', { name: 'Region' })).getAllByRole('option').map((item) => item.textContent)).toEqual(['All', 'Central'])
-  expect(within(screen.getByRole('combobox', { name: 'Province' })).getAllByRole('option').map((item) => item.textContent)).toEqual(['All'])
+  const dates = screen.getByRole('button', { name: 'Date range' })
+  expect(dates).toHaveTextContent('2026-05-31 – 2026-05-01')
+  expect(dates).toHaveAttribute('aria-expanded', 'false')
+  await user.click(dates)
+  expect(dates).toHaveAttribute('aria-expanded', 'true')
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
   expect(apply).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('link', { name: 'All time' }))
+  await user.keyboard('{Escape}')
+  expect(dates).toHaveFocus()
+  expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  await user.click(dates)
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.clear(screen.getByLabelText('Collected from'))
+  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(apply).toHaveBeenCalledExactlyOnceWith('to=2026-05-01')
+  expect(dates).toHaveAttribute('aria-expanded', 'false')
+})
+
+it('derives quarter shortcuts from the API date range and clears only dates when a quarter is deselected', async () => {
+  const apply = open({ ...empty, region: 'Central', from: '2026-01-01', to: '2026-03-31' }, {
+    ...choices, date_range: { from: '2025-10-22', to: '2026-05-31' },
+  })
+  const quarter = screen.getByRole('combobox', { name: 'Quarter' })
+  expect(quarter).toHaveValue('2026 Q1')
+  expect(within(quarter).getAllByRole('option').map((item) => item.textContent)).toEqual(['Quarter', '2026 Q1', '2026 Q2', '2025 Q4'])
+  await userEvent.selectOptions(quarter, '2025 Q4')
+  expect(apply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
+  await userEvent.selectOptions(quarter, '')
+  expect(apply).toHaveBeenLastCalledWith('region=Central')
+})
+
+it('keeps direct criteria available while choices are loading', () => {
+  render(<MemoryRouter><LocaleProvider><DashboardFilters criteria={{ ...empty, region: 'Central' }} onApply={vi.fn()} /></LocaleProvider></MemoryRouter>)
+  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Central')
+  expect(screen.queryByRole('combobox', { name: 'Quarter' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Date range' })).toHaveTextContent('— – —')
+})
+
+it('does not apply a partial date form and leaves unfiltered date bounds visible', async () => {
+  const apply = open()
+  const user = userEvent.setup()
+  const dates = screen.getByRole('button', { name: 'Date range' })
+  expect(dates).toHaveTextContent('2026-05-01 – 2026-05-31')
+  dates.focus()
+  await user.keyboard('{Escape}')
+  expect(dates).toHaveAttribute('aria-expanded', 'false')
+  await user.click(dates)
+  const from = screen.getByLabelText<HTMLInputElement>('Collected from')
+  const to = screen.getByLabelText<HTMLInputElement>('Collected through')
+  from.disabled = true
+  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(apply).not.toHaveBeenCalled()
+  from.disabled = false
+  to.disabled = true
+  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(apply).not.toHaveBeenCalled()
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
