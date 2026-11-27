@@ -74,7 +74,8 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
     enabled: valid,
     placeholderData: (previous) => previous,
   })
-  const sections = result.data
+  const accessRejected = result.error instanceof ApiError && (result.error.status === 401 || result.error.status === 403)
+  const sections = accessRejected ? undefined : result.data
   const displayed = result.isPlaceholderData ? undefined : sections
 
   return (

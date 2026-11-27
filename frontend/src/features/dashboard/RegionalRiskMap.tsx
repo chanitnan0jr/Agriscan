@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import shapes from './assets/thailand-provinces.json'
 import { dashboardCopy } from './copy'
-import { getWeather, type DashboardScope, type DashboardSections } from './dashboardApi'
+import { weatherQueryOptions, type DashboardScope, type DashboardSections } from './dashboardApi'
 import { dashboardProvinceQuery } from './dashboardCriteria'
 import 'leaflet/dist/leaflet.css'
 
@@ -205,10 +205,7 @@ function MapZoomButtons({ map }: { map: RefObject<LeafletMap | null> }) {
 function MapWeather({ metric, query, token, scope }: { metric: Metric; query: string; token: string; scope: DashboardScope }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  const result = useQuery({
-    queryKey: ['dashboard-weather', scope, query],
-    queryFn: ({ signal }) => getWeather(query, token, signal),
-  })
+  const result = useQuery(weatherQueryOptions(query, scope, token))
   const data = result.data?.data
   const value = data?.summary[metric]
   return <div className="rounded-gfs-card border border-gfs-maroon/20 bg-white/90 p-3 text-xs font-bold shadow-gfs-card dark:bg-slate-900/90">

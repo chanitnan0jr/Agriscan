@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiRequest } from '../../shared/api/client'
 
@@ -93,4 +94,11 @@ export async function getWeather(criteria: string, token: string, signal: AbortS
     accessToken: token, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeout)]),
   })
   return weather.parse(payload)
+}
+
+export function weatherQueryOptions(criteria: string, scope: DashboardScope, token: string) {
+  return queryOptions({
+    queryKey: ['dashboard-weather', scope, criteria],
+    queryFn: ({ signal }) => getWeather(criteria, token, signal),
+  })
 }

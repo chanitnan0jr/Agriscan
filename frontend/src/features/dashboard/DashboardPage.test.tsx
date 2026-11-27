@@ -184,3 +184,26 @@ it('shows an unavailable top commodity when an aggregate has no commodity breakd
   const kpis = within(await screen.findByRole('region', { name: 'KPI Summary' }))
   expect(kpis.getByText('Top Commodity by Sample Count').parentElement?.nextElementSibling).toHaveTextContent('—')
 })
+
+it.each([401, 403])('hides cached analytics and filter choices after a scoped revalidation returns %i', async (status) => {
+  let denied = false
+  const now = Date.now()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (String(path).includes('/weather')) return weatherUnavailable()
+    if (denied) return Response.json({}, { status })
+    return Response.json(fixture)
+  })
+  const user = userEvent.setup()
+  open()
+  await screen.findByRole('heading', { name: 'KPI Summary' })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
+  await screen.findByRole('heading', { name: 'KPI Summary' })
+  vi.spyOn(Date, 'now').mockReturnValue(now + 60_000)
+  denied = true
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(status === 401
+    ? 'Your session has expired. Sign in again.'
+    : 'You do not have permission to view this dashboard.')
+  expect(screen.queryByRole('heading', { name: 'KPI Summary' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Central' })).not.toBeInTheDocument()
+})
