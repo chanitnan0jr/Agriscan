@@ -79,3 +79,28 @@ it('exports the current criteria as CSV without pagination and validates file he
   await expect(exportSamples(criteria, 'token', signal)).rejects.toThrow('Invalid samples export response')
   expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples/export?province=Bangkok&format=csv', expect.objectContaining({ signal }))
 })
+
+it('uses the requested XLSX format, reads the whole response, and rejects a different content type', async () => {
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  const body = Uint8Array.of(80, 75, 3, 4)
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="run.xlsx"' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="run.csv"' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv-invalid' } }))
+  const criteria = new URLSearchParams('format=csv&search=A%2BB&page_size=100')
+  const result = await exportSamples(criteria, 'token', signal, 'xlsx')
+  expect(result.filename).toBe('run.xlsx')
+  expect(body).toEqual(new Uint8Array(await result.blob.arrayBuffer()))
+  expect(await exportSamples(criteria, 'token', signal, 'xlsx')).toMatchObject({ filename: 'samples.xlsx' })
+  await expect(exportSamples(criteria, 'token', signal, 'xlsx')).rejects.toThrow('Invalid samples export response')
+  await expect(exportSamples(criteria, 'token', signal)).rejects.toThrow('Invalid samples export response')
+  expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples/export?format=xlsx&search=A%2BB', expect.objectContaining({ signal }))
+  expect(criteria.toString()).toBe('format=csv&search=A%2BB&page_size=100')
+})
+
+it('surfaces a response whose file stream ended with an error', async () => {
+  const body = new ReadableStream({ start(controller) { controller.error(new Error('File stream interrupted')) } })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
+  await expect(exportSamples(new URLSearchParams(), 'token', signal)).rejects.toThrow('File stream interrupted')
+})

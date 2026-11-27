@@ -2,9 +2,16 @@
 
 คัด `frontend/src` และ `frontend/public` ของ Legacy มาเป็นสำเนาอ้างอิงหนึ่งชุด แล้วนำ JSX, ข้อความ, รูป และส่วนแสดงผลที่ยังใช้ได้มาปรับใน feature ที่เป็นเจ้าของ ใช้ Home, Hero และ Samples ที่ใช้งานอยู่เป็นฐานย้ายฟีเจอร์ต่อ เกณฑ์ตัดสินพฤติกรรมคือ Go API, สิทธิ์ และสเปกของ Rewrite ส่วนภาพ Playwright ใช้ตรวจหน้าตาและลำดับการใช้งาน [แผนรายหน้า](2026-11-25-legacy-frontend-migration.md) · [ภาพอ้างอิง](frontend-reference/README.md)
 
+## ความคืบหน้า
+
+- Checkpoint ก่อนย้ายอยู่ที่ `0396730` บน `checkpoint/pre-legacy-frontend` งานย้ายอยู่ที่ `feat/legacy-frontend-migration` ใน `.worktrees/legacy-frontend-migration`
+- Export เปิดทดสอบที่ `http://127.0.0.1:5174/samples/export` ผ่าน Docker preview ที่ใช้ Go API dev เดิม Playwright ดาวน์โหลด CSV/XLSX จริง ครอบคลุมข้อมูล 30 รายการข้ามหน้าและ 26 รายการตาม scope ของ Researcher A พร้อมตรวจ audit จาก PostgreSQL
+- Production entry เปลี่ยนจาก 106.91 เป็น 107.10 kB gzip และ Home ยังไม่โหลด JavaScript ของหน้า Export
+- Export ผ่าน typecheck, lint, build, 255 เทสที่ coverage 100% และ mutation รวม 94.58% คะแนนหน้า Export 100% และปุ่มดาวน์โหลด 92%
+
 ## 0. เตรียมสำเนาและเก็บ baseline
 
-- [ ] เมื่อเริ่ม implementation ให้ดึงเฉพาะไฟล์ tracked จาก commit `a660f88266f258d20a99515981446b95ee169d15` รวม 171 ไฟล์ (ประมาณ 13 MiB) ไปไว้ใน `/tmp` ขอบเขตนี้เก็บโค้ด เทส และ assets ที่อ้างกัน ส่วน `.env`, lockfile, build config, `node_modules` และ `dist` อยู่นอกขอบเขต มีเฉพาะไฟล์ที่ผ่านการปรับและเทสแล้วเข้า `frontend/src` ของ Rewrite จึงมีแอปและ dependency tree สำหรับ production ชุดเดียว
+- [x] ดึงเฉพาะไฟล์ tracked จาก commit `a660f88266f258d20a99515981446b95ee169d15` รวม 171 ไฟล์ (ประมาณ 13 MiB) ไปไว้ใน `/tmp` ขอบเขตนี้เก็บโค้ด เทส และ assets ที่อ้างกัน ส่วน `.env`, lockfile, build config, `node_modules` และ `dist` อยู่นอกขอบเขต มีเฉพาะไฟล์ที่ผ่านการปรับและเทสแล้วเข้า `frontend/src` ของ Rewrite จึงมีแอปและ dependency tree สำหรับ production ชุดเดียว
 
 ```bash
 set -o pipefail

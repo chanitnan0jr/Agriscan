@@ -2,12 +2,13 @@ import { lazy, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
-import { SamplesBoundary, VIEW_SAMPLES_ACTION } from '../features/samples/SamplesBoundary'
+import { EXPORT_SAMPLES_ACTION, SamplesBoundary, VIEW_SAMPLES_ACTION } from '../features/samples/SamplesBoundary'
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { AppLayout } from './AppLayout'
 
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
 const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage'))
+const SampleExportPage = lazy(() => import('../features/samples/SampleExportPage'))
 
 function NotFoundPage() {
   const { locale } = useLocale()
@@ -46,7 +47,7 @@ export function AppRoutes() {
       homeSectionPrefix={home ? '' : '/'}
       showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
-      samplesWorkspace={/^\/samples\/?$/i.test(pathname)}
+      samplesWorkspace={/^\/samples(?:\/export)?\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>
@@ -54,6 +55,9 @@ export function AppRoutes() {
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />
             <Route path="detail" element={<SampleDetailPage />} />
+          </Route>
+          <Route element={<SamplesBoundary action={EXPORT_SAMPLES_ACTION} onOpenSignIn={onOpenSignIn} />}>
+            <Route path="samples/export" element={<SampleExportPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

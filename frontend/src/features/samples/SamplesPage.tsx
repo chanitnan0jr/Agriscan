@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
@@ -7,8 +7,9 @@ import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDet
 import { SampleDisclosure } from './SampleDisclosure'
 import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
+import { SampleExportButton } from './SampleExportButton'
 import type { SamplesOutletContext } from './SamplesBoundary'
-import { exportSamples, listSampleLocations, listSamples, type SampleSummary } from './samplesApi'
+import { listSampleLocations, listSamples, type SampleSummary } from './samplesApi'
 import './Samples.css'
 
 const emptyCriteria = new URLSearchParams()
@@ -37,9 +38,9 @@ type PageStats = {
   readonly flagged: number
 }
 
-function Icon({ className, children }: { className?: string; children: ReactNode }) {
+function Icon({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <svg viewBox="0 0 24 24" className={className ?? 'size-4'} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {children}
     </svg>
   )
@@ -291,46 +292,6 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
   )
 }
 
-function ExportButton({ criteria, token }: { criteria: URLSearchParams; token: string }) {
-  const { locale } = useLocale()
-  const t = sampleCopy[locale]
-  const ongoing = useRef<AbortController | null>(null)
-  const [status, setStatus] = useState<'idle' | 'pending' | 'error'>('idle')
-  useEffect(() => () => ongoing.current?.abort(), [])
-
-  async function download() {
-    const controller = new AbortController()
-    ongoing.current = controller
-    setStatus('pending')
-    try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
-      const { blob, filename } = await exportSamples(criteria, token, signal)
-      signal.throwIfAborted()
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = filename
-      anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setStatus('idle')
-    } catch {
-      if (!controller.signal.aborted) setStatus('error')
-    } finally {
-      ongoing.current = null
-    }
-  }
-
-  return (
-    <div>
-      <button type="button" className="samples-control" disabled={status === 'pending'} onClick={() => { void download() }}>
-        <Icon><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" /></Icon>
-        {status === 'pending' ? t.exporting : t.export}
-      </button>
-      {status === 'error' && <p role="alert" className="mt-1 text-xs text-danger">{t.exportFailed}</p>}
-    </div>
-  )
-}
-
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -407,7 +368,12 @@ export default function SamplesPage() {
         </div>
         <div className="samples-header-actions">
           <span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>
-          {canExport && criteria && <ExportButton criteria={criteria} token={token} />}
+          {canExport && criteria && (
+            <>
+              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.export} />
+              <Link to={{ pathname: '/samples/export', search: query }} className="samples-control">{t.exportOptions}</Link>
+            </>
+          )}
         </div>
       </header>
       <SummaryStrip stats={stats} />

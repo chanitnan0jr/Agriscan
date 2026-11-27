@@ -94,14 +94,24 @@ export async function listSampleLocations(token: string, signal: AbortSignal): P
   throw new Error('Invalid sample filter options response')
 }
 
-export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal) {
-  const params = new URLSearchParams(criteria)
-  params.delete('page')
-  params.delete('page_size')
-  params.set('format', 'csv')
+const exportContentTypes = {
+  csv: 'text/csv',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const
+
+export type SampleExportFormat = keyof typeof exportContentTypes
+
+export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal, format: SampleExportFormat = 'csv') {
+  const params = new URLSearchParams()
+  for (const [field, value] of criteria) {
+    if (field !== 'page' && field !== 'page_size') params.append(field, value)
+  }
+  params.set('format', format)
   const response = await apiDownload('/api/v1/samples/export?' + params.toString(), { accessToken: token, signal })
-  if (!response.headers.get('Content-Type')?.startsWith('text/csv')) throw new Error('Invalid samples export response')
-  const filename = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+\.csv)"/i)?.[1] ?? 'samples.csv'
+  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0]
+  if (contentType !== exportContentTypes[format]) throw new Error('Invalid samples export response')
+  const suggested = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1]
+  const filename = suggested?.endsWith('.' + format) ? suggested : 'samples.' + format
   return { blob: await response.blob(), filename }
 }
 

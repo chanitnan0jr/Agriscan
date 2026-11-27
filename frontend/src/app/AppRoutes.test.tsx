@@ -35,6 +35,29 @@ function open(path: string, auth: AuthContextValue) {
 
 afterEach(() => vi.restoreAllMocks())
 
+it('gates direct export links with the export action independently from the list action', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  const path = '/samples/export?province=Bangkok'
+  const guest = open(path, { ...signedIn, session: null, can: () => false })
+  expect(screen.getByRole('heading', { name: 'Sign in to export samples' })).toBeVisible()
+  expect(guest.container.firstElementChild).toHaveClass('samples-shell')
+  guest.unmount()
+
+  const viewer = open(path, signedIn)
+  expect(screen.getByRole('heading', { name: 'You do not have permission to export samples.' })).toBeVisible()
+  viewer.unmount()
+
+  const action = 'sample:export_records'
+  open(path, {
+    ...signedIn,
+    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
+    can: (candidate) => candidate === action,
+  })
+  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Back to samples' })).not.toBeInTheDocument()
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('waits for auth and avoids requesting private data for Guest and denied states', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const guest: AuthContextValue = { ...signedIn, session: null, can: () => false }
@@ -131,9 +154,26 @@ it('lets an expired account reopen the sign-in dialog for the same route on 401'
 })
 
 it('shows a localized shell around an unknown route', () => {
-  open('/unknown', signedIn)
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  const view = open('/unknown#main-content', signedIn)
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible()
   expect(within(screen.getByRole('main')).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
+  expect(view.container.firstElementChild).not.toHaveClass('samples-shell')
+  expect(scrollIntoView).not.toHaveBeenCalled()
+})
+
+it.each(['/samples/detail', '/x/samples', '/samples/export/unknown'])('keeps the samples workspace shell off %s', (path) => {
+  const view = open(path, { ...signedIn, session: null, can: () => false })
+  expect(view.container.firstElementChild).not.toHaveClass('samples-shell')
+})
+
+it('renders the homepage when a deep-linked section no longer exists', () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  open('/#missing-section', signedIn)
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
+  expect(scrollIntoView).not.toHaveBeenCalled()
 })
 
 it('cancels list fetches when the route is unmounted', async () => {

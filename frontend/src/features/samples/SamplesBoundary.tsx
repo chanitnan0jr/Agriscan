@@ -6,6 +6,9 @@ import { useAuth } from '../auth/auth'
 import './Samples.css'
 
 export const VIEW_SAMPLES_ACTION = 'sample:view_list_detail'
+export const EXPORT_SAMPLES_ACTION = 'sample:export_records'
+
+type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION
 
 export type SamplesOutletContext = {
   readonly token: string
@@ -16,8 +19,9 @@ export type SamplesOutletContext = {
 
 function findSampleScope(
   permissions: readonly { readonly action: string; readonly data_scope: string }[],
+  action: SamplesAction,
 ): 'own_samples' | 'lab_all_samples' | null {
-  const granted = permissions.find((permission) => permission.action === VIEW_SAMPLES_ACTION)
+  const granted = permissions.find((permission) => permission.action === action)
   if (!granted) return null
   const scope = granted.data_scope
   return scope === 'own_samples' || scope === 'lab_all_samples' ? scope : null
@@ -65,7 +69,10 @@ function SamplesSession(context: SamplesOutletContext) {
   )
 }
 
-export function SamplesBoundary({ onOpenSignIn }: { onOpenSignIn: () => void }) {
+export function SamplesBoundary({
+  onOpenSignIn,
+  action = VIEW_SAMPLES_ACTION,
+}: { onOpenSignIn: () => void; action?: SamplesAction }) {
   const { locale } = useLocale()
   const { session, initializing, forgetSession } = useAuth()
   const t = appCopy[locale]
@@ -74,7 +81,7 @@ export function SamplesBoundary({ onOpenSignIn }: { onOpenSignIn: () => void }) 
   if (!session) {
     return (
       <BoundaryMessage
-        title={t.signInRequired}
+        title={action === EXPORT_SAMPLES_ACTION ? t.exportSignIn : t.signInRequired}
         action={(
           <button
             type="button"
@@ -88,14 +95,14 @@ export function SamplesBoundary({ onOpenSignIn }: { onOpenSignIn: () => void }) 
     )
   }
 
-  const scope = findSampleScope(session.permissions)
-  if (!scope) return <BoundaryMessage title={t.accessDenied} />
+  const scope = findSampleScope(session.permissions, action)
+  if (!scope) return <BoundaryMessage title={action === EXPORT_SAMPLES_ACTION ? t.exportDenied : t.accessDenied} />
 
   function signInAgain() {
     forgetSession()
     onOpenSignIn()
   }
 
-  const canExport = session.permissions.some(({ action }) => action === 'sample:export_records')
-  return <SamplesSession key={session.user.id} token={session.accessToken} scope={scope} signInAgain={signInAgain} canExport={canExport} />
+  const canExport = findSampleScope(session.permissions, EXPORT_SAMPLES_ACTION) !== null
+  return <SamplesSession key={session.user.id + ':' + scope} token={session.accessToken} scope={scope} signInAgain={signInAgain} canExport={canExport} />
 }

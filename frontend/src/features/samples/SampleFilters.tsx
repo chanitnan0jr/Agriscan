@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, typ
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { isRecord } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
-import { foodCopy, sampleCopy, statusCopy } from './copy'
+import { foodCopy, sampleCopy, sampleFilterChips, statusCopy, type SampleFilterField } from './copy'
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleFilterStatuses, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
 import { SampleDisclosure } from './SampleDisclosure'
@@ -26,16 +26,7 @@ function readDraft(criteria: URLSearchParams) {
   }
 }
 
-const CHIP_FIELDS = [
-  ['search', 'search'], ['region', 'region'], ['province', 'province'], ['sub_type', 'commodity'],
-  ['food_feed_type', 'food'], ['status', 'status'], ['from', 'from'], ['to', 'to'],
-] as const
-
-type ChipField = (typeof CHIP_FIELDS)[number][0]
-
-function lookupLabel(labels: Readonly<Record<string, string>>, key: string): string {
-  return labels[key] ?? key
-}
+type ChipField = SampleFilterField
 
 function FilterSelect({ name, label, value, options, labels, all, onChange }: {
   name: string; label: string; value: string; options: readonly string[]; labels: Readonly<Record<string, string>>; all: string; onChange: (value: string) => void
@@ -54,15 +45,7 @@ function FilterSelect({ name, label, value, options, labels, all, onChange }: {
 function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; onRemove: (field: ChipField) => void }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const chips: { field: ChipField; label: string; value: string }[] = []
-  for (const [field, copyKey] of CHIP_FIELDS) {
-    const raw = criteria.get(field)
-    if (!raw) continue
-    let display = raw
-    if (field === 'status') display = lookupLabel({ ...statusCopy[locale], in_analysis: t.statInQueue }, raw)
-    if (field === 'food_feed_type') display = lookupLabel(foodCopy[locale], raw)
-    chips.push({ field, label: t[copyKey], value: display })
-  }
+  const chips = sampleFilterChips(criteria, locale)
   if (chips.length === 0) return null
 
   return (

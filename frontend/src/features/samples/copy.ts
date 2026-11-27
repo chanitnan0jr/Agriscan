@@ -1,5 +1,5 @@
 import type { Locale } from '../../shared/i18n/locale'
-import type { sampleFoodTypes, SampleSort, sampleStatuses } from './sampleCriteria'
+import { sampleFilterFields, type sampleFoodTypes, type SampleSort, type sampleStatuses } from './sampleCriteria'
 
 const en = {
   title: 'Samples', detail: 'Sample details', keyInfo: 'Key information', back: 'Back to samples',
@@ -11,6 +11,11 @@ const en = {
   customize: 'Customize view', columnSearch: 'Search columns', resetColumns: 'Restore defaults', columns: 'Show in table',
   perPage: 'Rows per page', rangeOf: 'of', actions: 'Actions', viewDetails: 'View details', close: 'Close',
   export: 'Export', exporting: 'Exporting…', exportFailed: 'Could not export the samples.',
+  exportTitle: 'Export samples', exportOptions: 'Export options',
+  exportScope: 'Records to export', exportAll: 'All records in my scope', exportFiltered: 'Records matching the current filters',
+  exportFormat: 'File format', exportCsv: 'Export as CSV', exportXlsx: 'Export as Excel (XLSX)',
+  exportInvalidFilters: 'The export filters are invalid. Open export options again with valid filters.',
+  exportXlsxLimit: 'Excel export could not start. Try CSV or narrow the filters.',
   search: 'Search by sample ID, commodity, or province', region: 'Region', province: 'Province',
   commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Collected from', to: 'Collected through',
   sort: 'Sort by', all: 'All',
@@ -44,6 +49,11 @@ export const sampleCopy = {
     customize: 'ปรับมุมมอง', columnSearch: 'ค้นหาคอลัมน์', resetColumns: 'คืนค่าเริ่มต้น', columns: 'แสดงในตาราง',
     perPage: 'จำนวนแถวต่อหน้า', rangeOf: 'จาก', actions: 'การทำงาน', viewDetails: 'ดูรายละเอียด', close: 'ปิด',
     export: 'ส่งออก', exporting: 'กำลังส่งออก…', exportFailed: 'ส่งออกข้อมูลตัวอย่างไม่สำเร็จ',
+    exportTitle: 'ส่งออกตัวอย่าง', exportOptions: 'ตัวเลือกการส่งออก',
+    exportScope: 'ข้อมูลที่จะส่งออก', exportAll: 'ข้อมูลทั้งหมดในขอบเขตของฉัน', exportFiltered: 'ข้อมูลที่ตรงกับตัวกรองปัจจุบัน',
+    exportFormat: 'รูปแบบไฟล์', exportCsv: 'ส่งออกเป็น CSV', exportXlsx: 'ส่งออกเป็น Excel (XLSX)',
+    exportInvalidFilters: 'ตัวกรองสำหรับส่งออกไม่ถูกต้อง กรุณาเปิดตัวเลือกการส่งออกอีกครั้งด้วยตัวกรองที่ถูกต้อง',
+    exportXlsxLimit: 'เริ่มส่งออกไฟล์ Excel ไม่สำเร็จ ลองใช้ CSV หรือกรองข้อมูลให้แคบลง',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', region: 'ภูมิภาค', province: 'จังหวัด',
     commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เก็บตั้งแต่', to: 'ถึงวันที่',
     sort: 'เรียงตาม', all: 'ทั้งหมด',
@@ -73,6 +83,29 @@ export const foodCopy = {
   en: { food: 'Food', feed: 'Animal feed' },
   th: { food: 'อาหาร', feed: 'อาหารสัตว์' },
 } satisfies Record<Locale, Record<(typeof sampleFoodTypes)[number], string>>
+
+export type SampleFilterField = (typeof sampleFilterFields)[number]
+
+const filterLabels = {
+  search: 'search', region: 'region', province: 'province', sub_type: 'commodity',
+  food_feed_type: 'food', status: 'status', from: 'from', to: 'to',
+} as const satisfies Record<SampleFilterField, keyof SampleCopy>
+
+export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
+  const t = sampleCopy[locale]
+  const statuses: Readonly<Record<string, string>> = { ...statusCopy[locale], in_analysis: t.statInQueue }
+  const foods: Readonly<Record<string, string>> = foodCopy[locale]
+  const chips: { field: SampleFilterField; label: string; value: string }[] = []
+  for (const field of sampleFilterFields) {
+    const raw = criteria.get(field)
+    if (!raw) continue
+    let value = raw
+    if (field === 'status') value = statuses[raw] ?? raw
+    if (field === 'food_feed_type') value = foods[raw] ?? raw
+    chips.push({ field, label: t[filterLabels[field]], value })
+  }
+  return chips
+}
 
 export const sortCopy = {
   en: {

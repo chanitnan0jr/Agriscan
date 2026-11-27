@@ -326,6 +326,7 @@ it('downloads a scoped CSV when permitted and exposes a retryable failure', asyn
     .mockResolvedValueOnce(new Response('Sample ID', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="scoped.csv"' } }))
   open('/samples?province=Bangkok', 'own_samples', true)
   await screen.findByRole('link', { name: 'A+B' })
+  expect(screen.getByRole('link', { name: 'Export options' })).toHaveAttribute('href', '/samples/export?province=Bangkok')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Export' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not export the samples.')
