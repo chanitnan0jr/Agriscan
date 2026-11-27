@@ -41,6 +41,19 @@ function open(path: string, auth: AuthContextValue) {
 
 afterEach(() => vi.restoreAllMocks())
 
+it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
+  vi.stubGlobal('IntersectionObserver', FakeObserver)
+  const request = vi.spyOn(globalThis, 'fetch')
+  const guest = { ...signedIn, session: null, can: () => false }
+  open('/', guest)
+  const dashboard = within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' })
+  await userEvent.click(dashboard)
+  const heading = await screen.findByRole('heading', { name: 'Sign in to view the laboratory dashboard' }, { timeout: 4000 })
+  expect(heading).toBeVisible()
+  expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('gates direct export links with the export action independently from the list action', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const path = '/samples/export?province=Bangkok'

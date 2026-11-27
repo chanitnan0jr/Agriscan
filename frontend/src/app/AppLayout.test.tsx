@@ -26,7 +26,7 @@ function renderLayout(headerHidden?: boolean, workspace?: { samplesWorkspace: bo
       </AuthContext>
     </LocaleProvider>
   )
-  return render(workspace ? <MemoryRouter initialEntries={['/samples']}>{layout}</MemoryRouter> : layout)
+  return render(<MemoryRouter initialEntries={[workspace ? '/samples' : '/']}>{layout}</MemoryRouter>)
 }
 
 beforeEach(() => {
@@ -82,6 +82,7 @@ it.each([
     return
   }
   expect(within(rail).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
+  expect(within(rail).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
   const samples = within(rail).getByRole('link', { name: 'Samples' })
   expect(samples).toHaveClass('size-10')
   expect(samples).toHaveAttribute('aria-current', 'page')

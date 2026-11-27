@@ -76,6 +76,9 @@ function MobileNav({
           {messages.samples}
         </NavLink>
       )}
+      <NavLink to="/dashboard" onClick={onClose} className="block py-2.5 text-sm font-bold text-brand aria-[current=page]:underline">
+        {messages.dashboard}
+      </NavLink>
       <div className="mt-3 sm:hidden">
         <LanguageSwitch />
       </div>
@@ -143,6 +146,9 @@ export function AppHeader({ dark, onToggleDark, onOpenSignIn, showSamples = fals
             </NavLink>
             </>
           )}
+          <NavLink to="/dashboard" className="hover:text-brand aria-[current=page]:font-semibold aria-[current=page]:text-brand">
+            {t.dashboard}
+          </NavLink>
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-2">

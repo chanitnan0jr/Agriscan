@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
@@ -9,6 +9,7 @@ import { AppLayout } from './AppLayout'
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
 const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage'))
 const SampleExportPage = lazy(() => import('../features/samples/SampleExportPage'))
+const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage'))
 
 function NotFoundPage() {
   const { locale } = useLocale()
@@ -25,6 +26,7 @@ function NotFoundPage() {
 
 export function AppRoutes() {
   const { can } = useAuth()
+  const { locale } = useLocale()
   const { pathname, hash } = useLocation()
   const home = pathname === '/'
   const [heroVisible, setHeroVisible] = useState(true)
@@ -48,11 +50,16 @@ export function AppRoutes() {
       homeSectionPrefix={home ? '' : '/'}
       showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
-      samplesWorkspace={/^\/samples(?:\/export)?\/?$/i.test(pathname)}
+      samplesWorkspace={/^\/(?:samples(?:\/export)?|dashboard)\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>
-          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} sampleExportPath={sampleExportPath} />} />
+          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} sampleExportPath={sampleExportPath} dashboardPath="/dashboard" />} />
+          <Route path="dashboard" element={(
+            <Suspense fallback={<output className="block px-8 pt-24">{appCopy[locale].loading}</output>}>
+              <DashboardPage onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />
+            </Suspense>
+          )} />
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />
             <Route path="detail" element={<SampleDetailPage />} />

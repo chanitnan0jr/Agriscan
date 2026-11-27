@@ -85,11 +85,12 @@ describe('HomePage', () => {
   })
 
   it('renders the supplied export link below the existing hero', () => {
-    render(<MemoryRouter><LocaleProvider><HomePage sampleExportPath="/samples/export" /></LocaleProvider></MemoryRouter>)
+    render(<MemoryRouter><LocaleProvider><HomePage sampleExportPath="/samples/export" dashboardPath="/dashboard" /></LocaleProvider></MemoryRouter>)
     const hero = screen.getByRole('heading', { level: 1 })
     const link = screen.getByRole('link', { name: 'Export sample records' })
     expect(hero.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(link).toHaveAttribute('href', '/samples/export')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
   })
 })
 

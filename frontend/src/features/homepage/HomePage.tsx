@@ -13,9 +13,10 @@ import './HomePage.css'
 type HomePageProps = {
   onHeroVisibilityChange?: (visible: boolean) => void
   sampleExportPath?: string | undefined
+  dashboardPath?: string
 }
 
-export function HomePage({ onHeroVisibilityChange, sampleExportPath }: HomePageProps) {
+export function HomePage({ onHeroVisibilityChange, sampleExportPath, dashboardPath }: HomePageProps) {
   const { locale } = useLocale()
   const hero = useRef<HTMLElement>(null)
   const copy = homeCopy[locale]
@@ -63,6 +64,9 @@ export function HomePage({ onHeroVisibilityChange, sampleExportPath }: HomePageP
           <div className="mt-7 flex flex-wrap gap-3">
             <ActionLink href="#highlights" variant="outline">{copy.overview} →</ActionLink>
             <ActionLink href="#partners">{copy.partners}</ActionLink>
+            {dashboardPath && <Link to={dashboardPath} className="inline-flex min-h-11 items-center rounded-full border border-brand/30 px-5 text-sm font-semibold text-brand hover:bg-brand/8">
+              {copy.dashboard}
+            </Link>}
           </div>
         </div>
       </section>

@@ -31,6 +31,11 @@ function SamplesRail() {
       <NavLink to="/samples" aria-label={t.samples} title={t.samples} className={link}>
         <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8" /></svg>
       </NavLink>
+      <NavLink to="/dashboard" aria-label={t.dashboard} title={t.dashboard} className={link}>
+        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 20h16M7 17v-5m5 5V8m5 9V4" />
+        </svg>
+      </NavLink>
     </nav>
   )
 }

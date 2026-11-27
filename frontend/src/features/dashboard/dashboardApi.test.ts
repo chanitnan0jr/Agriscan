@@ -1,0 +1,53 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import fixture from './__fixtures__/response.json'
+import { getDashboard, getWeather } from './dashboardApi'
+
+afterEach(() => vi.restoreAllMocks())
+
+it('passes a scoped Bearer request and the canonical applied filter to the v2 API', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(fixture))
+  const controller = new AbortController()
+  expect(await getDashboard('province=Chiang+Mai', 'own_samples', 'lab-token', controller.signal)).toEqual(fixture.sections)
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/dashboard?province=Chiang+Mai', expect.objectContaining({
+    method: 'GET', credentials: 'same-origin', headers: { Authorization: 'Bearer lab-token' },
+  }))
+  const signal = request.mock.calls[0]?.[1]?.signal
+  controller.abort()
+  expect(signal?.aborted).toBe(true)
+})
+
+it('rejects a scope mismatch, a v1 response and non-numeric counts', async () => {
+  const signal = new AbortController().signal
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(fixture))
+    .mockResolvedValueOnce(Response.json({ ...fixture, schema_version: 1 }))
+    .mockResolvedValueOnce(Response.json({ ...fixture, sections: { ...fixture.sections, kpis: { total_samples: '4' } } }))
+  await expect(getDashboard('', 'lab_all_samples', 'token', signal)).rejects.toThrow('Dashboard response scope mismatch')
+  await expect(getDashboard('', 'own_samples', 'token', signal)).rejects.toThrow()
+  await expect(getDashboard('', 'own_samples', 'token', signal)).rejects.toThrow()
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/dashboard', '/api/v1/dashboard', '/api/v1/dashboard'])
+})
+
+it.each([
+  { total_samples: -1 }, { total_samples: 0.5 }, { positive_pct: -1 }, { positive_pct: 101 },
+])('rejects out-of-range aggregate metrics %j', async (override) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    ...fixture, sections: { ...fixture.sections, kpis: { ...fixture.sections.kpis, ...override } },
+  }))
+  await expect(getDashboard('', 'own_samples', 'token', new AbortController().signal)).rejects.toThrow()
+})
+
+it('loads weather separately and validates its status and data', async () => {
+  const signal = new AbortController().signal
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ status: 'unavailable', data: null }))
+    .mockResolvedValueOnce(Response.json({ status: 'fresh', data: null }))
+    .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+  expect(await getWeather('sub_type=Rice', 'weather-token', signal)).toEqual({ status: 'unavailable', data: null })
+  await expect(getWeather('', 'weather-token', signal)).rejects.toThrow()
+  await expect(getWeather('', 'weather-token', signal)).rejects.toMatchObject({ status: 503 })
+  expect(request).toHaveBeenNthCalledWith(1, '/api/v1/dashboard/weather?sub_type=Rice', expect.objectContaining({
+    headers: { Authorization: 'Bearer weather-token' },
+  }))
+  expect(request).toHaveBeenLastCalledWith('/api/v1/dashboard/weather', expect.any(Object))
+})

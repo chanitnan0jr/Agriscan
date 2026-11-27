@@ -49,7 +49,7 @@ function renderHeader(options: {
     </LocaleProvider>
   )
   return {
-    ...render(options.homeSectionPrefix || options.showSamples ? <MemoryRouter initialEntries={['/samples']}>{header}</MemoryRouter> : header),
+    ...render(<MemoryRouter initialEntries={[options.homeSectionPrefix || options.showSamples ? '/samples' : '/']}>{header}</MemoryRouter>),
     onToggleDark,
     onOpenSignIn,
   }
@@ -58,7 +58,7 @@ function renderHeader(options: {
 afterEach(() => vi.restoreAllMocks())
 
 describe('AppHeader', () => {
-  it('renders full-width navbar with Home only (without homepage section links) and wires theme + auth actions', async () => {
+  it('renders Home and Dashboard links and wires theme and auth actions', async () => {
     const user = userEvent.setup()
     const { onToggleDark, onOpenSignIn } = renderHeader({ dark: false })
 
@@ -69,7 +69,8 @@ describe('AppHeader', () => {
     expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('flex-col')
     expect(within(banner).getByText('Thammasat University')).toHaveClass('sm:block')
     expect(desktopNav).toHaveClass('gap-6', 'md:flex')
-    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home'])
+    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
+    expect(within(desktopNav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
     expect(homeLink).toHaveAttribute('href', '#main-content')
     expect(homeLink).toHaveAttribute('aria-current', 'page')
@@ -117,6 +118,7 @@ describe('AppHeader', () => {
     expect(menuBtn).toHaveTextContent('×')
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(mobileNav).toBeVisible()
+    expect(within(mobileNav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     const mobileHome = within(mobileNav).getByRole('link', { name: 'Home' })
     expect(mobileHome).toHaveAttribute('aria-current', 'page')
     mobileHome.addEventListener('click', (e) => e.preventDefault())
