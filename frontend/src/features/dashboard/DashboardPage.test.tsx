@@ -185,7 +185,11 @@ it('shows an unavailable top commodity when an aggregate has no commodity breakd
   expect(kpis.getByText('Top Commodity by Sample Count').parentElement?.nextElementSibling).toHaveTextContent('—')
 })
 
-it.each([401, 403])('hides cached analytics and filter choices after a scoped revalidation returns %i', async (status) => {
+it.each([
+  [401, 'Your session has expired. Sign in again.'],
+  [403, 'You do not have permission to view this dashboard.'],
+  [503, 'Could not load the dashboard.'],
+])('handles cached analytics after scoped revalidation returns %i', async (status, message) => {
   let denied = false
   const now = Date.now()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
@@ -201,9 +205,12 @@ it.each([401, 403])('hides cached analytics and filter choices after a scoped re
   vi.spyOn(Date, 'now').mockReturnValue(now + 60_000)
   denied = true
   await user.click(screen.getByRole('link', { name: 'Clear filters' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent(status === 401
-    ? 'Your session has expired. Sign in again.'
-    : 'You do not have permission to view this dashboard.')
-  expect(screen.queryByRole('heading', { name: 'KPI Summary' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('option', { name: 'Central' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  if (status === 503) {
+    expect(screen.getByRole('heading', { name: 'KPI Summary' })).toBeVisible()
+    expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
+  } else {
+    expect(screen.queryByRole('heading', { name: 'KPI Summary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Central' })).not.toBeInTheDocument()
+  }
 })
