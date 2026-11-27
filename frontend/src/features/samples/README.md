@@ -10,13 +10,15 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`SamplesBoundary.tsx`](./SamplesBoundary.tsx) | [`SamplesBoundary.test.tsx`](./SamplesBoundary.test.tsx) | Route gate 4 สถานะ (`loading`, `signInRequired`, `accessDenied`, authorized), อ่าน `data_scope` จาก `session.permissions` โดยตรง (ไม่ยิง `/auth/me` ซ้ำ), ครอบ `QueryClientProvider` ต่อ `session.user.id` และส่ง `SamplesOutletContext` |
-| [`SamplesPage.tsx`](./SamplesPage.tsx) | [`SamplesPage.test.tsx`](./SamplesPage.test.tsx) | ตาราง Sample แบบ server-paginated, แยกสถานะ `empty` ใน scope กับ `noMatches` ของตัวกรอง, คงแถบตัวกรองเมื่อได้ `0` รายการ และซ่อมเลขหน้าที่เกินช่วงอัตโนมัติ |
-| [`SampleDetailPage.tsx`](./SampleDetailPage.tsx) | [`SampleDetailPage.test.tsx`](./SampleDetailPage.test.tsx) | แสดงข้อมูลตัวอย่างและตาราง `mycotoxin_results` (คง decimal string ดิบ เช่น `0.00001`, แยก `0` จาก `<LOD`), คง URL filters ในลิงก์กลับ และแจ้ง `role="alert"` เมื่อ `sample_id` ไม่ถูกต้อง |
-| [`SampleFilters.tsx`](./SampleFilters.tsx) | [`SampleFilters.test.tsx`](./SampleFilters.test.tsx) | ฟอร์มกรอง 10 ฟิลด์ (`search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort`, `page_size`) ที่ซิงก์กับ URL search params และตรวจวันที่กลับด้านฝั่ง client |
-| [`SampleError.tsx`](./SampleError.tsx) | [`SampleError.test.tsx`](./SampleError.test.tsx) | แสดง error state (`role="alert"`) พร้อม `Request ID`, แสดงปุ่ม `Sign in` เฉพาะ `401` และปุ่ม `Retry` เฉพาะ transient errors |
-| [`sampleCriteria.ts`](./sampleCriteria.ts) | [`sampleCriteria.test.ts`](./sampleCriteria.test.ts) | ตรวจและ normalize URL query params (`parseSampleCriteria`, ตัดค่า default `page=1`, `sort=received_at_desc`, `page_size=25`, clamp `page_size <= 100`), `samplesUrl` และ `sampleDetailUrl` |
-| [`samplesApi.ts`](./samplesApi.ts) | [`samplesApi.test.ts`](./samplesApi.test.ts) | เรียก `GET /api/v1/samples` และ `GET /api/v1/sample-details?sample_id=...` พร้อม runtime type guards (`isSummary`, `isDetail`, `isToxin`) และส่งต่อ `AbortSignal` |
+| [`SamplesBoundary.tsx`](./SamplesBoundary.tsx) | [`SamplesBoundary.test.tsx`](./SamplesBoundary.test.tsx) | Route gate 4 สถานะ (`loading`, `signInRequired`, `accessDenied`, authorized) ในสไตล์ CoE-GFS card, อ่าน `data_scope` จาก `session.permissions` โดยตรง (ไม่ยิง `/auth/me` ซ้ำ), ครอบ `QueryClientProvider` ต่อ `session.user.id` และส่ง `SamplesOutletContext` |
+| [`SamplesPage.tsx`](./SamplesPage.tsx) | [`SamplesPage.test.tsx`](./SamplesPage.test.tsx) | พื้นที่ทำงาน Samples พร้อม KPI, แท็บสถานะ, ตารางที่เลือกคอลัมน์ได้, แบ่งหน้าฝั่งเซิร์ฟเวอร์ และส่งออก CSV ตามตัวกรองเมื่อมีสิทธิ์ |
+| [`SampleDetailPage.tsx`](./SampleDetailPage.tsx) | [`SampleDetailPage.test.tsx`](./SampleDetailPage.test.tsx) | หน้ารายละเอียดแบบเต็มหน้าในสไตล์ CoE-GFS (ปุ่มกลับ pill คง URL filters, การ์ด Key Information แยก tile, badge สถานะ/ผลคัดกรอง, ตาราง `mycotoxin_results` คง decimal string ดิบ เช่น `0.00001` และแยก `0` จาก `<LOD` ด้วย semantic tone) |
+| [`SampleFilters.tsx`](./SampleFilters.tsx) | [`SampleFilters.test.tsx`](./SampleFilters.test.tsx) | กรองขณะใช้งาน โดยรอ 350 ms สำหรับช่องพิมพ์ ตรวจวันที่ก่อนส่ง และเลือกจังหวัดตามภูมิภาค พร้อมชิปที่ลบทีละค่าได้ |
+| [`SampleDisclosure.tsx`](./SampleDisclosure.tsx) | [`SampleDisclosure.test.tsx`](./SampleDisclosure.test.tsx) | แผงควบคุมที่เปิดจาก toolbar และเมนูรายละเอียด ปิดด้วย Escape หรือคลิกด้านนอก |
+| [`SampleError.tsx`](./SampleError.tsx) | [`SampleError.test.tsx`](./SampleError.test.tsx) | การ์ดแจ้งเตือน (`role="alert"`) พร้อมไอคอน, ป้าย monospace `Request ID`, ปุ่ม pill `Sign in` เฉพาะ `401` และ `Retry` เฉพาะ transient errors |
+| [`Samples.css`](./Samples.css) | — | พาเลตและตัวอักษรของพื้นที่ทำงาน ตารางและแผงตัวกรอง responsive พร้อมธีมสว่างและมืด |
+| [`sampleCriteria.ts`](./sampleCriteria.ts) | [`sampleCriteria.test.ts`](./sampleCriteria.test.ts) | ตรวจ URL ตัวกรอง กำหนดลำดับที่ใช้ได้บนหัวคอลัมน์ และใช้เวลารับล่าสุดก่อนและ 25 ตัวอย่างต่อหน้าเป็นค่าเริ่มต้น เลือก 50 หรือ 100 รายการได้ |
+| [`samplesApi.ts`](./samplesApi.ts) | [`samplesApi.test.ts`](./samplesApi.test.ts) | อ่านรายการ รายละเอียด และตัวเลือกพื้นที่ รวมคำขอส่งออก CSV ตรวจรูปแบบข้อมูลและส่งต่อ `AbortSignal` |
 | [`copy.ts`](./copy.ts) | [`copy.test.ts`](./copy.test.ts) | พจนานุกรมคำแปล TH/EN (`sampleCopy`, `statusCopy`, `foodCopy`, `sortCopy`) ล็อกคีย์ตรงกัน 100% |
 
 ---

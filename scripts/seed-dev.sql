@@ -1,0 +1,61 @@
+BEGIN;
+
+-- Argon2id hashes for the development-only password in README.md.
+INSERT INTO users (email, name, role, password_hash)
+VALUES
+    ('dev-admin@agriscan.invalid', 'Dev Administrator', 'administrator',
+     '$argon2id$v=19$m=65536,t=3,p=4$v6RSHYdKXathaJoaBsoOMw$rDeh4NOGJtMbmHoD6G2j8aGbI4qSZrtFi6YrYJ9dcVE'),
+    ('dev-researcher-a@agriscan.invalid', 'Dev Researcher A', 'researcher',
+     '$argon2id$v=19$m=65536,t=3,p=4$NAzFcq8yYoMwz5rW8xMXSg$WgyIPYzg9ygejP1QsyFDjrhKyubEW8584W1qxKYrSCQ'),
+    ('dev-researcher-b@agriscan.invalid', 'Dev Researcher B', 'researcher',
+     '$argon2id$v=19$m=65536,t=3,p=4$PqIDfcDMOznlR2Lu/YwDeg$HJOAh6JwgdEEOzUvlj8SHDI7k5e0SCy80F0myEHJ+/Q')
+ON CONFLICT (LOWER(email)) DO NOTHING;
+
+WITH owners (tag, email, name, region, province, sample_count) AS (
+    VALUES
+        ('A', 'dev-researcher-a@agriscan.invalid', 'Dev Researcher A', 'Central', 'Bangkok', 26),
+        ('B', 'dev-researcher-b@agriscan.invalid', 'Dev Researcher B', 'Northern', 'Chiang Mai', 4)
+), fixtures AS (
+    SELECT
+        'DEV-MOCK-' || tag || '-' || LPAD(n::text, 3, '0') ||
+            CASE WHEN tag = 'A' AND n = 26 THEN '+QA' ELSE '' END AS sample_id,
+        CASE WHEN n % 5 = 0 THEN 'feed' ELSE 'food' END AS food_feed_type,
+        CASE WHEN n % 5 = 0 THEN 'Maize' ELSE 'Rice' END AS sub_type,
+        region,
+        province,
+        CASE WHEN n <> 1 THEN DATE '2026-05-01' + n END AS collection_date,
+        CASE
+            WHEN n % 4 = 0 OR n = 26 THEN 'completed'
+            WHEN n % 4 = 1 THEN 'pending'
+            WHEN n % 4 = 2 THEN 'in_progress'
+            ELSE 'flagged'
+        END AS status,
+        u.id AS owner_id,
+        TIMESTAMPTZ '2026-06-01 08:00:00+07' + n * INTERVAL '1 day' AS received_at
+    FROM owners
+    JOIN users u ON u.email = owners.email AND u.name = owners.name AND u.role = 'researcher'
+    CROSS JOIN LATERAL generate_series(1, owners.sample_count) AS numbers(n)
+), new_samples AS (
+    INSERT INTO samples (
+        sample_id, food_feed_type, sub_type, region, province, collection_date, status,
+        screening_result, additional_info, recorded_by_id, updated_by_id, received_at
+    )
+    SELECT sample_id, food_feed_type, sub_type, region, province, collection_date, status,
+           CASE WHEN status = 'completed' THEN 'positive' END,
+           'Synthetic development sample', owner_id, owner_id, received_at
+    FROM fixtures
+    ON CONFLICT (sample_id) DO NOTHING
+    RETURNING id, sample_id, status
+)
+INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
+SELECT new_samples.id, result.code, result.value, result.below_lod
+FROM new_samples
+CROSS JOIN (VALUES
+    ('AFB1', 0.00001::numeric, FALSE),
+    ('DON', 0::numeric, FALSE),
+    ('OTA', 0::numeric, TRUE)
+) AS result(code, value, below_lod)
+WHERE new_samples.status = 'completed'
+  AND (result.code = 'AFB1' OR new_samples.sample_id = 'DEV-MOCK-A-026+QA');
+
+COMMIT;

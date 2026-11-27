@@ -1,16 +1,19 @@
 export const sampleStatuses = ['pending', 'in_progress', 'completed', 'flagged'] as const
+export const sampleFilterStatuses = [...sampleStatuses, 'in_analysis'] as const
+export const samplePageSizes = ['25', '50', '100'] as const
 export const sampleFoodTypes = ['food', 'feed'] as const
-export const sampleSorts = [
-  'received_at_desc', 'received_at_asc', 'collection_date_desc',
-  'collection_date_asc', 'sample_id_asc', 'sample_id_desc',
-] as const
+export const sampleSortColumns = {
+  id: ['sample_id_asc', 'sample_id_desc'],
+  collected: ['collection_date_asc', 'collection_date_desc'],
+  received: ['received_at_asc', 'received_at_desc'],
+} as const
+export type SampleSortColumn = keyof typeof sampleSortColumns
+export type SampleSort = (typeof sampleSortColumns)[SampleSortColumn][number]
+export const defaultSampleSort = sampleSortColumns.received[1]
 
-export const criteriaFields = ['search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'from', 'to', 'sort'] as const
-export const formCriteriaFields = [...criteriaFields, 'page_size'] as const
-const allCriteriaFields = [...criteriaFields, 'page', 'page_size'] as const
-
-const DEFAULT_SORT = 'received_at_desc'
-const DEFAULT_PAGE_SIZE = 25
+export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'from', 'to'] as const
+const allCriteriaFields = [...sampleFilterFields, 'sort', 'page'] as const
+const sampleSorts = Object.values(sampleSortColumns).flat()
 
 function isDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -44,29 +47,32 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
   const food = result.get('food_feed_type')
   if (food && !sampleFoodTypes.some((type) => type === food)) return null
   const status = result.get('status')
-  if (status && !isSampleStatus(status)) return null
+  if (status && !sampleFilterStatuses.some((value) => value === status)) return null
   const sort = result.get('sort')
   if (sort) {
     if (!sampleSorts.some((choice) => choice === sort)) return null
-    if (sort === DEFAULT_SORT) result.delete('sort')
+    if (sort === defaultSampleSort) result.delete('sort')
   }
 
   const page = result.get('page')
   if (page && !isPositiveInteger(page)) return null
   if (page && Number(page) === 1) result.delete('page')
-  const size = result.get('page_size')
-  if (size) {
-    if (!isPositiveInteger(size)) return null
-    const clamped = Math.min(Number(size), 100)
-    if (clamped === DEFAULT_PAGE_SIZE) result.delete('page_size')
-    else result.set('page_size', String(clamped))
-  }
+  const sizes = input.getAll('page_size')
+  const [size] = sizes
+  if (sizes.length === 1 && (size === '50' || size === '100')) result.set('page_size', size)
   return result
 }
 
 export function samplesUrl(params: URLSearchParams): string {
   const query = params.toString()
   return query ? '/samples?' + query : '/samples'
+}
+
+export function clearedSampleFilters(criteria: URLSearchParams): URLSearchParams {
+  const reset = new URLSearchParams(criteria)
+  for (const field of sampleFilterFields) reset.delete(field)
+  reset.delete('page')
+  return reset
 }
 
 export function sampleDetailUrl(id: string, criteria: URLSearchParams): string {

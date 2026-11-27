@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getSample, listSamples } from './samplesApi'
+import { exportSamples, getSample, listSampleLocations, listSamples } from './samplesApi'
 
 const row = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
-  collection_date: null, status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
+  collection_date: null, received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
-const detail = { ...row, district: 'Chatuchak', received_at: '2026-05-01T00:00:00Z', screening_result: 'positive', additional_info: null, mycotoxin_results: [toxin] }
+const detail = { ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null, mycotoxin_results: [toxin] }
 const page = { data: [row], total: 1, page: 1, page_size: 25 }
 const signal = new AbortController().signal
 
@@ -49,4 +49,33 @@ describe('Samples API', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'RESOURCE_NOT_FOUND', request_id: 'req-1' }, { status: 404 }))
     await expect(getSample('missing', 'token', signal)).rejects.toMatchObject({ status: 404, requestId: 'req-1' })
   })
+})
+
+it('reads the scoped location catalog with an abort signal and accepts empty and partial pairs', async () => {
+  const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ locations }))
+    .mockResolvedValueOnce(Response.json({ locations: [] }))
+  await expect(listSampleLocations('token', signal)).resolves.toEqual(locations)
+  await expect(listSampleLocations('token', signal)).resolves.toEqual([])
+  expect(request).toHaveBeenCalledWith('/api/v1/sample-filter-options', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
+})
+
+it.each([[], { locations: {} }, { locations: [null] }, { locations: [{ region: false, province: 'Bangkok' }] }, { locations: [{ region: 'Central' }] }])
+  ('rejects an invalid location catalog', async (body) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
+    await expect(listSampleLocations('token', signal)).rejects.toThrow('Invalid sample filter options response')
+  })
+
+it('exports the current criteria as CSV without pagination and validates file headers', async () => {
+  const body = 'Sample ID\nA+B'
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="report.csv"' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
+    .mockResolvedValueOnce(Response.json({}))
+  const criteria = new URLSearchParams('province=Bangkok&page=2&page_size=50')
+  expect(await exportSamples(criteria, 'token', signal)).toMatchObject({ filename: 'report.csv' })
+  expect(await exportSamples(criteria, 'token', signal)).toMatchObject({ filename: 'samples.csv' })
+  await expect(exportSamples(criteria, 'token', signal)).rejects.toThrow('Invalid samples export response')
+  expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples/export?province=Bangkok&format=csv', expect.objectContaining({ signal }))
 })

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ function renderHeader(options: {
   session?: AuthSession | null
   initializing?: boolean
   showSamples?: boolean
+  samplesWorkspace?: boolean
   homeSectionPrefix?: string
   onToggleDark?: () => void
   onOpenSignIn?: () => void
@@ -41,6 +42,7 @@ function renderHeader(options: {
           onToggleDark={onToggleDark}
           onOpenSignIn={onOpenSignIn}
           {...(options.showSamples === undefined ? {} : { showSamples: options.showSamples })}
+          {...(options.samplesWorkspace === undefined ? {} : { samplesWorkspace: options.samplesWorkspace })}
           {...(options.homeSectionPrefix === undefined ? {} : { homeSectionPrefix: options.homeSectionPrefix })}
         />
       </AuthContext>
@@ -53,71 +55,38 @@ function renderHeader(options: {
   }
 }
 
-afterEach(() => {
-  window.location.hash = ''
-  vi.restoreAllMocks()
-})
+afterEach(() => vi.restoreAllMocks())
 
 describe('AppHeader', () => {
-  it('renders all 6 nav links with active/inactive classes, updates via click & hashchange, and cleans up listener', async () => {
+  it('renders full-width navbar with Home only (without homepage section links) and wires theme + auth actions', async () => {
     const user = userEvent.setup()
-    const removeSpy = vi.spyOn(window, 'removeEventListener')
-    window.location.hash = '#unknown'
-    const { onToggleDark, onOpenSignIn, unmount } = renderHeader({ dark: false })
+    const { onToggleDark, onOpenSignIn } = renderHeader({ dark: false })
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
-    const expectedLinks = [
-      ['#main-content', 'Home'],
-      ['#highlights', 'Overview'],
-      ['#news', 'News & resources'],
-      ['#projects', 'Research projects'],
-      ['#partners', 'Partners & networks'],
-      ['#about', 'About Us'],
-    ] as const
-    for (const [href, label] of expectedLinks) {
-      expect(within(desktopNav).getByRole('link', { name: label })).toHaveAttribute('href', href)
-    }
-
+    const banner = screen.getByRole('banner')
+    expect(banner).toHaveClass('shadow-header', 'fixed')
+    expect(banner.firstElementChild).toHaveClass('py-3')
+    expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('flex-col')
+    expect(within(banner).getByText('Thammasat University')).toHaveClass('sm:block')
+    expect(desktopNav).toHaveClass('gap-6', 'md:flex')
+    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home'])
     const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
-    const overviewLink = within(desktopNav).getByRole('link', { name: 'Overview' })
-    const projectsLink = within(desktopNav).getByRole('link', { name: 'Research projects' })
+    expect(homeLink).toHaveAttribute('href', '#main-content')
     expect(homeLink).toHaveAttribute('aria-current', 'page')
     expect(homeLink.className).toBe('text-brand underline decoration-accent decoration-2 underline-offset-6')
-    expect(overviewLink).not.toHaveAttribute('aria-current')
-    expect(overviewLink.className).toBe('hover:text-brand')
-
-    // Click without dispatching hashchange verifies click handler updates activeHash directly
-    overviewLink.addEventListener('click', (e) => e.preventDefault())
-    await user.click(overviewLink)
-    expect(overviewLink).toHaveAttribute('aria-current', 'page')
-    expect(homeLink).not.toHaveAttribute('aria-current')
-
-    act(() => {
-      window.location.hash = '#projects'
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-    })
-    expect(projectsLink).toHaveAttribute('aria-current', 'page')
-
-    act(() => {
-      window.location.hash = '#main-content'
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-    })
-    expect(homeLink).toHaveAttribute('aria-current', 'page')
 
     const themeBtn = screen.getByRole('button', { name: 'Toggle color theme' })
     expect(themeBtn).toHaveAttribute('aria-pressed', 'false')
-    expect(themeBtn).toHaveTextContent('☾')
+    expect(themeBtn.firstElementChild).toHaveAttribute('data-icon', 'moon')
     await user.click(themeBtn)
     expect(onToggleDark).toHaveBeenCalledTimes(1)
 
     const signInBtn = screen.getByRole('button', { name: 'Sign in' })
     expect(signInBtn).not.toBeDisabled()
+    expect(signInBtn).toHaveClass('rounded-full')
     expect(signInBtn).toHaveAttribute('aria-busy', 'false')
     await user.click(signInBtn)
     expect(onOpenSignIn).toHaveBeenCalledTimes(1)
-
-    unmount()
-    expect(removeSpy).toHaveBeenCalledWith('hashchange', expect.any(Function))
   })
 
   it('disables auth button with aria-busy while auth session is initializing', async () => {
@@ -131,15 +100,12 @@ describe('AppHeader', () => {
     expect(onOpenSignIn).not.toHaveBeenCalled()
   })
 
-  it('toggles mobile drawer, updates active hash on mobile/brand click, and displays signed-in user + sun icon', async () => {
+  it('toggles mobile drawer, closes on mobile/brand link click, and displays signed-in user + sun icon', async () => {
     const user = userEvent.setup()
-    window.location.hash = '#about'
     renderHeader({ dark: true, session: signedInSession })
 
-    expect(screen.getByRole('button', { name: 'Toggle color theme' })).toHaveTextContent('☀')
+    expect(screen.getByRole('button', { name: 'Toggle color theme' }).firstElementChild).toHaveAttribute('data-icon', 'sun')
     expect(screen.getByRole('button', { name: 'Dr. Nida' })).toBeInTheDocument()
-    const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(desktopNav).getByRole('link', { name: 'About Us' })).toHaveAttribute('aria-current', 'page')
 
     const menuBtn = screen.getByRole('button', { name: 'Toggle menu' })
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false')
@@ -151,14 +117,11 @@ describe('AppHeader', () => {
     expect(menuBtn).toHaveTextContent('×')
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(mobileNav).toBeVisible()
-    expect(within(mobileNav).getByRole('link', { name: 'About Us' })).toHaveAttribute('aria-current', 'page')
-    expect(within(mobileNav).getByRole('link', { name: 'News & resources' })).not.toHaveAttribute('aria-current')
-
-    const mobileNewsLink = within(mobileNav).getByRole('link', { name: 'News & resources' })
-    mobileNewsLink.addEventListener('click', (e) => e.preventDefault())
-    await user.click(mobileNewsLink)
+    const mobileHome = within(mobileNav).getByRole('link', { name: 'Home' })
+    expect(mobileHome).toHaveAttribute('aria-current', 'page')
+    mobileHome.addEventListener('click', (e) => e.preventDefault())
+    await user.click(mobileHome)
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
-    expect(within(desktopNav).getByRole('link', { name: 'News & resources' })).toHaveAttribute('aria-current', 'page')
 
     await user.click(menuBtn)
     expect(screen.getByRole('navigation', { name: 'Toggle menu' })).toBeVisible()
@@ -166,23 +129,52 @@ describe('AppHeader', () => {
     brandLink.addEventListener('click', (e) => e.preventDefault())
     await user.click(brandLink)
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
-    expect(within(desktopNav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('uses SPA links prefixed with / on non-home pages in desktop and mobile navs', async () => {
+  it('uses SPA links prefixed with / on non-home pages and highlights Samples in desktop and mobile navs', async () => {
     const user = userEvent.setup()
     renderHeader({ showSamples: true, homeSectionPrefix: '/' })
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(desktopNav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/#highlights')
-    expect(within(desktopNav).getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current')
+    const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
+    expect(homeLink).toHaveAttribute('href', '/#main-content')
+    expect(homeLink).not.toHaveAttribute('aria-current')
+    expect(homeLink.className).toBe('hover:text-brand')
     expect(within(desktopNav).getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
+    expect(within(desktopNav).getByRole('link', { name: 'Samples' })).toHaveClass('aria-[current=page]:underline')
 
     await user.click(screen.getByRole('button', { name: 'Toggle menu' }))
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
-    expect(within(mobileNav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/#highlights')
+    expect(within(mobileNav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/#main-content')
     expect(within(mobileNav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
     await user.click(within(mobileNav).getByRole('link', { name: 'Samples' }))
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
   })
+})
+
+it('shows the compact workspace breadcrumb and administrator role', () => {
+  renderHeader({
+    session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator' } },
+    showSamples: true,
+    samplesWorkspace: true,
+    homeSectionPrefix: '/',
+  })
+  const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+  expect(nav.getByRole('link', { name: 'Home' })).toHaveTextContent('Workspace')
+  expect(nav.getByText(/Laboratory/)).toBeVisible()
+  expect(nav.getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
+  const banner = screen.getByRole('banner')
+  expect(banner).toHaveClass('fixed', 'border-b')
+  expect(banner).not.toHaveClass('shadow-header')
+  expect(banner.firstElementChild).toHaveClass('min-h-15')
+  expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('gap-2.5')
+  expect(within(banner).getByText('Thammasat University')).toHaveClass('border-l')
+  expect(screen.getByRole('navigation', { name: 'Main navigation' })).toHaveClass('border-l', 'gap-3')
+  expect(nav.getByRole('link', { name: 'Samples' })).toHaveClass('text-brand')
+  expect(screen.getByRole('button', { name: 'Lab Admin Administrator' })).toHaveClass('rounded-md')
+})
+
+it('shows the researcher role in the workspace', () => {
+  renderHeader({ session: signedInSession, showSamples: true, samplesWorkspace: true, homeSectionPrefix: '/' })
+  expect(screen.getByRole('button', { name: 'Dr. Nida Researcher' })).toBeVisible()
 })

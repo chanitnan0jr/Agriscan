@@ -1,4 +1,4 @@
-import { apiRequest, isRecord } from '../../shared/api/client'
+import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
 import { isSampleStatus, type sampleStatuses } from './sampleCriteria'
 
 function isCount(value: unknown): value is number {
@@ -16,6 +16,7 @@ function isSummary(value: unknown): value is SampleSummary {
     && typeof value['province'] === 'string'
     && typeof value['region'] === 'string'
     && isNullableText(value['collection_date'])
+    && typeof value['received_at'] === 'string'
     && isSampleStatus(value['status'])
     && isCount(value['tested_toxin_count'])
     && isCount(value['positive_toxin_count'])
@@ -29,6 +30,7 @@ export type SampleSummary = {
   province: string
   region: string
   collection_date: string | null
+  received_at: string
   status: SampleStatus
   tested_toxin_count: number
   positive_toxin_count: number
@@ -52,7 +54,6 @@ type ToxinResult = {
 
 export type SampleDetail = SampleSummary & {
   district: string
-  received_at: string
   screening_result: string | null
   additional_info: string | null
   mycotoxin_results: ToxinResult[]
@@ -61,7 +62,7 @@ export type SampleDetail = SampleSummary & {
 function isDetail(value: unknown): value is SampleDetail {
   if (!isRecord(value)) return false
   const results = value['mycotoxin_results']
-  return typeof value['district'] === 'string' && typeof value['received_at'] === 'string'
+  return typeof value['district'] === 'string'
     && isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
     && Array.isArray(results) && results.every(isToxin) && isSummary(value)
 }
@@ -77,6 +78,31 @@ export async function listSamples(criteria: string, token: string, signal: Abort
     }
   }
   throw new Error('Invalid sample list response')
+}
+
+export type SampleLocation = { region: string; province: string }
+
+function isSampleLocation(value: unknown): value is SampleLocation {
+  return isRecord(value) && typeof value['region'] === 'string' && typeof value['province'] === 'string'
+}
+
+export async function listSampleLocations(token: string, signal: AbortSignal): Promise<SampleLocation[]> {
+  const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
+  if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)) {
+    return result['locations']
+  }
+  throw new Error('Invalid sample filter options response')
+}
+
+export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal) {
+  const params = new URLSearchParams(criteria)
+  params.delete('page')
+  params.delete('page_size')
+  params.set('format', 'csv')
+  const response = await apiDownload('/api/v1/samples/export?' + params.toString(), { accessToken: token, signal })
+  if (!response.headers.get('Content-Type')?.startsWith('text/csv')) throw new Error('Invalid samples export response')
+  const filename = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+\.csv)"/i)?.[1] ?? 'samples.csv'
+  return { blob: await response.blob(), filename }
 }
 
 export async function getSample(id: string, token: string, signal: AbortSignal): Promise<SampleDetail> {

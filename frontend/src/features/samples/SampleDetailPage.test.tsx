@@ -39,11 +39,16 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
   }))
   open('/samples/detail?sample_id=%20A%2BB%20&province=Bangkok&page=2')
   expect(screen.getByText('Loading samples…')).toBeVisible()
-  expect(await screen.findByText('0.00001')).toBeVisible()
-  expect(screen.getByText('0')).toBeVisible()
-  expect(screen.getByText('<LOD')).toBeVisible()
+  expect(await screen.findByText('0.00001')).toHaveAttribute('data-tone', 'positive')
+  expect(screen.getByText('0')).toHaveAttribute('data-tone', 'zero')
+  expect(screen.getByText('<LOD')).toHaveAttribute('data-tone', 'lod')
+  expect(screen.getByText('Toxins tested: 3')).toBeVisible()
+  expect(screen.getByText('Toxins detected: 1')).toHaveAttribute('data-tone', 'positive')
   const table = within(screen.getByRole('table', { name: 'Mycotoxin results' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Toxin', 'Concentration', 'Unit', 'Updated'])
+  expect(table.getByRole('row', { name: /Aflatoxin B1/ })).toHaveAttribute('data-detected', 'true')
+  expect(table.getByRole('row', { name: /Deoxynivalenol/ })).not.toHaveAttribute('data-detected')
+  expect(table.getByRole('row', { name: /Ochratoxin A/ })).not.toHaveAttribute('data-detected')
   const originalFields = [
     ['Commodity', 'Rice'], ['Region', 'Central'], ['Province', 'Bangkok'], ['District', 'Not specified'],
     ['Collection date', 'Not specified'], ['Received at', '2026-05-01T00:00:00Z'],
@@ -52,6 +57,8 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
   for (const [name, value] of originalFields) {
     expect(screen.getByText(name).nextElementSibling).toHaveTextContent(value)
   }
+  expect(screen.getByText('Positive')).toHaveAttribute('data-tone', 'positive')
+  expect(screen.getByText('Completed')).toHaveAttribute('data-tone', 'completed')
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
   expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.any(Object))
 })
@@ -75,7 +82,10 @@ it.each(['/samples/detail', '/samples/detail?sample_id=x&sample_id=y&status=inva
 it('renders a negative screening result and isolates cache entries when switching sample IDs', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ ...detail, screening_result: 'negative', mycotoxin_results: [] }))
-    .mockResolvedValueOnce(Response.json({ ...detail, sample_id: 'C-2', sub_type: 'Maize', screening_result: null, mycotoxin_results: [] }))
+    .mockResolvedValueOnce(Response.json({
+      ...detail, sample_id: 'C-2', sub_type: 'Maize', screening_result: null,
+      tested_toxin_count: 0, positive_toxin_count: 0, additional_info: 'Stored at 4C', mycotoxin_results: [],
+    }))
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
   render(
@@ -93,9 +103,11 @@ it('renders a negative screening result and isolates cache entries when switchin
     </MemoryRouter>,
   )
 
-  expect(await screen.findByText('Negative')).toBeVisible()
+  expect(await screen.findByText('Negative')).toHaveAttribute('data-tone', 'negative')
   await userEvent.click(screen.getByRole('link', { name: 'next-sample' }))
   expect(await screen.findByText('Maize')).toBeVisible()
+  expect(screen.getByText('Screening result').nextElementSibling?.firstElementChild).toHaveAttribute('data-tone', 'neutral')
+  expect(screen.getByText('Toxins detected: 0')).toHaveAttribute('data-tone', 'neutral')
   expect(request.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/sample-details?sample_id=A%2BB',
     '/api/v1/sample-details?sample_id=C-2',

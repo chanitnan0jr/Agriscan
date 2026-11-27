@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -8,15 +8,15 @@ import SamplesPage from './SamplesPage'
 
 const sample = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
-  collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
+  collection_date: null, received_at: '2026-05-02T08:30:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
 }
 
-function open(path: string) {
+function open(path: string, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <MemoryRouter initialEntries={[path]}><LocaleProvider><QueryClientProvider client={client}>
       <Routes>
-        <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn() }} />}>
+        <Route element={<Outlet context={{ token: 'access', scope, canExport, signInAgain: vi.fn() }} />}>
           <Route path="/samples" element={<SamplesPage />} />
         </Route>
       </Routes>
@@ -24,21 +24,37 @@ function open(path: string) {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+function mockList() {
+  const list = vi.fn<typeof fetch>()
+  const locations = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
+    locations: [{ region: 'Central', province: 'Bangkok' }, { region: 'Northern', province: 'Chiang Mai' }],
+  }))
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+    input === '/api/v1/sample-filter-options' ? locations(input, init) : list(input, init))
+  return { list, locations }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
 
 it('shows counts and moves between pages while preserving the filters and exact detail ID', async () => {
-  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  const request = mockList().list.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://localhost')
     return Response.json({ data: [sample], total: 28, page: Number(url.searchParams.get('page') ?? 1), page_size: 25 })
   })
   open('/samples?province=Bangkok')
   expect(screen.getByText('Loading samples…')).toBeVisible()
+  expect(screen.getAllByText('—')).toHaveLength(4)
   await screen.findByText('Page 1 / 2')
   expect(screen.queryByRole('link', { name: 'Previous page' })).not.toBeInTheDocument()
   const table = within(screen.getByRole('table', { name: 'Samples' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
-    'Sample ID', 'Commodity', 'Province', 'Collection date', 'Status', 'Toxins tested', 'Toxins detected',
+    'Sample ID', 'Commodity', 'Province', 'Collection date', 'Received at', 'Status', 'Toxins tested', 'Toxins detected', 'Actions',
   ])
+  expect(table.getByText('2026-05-02')).toHaveAttribute('datetime', '2026-05-02T08:30:00Z')
   expect(screen.getByText('Not specified')).toBeVisible()
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok')
   await userEvent.click(screen.getByRole('link', { name: 'Next page' }))
@@ -47,25 +63,65 @@ it('shows counts and moves between pages while preserving the filters and exact 
   expect(screen.getByRole('link', { name: 'Previous page' })).toHaveAttribute('href', '/samples?province=Bangkok')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&page=2', expect.any(Object))
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok&page=2')
-  await userEvent.clear(screen.getByRole('textbox', { name: 'Province' }))
-  await userEvent.type(screen.getByRole('textbox', { name: 'Province' }), 'Chiang Mai')
-  await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+  await userEvent.clear(screen.getByRole('combobox', { name: 'Province' }))
+  await userEvent.type(screen.getByRole('combobox', { name: 'Province' }), 'Chiang Mai')
   await screen.findByText('Page 1 / 2')
   expect(request).toHaveBeenLastCalledWith(expect.stringContaining('province=Chiang+Mai'), expect.any(Object))
+})
+
+it('sorts through column headers, resets to the first page, and keeps the filter and default page size', async () => {
+  const request = mockList().list.mockImplementation(async (input) => {
+    const url = new URL(String(input), 'http://localhost')
+    return Response.json({ data: [sample], total: 30, page: Number(url.searchParams.get('page') ?? 1), page_size: 25 })
+  })
+  open('/samples?province=Bangkok&page=2&page_size=5')
+  await screen.findByText('Page 2 / 2')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&page=2', expect.any(Object))
+
+  const received = screen.getByRole('columnheader', { name: 'Received at' })
+  expect(received).toHaveAttribute('aria-sort', 'descending')
+  const id = screen.getByRole('columnheader', { name: 'Sample ID' })
+  expect(id).not.toHaveAttribute('aria-sort')
+
+  await userEvent.click(within(id).getByRole('link'))
+  await screen.findByText('Page 1 / 2')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=sample_id_asc', expect.any(Object))
+  expect(screen.getByRole('columnheader', { name: 'Sample ID' })).toHaveAttribute('aria-sort', 'ascending')
+  expect(screen.getByRole('columnheader', { name: 'Received at' })).not.toHaveAttribute('aria-sort')
+  expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', '/samples?province=Bangkok&sort=sample_id_asc&page=2')
+
+  await userEvent.click(screen.getByRole('link', { name: /Sample ID Z–A/ }))
+  await screen.findByRole('link', { name: /Sample ID A–Z/ })
+  expect(screen.getByRole('columnheader', { name: 'Sample ID' })).toHaveAttribute('aria-sort', 'descending')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=sample_id_desc', expect.any(Object))
+
+  await userEvent.click(screen.getByRole('link', { name: /Oldest collection first/ }))
+  await screen.findByRole('link', { name: /Newest collection first/ })
+  expect(screen.getByRole('columnheader', { name: 'Collection date' })).toHaveAttribute('aria-sort', 'ascending')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=collection_date_asc', expect.any(Object))
+
+  await userEvent.click(screen.getByRole('link', { name: /Oldest received first/ }))
+  const newest = await screen.findByRole('link', { name: /Newest received first/ })
+  expect(newest).toHaveAttribute('href', '/samples?province=Bangkok')
+  expect(newest.closest('th')).toHaveAttribute('aria-sort', 'ascending')
+  await userEvent.click(newest)
+  await screen.findByRole('link', { name: /Oldest received first/ })
+  expect(screen.getByRole('columnheader', { name: 'Received at' })).toHaveAttribute('aria-sort', 'descending')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok', expect.any(Object))
 })
 
 it.each([
   ['/samples?sort=sample_id_desc&page_size=10', 'There are no samples in your scope yet.'],
   ['/samples?status=flagged', 'No samples match these filters.'],
 ])('keeps filters when %s has no records', async (url, message) => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
   open(url)
   expect(await screen.findByText(message)).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Clear filters' })).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Surveillance filters' })).toBeVisible()
 })
 
 it('repairs an out-of-range page with one follow-up', async () => {
-  const request = vi.spyOn(globalThis, 'fetch')
+  const request = mockList().list
     .mockResolvedValueOnce(Response.json({ data: [], total: 1, page: 3, page_size: 25 }))
     .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
   open('/samples?page=3')
@@ -74,20 +130,235 @@ it('repairs an out-of-range page with one follow-up', async () => {
 })
 
 it('does not request data for invalid URLs and supports retry when an API call is unavailable', async () => {
-  const request = vi.spyOn(globalThis, 'fetch')
+  const request = mockList().list
   open('/samples?page=bad')
   expect(screen.getByRole('alert')).toHaveTextContent('Check the filters')
   expect(request).not.toHaveBeenCalled()
   request.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ data: [{ ...sample, collection_date: '2026-05-01' }], total: 1, page: 1, page_size: 25 }))
-  await userEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'completed')
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('2026-05-01')).toBeVisible()
 })
 
 it('keeps a valid empty deep link instead of navigating or treating page as a filter', async () => {
-  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [], total: 0, page: 4, page_size: 25 }))
+  const request = mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 4, page_size: 25 }))
   open('/samples?page=4')
   expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
+  expect(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: 'Flagged 0' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
   expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/v1/samples?page=4'])
+})
+
+it('summarizes all statuses, lab scope, toxin indicators, and active-filter reset CTA', async () => {
+  const rows = [
+    { ...sample, sample_id: 'S-1', status: 'completed', tested_toxin_count: 4, positive_toxin_count: 2 },
+    { ...sample, sample_id: 'S-2', status: 'in_progress', province: 'Chiang Mai', region: 'Northern', tested_toxin_count: 3, positive_toxin_count: 0 },
+    { ...sample, sample_id: 'S-3', status: 'pending', province: 'Khon Kaen', region: 'Northeastern', tested_toxin_count: 0, positive_toxin_count: 0 },
+    { ...sample, sample_id: 'S-4', status: 'flagged', province: 'Songkhla', region: 'Southern', tested_toxin_count: 2, positive_toxin_count: 0 },
+  ]
+  mockList().list
+    .mockResolvedValueOnce(Response.json({ data: rows, total: 4, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+
+  open('/samples?province=Bangkok', 'lab_all_samples')
+  expect(screen.getByText('All lab samples')).toBeVisible()
+  await screen.findByRole('link', { name: 'S-1' })
+
+  const tabs = within(screen.getByRole('navigation', { name: 'Status' }))
+  expect(tabs.getByRole('link', { name: 'All samples 4' })).toHaveAttribute('aria-current', 'page')
+  for (const [label, value] of [['Total samples', '4'], ['Completed', '1'], ['In analysis', '2'], ['Flagged', '1']] as const) {
+    const metric = screen.getByText(label, { selector: 'dt' })
+    expect(metric.nextElementSibling).toHaveTextContent(value ?? '')
+  }
+  expect(tabs.getByRole('link', { name: 'Completed 1' })).toHaveAttribute('href', '/samples?province=Bangkok&status=completed')
+  expect(tabs.getByRole('link', { name: 'In analysis 2' })).toHaveAttribute('href', '/samples?province=Bangkok&status=in_analysis')
+  expect(tabs.getByRole('link', { name: 'Flagged 1' })).toHaveAttribute('href', '/samples?province=Bangkok&status=flagged')
+  expect(tabs.getByRole('link', { name: 'Flagged 1' })).not.toHaveAttribute('aria-current')
+  expect(screen.getByRole('status')).toHaveTextContent('1–4 of 4 matching samples')
+  expect(within(screen.getByRole('table')).getByText('Chiang Mai')).toBeVisible()
+
+  const s1Row = within(screen.getByRole('row', { name: /S-1/ }))
+  expect(s1Row.getByText('2')).toHaveClass('text-danger')
+  expect(s1Row.getByText('Completed')).toHaveAttribute('data-tone', 'completed')
+  expect(within(screen.getByRole('row', { name: /S-2/ })).getByText('In progress')).toHaveAttribute('data-tone', 'in_progress')
+  expect(within(screen.getByRole('row', { name: /S-2/ })).getByText('0')).not.toHaveClass('text-danger')
+  expect(within(screen.getByRole('row', { name: /S-3/ })).getByText('Pending')).toHaveAttribute('data-tone', 'pending')
+  expect(within(screen.getByRole('row', { name: /S-4/ })).getByText('Flagged')).toHaveAttribute('data-tone', 'flagged')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove filter: Province' }))
+  expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
+  expect(tabs.getByRole('link', { name: 'All samples 0' })).toHaveAttribute('aria-current', 'page')
+})
+
+it('shows reset CTA when active filters return no matches', async () => {
+  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  open('/samples?status=flagged&sort=sample_id_asc')
+  expect(await screen.findByText('No samples match these filters.')).toBeVisible()
+  expect(screen.getByText('My samples')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Reset all filters' })).toHaveAttribute('href', '/samples?sort=sample_id_asc')
+})
+
+it('keeps prior rows inert while fetching, cancels stale results, and reuses scoped options', async () => {
+  const { list, locations } = mockList()
+  const page = { data: [sample], total: 28, page: 1, page_size: 25 }
+  let staleSignal: AbortSignal | null | undefined
+  let finishStale: ((value: Response) => void) | undefined
+  list.mockResolvedValueOnce(Response.json(page))
+    .mockImplementationOnce((_input, init) => {
+      staleSignal = init?.signal
+      return new Promise<Response>((resolve) => { finishStale = resolve })
+    })
+    .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...sample, sample_id: 'Current' }], total: 1 }))
+  open('/samples')
+  await screen.findByRole('link', { name: 'A+B' })
+  const status = screen.getByRole('combobox', { name: 'Status' })
+  await userEvent.selectOptions(status, 'flagged')
+  expect(await screen.findByText('Updating samples…')).toBeVisible()
+  expect(screen.getByRole('rowheader', { name: 'A+B' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'A+B' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Next page' })).not.toBeInTheDocument()
+  await userEvent.selectOptions(status, 'completed')
+  expect(staleSignal?.aborted).toBe(true)
+  await screen.findByRole('link', { name: 'Current' })
+  finishStale?.(Response.json(page))
+  expect(screen.queryByRole('rowheader', { name: 'A+B' })).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('1–1 of 1 matching samples')
+  expect(locations).toHaveBeenCalledOnce()
+})
+
+it('lets users retry an options failure while keeping the list available', async () => {
+  const { list, locations } = mockList()
+  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  locations.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+  open('/samples')
+  await screen.findByRole('link', { name: 'A+B' })
+  const retry = await screen.findByRole('button', { name: 'Retry loading locations' })
+  await userEvent.click(retry)
+  await screen.findByRole('combobox', { name: 'Province' })
+  expect(locations).toHaveBeenCalledTimes(2)
+  expect(list).toHaveBeenCalledOnce()
+})
+
+it('replaces an empty result with a loading status while the new filter and geography are pending', async () => {
+  const { list, locations } = mockList()
+  list.mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+    .mockImplementationOnce(() => new Promise(() => {}))
+  locations.mockImplementationOnce(() => new Promise(() => {}))
+  open('/samples')
+  await screen.findByText('There are no samples in your scope yet.')
+  expect(screen.getByText('Loading locations…')).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Region' })).toBeDisabled()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'pending')
+  expect(await screen.findByText('Loading samples…')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
+  expect(locations).toHaveBeenCalledOnce()
+})
+
+it('persists supported column visibility, keeps the ID and row detail action, and restores defaults', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  list.mockImplementation(async () => Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  localStorage.setItem('agriscan.samples.hidden-columns', '["province","id"]')
+  open('/samples')
+  const table = within(await screen.findByRole('table'))
+  expect(table.getByRole('columnheader', { name: 'Sample ID' })).toBeVisible()
+  expect(table.queryByRole('columnheader', { name: 'Province' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByLabelText('Customize view'))
+  const id = screen.getByRole('switch', { name: 'Sample ID' })
+  expect(id).toBeDisabled()
+  expect(id).toBeChecked()
+  expect(id).toHaveAttribute('aria-checked', 'true')
+  const province = screen.getByRole('switch', { name: 'Province' })
+  expect(province).not.toBeChecked()
+  expect(province).toHaveAttribute('aria-checked', 'false')
+  await user.type(screen.getByRole('searchbox', { name: 'Search columns' }), ' Commodity ')
+  expect(screen.queryByRole('switch', { name: 'Province' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('switch', { name: 'Commodity' }))
+  expect(table.queryByRole('columnheader', { name: 'Commodity' })).not.toBeInTheDocument()
+  expect(screen.getByRole('switch', { name: 'Commodity' })).not.toBeChecked()
+  expect(screen.getByRole('switch', { name: 'Commodity' })).toHaveAttribute('aria-checked', 'false')
+  expect(localStorage.getItem('agriscan.samples.hidden-columns')).toContain('commodity')
+  await user.click(screen.getByRole('switch', { name: 'Commodity' }))
+  expect(table.getByRole('columnheader', { name: 'Commodity' })).toBeVisible()
+  expect(screen.getByRole('switch', { name: 'Commodity' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Restore defaults' }))
+  expect(table.getByRole('columnheader', { name: 'Province' })).toBeVisible()
+
+  await user.click(table.getByLabelText('Actions · A+B'))
+  expect(table.getByRole('link', { name: 'View details' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB')
+  expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument()
+})
+
+it('applies the selected status and page size, preserving other filters and resetting pagination', async () => {
+  const { list } = mockList()
+  list.mockImplementation(async (path) => {
+    const params = new URL(String(path), 'http://localhost').searchParams
+    return Response.json({ data: [sample], total: 130, page: Number(params.get('page') ?? 1), page_size: Number(params.get('page_size') ?? 25) })
+  })
+  open('/samples?province=Bangkok&page=2&page_size=50&sort=sample_id_asc')
+  await screen.findByText('51–51 of 130 matching samples')
+  const filters = within(screen.getByRole('navigation', { name: 'Status' }))
+  await userEvent.click(filters.getByRole('link', { name: 'In analysis 0' }))
+  await screen.findByText('1–1 of 130 matching samples')
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=in_analysis&sort=sample_id_asc&page_size=50', expect.any(Object))
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '100')
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=in_analysis&sort=sample_id_asc&page_size=100', expect.any(Object))
+  expect(screen.getByRole('combobox', { name: 'Rows per page' })).toHaveValue('100')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '25')
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=in_analysis&sort=sample_id_asc', expect.any(Object))
+  expect(filters.getByRole('link', { name: /In analysis/ })).toHaveAttribute('aria-current', 'page')
+  expect(filters.getByRole('link', { name: /All samples/ })).not.toHaveAttribute('aria-current')
+  await userEvent.click(filters.getByRole('link', { name: /All samples/ }))
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=sample_id_asc', expect.any(Object))
+})
+
+it('downloads a scoped CSV when permitted and exposes a retryable failure', async () => {
+  const user = userEvent.setup()
+  const create = vi.fn(() => 'blob:sample-report')
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL { static createObjectURL = create; static revokeObjectURL = revoke })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const { list } = mockList()
+  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+    .mockResolvedValueOnce(new Response('Sample ID', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="scoped.csv"' } }))
+  open('/samples?province=Bangkok', 'own_samples', true)
+  await screen.findByRole('link', { name: 'A+B' })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Export' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not export the samples.')
+  await user.click(screen.getByRole('button', { name: 'Export' }))
+  await screen.findByRole('button', { name: 'Export' })
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples/export?province=Bangkok&format=csv', expect.any(Object))
+  expect(create).toHaveBeenCalledOnce()
+  expect(click.mock.instances[0]).toHaveAttribute('download', 'scoped.csv')
+  await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:sample-report'), { timeout: 2000 })
+})
+
+it.each(['{}', 'malformed-json'])('falls back to visible columns for invalid preferences %s', async (value) => {
+  localStorage.setItem('agriscan.samples.hidden-columns', value)
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  open('/samples')
+  expect(await screen.findByRole('columnheader', { name: 'Province' })).toBeVisible()
+})
+
+it('disables export while pending and aborts it when the workspace unmounts', async () => {
+  const user = userEvent.setup()
+  let controller: AbortSignal | null | undefined
+  let rejectExport: ((error: Error) => void) | undefined
+  mockList().list
+    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+    .mockImplementationOnce((_input, init) => {
+      controller = init?.signal
+      return new Promise((_resolve, reject) => { rejectExport = reject })
+    })
+  const view = open('/samples', 'own_samples', true)
+  await screen.findByRole('link', { name: 'A+B' })
+  await user.click(screen.getByRole('button', { name: 'Export' }))
+  expect(screen.getByRole('button', { name: 'Exporting…' })).toBeDisabled()
+  view.unmount()
+  expect(controller?.aborted).toBe(true)
+  act(() => rejectExport?.(new DOMException('Aborted', 'AbortError')))
 })

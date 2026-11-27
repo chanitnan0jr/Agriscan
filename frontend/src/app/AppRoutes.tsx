@@ -13,7 +13,7 @@ function NotFoundPage() {
   const { locale } = useLocale()
   const t = appCopy[locale]
   return (
-    <section className="mx-auto max-w-6xl px-4 pt-32 pb-20">
+    <section className="mx-auto max-w-6xl px-4 pt-24 pb-20">
       <div className="space-y-4 rounded-2xl border border-brand/15 bg-surface p-6 shadow-card">
         <h1 className="text-2xl font-bold text-editorial">{t.notFound}</h1>
         <Link to="/" className="text-brand underline">{t.home}</Link>
@@ -46,6 +46,7 @@ export function AppRoutes() {
       homeSectionPrefix={home ? '' : '/'}
       showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
+      samplesWorkspace={/^\/samples\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>

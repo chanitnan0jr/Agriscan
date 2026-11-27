@@ -23,6 +23,8 @@ describe('LanguageSwitch', () => {
     expect(thBtn).toHaveAttribute('lang', 'th')
     expect(enBtn).toHaveTextContent('EN')
     expect(thBtn).toHaveTextContent('TH')
+    expect(enBtn.firstElementChild).toHaveAttribute('data-flag', 'en')
+    expect(thBtn.firstElementChild).toHaveAttribute('data-flag', 'th')
 
     await user.click(thBtn)
     expect(thBtn).toHaveAttribute('aria-pressed', 'true')

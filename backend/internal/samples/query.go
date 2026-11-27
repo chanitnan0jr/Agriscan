@@ -90,7 +90,7 @@ func (f *QueryFilter) NormalizeAndValidate() error {
 		return fmt.Errorf("%w: invalid food_feed_type", ErrValidation)
 	}
 	switch f.Status {
-	case "", "pending", "in_progress", "completed", "flagged":
+	case "", "pending", "in_progress", "completed", "flagged", "in_analysis":
 	default:
 		return fmt.Errorf("%w: invalid status", ErrValidation)
 	}
@@ -143,12 +143,17 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 		{"s.province", f.Province},
 		{"s.sub_type", f.SubType},
 		{"s.food_feed_type", f.FoodFeedType},
-		{"s.status", f.Status},
 	} {
 		if v := strings.TrimSpace(flt[1]); v != "" {
 			args = append(args, v)
 			clauses = append(clauses, fmt.Sprintf("%s = $%d", flt[0], len(args)))
 		}
+	}
+	if f.Status == "in_analysis" {
+		clauses = append(clauses, "s.status IN ('pending', 'in_progress')")
+	} else if v := strings.TrimSpace(f.Status); v != "" {
+		args = append(args, v)
+		clauses = append(clauses, fmt.Sprintf("s.status = $%d", len(args)))
 	}
 
 	if f.From != nil {

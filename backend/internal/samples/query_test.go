@@ -122,3 +122,15 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 		}
 	})
 }
+
+func TestInAnalysisFilter(t *testing.T) {
+	t.Parallel()
+	filter := QueryFilter{Status: " in_analysis ", Scope: rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: 7}}
+	if err := filter.NormalizeAndValidate(); err != nil {
+		t.Fatal(err)
+	}
+	where, args, ok := BuildWhere(filter, nil)
+	if !ok || where != "s.recorded_by_id = $1 AND s.status IN ('pending', 'in_progress')" || !slices.Equal(args, []any{int64(7)}) {
+		t.Fatalf("analysis where=%q args=%v authorized=%v", where, args, ok)
+	}
+}

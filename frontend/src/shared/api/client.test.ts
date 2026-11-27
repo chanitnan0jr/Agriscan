@@ -150,3 +150,16 @@ describe('apiRequest', () => {
     await expect(apiRequest('/api/v1/auth/refresh', { method: 'POST' })).rejects.toThrow('network down')
   })
 })
+
+it('returns successful binary responses and normalizes download errors', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response('content', { headers: { 'Content-Type': 'text/csv' } }))
+    .mockResolvedValueOnce(Response.json({ code: 'SCOPE_FORBIDDEN' }, { status: 403 }))
+    .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+  const { apiDownload } = await import('./client')
+  const options = { accessToken: 'download-token' }
+  expect(await (await apiDownload('/export', options)).text()).toBe('content')
+  await expect(apiDownload('/export', options)).rejects.toMatchObject({ code: 'SCOPE_FORBIDDEN', status: 403 })
+  await expect(apiDownload('/export', options)).rejects.toMatchObject({ code: 'HTTP_503', status: 503 })
+  expect(fetchMock).toHaveBeenCalledWith('/export', expect.objectContaining({ headers: { Authorization: 'Bearer download-token' } }))
+})

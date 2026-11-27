@@ -84,17 +84,18 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
     received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, mycotoxin_results: [],
   }
-  const request = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25 }))
-    .mockResolvedValueOnce(Response.json(sampleRow))
-    .mockResolvedValueOnce(Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25 }))
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [] })
+    if (path === '/api/v1/sample-details?sample_id=A%2BB') return Response.json(sampleRow)
+    return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25 })
+  })
 
   open('/samples', signedIn)
-  expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
+  expect(await screen.findByRole('link', { name: 'A+B' }, { timeout: 4000 })).toBeVisible()
   const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
   expect(nav.getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('main')).toHaveFocus()
-  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples'])
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples', '/api/v1/sample-filter-options'])
 
   // Blur main, navigate to detail, and verify focus returns to main on route change
   const detailLink = screen.getByRole('link', { name: 'A+B' })
@@ -103,10 +104,10 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   await userEvent.click(detailLink)
   expect(await screen.findByText('No test results have been recorded.')).toBeVisible()
   expect(screen.getByRole('main')).toHaveFocus()
-  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples', '/api/v1/sample-details?sample_id=A%2BB'])
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples', '/api/v1/sample-filter-options', '/api/v1/sample-details?sample_id=A%2BB'])
 
-  // Clicking Overview from /samples navigates to /#highlights via SPA without reload and scrolls section into view
-  await userEvent.click(nav.getByRole('link', { name: 'Overview' }))
+  // Clicking Overview in Footer from /samples navigates to /#highlights via SPA without reload and scrolls section into view
+  await userEvent.click(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Overview' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
   expect(screen.getByRole('banner')).toBeInTheDocument()
   expect(scrollIntoView).toHaveBeenCalledOnce()
@@ -137,12 +138,51 @@ it('shows a localized shell around an unknown route', () => {
 
 it('cancels list fetches when the route is unmounted', async () => {
   let captured: AbortSignal | null | undefined
-  const request = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_input, init) => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [] }))
     captured = init?.signal
     return new Promise(() => {})
   })
   const rendered = open('/samples', signedIn)
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
   act(() => rendered.unmount())
   expect(captured?.aborted).toBe(true)
+})
+
+it('aborts private sample and location requests when the account changes', async () => {
+  const previousSignals: AbortSignal[] = []
+  const delayed: ((response: Response) => void)[] = []
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation((path, init) => {
+    const accessToken = new Headers(init?.headers).get('Authorization')
+    if (accessToken === 'Bearer access') {
+      if (init?.signal) previousSignals.push(init.signal)
+      return new Promise<Response>((resolve) => delayed.push(resolve))
+    }
+    if (path === '/api/v1/sample-filter-options') {
+      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }] }))
+    }
+    return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  })
+  const view = open('/samples', signedIn)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  const { session } = signedIn
+  if (!session) throw new Error('Expected a test session')
+  view.rerender(
+    <MemoryRouter initialEntries={['/samples']}>
+      <LocaleProvider><AuthContext value={{
+        ...signedIn,
+        session: { ...session, accessToken: 'access-b', user: { ...session.user, id: 11 } },
+      }}><AppRoutes /></AuthContext></LocaleProvider>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
+  expect(await screen.findByText('Bangkok')).toBeInTheDocument()
+  expect(previousSignals).toHaveLength(2)
+  expect(previousSignals.every((signal) => signal.aborted)).toBe(true)
+  await act(async () => {
+    for (const resolve of delayed) {
+      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }] }))
+    }
+  })
+  expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
 })

@@ -30,7 +30,7 @@ describe('App', () => {
     })
 
     await waitFor(() => expect(screen.getByRole('banner')).toBeInTheDocument())
-    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#highlights')
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '#main-content')
     expect(screen.getByRole('main')).not.toHaveFocus()
   })
 })

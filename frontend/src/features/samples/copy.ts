@@ -1,11 +1,22 @@
 import type { Locale } from '../../shared/i18n/locale'
-import type { sampleFoodTypes, sampleSorts, sampleStatuses } from './sampleCriteria'
+import type { sampleFoodTypes, SampleSort, sampleStatuses } from './sampleCriteria'
 
 const en = {
-  title: 'Samples', detail: 'Sample details', back: 'Back to samples', count: 'Matching samples',
+  title: 'Samples', detail: 'Sample details', keyInfo: 'Key information', back: 'Back to samples',
+  subtitle: 'Manage and monitor agricultural laboratory samples.',
+  count: 'Matching samples', showing: 'Showing', scopeOwn: 'My samples', scopeAll: 'All lab samples',
+  filtersHeading: 'Surveillance filters', activeFilters: 'Active filters', removeFilter: 'Remove filter', resetFilters: 'Reset all filters',
+  statInQueue: 'In analysis', onThisPage: 'Status totals reflect the displayed page.', totalSamples: 'Total samples', allSamples: 'All samples',
+  dateRange: 'Date range', moreFilters: 'More filters', searchPlaceholder: 'Search samples…', clear: 'Clear filters',
+  customize: 'Customize view', columnSearch: 'Search columns', resetColumns: 'Restore defaults', columns: 'Show in table',
+  perPage: 'Rows per page', rangeOf: 'of', actions: 'Actions', viewDetails: 'View details', close: 'Close',
+  export: 'Export', exporting: 'Exporting…', exportFailed: 'Could not export the samples.',
   search: 'Search by sample ID, commodity, or province', region: 'Region', province: 'Province',
   commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Collected from', to: 'Collected through',
-  sort: 'Sort by', perPage: 'Rows per page', apply: 'Apply filters', clear: 'Clear filters', all: 'All',
+  sort: 'Sort by', all: 'All',
+  updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
+  retryLocations: 'Retry loading locations', provinceCleared: 'The selected province was cleared for this region.',
+  invalidDates: 'Enter a valid collection date range.',
   id: 'Sample ID', collected: 'Collection date', tested: 'Toxins tested', positive: 'Toxins detected',
   previous: 'Previous page', next: 'Next page', page: 'Page', loading: 'Loading samples…',
   empty: 'There are no samples in your scope yet.', noMatches: 'No samples match these filters.',
@@ -24,10 +35,21 @@ type SampleCopy = { [Key in keyof typeof en]: string }
 export const sampleCopy = {
   en,
   th: {
-    title: 'ตัวอย่าง', detail: 'รายละเอียดตัวอย่าง', back: 'กลับรายการตัวอย่าง', count: 'จำนวนตัวอย่างที่ตรงเงื่อนไข',
+    title: 'ตัวอย่าง', detail: 'รายละเอียดตัวอย่าง', keyInfo: 'ข้อมูลสำคัญ', back: 'กลับรายการตัวอย่าง',
+    subtitle: 'จัดการและติดตามตัวอย่างทางการเกษตรในห้องปฏิบัติการ',
+    count: 'จำนวนตัวอย่างที่ตรงเงื่อนไข', showing: 'แสดง', scopeOwn: 'ตัวอย่างของฉัน', scopeAll: 'ตัวอย่างทั้งห้องปฏิบัติการ',
+    filtersHeading: 'ตัวกรองข้อมูลตัวอย่าง', activeFilters: 'ตัวกรองที่ใช้งาน', removeFilter: 'ลบตัวกรอง', resetFilters: 'รีเซ็ตตัวกรองทั้งหมด',
+    statInQueue: 'กำลังดำเนินการ', onThisPage: 'จำนวนตามสถานะอ้างอิงจากรายการในหน้านี้', totalSamples: 'ตัวอย่างทั้งหมด', allSamples: 'ตัวอย่างทั้งหมด',
+    dateRange: 'ช่วงวันที่', moreFilters: 'ตัวกรองเพิ่มเติม', searchPlaceholder: 'ค้นหาตัวอย่าง…', clear: 'ล้างตัวกรอง',
+    customize: 'ปรับมุมมอง', columnSearch: 'ค้นหาคอลัมน์', resetColumns: 'คืนค่าเริ่มต้น', columns: 'แสดงในตาราง',
+    perPage: 'จำนวนแถวต่อหน้า', rangeOf: 'จาก', actions: 'การทำงาน', viewDetails: 'ดูรายละเอียด', close: 'ปิด',
+    export: 'ส่งออก', exporting: 'กำลังส่งออก…', exportFailed: 'ส่งออกข้อมูลตัวอย่างไม่สำเร็จ',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', region: 'ภูมิภาค', province: 'จังหวัด',
     commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เก็บตั้งแต่', to: 'ถึงวันที่',
-    sort: 'เรียงตาม', perPage: 'จำนวนแถวต่อหน้า', apply: 'ใช้ตัวกรอง', clear: 'ล้างตัวกรอง', all: 'ทั้งหมด',
+    sort: 'เรียงตาม', all: 'ทั้งหมด',
+    updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
+    retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่เลือกแล้ว เนื่องจากไม่อยู่ในภูมิภาคนี้',
+    invalidDates: 'กรอกช่วงวันที่เก็บตัวอย่างให้ถูกต้อง',
     id: 'รหัสตัวอย่าง', collected: 'วันที่เก็บตัวอย่าง', tested: 'สารที่ตรวจ', positive: 'สารที่ตรวจพบ',
     previous: 'หน้าก่อนหน้า', next: 'หน้าถัดไป', page: 'หน้า', loading: 'กำลังโหลดตัวอย่าง…',
     empty: 'ยังไม่มีตัวอย่างในขอบเขตข้อมูลของคุณ', noMatches: 'ไม่พบตัวอย่างที่ตรงกับตัวกรอง',
@@ -63,4 +85,4 @@ export const sortCopy = {
     collection_date_desc: 'วันที่เก็บล่าสุดก่อน', collection_date_asc: 'วันที่เก็บเก่าสุดก่อน',
     sample_id_asc: 'รหัสตัวอย่าง A–Z', sample_id_desc: 'รหัสตัวอย่าง Z–A',
   },
-} satisfies Record<Locale, Record<(typeof sampleSorts)[number], string>>
+} satisfies Record<Locale, Record<SampleSort, string>>

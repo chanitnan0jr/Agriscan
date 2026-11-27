@@ -11,6 +11,10 @@
   --color-story-accent: #d48626;
   --color-body: #444444;
   --color-muted: #666666;
+  --color-success: #047857;
+  --color-warning: #92400e;
+  --color-danger: #be123c;
+  --color-info: #1d4ed8;
   --font-sans: Inter, Sarabun, "Noto Sans Thai", system-ui, sans-serif;
   --shadow-header: 0 8px 24px rgb(53 31 25 / 11%);
   --shadow-modal: 0 18px 54px rgb(38 24 19 / 24%);
@@ -36,6 +40,10 @@
   --color-body: #e6dce0;
   --color-muted: #c7b8bf;
   --color-editorial: #faf1f4;
+  --color-success: #6ee7b7;
+  --color-warning: #fcd34d;
+  --color-danger: #fda4af;
+  --color-info: #93c5fd;
 }
 
 .app-dark .bg-brand.text-white { color: #321511; }

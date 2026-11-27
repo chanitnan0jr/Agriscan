@@ -78,3 +78,10 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
   }
   return parsed
 }
+
+export async function apiDownload(path: string, options: RequestOptions): Promise<Response> {
+  const response = await fetch(path, buildRequestInit(options))
+  if (response.ok) return response
+  const body: unknown = await response.json().catch(() => null)
+  throw parseProblem(body, response.status, response.headers.get('X-Request-ID'))
+}
