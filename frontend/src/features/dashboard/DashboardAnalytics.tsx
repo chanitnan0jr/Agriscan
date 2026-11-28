@@ -22,7 +22,7 @@ export function DashboardAnalytics({ sections }: { sections: DashboardSections }
           </div>
         </div>
         <button type="button" aria-label={t.analytics} aria-expanded={expanded} aria-controls="dashboard-analytics-content"
-          onClick={() => setExpanded((value) => !value)} className="rounded-xl border border-gfs-maroon/20 bg-gfs-canvas p-2 text-gfs-maroon hover:bg-gfs-maroon hover:text-white dark:bg-white/10 dark:text-gfs-gold">
+          onClick={() => setExpanded((value) => !value)} className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl border border-gfs-maroon/20 bg-gfs-canvas text-gfs-maroon hover:bg-gfs-maroon hover:text-white dark:bg-white/10 dark:text-gfs-gold">
           <ChevronDown className={cn('size-4', !expanded && 'rotate-180')} />
         </button>
       </header>

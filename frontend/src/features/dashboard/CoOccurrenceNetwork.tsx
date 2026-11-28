@@ -11,13 +11,13 @@ export default function CoOccurrenceNetwork({ networkData }: { networkData: Netw
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   if (networkData.links.length === 0) {
-    return <p className="grid h-full place-items-center p-4 text-sm text-gfs-text-muted">{t.unavailableSection}</p>
+    return <p className="text-sm text-gfs-text-muted">{t.unavailableSection}</p>
   }
 
   const nodes = layOutNetwork(networkData)
   const byId = new Map(nodes.map((node) => [node.id, node]))
   return (
-    <svg viewBox="0 0 500 420" role="img" aria-label={t.network} className="h-full w-full">
+    <svg viewBox="0 0 500 420" role="img" aria-label={t.network} className="h-64 w-full sm:h-72">
       {networkData.links.map(({ source, target, value }) => {
         const a = byId.get(source)
         const b = byId.get(target)

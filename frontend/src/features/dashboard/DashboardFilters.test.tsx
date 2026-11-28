@@ -38,6 +38,7 @@ it('opens dates on demand, rejects invalid dates, and dismisses with Escape', as
   expect(dates).toHaveAttribute('aria-expanded', 'false')
   await user.click(dates)
   expect(dates).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByLabelText('Collected from')).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
   expect(apply).not.toHaveBeenCalled()
@@ -69,20 +70,21 @@ it('keeps direct criteria available while choices are loading', () => {
   render(<MemoryRouter><LocaleProvider><DashboardFilters criteria={{ ...empty, region: 'Central' }} onApply={vi.fn()} /></LocaleProvider></MemoryRouter>)
   expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Central')
   expect(screen.queryByRole('combobox', { name: 'Quarter' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Date range' })).toHaveTextContent('— – —')
+  expect(screen.getByRole('button', { name: 'Date range' })).toHaveTextContent('All time')
 })
 
-it('does not apply a partial date form and leaves unfiltered date bounds visible', async () => {
+it('does not apply a partial date form and labels the unfiltered date range', async () => {
   const apply = open()
   const user = userEvent.setup()
   const dates = screen.getByRole('button', { name: 'Date range' })
-  expect(dates).toHaveTextContent('2026-05-01 – 2026-05-31')
+  expect(dates).toHaveTextContent('All time')
   dates.focus()
   await user.keyboard('{Escape}')
   expect(dates).toHaveAttribute('aria-expanded', 'false')
   await user.click(dates)
   const from = screen.getByLabelText<HTMLInputElement>('Collected from')
   const to = screen.getByLabelText<HTMLInputElement>('Collected through')
+  to.focus()
   from.disabled = true
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(apply).not.toHaveBeenCalled()
@@ -91,4 +93,26 @@ it('does not apply a partial date form and leaves unfiltered date bounds visible
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(apply).not.toHaveBeenCalled()
   expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+})
+
+it.each([
+  [{ from: '2026-05-02' }, '2026-05-02 – …'],
+  [{ to: '2026-05-31' }, '… – 2026-05-31'],
+])('announces the applied partial date range %j', (range, text) => {
+  open({ ...empty, ...range })
+  expect(screen.getByRole('button', { name: 'Date range' })).toHaveAccessibleDescription(text)
+})
+
+it('closes the date editor when keyboard focus leaves without applying the draft', async () => {
+  const apply = open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Date range' }))
+  await user.tab()
+  expect(screen.getByLabelText('Collected through')).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Apply filters' })).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('combobox', { name: 'Commodity' })).toHaveFocus()
+  expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  expect(apply).not.toHaveBeenCalled()
 })

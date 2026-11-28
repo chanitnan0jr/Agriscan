@@ -11,7 +11,7 @@ const selects = [
   ['sub_type', 'commodities'], ['region', 'regions'], ['province', 'provinces'],
 ] as const
 const emptyOptions: readonly string[] = []
-const control = 'flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-gfs-maroon/20 bg-white/80 px-5 py-2 text-xs font-bold text-gfs-text-primary hover:bg-gfs-maroon/5 dark:bg-slate-900/80 dark:text-white'
+const control = 'flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-gfs-maroon/20 bg-white/80 px-4 py-2 text-xs font-bold sm:px-5 text-gfs-text-primary hover:bg-gfs-maroon/5 dark:bg-slate-900/80 dark:text-white'
 const quarterEnds = ['03-31', '06-30', '09-30', '12-31']
 
 export function DashboardFilters({ criteria, options, onApply, actions }: {
@@ -35,22 +35,22 @@ export function DashboardFilters({ criteria, options, onApply, actions }: {
   }
 
   return (
-    <section aria-label={t.filterTitle} className="sticky top-(--dashboard-toolbar-top) z-10 w-full rounded-2xl border border-gfs-maroon/15 bg-white/90 px-4 py-4 font-sans shadow-gfs-card backdrop-blur-xl sm:px-6 dark:border-white/10 dark:bg-slate-900/90">
+    <section aria-label={t.filterTitle} className="dashboard-filter-bar relative z-10 w-full rounded-2xl border border-gfs-maroon/15 bg-white/90 px-4 py-4 font-sans shadow-gfs-card backdrop-blur-xl sm:px-6 dark:border-white/10 dark:bg-slate-900/90">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div className="flex shrink-0 items-center gap-3">
           <span className="rounded-xl bg-gfs-maroon/10 p-2 text-gfs-maroon dark:bg-gfs-gold/15 dark:text-gfs-gold"><Filter className="size-4" /></span>
           <span className="text-base font-bold tracking-tight text-gfs-maroon dark:text-white">{t.filterTitle}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DateFilter criteria={criteria} range={options?.date_range} open={datesOpen} invalid={invalid} onToggle={(open) => { setInvalid(false); setDatesOpen(open) }} onApply={apply} />
+          <DateFilter criteria={criteria} open={datesOpen} invalid={invalid} onToggle={(open) => { setInvalid(false); setDatesOpen(open) }} onApply={apply} />
           {selects.map(([field, list]) => <FilterSelect key={field} label={t[field]} value={criteria[field]}
             options={options?.[list] ?? emptyOptions} onChange={(value) => apply({ [field]: value })} />)}
           <QuarterFilter range={options?.date_range} criteria={criteria} onApply={apply} />
           {actions}
           {Object.values(criteria).some(Boolean) && (
-            <Link to="/dashboard" aria-label={t.clear} title={t.clear} className={control + ' px-3'}
+            <Link to="/dashboard" aria-label={t.clear} title={t.clear} className={control}
               onClick={() => { setDatesOpen(false); setInvalid(false) }}>
-              <X className="size-4 text-gfs-maroon dark:text-gfs-gold" />
+              <X className="size-4 text-gfs-maroon dark:text-gfs-gold" />{t.clear}
             </Link>
           )}
         </div>
@@ -59,9 +59,8 @@ export function DashboardFilters({ criteria, options, onApply, actions }: {
   )
 }
 
-function DateFilter({ criteria, range, open, invalid, onToggle, onApply }: {
+function DateFilter({ criteria, open, invalid, onToggle, onApply }: {
   criteria: DashboardCriteria
-  range: FilterOptions['date_range'] | undefined
   open: boolean
   invalid: boolean
   onToggle: (open: boolean) => void
@@ -70,6 +69,8 @@ function DateFilter({ criteria, range, open, invalid, onToggle, onApply }: {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const button = useRef<HTMLButtonElement>(null)
+  const value = criteria.from || criteria.to ? (criteria.from || '…') + ' – ' + (criteria.to || '…') : t.reset
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -79,20 +80,25 @@ function DateFilter({ criteria, range, open, invalid, onToggle, onApply }: {
   }
 
   return (
-    <div role="presentation" className="relative" onKeyDown={(event) => {
-      if (event.key !== 'Escape' || !open) return
-      onToggle(false)
-      button.current?.focus()
-    }}>
-      <button ref={button} type="button" className={control} aria-label={t.dateRange} aria-controls="dashboard-date-options"
+    <div role="presentation" className="relative"
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (open && !currentTarget.contains(relatedTarget)) onToggle(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) return
+        onToggle(false)
+        button.current?.focus()
+      }}>
+      <button ref={button} type="button" className={control} aria-label={t.dateRange}
+        aria-describedby="dashboard-date-value" aria-controls="dashboard-date-options"
         aria-expanded={open} onClick={() => onToggle(!open)}>
         <CalendarIcon className="size-3.5 text-gfs-maroon dark:text-gfs-gold" />
-        {criteria.from || range?.from || '—'} <span className="opacity-40">–</span> {criteria.to || range?.to || '—'}
+        <span id="dashboard-date-value">{value}</span>
       </button>
       {open && (
         <form key={criteria.from + '/' + criteria.to} id="dashboard-date-options" aria-label={t.dateRange} onSubmit={submit}
           className="absolute start-0 top-full z-10 mt-2 grid w-56 gap-2 rounded-gfs-card border border-gfs-maroon/20 bg-surface p-3 shadow-gfs-card">
-          <label className="grid gap-1 text-xs font-bold">{t.from}<input type="date" name="from" defaultValue={criteria.from} className="dash-control" /></label>
+          <label className="grid gap-1 text-xs font-bold">{t.from}<input ref={focusDateInput} type="date" name="from" defaultValue={criteria.from} className="dash-control" /></label>
           <label className="grid gap-1 text-xs font-bold">{t.to}<input type="date" name="to" defaultValue={criteria.to} className="dash-control" /></label>
           {invalid && <p role="alert" className="text-xs text-danger">{t.invalidDates}</p>}
           <button type="submit" className="dash-control dash-primary">{t.apply}</button>
@@ -100,6 +106,10 @@ function DateFilter({ criteria, range, open, invalid, onToggle, onApply }: {
       )}
     </div>
   )
+}
+
+function focusDateInput(input: HTMLInputElement | null) {
+  input?.focus()
 }
 
 function FilterSelect({ label, value, options, onChange }: {

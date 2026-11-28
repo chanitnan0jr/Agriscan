@@ -26,7 +26,7 @@ const provinceAliases = new Map(Object.entries({
 }))
 const osmTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const osmAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap contributors</a>'
-const mapControl = 'rounded-xl border border-gfs-maroon/20 bg-white/90 p-2 text-gfs-maroon hover:bg-gfs-maroon hover:text-white dark:bg-slate-900/90 dark:text-gfs-gold'
+const mapControl = 'grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl border border-gfs-maroon/20 bg-white/90 text-gfs-maroon hover:bg-gfs-maroon hover:text-white dark:bg-slate-900/90 dark:text-gfs-gold'
 
 function provinceKey(name: string) {
   const normalized = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
@@ -108,7 +108,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
           </MapContainer>
           <MapZoomButtons map={map} />
           <div className="absolute end-4 top-4 z-[1000] grid justify-items-end gap-2">
-            <select aria-label={t.mapMode} value={mode} className="h-10 max-w-full rounded-full border border-gfs-maroon/20 bg-white/90 px-3 text-xs font-bold text-gfs-maroon shadow-sm dark:bg-slate-900/90 dark:text-gfs-gold" onChange={(event) => changeMode(event.currentTarget.value)}>
+            <select aria-label={t.mapMode} value={mode} className="h-11 max-w-full cursor-pointer rounded-full border border-gfs-maroon/20 bg-white/90 px-3 text-xs font-bold text-gfs-maroon shadow-sm dark:bg-slate-900/90 dark:text-gfs-gold" onChange={(event) => changeMode(event.currentTarget.value)}>
               <option value="rate">{t.rate}</option>
               <option value="count">{t.positive_samples}</option>
               {metrics.map((metric) => <option key={metric} value={metric}>{t[metric]}</option>)}
@@ -196,7 +196,7 @@ function MapResize() {
 function MapZoomButtons({ map }: { map: RefObject<LeafletMap | null> }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  return <div className="absolute bottom-6 left-6 z-[1000] flex gap-1">
+  return <div className="absolute bottom-6 left-6 z-[1000] flex gap-2">
     <button type="button" className={mapControl} aria-label={t.zoomOut} onClick={() => map.current?.zoomOut()}><Minus className="size-4" /></button>
     <button type="button" className={mapControl} aria-label={t.zoomIn} onClick={() => map.current?.zoomIn()}><Plus className="size-4" /></button>
   </div>

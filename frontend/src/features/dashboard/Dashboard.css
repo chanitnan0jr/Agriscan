@@ -2,8 +2,9 @@
   --dashboard-chart-grid: rgb(0 0 0 / 8%);
   --dashboard-chart-axis: #cbd5e1;
   --dashboard-toolbar-top: 5.5rem;
+  --dashboard-air-line: #7a1f1f;
   min-height: 100vh;
-  padding: 6rem clamp(1rem, 2.1vw, 2rem) 3rem;
+  padding: 5rem clamp(1rem, 2.1vw, 2rem) 3rem;
   background: var(--color-gfs-canvas);
   color: var(--color-gfs-text-primary);
 }
@@ -11,11 +12,26 @@
 .app-dark .dashboard-workspace {
   --dashboard-chart-grid: rgb(255 255 255 / 12%);
   --dashboard-chart-axis: #475569;
+  --dashboard-air-line: #fb7185;
   --color-gfs-canvas: #0f1418;
   --color-gfs-text-primary: #f8fafc;
   --color-gfs-text-secondary: #cbd5e1;
   --color-gfs-text-muted: #a3adc1;
   --color-gfs-thumb: #334155;
+}
+
+@media (min-width: 64rem) and (min-height: 42rem) {
+  .dashboard-workspace { padding-block-start: 6rem; }
+
+  .dashboard-filter-bar {
+    position: sticky;
+    top: var(--dashboard-toolbar-top);
+  }
+}
+
+.dashboard-workspace :focus-visible {
+  outline-color: var(--color-brand);
+  scroll-margin-top: var(--dashboard-toolbar-top);
 }
 
 .dash-panel {
@@ -31,7 +47,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.375rem;
+  min-height: 2.75rem;
   border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
   border-radius: 9999px;
   padding: .35rem .8rem;

@@ -120,7 +120,7 @@ function Heatmap({ data }: { data: DashboardSections['heatmap'] }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
-  if (data.cells.length === 0) return <p className="rounded-xl border border-dashed border-gfs-maroon/20 p-8 text-center text-xs font-semibold text-gfs-text-muted">{t.unavailableSection}</p>
+  if (data.cells.length === 0) return <p className="border-t border-gfs-maroon/10 pt-4 text-sm text-gfs-text-muted">{t.unavailableSection}</p>
   const cellKey = (region: string, commodity: string) => JSON.stringify([region, commodity])
   const top = data.cells.filter((cell) => cell.positive_pct > 0).toSorted((a, b) => b.positive_pct - a.positive_pct).slice(0, 3)
   const topKeys = new Set(top.map((cell) => cellKey(cell.region, cell.commodity)))
@@ -130,9 +130,9 @@ function Heatmap({ data }: { data: DashboardSections['heatmap'] }) {
     <section className="space-y-4 border-t border-gfs-maroon/10 pt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold tracking-tight text-gfs-maroon dark:text-white">{t.heatmap}</h3>
-        <span className="rounded-full border border-gfs-maroon/20 bg-gfs-maroon/10 px-2.5 py-1 text-[10px] font-bold text-gfs-maroon dark:bg-gfs-gold/20 dark:text-gfs-gold">{t.hotspots}</span>
+        <span className="text-xs font-medium text-gfs-text-muted">{t.hotspots}</span>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-gfs-maroon/15 shadow-sm">
+      <div className="overflow-x-auto">
         <table aria-label={t.heatmap} className="w-full border-collapse text-center text-xs">
           <thead className="border-b border-gfs-maroon/15 bg-gfs-canvas/70 dark:bg-slate-800/80">
             <tr><th scope="col" className="p-3 text-start text-[11px] uppercase">{t.region}</th>
@@ -170,7 +170,7 @@ function HeatCell({ cell, hot, number }: {
 }) {
   if (!cell) return <td className="p-2.5 text-gfs-text-muted">—</td>
   return <td className="p-2.5">
-    <div className={cn('flex h-9 min-w-max items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold', hot && 'ring-2 ring-gfs-gold shadow-md')}
+    <div className={cn('flex h-9 min-w-max items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold', hot && 'ring-2 ring-gfs-gold')}
       style={{ backgroundColor: intensityColor(cell.positive_pct), color: cell.positive_pct > 30 ? '#fff' : undefined }}>
       {number.format(cell.positive_pct)}% <span className="font-medium">({number.format(cell.sample_count)})</span>
     </div>

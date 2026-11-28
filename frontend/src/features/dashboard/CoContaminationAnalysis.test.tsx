@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
@@ -7,8 +7,11 @@ import CoContaminationAnalysis from './CoContaminationAnalysis'
 
 it('shows server combination percentages and collapses the distribution with the network', async () => {
   const { container } = render(<LocaleProvider><CoContaminationAnalysis data={fixture.sections.co_contamination} /></LocaleProvider>)
-  expect(screen.getByText('Average toxins per positive sample').previousElementSibling).toHaveTextContent('1.5')
-  expect(screen.getByText('#1').parentElement).toHaveTextContent('50%')
+  expect(screen.getByText('Average toxins per positive sample').nextElementSibling).toHaveTextContent('1.5')
+  const table = within(screen.getByRole('table', { name: 'Detected combinations' }))
+  const row = within(table.getByRole('row', { name: 'AFB1 + DON 1 50%' }))
+  expect(row.getByRole('rowheader')).toHaveTextContent('AFB1 + DON')
+  expect(row.getByRole('cell', { name: '50%' })).toBeVisible()
   expect(container.querySelector('svg[aria-label="Co-occurrence network"]')).toBeInTheDocument()
   expect(screen.getByText('Most common pair · AFB1 + DON')).toBeVisible()
   const toggle = screen.getByRole('button', { name: 'Co-contamination' })
@@ -25,5 +28,5 @@ it('localizes an empty most-common pair', () => {
     ...data, summary: { ...data.summary, most_common_pair: 'None' }, intersections: [],
   }} /></LocaleProvider>)
   expect(screen.getByText('Most common pair · None')).toBeVisible()
-  expect(screen.queryByText('#1')).not.toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Detected combinations' })).not.toBeInTheDocument()
 })

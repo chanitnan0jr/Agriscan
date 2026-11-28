@@ -16,10 +16,10 @@ import {
 
 type WeatherState = { status: 'pending' } | { status: 'error'; retry: () => void } | WeatherResponse
 const metricConfig = [
-  { key: 'temperature_c', unit: '°C', icon: Thermometer, color: 'text-rose-500' },
-  { key: 'relative_humidity_pct', unit: '%', icon: Droplets, color: 'text-sky-500' },
-  { key: 'precipitation_mm_hour', unit: 'mm/h', icon: CloudRain, color: 'text-blue-500' },
-  { key: 'soil_temperature_c', unit: '°C', icon: Waves, color: 'text-amber-500' },
+  { key: 'temperature_c', unit: '°C', icon: Thermometer, axis: 'temp', stroke: 'var(--dashboard-air-line)', dash: '', weight: 2.5 },
+  { key: 'relative_humidity_pct', unit: '%', icon: Droplets, axis: 'humidity', stroke: '#0284c7', dash: '7 4', weight: 2 },
+  { key: 'precipitation_mm_hour', unit: 'mm/h', icon: CloudRain, axis: 'rain', stroke: '#2563eb', dash: '2 3', weight: 2 },
+  { key: 'soil_temperature_c', unit: '°C', icon: Waves, axis: 'temp', stroke: '#ffc72c', dash: '', weight: 2 },
 ] as const
 
 export default function EnvironmentalKinetics({ weather }: { weather: WeatherState }) {
@@ -38,12 +38,12 @@ export default function EnvironmentalKinetics({ weather }: { weather: WeatherSta
         <WeatherBadges location={data?.location.label} stale={weather.status === 'stale'} />
         <button type="button" onClick={() => setIsOpen((open) => !open)}
           aria-expanded={isOpen} aria-controls="environmental-analysis-content" aria-label={t.weather}
-          className="col-start-2 row-start-1 rounded-xl border border-gfs-maroon/20 bg-gfs-canvas p-2 text-gfs-maroon transition-colors hover:bg-gfs-maroon hover:text-white md:col-start-3 dark:bg-white/10 dark:text-gfs-gold">
+          className="col-start-2 row-start-1 grid size-11 cursor-pointer place-items-center rounded-xl border border-gfs-maroon/20 bg-gfs-canvas text-gfs-maroon transition-colors hover:bg-gfs-maroon hover:text-white md:col-start-3 dark:bg-white/10 dark:text-gfs-gold">
           <ChevronDown className={cn('size-4 transition-transform', !isOpen && 'rotate-180')} />
         </button>
       </header>
       {isOpen && (
-        <div id="environmental-analysis-content" className="space-y-6 p-6">
+        <div id="environmental-analysis-content" className="space-y-6 p-4 sm:p-6">
           <WeatherContent weather={weather} />
         </div>
       )}
@@ -68,17 +68,15 @@ function WeatherContent({ weather }: { weather: WeatherState }) {
   const t = dashboardCopy[locale]
   if (weather.status === 'pending') return (
     <output className="h-64 flex items-center justify-center gap-2 text-gfs-text-muted">
-      <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-gfs-maroon dark:text-gfs-gold" />
+      <Loader2 aria-hidden="true" className="size-6 animate-spin text-gfs-maroon motion-reduce:animate-none dark:text-gfs-gold" />
       {appCopy[locale].loading}
     </output>
   )
   if (weather.status === 'error' || weather.status === 'unavailable') return (
-    <div className="h-64 flex items-center justify-center">
-      <div className="max-w-sm rounded-gfs-card border border-amber-300/80 bg-amber-50/80 dark:bg-amber-950/30 p-6 text-center shadow-sm">
-        <AlertCircle className="mx-auto mb-3 h-6 w-6 text-amber-600 dark:text-amber-400" />
-        <p className="text-sm font-bold text-amber-900 dark:text-amber-200">{t.weatherUnavailable}</p>
-        {weather.status === 'error' && <button type="button" className="dash-control mt-2" onClick={weather.retry}>{t.retry}</button>}
-      </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-s-2 border-amber-400 bg-amber-50/70 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/25 dark:text-amber-200">
+      <AlertCircle aria-hidden="true" className="size-5 shrink-0" />
+      <p className="flex-1 font-medium">{t.weatherUnavailable}</p>
+      {weather.status === 'error' && <button type="button" className="dash-control" onClick={weather.retry}>{t.retry}</button>}
     </div>
   )
   return <WeatherReadings data={weather.data} />
@@ -94,16 +92,16 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
     <>
     <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-gfs-maroon/10 pb-4 border-b border-gfs-maroon/10">
       {metricConfig.map((metric, idx) => {
-        const Icon = metric.icon;
+        const Icon = metric.icon
         return (
           <div key={metric.key} className={cn("py-2 sm:py-0", idx > 0 && "sm:pl-5", idx < 3 && "sm:pr-5")}>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-gfs-text-muted">{t[metric.key]}</span>
-              <Icon className={`h-3.5 w-3.5 ${metric.color}`} />
+              <Icon aria-hidden="true" className="size-3.5 shrink-0" style={{ color: metric.stroke }} />
             </div>
             <p className="mt-1 text-2xl font-extrabold tracking-tight text-gfs-maroon dark:text-gfs-gold">{format(data.summary[metric.key], metric.unit)}</p>
           </div>
-        );
+        )
       })}
     </div>
 
@@ -112,8 +110,8 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
         <LineChart data={data.points} accessibilityLayer margin={{ top: 10, right: 18, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(122,31,31,0.08)" />
           <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--color-gfs-text-muted)' }} tickLine={false} axisLine={false} />
-          <YAxis yAxisId="temp" tick={{ fontSize: 10, fill: 'var(--color-gfs-text-muted)' }} tickLine={false} axisLine={false} />
-          <YAxis yAxisId="humidity" orientation="right" tick={{ fontSize: 10, fill: 'var(--color-gfs-text-muted)' }} tickLine={false} axisLine={false} />
+          <YAxis yAxisId="temp" width={42} unit="°" tick={{ fontSize: 10, fill: 'var(--color-gfs-text-muted)' }} tickLine={false} axisLine={false} />
+          <YAxis yAxisId="humidity" orientation="right" width={44} unit="%" tick={{ fontSize: 10, fill: 'var(--color-gfs-text-muted)' }} tickLine={false} axisLine={false} />
           <YAxis yAxisId="rain" hide />
           <Tooltip
             contentStyle={{
@@ -124,10 +122,10 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
               color: 'var(--color-gfs-text-primary)',
             }}
           />
-          <Line yAxisId="temp" type="monotone" dataKey="temperature_c" name="T2M C" stroke="#7a1f1f" strokeWidth={2.5} dot={false} isAnimationActive={false} />
-          <Line yAxisId="humidity" type="monotone" dataKey="relative_humidity_pct" name="RH2M %" stroke="#0284c7" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line yAxisId="rain" type="monotone" dataKey="precipitation_mm_hour" name="Rain mm/hour" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line yAxisId="temp" type="monotone" dataKey="soil_temperature_c" name="TS C" stroke="#FFC72C" strokeWidth={2} dot={false} isAnimationActive={false} />
+          {metricConfig.map(({ key, axis, stroke, dash, weight }) => (
+            <Line key={key} yAxisId={axis} type="monotone" dataKey={key} name={t[key]} stroke={stroke}
+              strokeWidth={weight} strokeDasharray={dash} dot={false} isAnimationActive={false} />
+          ))}
         </LineChart>
       </ResponsiveContainer>
     </div>
