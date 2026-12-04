@@ -16,11 +16,11 @@ const emptyCriteria = new URLSearchParams()
 
 const tableColumns = [
   { label: 'id', sortable: true },
+  { label: 'status', sortable: false },
   { label: 'commodity', sortable: false },
   { label: 'province', sortable: false },
   { label: 'collected', sortable: true },
   { label: 'received', sortable: true },
-  { label: 'status', sortable: false },
   { label: 'tested', sortable: false },
   { label: 'positive', sortable: false },
 ] as const
@@ -81,35 +81,38 @@ function readHiddenColumns(): ReadonlySet<string> {
 function SummaryStrip({ stats }: { stats: PageStats | null }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const labels = [t.totalSamples, statusCopy[locale].completed, t.statInQueue, statusCopy[locale].flagged]
+  const labels = [t.count, statusCopy[locale].completed, t.statInQueue, statusCopy[locale].flagged]
   const values = [stats?.total, stats?.completed, stats?.inQueue, stats?.flagged]
 
   return (
-    <dl className="samples-summary" aria-description={t.onThisPage}>
-      {labels.map((label, index) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{values[index] ?? '—'}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="samples-summary">
+      <dl aria-describedby="sample-count-scope">
+        {labels.map((label, index) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{values[index] ?? '—'}</dd>
+          </div>
+        ))}
+      </dl>
+      <p id="sample-count-scope">{t.onThisPage}</p>
+    </div>
   )
 }
 
-function StatusTabs({ criteria, stats }: { criteria: URLSearchParams; stats: PageStats | null }) {
+function StatusTabs({ criteria }: { criteria: URLSearchParams }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   const st = statusCopy[locale]
   const selected = criteria.get('status')
   const items = [
-    { value: '', label: t.allSamples, count: stats?.total },
-    { value: 'completed', label: st.completed, count: stats?.completed },
-    { value: 'in_analysis', label: t.statInQueue, count: stats?.inQueue },
-    { value: 'flagged', label: st.flagged, count: stats?.flagged },
+    { value: '', label: t.allSamples },
+    { value: 'completed', label: st.completed },
+    { value: 'in_analysis', label: t.statInQueue },
+    { value: 'flagged', label: st.flagged },
   ]
   return (
-    <nav aria-label={t.status} title={t.onThisPage} className="samples-tabs">
-      {items.map(({ value, label, count }) => {
+    <nav aria-label={t.status} className="samples-tabs">
+      {items.map(({ value, label }) => {
         const next = new URLSearchParams(criteria)
         next.delete('page')
         if (value) next.set('status', value)
@@ -117,7 +120,7 @@ function StatusTabs({ criteria, stats }: { criteria: URLSearchParams; stats: Pag
         const active = value === (selected ?? '')
         return (
           <Link key={value} to={samplesUrl(next)} aria-current={active ? 'page' : undefined}>
-            {label}{count !== undefined && <> <span>{count}</span></>}
+            {label}
           </Link>
         )
       })}
@@ -139,11 +142,11 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
 
   return (
     <SampleDisclosure label={t.customize} className="samples-customize">
-      <p className="mb-3 text-sm font-semibold">{t.customize}</p>
       <input type="search" aria-label={t.columnSearch} placeholder={t.columnSearch} className="sample-field mb-3" value={search}
         onChange={(event) => setSearch(event.currentTarget.value)} />
       <fieldset className="grid gap-1">
         <legend className="mb-1 text-xs text-muted">{t.columns}</legend>
+        {matches.length === 0 && <p className="text-sm text-muted">{t.noColumns}</p>}
         {matches.map(({ label }) => (
           <label key={label} className="samples-column-toggle">
             <span>{t[label]}</span>
@@ -179,9 +182,11 @@ function SampleRow({ row, criteria, updating, columns }: {
         ? <th key={label} scope="row">{updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}</th>
         : <td key={label}>{values[label]}</td>)}
       <td className="samples-actions-cell">
-        {!updating && <SampleDisclosure label={`${t.actions} · ${row.sample_id}`} className="samples-row-menu" icon={<span aria-hidden="true">···</span>}>
-          <Link to={detail}>{t.viewDetails}</Link>
-        </SampleDisclosure>}
+        {!updating && (
+          <Link to={detail} className="samples-control samples-view-details" aria-label={`${t.viewDetails} · ${row.sample_id}`} title={t.viewDetails}>
+            <Icon className="size-4"><path d="M5 12h14m-6-6 6 6-6 6" /></Icon>
+          </Link>
+        )}
       </td>
     </tr>
   )
@@ -228,11 +233,10 @@ function SamplesPagination({ criteria, page, pages, pageSize, total, shown, upda
     <nav aria-label={t.page} className="samples-pagination">
       <output>{updating ? t.updating : `${offset + 1}–${offset + shown} ${t.rangeOf} ${total} ${t.count.toLocaleLowerCase(locale)}`}</output>
       <div className="flex flex-wrap items-center gap-2">
-        {!updating && page > 1 && <Link className="samples-control" to={pageUrl(criteria, page - 1)} aria-label={t.previous}>‹</Link>}
-        <span className="sr-only">{t.page} {page} / {pages}</span>
-        <span className="samples-current-page" aria-current="page">{page}</span>
-        {!updating && page < pages && <Link className="samples-control" to={pageUrl(criteria, page + 1)} aria-label={t.next}>›</Link>}
-        <label className="ml-2 flex items-center gap-2">
+        {!updating && page > 1 && <Link className="samples-control" to={pageUrl(criteria, page - 1)}>{t.previous}</Link>}
+        <span className="samples-current-page" aria-current="page">{t.page} {page} / {pages}</span>
+        {!updating && page < pages && <Link className="samples-control" to={pageUrl(criteria, page + 1)}>{t.next}</Link>}
+        <label className="flex items-center gap-2">
           <span className="sr-only">{t.perPage}</span>
           <select className="samples-control" value={pageSize} onChange={(event) => onSize(event.currentTarget.value)}>
             {samplePageSizes.map((size) => <option key={size} value={size}>{size} · {t.perPage}</option>)}
@@ -251,7 +255,8 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
   const t = sampleCopy[locale]
   return (
     <div className="samples-table-frame">
-      <div className="overflow-x-auto" aria-busy={updating}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
+      <section className="samples-table-scroll" aria-label={t.title} aria-busy={updating} tabIndex={0}>
         <table className="samples-table">
           <caption className="sr-only">{t.title}</caption>
           <thead>
@@ -266,7 +271,7 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
             {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} />)}
           </tbody>
         </table>
-      </div>
+      </section>
       <SamplesPagination criteria={criteria} page={page} pages={pages} pageSize={pageSize} total={total}
         shown={rows.length} updating={updating} onSize={onSize} />
     </div>
@@ -361,23 +366,25 @@ export default function SamplesPage() {
 
   return (
     <section className="samples-workspace">
-      <header className="samples-page-heading">
+      <header className="samples-page-heading samples-list-heading">
         <div>
-          <h1>{t.title}</h1>
+          <div className="samples-title">
+            <h1>{t.title}</h1>
+            <span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>
+          </div>
           <p>{t.subtitle}</p>
         </div>
         <div className="samples-header-actions">
-          <span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>
           {(canCreate || canUpdate) && (
-            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="samples-control">
+            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="samples-control samples-primary">
               {t.importData}
             </Link>
           )}
           {canExport && criteria && (
-            <>
-              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.export} />
+            <SampleDisclosure label={t.export} className="samples-export-menu">
+              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.exportCsv} />
               <Link to={{ pathname: '/samples/export', search: query }} className="samples-control">{t.exportOptions}</Link>
-            </>
+            </SampleDisclosure>
           )}
         </div>
       </header>
@@ -388,9 +395,12 @@ export default function SamplesPage() {
         options={locations.isSuccess ? { status: 'ready', locations: locations.data } : locations.isError
           ? { status: 'error', retry: () => { void locations.refetch() } }
           : { status: 'pending' }}
-        customize={<CustomizeColumns hidden={hiddenColumns} onChange={customizeColumns} />}
       />
-      <StatusTabs criteria={criteria ?? emptyCriteria} stats={stats} />
+      <div className="samples-results-bar">
+        <StatusTabs criteria={criteria ?? emptyCriteria} />
+        <p className="samples-scroll-hint">{t.scrollTable}</p>
+        <CustomizeColumns hidden={hiddenColumns} onChange={customizeColumns} />
+      </div>
       {body}
     </section>
   )

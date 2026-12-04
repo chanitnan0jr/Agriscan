@@ -54,7 +54,7 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
   const t = sampleCopy[locale]
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-brand/15 bg-surface shadow-card">
+    <section className="overflow-hidden rounded-lg border border-brand/15 bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand/10 px-5 py-4 sm:px-6">
         <h2 className="text-lg font-extrabold text-editorial">{t.results}</h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -66,7 +66,7 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
       </div>
 
       {detail.mycotoxin_results.length === 0 ? (
-        <p className="m-5 rounded-xl border border-dashed border-brand/20 bg-canvas/60 px-6 py-10 text-center text-sm font-semibold text-muted sm:m-6">
+        <p className="px-5 py-8 text-sm text-muted">
           {t.noResults}
         </p>
       ) : (
@@ -113,7 +113,7 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
 
   return (
     <>
-      <section className="rounded-2xl border border-brand/15 bg-surface p-5 shadow-card sm:p-6">
+      <section className="rounded-lg border border-brand/15 bg-surface p-4 sm:p-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xs font-extrabold tracking-[0.16em] text-brand uppercase">{t.keyInfo}</h2>
           {canExport && (
@@ -123,14 +123,14 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
             </Link>
           )}
         </header>
-        <dl className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-3">
           {fields.map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
+            <div key={label} className="min-w-0 border-b border-brand/12 pb-3">
               <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{label}</dt>
               <dd className="mt-1.5 text-sm font-bold break-words text-editorial">{value || t.unspecified}</dd>
             </div>
           ))}
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
+          <div className="min-w-0">
             <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.status}</dt>
             <dd className="mt-1.5">
               <span className="sample-badge" data-tone={detail.status}>
@@ -139,13 +139,13 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
               </span>
             </dd>
           </div>
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
+          <div className="min-w-0">
             <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.screening}</dt>
             <dd className="mt-1.5">
               <span className="sample-badge" data-tone={screeningTone(detail.screening_result)}>{screeningLabel}</span>
             </dd>
           </div>
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4 sm:col-span-2 lg:col-span-3">
+          <div className="col-span-full border-t border-brand/12 pt-3">
             <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.notes}</dt>
             <dd className="mt-1.5 text-sm font-medium break-words text-editorial">{detail.additional_info || t.unspecified}</dd>
           </div>

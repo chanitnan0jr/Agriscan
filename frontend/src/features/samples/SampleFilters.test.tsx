@@ -16,13 +16,11 @@ const locations = [
 const ready = { status: 'ready', locations } as const
 
 function pickerChoices(picker: HTMLElement): string[] {
-  const id = picker.getAttribute('list')
-  const list = id && document.getElementById(id)
-  if (!(list instanceof HTMLDataListElement)) throw new Error('Missing options for the location picker')
-  return Array.from(list.options, (option) => option.value)
+  if (!(picker instanceof HTMLSelectElement)) throw new Error('Missing options for the location picker')
+  return Array.from(picker.options, (option) => option.value).filter(Boolean)
 }
 
-function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready) {
+function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready, expanded = true) {
   const change = vi.fn()
   function FormRoute() {
     const [params, setParams] = useSearchParams()
@@ -38,6 +36,7 @@ function open(initial: string, options: Parameters<typeof SampleFilters>[0]['opt
     </>
   }
   const view = render(<MemoryRouter initialEntries={[initial]}><LocaleProvider><FormRoute /></LocaleProvider></MemoryRouter>)
+  if (expanded) fireEvent.click(screen.getByRole('button', { name: /^Filters/ }))
   return { change, ...view }
 }
 
@@ -55,6 +54,7 @@ it('waits while typing, applies with Enter, normalizes values and preserves focu
   expect(change).not.toHaveBeenCalled()
   await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('search=Rice&sort=sample_id_asc', true))
   expect(search).toHaveFocus()
+  expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/samples?sort=sample_id_asc')
   const commodity = screen.getByRole('textbox', { name: 'Commodity' })
   await user.type(commodity, 'Maize{Enter}')
   expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&sort=sample_id_asc', true)
@@ -117,23 +117,21 @@ it('limits provinces by region, clears an incompatible selection in one navigati
   expect(province).toHaveValue('Bangkok')
   expect(pickerChoices(region)).toEqual(['Central', 'Northern'])
   expect(pickerChoices(province)).toEqual(['Bangkok', 'Chiang Mai', 'Chiang Rai', 'Unknown region'])
-  await user.type(region, 'Northern')
+  await user.selectOptions(region, 'Northern')
   expect(change).toHaveBeenCalledExactlyOnceWith('region=Northern&sort=sample_id_asc', false)
   expect(province).toHaveValue('')
   expect(screen.getByRole('status')).toHaveTextContent('The selected province was cleared')
   expect(pickerChoices(province)).toEqual(['Chiang Mai', 'Chiang Rai'])
-  await user.type(province, 'Chiang Mai')
+  await user.selectOptions(province, 'Chiang Mai')
   expect(change).toHaveBeenLastCalledWith('region=Northern&province=Chiang+Mai&sort=sample_id_asc', false)
-  await user.clear(province)
-  await user.type(province, 'Bangkok{Enter}')
+  expect(pickerChoices(province)).not.toContain('Bangkok')
   expect(province).toHaveValue('Chiang Mai')
   await user.click(screen.getByRole('button', { name: 'Go back' }))
   expect(province).toHaveValue('')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Go forward' }))
   expect(province).toHaveValue('Chiang Mai')
-  await user.clear(region)
-  await user.keyboard('{Enter}')
+  await user.selectOptions(region, '')
   expect(change).toHaveBeenLastCalledWith('province=Chiang+Mai&sort=sample_id_asc', false)
 })
 
@@ -210,7 +208,7 @@ it('restores every editable value from a deep link and updates control text when
   expect(from).toHaveAttribute('aria-invalid', 'false')
   expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&from=2026-05-01', false)
 
-  await user.click(screen.getByRole('button', { name: /Remove filter: Search by sample ID/ }))
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Search' }))
   expect(search).toHaveValue('')
   expect(commodity).toHaveValue('Maize')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -221,14 +219,14 @@ it('keeps a valid province and does not notify when it was already empty', async
   const { change } = open('/samples?province=Chiang+Mai')
   const region = screen.getByRole('combobox', { name: 'Region' })
   const province = screen.getByRole('combobox', { name: 'Province' })
-  await user.type(region, 'Northern')
+  await user.selectOptions(region, 'Northern')
   expect(change).toHaveBeenCalledExactlyOnceWith('region=Northern&province=Chiang+Mai', false)
   expect(province).toHaveValue('Chiang Mai')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Remove filter: Province' }))
-  await user.clear(region)
-  await user.type(region, 'Central')
-  expect(change).toHaveBeenLastCalledWith('region=Central', false)
+  await user.selectOptions(region, '')
+  await user.selectOptions(region, 'Northern')
+  expect(change).toHaveBeenLastCalledWith('region=Northern', false)
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
@@ -267,19 +265,15 @@ it('groups a pending search with a dropdown selection and restores its previous 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
-it('accepts typed location values with surrounding space and prevents implicit form actions on Enter', () => {
-  const { change } = open('/samples')
-  const region = screen.getByRole('combobox', { name: 'Region' })
-  fireEvent.change(region, { target: { value: ' Northern ' } })
-  expect(change).not.toHaveBeenCalled()
-  expect(fireEvent.keyDown(region, { key: 'Enter' })).toBe(false)
-  expect(change).toHaveBeenCalledExactlyOnceWith('region=Northern', false)
-  expect(region).toHaveValue('Northern')
-
+it('preserves pending search text while clearing a different filter', () => {
+  const { change } = open('/samples?region=Northern')
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
   fireEvent.change(search, { target: { value: 'Rice' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Region' }))
+  expect(change).toHaveBeenCalledExactlyOnceWith('search=Rice', false)
+  fireEvent.change(search, { target: { value: 'Maize' } })
   expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false)
-  expect(change).toHaveBeenLastCalledWith('search=Rice&region=Northern', true)
+  expect(change).toHaveBeenLastCalledWith('search=Maize', true)
 })
 
 it('keeps the date draft editable until Enter, and clears an error only when its date filter changes', async () => {
@@ -296,7 +290,7 @@ it('keeps the date draft editable until Enter, and clears an error only when its
   expect(from).toHaveAttribute('aria-invalid', 'true')
   expect(to).toHaveAccessibleDescription('Enter a valid collection date range.')
 
-  await user.click(screen.getByRole('button', { name: /Remove filter: Search by sample ID/ }))
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Search' }))
   expect(from).toHaveAttribute('aria-invalid', 'true')
   expect(change).toHaveBeenLastCalledWith('from=2026-05-01&to=2026-05-31', false)
   await user.click(screen.getByRole('button', { name: 'Remove filter: Collected from' }))
@@ -339,7 +333,7 @@ it('rejects native invalid dates on blur and clears a date error when removing t
 
 it('preserves literal search text that happens to match an internal status', () => {
   open('/samples?search=completed&status=completed')
-  expect(screen.getByText(/province: completed$/)).toBeVisible()
+  expect(screen.getByText('Search: completed')).toBeVisible()
   expect(screen.getByText('Status: Completed')).toBeVisible()
 })
 
@@ -351,4 +345,23 @@ it('clears filters while keeping sort and the chosen page size', async () => {
   await user.click(clear)
   expect(screen.getByRole('textbox', { name: /Search by sample ID/ })).toHaveValue('')
   expect(screen.queryByText('Province: Bangkok')).not.toBeInTheDocument()
+})
+
+it('shows the filter count when collapsed and opens both location selectors together', async () => {
+  const user = userEvent.setup()
+  open('/samples?region=Northern&search=Rice', ready, false)
+  const toggle = screen.getByRole('button', { name: 'Filters 1' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('combobox', { name: 'Region' })).not.toBeInTheDocument()
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Northern')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Province' }), 'Chiang Mai')
+  expect(toggle).toHaveAccessibleName('Filters 2')
+  await user.click(toggle)
+  expect(screen.queryByRole('combobox', { name: 'Province' })).not.toBeInTheDocument()
+  expect(screen.getByText('Province: Chiang Mai')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+  expect(toggle).toHaveAccessibleName('Filters')
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
