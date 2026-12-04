@@ -1,0 +1,128 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError } from '../../shared/api/client'
+import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns, type ImportMode } from './importApi'
+import { importCopy } from './importCopy'
+import { saveImportFile } from './importDownload'
+import { listSamples } from './samplesApi'
+
+type TemplateProps = {
+  mode: ImportMode
+  token: string
+  listQuery: string | null
+  signInAgain: () => void
+}
+
+type Download = { blob: Blob; filename: string }
+type Status = { kind: 'ready' | 'pending' } | { kind: 'error'; error: unknown }
+
+export function ImportTemplate({ mode, token, listQuery, signInAgain }: TemplateProps) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const [prefill, setPrefill] = useState(false)
+  const [status, setStatus] = useState<Status>({ kind: 'ready' })
+  const active = useRef<AbortController | null>(null)
+  useEffect(() => () => active.current?.abort(), [])
+
+  async function download(load: (signal: AbortSignal) => Promise<Download>) {
+    if (active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    setStatus({ kind: 'pending' })
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
+      const file = await load(signal)
+      signal.throwIfAborted()
+      saveImportFile(file.blob, file.filename)
+      setStatus({ kind: 'ready' })
+    } catch (error) {
+      if (!controller.signal.aborted) setStatus({ kind: 'error', error })
+    } finally {
+      active.current = null
+    }
+  }
+
+  const pending = status.kind === 'pending'
+  return (
+    <section className="import-step" aria-labelledby="import-template-title">
+      <h2 id="import-template-title">{t.template}</h2>
+      <div className="import-controls">
+        <button type="button" className="samples-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
+        <button type="button" className="samples-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
+        {pending && <output>{t.downloading}</output>}
+      </div>
+      {mode === 'update' && listQuery !== null && (
+        <div className="import-prefill">
+          <button type="button" className="samples-control" aria-expanded={prefill}
+            onClick={() => setPrefill(value => !value)}>{t.prefilled}</button>
+          {prefill && <PrefillOptions token={token} query={listQuery} pending={pending} onDownload={(ids, columns) => {
+            void download(signal => downloadPrefilledTemplate(ids, columns, token, signal))
+          }} onSignIn={signInAgain} />}
+        </div>
+      )}
+      {status.kind === 'error' && <TemplateError error={status.error} onSignIn={signInAgain} />}
+    </section>
+  )
+}
+
+function TemplateError({ error, onSignIn }: { error: unknown; onSignIn: () => void }) {
+  const { locale } = useLocale()
+  const expired = error instanceof ApiError && error.status === 401
+  const t = importCopy[locale]
+  return (
+    <div role="alert" className="import-error">
+      <p>{expired ? t.expired : t.templateFailed}</p>
+      {expired && <button className="samples-control" type="button" onClick={onSignIn}>{appCopy[locale].signIn}</button>}
+    </div>
+  )
+}
+
+function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
+  query: string
+  token: string
+  pending: boolean
+  onDownload: (ids: string[], columns: string[]) => void
+  onSignIn: () => void
+}) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const records = useQuery({
+    queryKey: ['import-template-samples', query],
+    queryFn: ({ signal }) => listSamples(query, token, signal),
+  })
+  const layout = useQuery({
+    queryKey: ['import-template-columns'],
+    queryFn: ({ signal }) => listTemplateColumns(token, signal),
+  })
+  if (records.isError || layout.isError) return <TemplateError error={records.error ?? layout.error} onSignIn={onSignIn} />
+  if (records.isPending || layout.isPending) return <output>{appCopy[locale].loading}</output>
+  const { data } = records.data
+  if (!data.length) return <p>{t.prefilledEmpty}</p>
+
+  function select(column: string) {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (!next.delete(column)) next.add(column)
+      return next
+    })
+  }
+
+  return (
+    <fieldset className="import-column-picker" disabled={pending}>
+      <legend>{t.prefilledFields}</legend>
+      <p>{t.prefilledRows} · {data.length}</p>
+      <div className="import-column-options">
+        {layout.data.map(column => (
+          <label key={column}>
+            <input type="checkbox" checked={selected.has(column)} onChange={() => select(column)} />
+            {column === 'screening_result' ? t.screening : column}
+          </label>
+        ))}
+      </div>
+      <button type="button" className="samples-control" disabled={!selected.size}
+        onClick={() => onDownload(data.map(row => row.sample_id), [...selected])}>{t.prefilledDownload}</button>
+    </fieldset>
+  )
+}

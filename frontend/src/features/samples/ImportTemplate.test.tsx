@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ApiError } from '../../shared/api/client'
+import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns } from './importApi'
+import { saveImportFile } from './importDownload'
+import { ImportTemplate } from './ImportTemplate'
+import { listSamples } from './samplesApi'
+
+vi.mock('./importApi', () => ({ downloadPrefilledTemplate: vi.fn(), downloadTemplate: vi.fn(), listTemplateColumns: vi.fn() }))
+vi.mock('./importDownload', () => ({ saveImportFile: vi.fn() }))
+vi.mock('./samplesApi', () => ({ listSamples: vi.fn() }))
+
+const token = 'token'
+const listQuery = 'province=Bangkok&page=2'
+const signInAgain = vi.fn()
+const csv = { blob: new Blob(['sample_id']), filename: 'template.csv' }
+const workbook = { blob: new Blob(['PK']), filename: 'template.xlsx' }
+
+function setup(mode: 'create' | 'update' = 'update', query: string | null = listQuery) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const ui = render(<LocaleProvider><QueryClientProvider client={client}>
+    <ImportTemplate mode={mode} token={token} listQuery={query} signInAgain={signInAgain} />
+  </QueryClientProvider></LocaleProvider>)
+  return { ...ui, user: userEvent.setup() }
+}
+
+afterEach(() => vi.resetAllMocks())
+
+it('offers standard CSV and Excel downloads, with no prefill for the create mode', async () => {
+  vi.mocked(downloadTemplate).mockResolvedValueOnce(csv).mockResolvedValueOnce(workbook)
+  const { user } = setup('create')
+  expect(screen.queryByRole('button', { name: /use sample ids/i })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'CSV' }))
+  await user.click(screen.getByRole('button', { name: 'Excel (.xlsx)' }))
+  expect(downloadTemplate).toHaveBeenNthCalledWith(1, 'create', 'csv', token, expect.any(AbortSignal))
+  expect(downloadTemplate).toHaveBeenNthCalledWith(2, 'create', 'xlsx', token, expect.any(AbortSignal))
+  expect(saveImportFile).toHaveBeenCalledWith(csv.blob, csv.filename)
+  expect(saveImportFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
+})
+
+it('loads the previous server-filtered page on demand and exports only chosen result columns', async () => {
+  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', collection_date: null,
+    received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
+  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['screening_result', 'AFB1', 'DON'])
+  vi.mocked(downloadPrefilledTemplate).mockResolvedValue(workbook)
+  const { user } = setup()
+  expect(listSamples).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  const afb1 = await screen.findByRole('checkbox', { name: 'AFB1' })
+  expect(listSamples).toHaveBeenCalledWith(listQuery, token, expect.any(AbortSignal))
+  const download = screen.getByRole('button', { name: 'Download Excel with IDs' })
+  expect(download).toBeDisabled()
+  await user.click(afb1)
+  await user.click(screen.getByRole('checkbox', { name: 'Screening result' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Screening result' }))
+  await user.click(download)
+  expect(downloadPrefilledTemplate).toHaveBeenCalledWith(['0001'], ['AFB1'], token, expect.any(AbortSignal))
+  expect(saveImportFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
+})
+
+it('shows an empty state for a page without samples', async () => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  const { user } = setup()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  expect(await screen.findByText('There are no eligible samples on that page.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Download Excel with IDs' })).toBeNull()
+})
+
+it('shows failure if the selected page cannot be loaded', async () => {
+  vi.mocked(listSamples).mockRejectedValue(new Error('offline'))
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  const { user } = setup()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not download the template')
+})
+
+it('shows a sign-in action and hides the prefill control for direct visits', async () => {
+  vi.mocked(downloadTemplate).mockRejectedValue(new ApiError(401, 'MISSING_TOKEN', ''))
+  const { user } = setup('update', null)
+  expect(screen.queryByRole('button', { name: /use sample ids/i })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'CSV' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(signInAgain).toHaveBeenCalledOnce()
+})
+
+it('disables downloads while one is pending and aborts on unmount', async () => {
+  let rejectDownload: (error: Error) => void = () => { throw new Error('Download was not started') }
+  vi.mocked(downloadTemplate).mockImplementation(() => new Promise((_, reject) => { rejectDownload = reject }))
+  const { user, unmount } = setup()
+  await user.click(screen.getByRole('button', { name: 'CSV' }))
+  expect(screen.getByRole('button', { name: 'Excel (.xlsx)' })).toBeDisabled()
+  expect(screen.getByText('Downloading…')).toBeVisible()
+  unmount()
+  rejectDownload(new Error('cancelled'))
+  await waitFor(() => expect(vi.mocked(downloadTemplate).mock.calls[0]?.[3].aborted).toBe(true))
+  expect(saveImportFile).not.toHaveBeenCalled()
+})
+
+it('reports an expired session from the column catalog even when the sample list loads', async () => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listTemplateColumns).mockRejectedValue(new ApiError(401, 'MISSING_TOKEN', ''))
+  const { user } = setup()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired')
+})
+
+it('admits only one of two download events dispatched before a rerender', () => {
+  vi.mocked(downloadTemplate).mockImplementation(() => new Promise(() => {}))
+  setup()
+  const csvButton = screen.getByRole('button', { name: 'CSV' })
+  const excelButton = screen.getByRole('button', { name: 'Excel (.xlsx)' })
+  act(() => {
+    csvButton.click()
+    excelButton.click()
+  })
+  expect(downloadTemplate).toHaveBeenCalledOnce()
+  expect(downloadTemplate).toHaveBeenCalledWith('update', 'csv', token, expect.any(AbortSignal))
+})

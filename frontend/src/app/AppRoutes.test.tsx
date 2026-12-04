@@ -258,3 +258,24 @@ it('aborts private sample and location requests when the account changes', async
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
 })
+
+it('guards the Import deep link with either import action independently of list access', async () => {
+  const action = 'sample:import_results'
+  const guest = open('/samples/import', { ...signedIn, session: null, can: () => false })
+  expect(screen.getByRole('heading', { name: 'Sign in to import samples' })).toBeVisible()
+  guest.unmount()
+
+  const denied = open('/samples/import', signedIn)
+  expect(screen.getByRole('heading', { name: 'You do not have permission to import samples.' })).toBeVisible()
+  denied.unmount()
+
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  open('/samples/import', {
+    ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] },
+    can: value => value === action,
+  })
+  expect(await screen.findByRole('heading', { name: 'Import samples' })).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
+  expect(screen.queryByRole('radio', { name: 'Register new samples' })).toBeNull()
+})

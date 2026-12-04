@@ -9,6 +9,7 @@ import { AppLayout } from './AppLayout'
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
 const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage'))
 const SampleExportPage = lazy(() => import('../features/samples/SampleExportPage'))
+const ImportPage = lazy(() => import('../features/samples/ImportPage'))
 const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage'))
 
 function NotFoundPage() {
@@ -50,7 +51,7 @@ export function AppRoutes() {
       homeSectionPrefix={home ? '' : '/'}
       showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
-      samplesWorkspace={/^\/samples(?:\/export)?\/?$/i.test(pathname)}
+      samplesWorkspace={/^\/samples(?:\/(?:export|import))?\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>
@@ -66,6 +67,9 @@ export function AppRoutes() {
           </Route>
           <Route element={<SamplesBoundary action={EXPORT_SAMPLES_ACTION} onOpenSignIn={onOpenSignIn} />}>
             <Route path="samples/export" element={<SampleExportPage />} />
+          </Route>
+          <Route element={<SamplesBoundary action="import" onOpenSignIn={onOpenSignIn} />}>
+            <Route path="samples/import" element={<ImportPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

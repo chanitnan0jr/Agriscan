@@ -28,9 +28,10 @@ func NewHandler(svc *Service) *Handler {
 	}
 }
 
-// Register wires the 3 import endpoints onto mux.
+// Register wires the template, preview and commit routes onto mux.
 func (h *Handler) Register(mux *http.ServeMux, importLimiter *platform.IPRateLimiter) {
 	mux.Handle("GET /api/v1/import-templates", platform.NoStore(http.HandlerFunc(h.DownloadTemplate)))
+	mux.Handle("POST /api/v1/import-templates", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.downloadPrefilledTemplate))))
 	mux.Handle("POST /api/v1/imports/preview", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Preview))))
 	mux.Handle("POST /api/v1/imports", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Commit))))
 }
@@ -41,6 +42,15 @@ func (h *Handler) DownloadTemplate(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	mode := Mode(strings.TrimSpace(q.Get("mode")))
 	format := TemplateFormat(strings.TrimSpace(q.Get("format")))
+	if mode == ModeUpdate && format == "columns" {
+		columns, err := h.svc.UpdateTemplateColumns(actor, authenticated)
+		if err != nil {
+			writeIngestionError(w, r, err)
+			return
+		}
+		platform.WriteJSON(w, http.StatusOK, map[string][]string{"columns": columns})
+		return
+	}
 
 	var buf bytes.Buffer
 	filename, contentType, err := h.svc.BuildTemplate(actor, authenticated, mode, format, &buf)
@@ -48,6 +58,35 @@ func (h *Handler) DownloadTemplate(w http.ResponseWriter, r *http.Request) {
 		writeIngestionError(w, r, err)
 		return
 	}
+	writeTemplateDownload(w, &buf, filename, contentType)
+}
+
+func (h *Handler) downloadPrefilledTemplate(w http.ResponseWriter, r *http.Request) {
+	actor, authenticated := rbac.IdentityFromContext(r.Context())
+	if !authenticated {
+		writeIngestionError(w, r, ErrUnauthenticated)
+		return
+	}
+	var req struct {
+		SampleIDs []string `json:"sample_ids"`
+		Columns   []string `json:"columns"`
+	}
+	// #nosec G120 -- the request is limited to 64 KiB.
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "expected sample_ids and columns")
+		return
+	}
+	var buf bytes.Buffer
+	if err := h.svc.BuildPrefilledTemplate(r.Context(), actor, true, req.SampleIDs, req.Columns, &buf); err != nil {
+		writeIngestionError(w, r, err)
+		return
+	}
+	writeTemplateDownload(w, &buf, "agriscan-update-samples.xlsx", xlsxTemplateContentType)
+}
+
+func writeTemplateDownload(w http.ResponseWriter, buf *bytes.Buffer, filename, contentType string) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	_, _ = w.Write(buf.Bytes())

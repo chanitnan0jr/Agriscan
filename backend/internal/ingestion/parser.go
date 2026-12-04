@@ -150,16 +150,23 @@ func writeTemplate(w io.Writer, mode Mode, format TemplateFormat) error {
 		}
 		return nil
 	case FormatXLSX:
-		f := excelize.NewFile()
-		defer func() { _ = f.Close() }()
-		_ = f.SetSheetRow("Sheet1", "A1", &cols)
-		if _, err := f.WriteTo(w); err != nil {
-			return fmt.Errorf("write xlsx template: %w", err)
-		}
-		return nil
+		return writeXLSXTemplate(w, cols, nil)
 	default:
 		return fmt.Errorf("%w: invalid format %q", ErrValidation, format)
 	}
+}
+
+func writeXLSXTemplate(w io.Writer, cols, sampleIDs []string) error {
+	f := excelize.NewFile()
+	defer func() { _ = f.Close() }()
+	_ = f.SetSheetRow("Sheet1", "A1", &cols)
+	for i, id := range sampleIDs {
+		_ = f.SetCellStr("Sheet1", fmt.Sprintf("A%d", i+2), id)
+	}
+	if _, err := f.WriteTo(w); err != nil {
+		return fmt.Errorf("write xlsx template: %w", err)
+	}
+	return nil
 }
 
 type importFile struct {
@@ -379,25 +386,26 @@ type headerSpec struct {
 }
 
 var metadataAliases = map[string]colKind{
-	"sampleid":         colSampleID,
-	"samplecode":       colSampleID,
-	"foodfeedtype":     colFoodFeedType,
-	"foodorfeed":       colFoodFeedType,
-	"type":             colFoodFeedType,
-	"subtype":          colSubType,
-	"commodity":        colSubType,
-	"region":           colRegion,
-	"province":         colProvince,
-	"district":         colDistrict,
-	"collectiondate":   colCollectionDate,
-	"dateofcollection": colCollectionDate,
-	"purpose":          colPurpose,
-	"sampletype":       colSampleType,
-	"processingtype":   colProcessingType,
-	"collectedby":      colCollectedBy,
-	"additionalinfo":   colAdditionalInfo,
-	"screeningresult":  colScreeningResult,
-	"result":           colScreeningResult,
+	"sampleid":               colSampleID,
+	"samplecode":             colSampleID,
+	"foodfeedtype":           colFoodFeedType,
+	"foodorfeed":             colFoodFeedType,
+	"type":                   colFoodFeedType,
+	"subtype":                colSubType,
+	"commodity":              colSubType,
+	"region":                 colRegion,
+	"province":               colProvince,
+	"district":               colDistrict,
+	"collectiondate":         colCollectionDate,
+	"dateofcollection":       colCollectionDate,
+	"purpose":                colPurpose,
+	"sampletype":             colSampleType,
+	"processingtype":         colProcessingType,
+	"collectedby":            colCollectedBy,
+	"additionalinfo":         colAdditionalInfo,
+	"screeningresult":        colScreeningResult,
+	"result":                 colScreeningResult,
+	"resultpositivenegative": colScreeningResult,
 }
 
 func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
@@ -407,6 +415,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	}
 	width := max(len(row1), len(row2))
 	spec := headerSpec{cols: make([]columnDef, width), sampleColumn: -1}
+	usedNames := make(map[string]struct{}, width)
 	var seen [colToxin + 1]bool
 	sampleIDFallback := -1
 	groupCode := ""
@@ -420,6 +429,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 			groupCode, _ = samples.ResolveToxinCode(label)
 		}
 		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
+		def.name = diagnosticColumnName(usedNames, def.name, i+1)
 		spec.cols[i] = def
 		seen[def.kind] = true
 		if def.kind == colSampleID {
@@ -441,6 +451,16 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	}
 	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
 	return spec, twoRow, nil
+}
+
+func diagnosticColumnName(used map[string]struct{}, name string, column int) string {
+	for candidate := name; ; column++ {
+		if _, exists := used[candidate]; !exists {
+			used[candidate] = struct{}{}
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s [%d]", name, column)
+	}
 }
 
 func cellAt(row []string, i int) string {

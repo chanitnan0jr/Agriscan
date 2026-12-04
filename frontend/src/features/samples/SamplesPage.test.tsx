@@ -11,12 +11,12 @@ const sample = {
   collection_date: null, received_at: '2026-05-02T08:30:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
 }
 
-function open(path: string, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false) {
+function open(path: string, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MemoryRouter initialEntries={[path]}><LocaleProvider><QueryClientProvider client={client}>
       <Routes>
-        <Route element={<Outlet context={{ token: 'access', scope, canExport, signInAgain: vi.fn() }} />}>
+        <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, signInAgain: vi.fn() }} />}>
           <Route path="/samples" element={<SamplesPage />} />
         </Route>
       </Routes>
@@ -362,4 +362,11 @@ it('disables export while pending and aborts it when the workspace unmounts', as
   view.unmount()
   expect(controller?.aborted).toBe(true)
   act(() => rejectExport?.(new DOMException('Aborted', 'AbortError')))
+})
+
+it('shows Import for update-only permissions and keeps the current list query', async () => {
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 27, page: 2, page_size: 25 }))
+  open('/samples?province=Bangkok&page=2', 'own_samples', false, true)
+  expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', '/samples/import?province=Bangkok&page=2')
+  await screen.findByText('Page 2 / 2')
 })

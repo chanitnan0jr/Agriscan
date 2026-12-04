@@ -173,3 +173,45 @@
   .samples-toolbar > .samples-disclosure > .samples-popover { inset-inline: 0; width: 100%; }
 }
 .samples-current-page { display: grid; min-width: 2rem; min-height: 2rem; place-items: center; border-radius: 6px; background: var(--color-brand); color: var(--color-surface); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Import shares the Samples workspace and keeps each step on one surface. */
+.samples-import { max-width: 70rem; }
+.import-surface { min-width: 0; background: var(--color-surface); border: 1px solid var(--samples-border); border-radius: 8px; }
+.import-step { display: block; min-width: 0; padding: clamp(0.9rem, 2.6vw, 1.5rem); }
+.import-step + .import-step { border-top: 1px solid var(--samples-border); }
+.import-step > * + * { margin-top: 0.65rem; }
+.import-step h2, .import-modes legend { font-size: 1rem; font-weight: 650; }
+.import-step p, .import-step output { font-size: 0.875rem; color: var(--color-muted); }
+.import-modes { position: relative; padding-top: 3rem; }
+.import-modes legend { position: absolute; inset-block-start: 1rem; }
+.import-controls, .import-paging, .import-report-download { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; }
+.import-modes label, .import-policy label, .import-column-options label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; font-size: 0.875rem; cursor: pointer; }
+.import-modes label { padding-inline: 0.75rem; border: 1px solid var(--samples-border); border-radius: 6px; }
+.import-modes label:has(input:checked) { border-color: var(--color-brand); color: var(--color-brand); }
+.samples-import input:is([type="checkbox"], [type="radio"]) { accent-color: var(--color-brand); }
+.import-prefill > * + *, .import-column-picker > * + * { margin-top: 0.5rem; }
+.import-column-picker legend, .import-policy legend { font-weight: 600; font-size: 0.875rem; }
+.import-column-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.2rem, 1fr)); max-height: 12rem; overflow: auto; padding-inline: 0.25rem; }
+.import-drop { position: relative; display: flex; min-height: 4.75rem; flex-direction: column; justify-content: center; padding: 0.85rem 1rem; border: 1px dashed var(--samples-border); border-radius: 6px; font-weight: 600; }
+.import-drop:focus-within { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.import-drop input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.import-drop input:disabled { cursor: default; }
+.import-filename { overflow-wrap: anywhere; color: var(--color-muted); font-size: 0.875rem; font-weight: 400; }
+.import-primary { min-height: 2.75rem; border-radius: 6px; background: var(--color-brand); color: white; padding: 0.45rem 0.95rem; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.import-primary:hover { background: var(--color-brand-hover); }
+.import-primary:disabled { cursor: default; opacity: 0.55; }
+.import-error { border-inline-start: 2px solid var(--color-danger); padding-inline-start: 0.75rem; overflow-wrap: anywhere; }
+.import-error p:first-child { color: var(--color-danger); font-weight: 600; }
+.import-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.65rem; padding-block: 0.45rem; }
+.import-counts > div { padding-inline-start: 0.6rem; border-inline-start: 1px solid var(--samples-border); }
+.import-counts dt { color: var(--color-muted); font-size: 0.8125rem; }
+.import-counts dd { font-size: 1.4rem; font-weight: 650; }
+.import-diagnostics { border-block-start: 1px solid var(--samples-border); padding-block-start: 0.45rem; }
+.import-diagnostics summary { min-height: 2.75rem; padding-block: 0.55rem; font-weight: 600; font-size: 0.875rem; cursor: pointer; }
+.import-diagnostics > * + * { margin-top: 0.35rem; }
+.import-policy label + label { margin-inline-start: 0.8rem; }
+.import-id-list { list-style: disc; padding-inline-start: 1.3rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.import-table-wrap { overflow: auto; }
+.import-table { width: 100%; min-width: 20rem; text-align: start; font-size: 0.875rem; }
+.import-table th, .import-table td { padding: 0.4rem 0.55rem; border-bottom: 1px solid var(--samples-border); text-align: start; overflow-wrap: anywhere; }
+.import-table th { background: var(--color-canvas); }

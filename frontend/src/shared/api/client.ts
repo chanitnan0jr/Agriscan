@@ -47,7 +47,9 @@ function buildRequestInit(options: RequestOptions): RequestInit {
     headers,
     signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   }
-  if (options.body !== undefined) {
+  if (options.body instanceof FormData) {
+    init.body = options.body
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     init.body = JSON.stringify(options.body)
   }

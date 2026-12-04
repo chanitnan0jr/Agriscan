@@ -295,7 +295,7 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope, canExport } = useOutletContext<SamplesOutletContext>()
+  const { token, signInAgain, scope, canExport, canCreate, canUpdate } = useOutletContext<SamplesOutletContext>()
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
   const columns = tableColumns.filter(({ label }) => label === 'id' || !hiddenColumns.has(label))
@@ -368,6 +368,11 @@ export default function SamplesPage() {
         </div>
         <div className="samples-header-actions">
           <span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>
+          {(canCreate || canUpdate) && (
+            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="samples-control">
+              {t.importData}
+            </Link>
+          )}
           {canExport && criteria && (
             <>
               <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.export} />

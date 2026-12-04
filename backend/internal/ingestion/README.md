@@ -25,10 +25,12 @@
 | Endpoint | สิทธิ์ | Rate Limit (`main.go`) | หน้าที่ |
 |---|---|---|---|
 | `GET /api/v1/import-templates?mode=create\|update&format=csv\|xlsx` | `sample:import_create` หรือ `sample:import_results` | — | ดาวน์โหลดไฟล์แม่แบบ `53` คอลัมน์ (`create`) หรือ `42` คอลัมน์ (`update`: `sample_id`, `screening_result` + `40` toxins) |
+| `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | — | คืนชื่อคอลัมน์ผลตรวจสำหรับตัวเลือกของแม่แบบ XLSX |
+| `POST /api/v1/import-templates` | `sample:view_list_detail` และ `sample:import_results` รายรหัส | `2 req/s, burst 5` | สร้างแม่แบบ Update XLSX จาก `sample_ids` สูงสุด 100 รายการและ `columns` ที่เลือก |
 | `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `duplicate_sample_ids`, `unmatched_sample_ids`, `failed_rows` และ `preview_token` สำหรับ `create` |
 | `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | บันทึกทีละแถว คืน `created_count`, `overwritten_count`, `updated_count`, `skipped_count`, `unmatched_sample_ids` และ `failed_rows` |
 
-Preview และ Commit ใช้ rate limiter ต่อ IP ร่วมกัน ทั้งสาม endpoint ต้องมี Bearer token และตั้ง `Cache-Control: no-store` สำหรับผลตอบกลับ [จุดลงทะเบียน routes](../../cmd/agriscan/main.go)
+คำขอ `POST` ใช้ rate limiter ต่อ IP ร่วมกัน ทุกเส้นทางต้องมี Bearer token และตั้ง `Cache-Control: no-store` สำหรับผลตอบกลับ [จุดลงทะเบียน routes](../../cmd/agriscan/main.go)
 
 ### ตัวอย่างสร้าง Sample จาก CSV
 

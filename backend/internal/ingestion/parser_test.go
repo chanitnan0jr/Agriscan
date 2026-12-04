@@ -150,7 +150,7 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 		"Name,Acq. Date-Time,RT,Final Conc.,Final Conc.,Final Conc.\n" +
 		"LAB-2026-001,3/13/2026 11:46,9.99,7.5,500,<LOD\n" +
 		" , , , , , \n" + // blank comma row ignored
-		"test-999,3/13/2026 11:50,1,1,2,3\n" +
+		"test-999,3/13/2026 11:50,1,4,2,3\n" +
 		"LAB-2026-001,3/13/2026 11:55,1,9,9,9\n"
 
 	res, err := parseFile("lcms.csv", strings.NewReader(twoRowCSV), ModeUpdate, DefaultMaxFileBytes)
@@ -170,6 +170,10 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 	if res.FailedRows[0].RowNumber != 5 || res.FailedRows[0].Code != "RESERVED_SAMPLE_ID" ||
 		res.FailedRows[1].RowNumber != 6 || res.FailedRows[1].Code != "DUPLICATE_IN_FILE" {
 		t.Fatalf("unexpected 2-row failures: %+v", res.FailedRows)
+	}
+	diagnostic := res.FailedRows[0].RawRow
+	if diagnostic["Aflatoxin B1 Results"] != "1" || diagnostic["Aflatoxin B1 Results [4]"] != "4" {
+		t.Fatalf("repeated LC-MS/MS headers must keep both diagnostic cells: %+v", diagnostic)
 	}
 
 	// Single-error-per-row verification (NO lazy multi-error cramming): one failing field per row asserted individually.
@@ -378,6 +382,27 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 	bRes, err := parseFile("exact_bounds.csv", strings.NewReader(boundaryCSV), ModeCreate, DefaultMaxFileBytes)
 	if err != nil || len(bRes.ValidRows) != 1 || len(bRes.FailedRows) != 0 {
 		t.Fatalf("expected exact Thai UTF-8 rune boundary lengths to pass: %+v err=%v", bRes, err)
+	}
+}
+
+func TestLegacyDashboardScreeningHeader(t *testing.T) {
+	t.Parallel()
+	const csv = "Sample ID,Type,Sub-type,Result (positive/negative)\nSCREEN-001,Food,Rice,Negative\n"
+	upload, err := loadImportFile("dashboard.csv", strings.NewReader(csv), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := upload.scan(ModeUpdate, func(row ParsedRow, failure *FailedRow) error {
+		if failure != nil || row.SampleID != "SCREEN-001" || row.ScreeningResult == nil || *row.ScreeningResult != "negative" {
+			t.Fatalf("legacy screening row = %+v, failure = %+v", row, failure)
+		}
+		return nil
+	})
+	if err != nil || rows != 1 {
+		t.Fatalf("rows = %d, error = %v", rows, err)
+	}
+	if _, err := upload.scan(ModeCreate, func(ParsedRow, *FailedRow) error { return nil }); !errors.Is(err, ErrInvalidFileFormat) {
+		t.Fatalf("create requires region and province: %v", err)
 	}
 }
 

@@ -7,14 +7,19 @@ import './Samples.css'
 
 export const VIEW_SAMPLES_ACTION = 'sample:view_list_detail'
 export const EXPORT_SAMPLES_ACTION = 'sample:export_records'
+const CREATE_SAMPLES_ACTION = 'sample:import_create'
+const UPDATE_SAMPLES_ACTION = 'sample:import_results'
 
-type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION
+type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof CREATE_SAMPLES_ACTION | typeof UPDATE_SAMPLES_ACTION
 
 export type SamplesOutletContext = {
   readonly token: string
   readonly scope: 'own_samples' | 'lab_all_samples'
   readonly signInAgain: () => void
   readonly canExport: boolean
+  readonly canCreate: boolean
+  readonly canUpdate: boolean
+  readonly canView: boolean
 }
 
 function findSampleScope(
@@ -72,16 +77,25 @@ function SamplesSession(context: SamplesOutletContext) {
 export function SamplesBoundary({
   onOpenSignIn,
   action = VIEW_SAMPLES_ACTION,
-}: { onOpenSignIn: () => void; action?: SamplesAction }) {
+}: { onOpenSignIn: () => void; action?: SamplesAction | 'import' }) {
   const { locale } = useLocale()
   const { session, initializing, forgetSession } = useAuth()
   const t = appCopy[locale]
+  let signInTitle: string = t.signInRequired
+  let accessDenied: string = t.accessDenied
+  if (action === EXPORT_SAMPLES_ACTION) {
+    signInTitle = t.exportSignIn
+    accessDenied = t.exportDenied
+  } else if (action === 'import') {
+    signInTitle = t.importSignIn
+    accessDenied = t.importDenied
+  }
 
   if (initializing) return <LoadingStatus />
   if (!session) {
     return (
       <BoundaryMessage
-        title={action === EXPORT_SAMPLES_ACTION ? t.exportSignIn : t.signInRequired}
+        title={signInTitle}
         action={(
           <button
             type="button"
@@ -95,8 +109,11 @@ export function SamplesBoundary({
     )
   }
 
-  const scope = findSampleScope(session.permissions, action)
-  if (!scope) return <BoundaryMessage title={action === EXPORT_SAMPLES_ACTION ? t.exportDenied : t.accessDenied} />
+  const createScope = findSampleScope(session.permissions, CREATE_SAMPLES_ACTION)
+  const updateScope = findSampleScope(session.permissions, UPDATE_SAMPLES_ACTION)
+  const viewScope = findSampleScope(session.permissions, VIEW_SAMPLES_ACTION)
+  const scope = action === 'import' ? updateScope ?? createScope : findSampleScope(session.permissions, action)
+  if (!scope) return <BoundaryMessage title={accessDenied} />
 
   function signInAgain() {
     forgetSession()
@@ -104,5 +121,7 @@ export function SamplesBoundary({
   }
 
   const canExport = findSampleScope(session.permissions, EXPORT_SAMPLES_ACTION) !== null
-  return <SamplesSession key={session.user.id + ':' + scope} token={session.accessToken} scope={scope} signInAgain={signInAgain} canExport={canExport} />
+  const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope].join(':')
+  return <SamplesSession key={sessionKey} token={session.accessToken} scope={scope} signInAgain={signInAgain}
+    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} canView={viewScope !== null} />
 }
