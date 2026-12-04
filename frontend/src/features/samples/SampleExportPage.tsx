@@ -6,10 +6,10 @@ import { sampleCopy, sampleFilterChips } from './copy'
 import { parseSampleCriteria, readSampleID, sampleDetailUrl, samplesUrl } from './sampleCriteria'
 import { SampleExportButton } from './SampleExportButton'
 import { VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
-import type { SampleExportFormat } from './samplesApi'
+import type { SampleFileFormat } from './samplesApi'
 
 const unfiltered = new URLSearchParams()
-const formats = ['csv', 'xlsx'] as const satisfies readonly SampleExportFormat[]
+const formats = ['csv', 'xlsx'] as const satisfies readonly SampleFileFormat[]
 
 export default function SampleExportPage() {
   const { locale } = useLocale()
@@ -24,7 +24,7 @@ export default function SampleExportPage() {
   const hasFilters = chips.length > 0
   const hasCurrentSelection = hasFilters || criteria?.has('sort') === true
   const [bulk, setBulk] = useState(false)
-  const [format, setFormat] = useState<SampleExportFormat>('csv')
+  const [format, setFormat] = useState<SampleFileFormat>('csv')
   const useCurrentSelection = hasCurrentSelection && !bulk
   const returnCriteria = criteria ?? unfiltered
   let exportCriteria = useCurrentSelection ? returnCriteria : unfiltered

@@ -1,5 +1,5 @@
-import { expect, it, vi } from 'vitest'
-import { failureReportCsv, saveImportFile } from './importDownload'
+import { expect, it } from 'vitest'
+import { failureReportCsv } from './importDownload'
 
 it('writes BOM, source columns, and quoted spreadsheet-safe diagnostics', () => {
   const result = failureReportCsv([
@@ -15,30 +15,6 @@ it('writes BOM, source columns, and quoted spreadsheet-safe diagnostics', () => 
   expect(result).toContain('"\'=1+1"')
   expect(result).toContain('"\'\t@SUM(A1)"')
   expect(result).toContain('"text"')
-})
-
-it('starts the download and revokes the object URL afterwards', () => {
-  vi.useFakeTimers()
-  const create = vi.fn(() => 'blob:1')
-  const revoke = vi.fn()
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-    expect(this.download).toBe('report.csv')
-    expect(this.href).toBe('blob:1')
-  })
-  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: create, revokeObjectURL: revoke }))
-  try {
-    const blob = new Blob(['example'])
-    saveImportFile(blob, 'report.csv')
-    expect(create).toHaveBeenCalledWith(blob)
-    expect(click).toHaveBeenCalledTimes(1)
-    expect(revoke).not.toHaveBeenCalled()
-    vi.runAllTimers()
-    expect(revoke).toHaveBeenCalledWith('blob:1')
-  } finally {
-    click.mockRestore()
-    vi.unstubAllGlobals()
-    vi.useRealTimers()
-  }
 })
 
 it('writes a rectangular report with CRLF, exact IDs, and formula prefixes only at the start of a cell', () => {

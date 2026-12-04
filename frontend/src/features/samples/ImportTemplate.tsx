@@ -4,8 +4,7 @@ import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns, type ImportMode } from './importApi'
 import { importCopy } from './importCopy'
-import { saveImportFile } from './importDownload'
-import { listSamples } from './samplesApi'
+import { listSamples, saveSampleFile } from './samplesApi'
 
 type TemplateProps = {
   mode: ImportMode
@@ -34,7 +33,7 @@ export function ImportTemplate({ mode, token, listQuery, signInAgain }: Template
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
       const file = await load(signal)
       signal.throwIfAborted()
-      saveImportFile(file.blob, file.filename)
+      saveSampleFile(file.blob, file.filename)
       setStatus({ kind: 'ready' })
     } catch (error) {
       if (!controller.signal.aborted) setStatus({ kind: 'error', error })

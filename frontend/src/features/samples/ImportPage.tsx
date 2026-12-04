@@ -148,11 +148,10 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
 }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const locked = flow.status === 'committing' || flow.status === 'result' || flow.status === 'uncertain'
+  const locked = flow.status === 'committing'
   function drop(event: DragEvent<HTMLInputElement>) {
     event.preventDefault()
     if (locked) return
-    event.currentTarget.value = ''
     onPick(event.dataTransfer.files)
   }
   return (
@@ -161,7 +160,11 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
         <span aria-hidden="true">{t.file}</span>
         <span className="import-filename" id="import-filename" aria-live="polite">{file?.name}</span>
         <input type="file" accept=".csv,.xlsx" disabled={locked} aria-label={t.file} aria-describedby="import-formats import-filename"
-          onDrop={drop} onDragOver={event => event.preventDefault()} onChange={event => onPick(event.currentTarget.files)} />
+          onDrop={drop} onDragOver={event => event.preventDefault()} onChange={({ currentTarget }) => {
+            onPick(currentTarget.files)
+            // ponytail: keep the native input mounted and let the user select the same file again.
+            currentTarget.value = ''
+          }} />
       </label>
       <p id="import-formats">{t.formats}</p>
       {flow.status === 'ready' && flow.error && <FailureMessage failure={flow.error} signInAgain={signInAgain} />}
@@ -183,7 +186,6 @@ export default function ImportPage() {
   const back = canView ? { pathname: '/samples', search: criteria } : '/'
   const [mode, setMode] = useState<ImportMode>(canCreate ? 'create' : 'update')
   const [flow, setFlow] = useState<Flow>({ status: 'ready', file: null })
-  const [picker, setPicker] = useState(0)
   const active = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const committing = flow.status === 'committing'
@@ -202,7 +204,6 @@ export default function ImportPage() {
     active.current?.abort()
     active.current = null
     setFlow({ status: 'ready', file: null })
-    setPicker(value => value + 1)
   }
 
   function choose(next: ImportMode) {
@@ -217,7 +218,6 @@ export default function ImportPage() {
     active.current = null
     const problem = fileProblem(chosen, files.length)
     if (problem) {
-      setPicker(value => value + 1)
       setFlow({ status: 'ready', file: null, error: { key: problem } })
       return
     }
@@ -292,7 +292,7 @@ export default function ImportPage() {
       <div className="import-surface">
         <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
         <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={signInAgain} />
-        {!complete && <FilePicker key={picker} file={file} flow={flow} onPick={pick} signInAgain={signInAgain}
+        {!complete && <FilePicker file={file} flow={flow} onPick={pick} signInAgain={signInAgain}
           onPreview={candidate => { void preview(candidate) }} />}
         {committing && <output className="import-step">{t.saving}</output>}
         {flow.status === 'review' && (

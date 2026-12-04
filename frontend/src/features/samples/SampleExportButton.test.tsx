@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { SampleExportButton } from './SampleExportButton'
-import type { SampleExportFormat } from './samplesApi'
+import type { SampleFileFormat } from './samplesApi'
 
-function open(format: SampleExportFormat = 'csv', signInAgain = vi.fn()) {
+function open(format: SampleFileFormat = 'csv', signInAgain = vi.fn()) {
   return render(
     <LocaleProvider>
       <SampleExportButton criteria={new URLSearchParams('search=rice')} token="test-token"

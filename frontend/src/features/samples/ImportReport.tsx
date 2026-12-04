@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { useLocale } from '../../shared/i18n/locale'
 import type { FailedRow } from './importApi'
 import { importCopy } from './importCopy'
-import { failureReportCsv, saveImportFile } from './importDownload'
+import { failureReportCsv } from './importDownload'
+import { saveSampleFile } from './samplesApi'
 
 const pageSize = 25
 
@@ -75,7 +76,7 @@ function ReportDownload({ rows }: { rows: FailedRow[] }) {
   const t = importCopy[locale]
   function download() {
     const csv = new Blob([failureReportCsv(rows)], { type: 'text/csv;charset=utf-8' })
-    saveImportFile(csv, 'agriscan-import-errors.csv')
+    saveSampleFile(csv, 'agriscan-import-errors.csv')
   }
   return (
     <div className="import-report-download">

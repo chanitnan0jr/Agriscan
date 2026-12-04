@@ -3,12 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { ImportCounts, ImportFailures, ImportIDs } from './ImportReport'
-import { saveImportFile } from './importDownload'
+import { saveSampleFile } from './samplesApi'
 
-vi.mock('./importDownload', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./importDownload')>(),
-  saveImportFile: vi.fn(),
-}))
+vi.mock('./samplesApi', () => ({ saveSampleFile: vi.fn() }))
 
 const ids = Array.from({ length: 26 }, (_, i) => 'Sample ' + (i + 1))
 const rows = ids.map((sample_id, i) => ({ row_number: i + 2, sample_id, code: 'INVALID_DATE', import_error: 'Date not valid', raw_row: {} }))
@@ -26,7 +23,7 @@ it('pages duplicate IDs and error rows separately without changing the report', 
   await user.click(screen.getAllByRole('button', { name: 'Previous' })[0] ?? idsNext)
   expect(screen.getAllByText('Sample 26')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Download error report (CSV)' }))
-  expect(saveImportFile).toHaveBeenCalledWith(expect.any(Blob), 'agriscan-import-errors.csv')
+  expect(saveSampleFile).toHaveBeenCalledWith(expect.any(Blob), 'agriscan-import-errors.csv')
 })
 
 it('renders only the counts when there are no issues', () => {

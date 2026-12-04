@@ -1,8 +1,8 @@
 import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
+import { readSampleDownload, type SampleFileFormat } from './samplesApi'
 
 export type ImportMode = 'create' | 'update'
 export type DuplicatePolicy = 'skip' | 'overwrite'
-type TemplateFormat = 'csv' | 'xlsx'
 
 export type FailedRow = {
   row_number: number
@@ -99,22 +99,10 @@ export async function commitImport(input: ImportCommit, accessToken: string, sig
   return response
 }
 
-const contentTypes = {
-  csv: 'text/csv',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-} as const
-
-async function readTemplate(response: Response, format: TemplateFormat, fallback: string) {
-  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0]
-  if (contentType !== contentTypes[format]) throw new Error('Invalid import template response')
-  const name = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1]
-  return { blob: await response.blob(), filename: name?.endsWith('.' + format) ? name : fallback }
-}
-
-export async function downloadTemplate(mode: ImportMode, format: TemplateFormat, accessToken: string, signal: AbortSignal) {
+export async function downloadTemplate(mode: ImportMode, format: SampleFileFormat, accessToken: string, signal: AbortSignal) {
   const query = new URLSearchParams({ mode, format })
   const response = await apiDownload(templatePath + '?' + query, { accessToken, signal })
-  return readTemplate(response, format, 'agriscan-' + mode + '-template.' + format)
+  return readSampleDownload(response, format, 'agriscan-' + mode + '-template.' + format, 'import template')
 }
 
 export async function listTemplateColumns(accessToken: string, signal: AbortSignal): Promise<string[]> {
@@ -125,5 +113,5 @@ export async function listTemplateColumns(accessToken: string, signal: AbortSign
 
 export async function downloadPrefilledTemplate(sample_ids: string[], columns: string[], accessToken: string, signal: AbortSignal) {
   const response = await apiDownload(templatePath, { method: 'POST', body: { sample_ids, columns }, accessToken, signal })
-  return readTemplate(response, 'xlsx', 'agriscan-update-samples.xlsx')
+  return readSampleDownload(response, 'xlsx', 'agriscan-update-samples.xlsx', 'import template')
 }

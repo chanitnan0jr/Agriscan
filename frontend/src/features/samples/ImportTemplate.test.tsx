@@ -5,13 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns } from './importApi'
-import { saveImportFile } from './importDownload'
 import { ImportTemplate } from './ImportTemplate'
-import { listSamples } from './samplesApi'
+import { listSamples, saveSampleFile } from './samplesApi'
 
 vi.mock('./importApi', () => ({ downloadPrefilledTemplate: vi.fn(), downloadTemplate: vi.fn(), listTemplateColumns: vi.fn() }))
-vi.mock('./importDownload', () => ({ saveImportFile: vi.fn() }))
-vi.mock('./samplesApi', () => ({ listSamples: vi.fn() }))
+vi.mock('./samplesApi', () => ({ listSamples: vi.fn(), saveSampleFile: vi.fn() }))
 
 const token = 'token'
 const listQuery = 'province=Bangkok&page=2'
@@ -37,8 +35,8 @@ it('offers standard CSV and Excel downloads, with no prefill for the create mode
   await user.click(screen.getByRole('button', { name: 'Excel (.xlsx)' }))
   expect(downloadTemplate).toHaveBeenNthCalledWith(1, 'create', 'csv', token, expect.any(AbortSignal))
   expect(downloadTemplate).toHaveBeenNthCalledWith(2, 'create', 'xlsx', token, expect.any(AbortSignal))
-  expect(saveImportFile).toHaveBeenCalledWith(csv.blob, csv.filename)
-  expect(saveImportFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
+  expect(saveSampleFile).toHaveBeenCalledWith(csv.blob, csv.filename)
+  expect(saveSampleFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
 })
 
 it('loads the previous server-filtered page on demand and exports only chosen result columns', async () => {
@@ -59,7 +57,7 @@ it('loads the previous server-filtered page on demand and exports only chosen re
   await user.click(screen.getByRole('checkbox', { name: 'Screening result' }))
   await user.click(download)
   expect(downloadPrefilledTemplate).toHaveBeenCalledWith(['0001'], ['AFB1'], token, expect.any(AbortSignal))
-  expect(saveImportFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
+  expect(saveSampleFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
 })
 
 it('shows an empty state for a page without samples', async () => {
@@ -99,7 +97,7 @@ it('disables downloads while one is pending and aborts on unmount', async () => 
   unmount()
   rejectDownload(new Error('cancelled'))
   await waitFor(() => expect(vi.mocked(downloadTemplate).mock.calls[0]?.[3].aborted).toBe(true))
-  expect(saveImportFile).not.toHaveBeenCalled()
+  expect(saveSampleFile).not.toHaveBeenCalled()
 })
 
 it('reports an expired session from the column catalog even when the sample list loads', async () => {

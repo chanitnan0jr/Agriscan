@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { sampleCopy } from './copy'
-import { exportSamples, type SampleExportFormat } from './samplesApi'
+import { exportSamples, saveSampleFile, type SampleFileFormat } from './samplesApi'
 
 type ExportState =
   | { status: 'idle' | 'pending' }
   | { status: 'error'; reason: 'exportFailed' | 'noMatches' | 'expired' | 'exportDenied' | 'exportXlsxLimit' }
 
-function failureReason(error: unknown, format: SampleExportFormat) {
+function failureReason(error: unknown, format: SampleFileFormat) {
   if (!(error instanceof ApiError)) return 'exportFailed'
   switch (error.status) {
     case 400: return format === 'xlsx' ? 'exportXlsxLimit' : 'exportFailed'
@@ -23,7 +23,7 @@ type ExportButtonProps = {
   criteria: URLSearchParams
   token: string
   signInAgain: () => void
-  format?: SampleExportFormat
+  format?: SampleFileFormat
   label: string
 }
 
@@ -43,15 +43,7 @@ export function SampleExportButton({ criteria, token, signInAgain, format = 'csv
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
       const { blob, filename } = await exportSamples(criteria, token, signal, format)
       signal.throwIfAborted()
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = filename
-      try {
-        anchor.click()
-      } finally {
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
+      saveSampleFile(blob, filename)
       setState({ status: 'idle' })
     } catch (error) {
       if (!controller.signal.aborted) setState({ status: 'error', reason: failureReason(error, format) })

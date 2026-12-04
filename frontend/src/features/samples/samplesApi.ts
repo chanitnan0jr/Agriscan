@@ -94,25 +94,40 @@ export async function listSampleLocations(token: string, signal: AbortSignal): P
   throw new Error('Invalid sample filter options response')
 }
 
-const exportContentTypes = {
+const sampleFileContentTypes = {
   csv: 'text/csv',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 } as const
 
-export type SampleExportFormat = keyof typeof exportContentTypes
+export type SampleFileFormat = keyof typeof sampleFileContentTypes
 
-export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal, format: SampleExportFormat = 'csv') {
+export async function readSampleDownload(response: Response, format: SampleFileFormat, fallback: string, source: 'samples export' | 'import template') {
+  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0]
+  if (contentType !== sampleFileContentTypes[format]) throw new Error(`Invalid ${source} response`)
+  const name = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1]
+  return { blob: await response.blob(), filename: name?.endsWith('.' + format) ? name : fallback }
+}
+
+export function saveSampleFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  try {
+    anchor.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
+export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal, format: SampleFileFormat = 'csv') {
   const params = new URLSearchParams()
   for (const [field, value] of criteria) {
     if (field !== 'page' && field !== 'page_size') params.append(field, value)
   }
   params.set('format', format)
   const response = await apiDownload('/api/v1/samples/export?' + params.toString(), { accessToken: token, signal })
-  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0]
-  if (contentType !== exportContentTypes[format]) throw new Error('Invalid samples export response')
-  const suggested = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1]
-  const filename = suggested?.endsWith('.' + format) ? suggested : 'samples.' + format
-  return { blob: await response.blob(), filename }
+  return readSampleDownload(response, format, 'samples.' + format, 'samples export')
 }
 
 export async function getSample(id: string, token: string, signal: AbortSignal): Promise<SampleDetail> {

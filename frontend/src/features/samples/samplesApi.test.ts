@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportSamples, getSample, listSampleLocations, listSamples } from './samplesApi'
+import { exportSamples, getSample, listSampleLocations, listSamples, saveSampleFile } from './samplesApi'
 
 const row = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
@@ -103,4 +103,28 @@ it('surfaces a response whose file stream ended with an error', async () => {
   const body = new ReadableStream({ start(controller) { controller.error(new Error('File stream interrupted')) } })
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
   await expect(exportSamples(new URLSearchParams(), 'token', signal)).rejects.toThrow('File stream interrupted')
+})
+
+it('starts the download and revokes the object URL afterwards', () => {
+  vi.useFakeTimers()
+  const create = vi.fn(() => 'blob:1')
+  const revoke = vi.fn()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe('report.csv')
+    expect(this.href).toBe('blob:1')
+  })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: create, revokeObjectURL: revoke }))
+  try {
+    const blob = new Blob(['example'])
+    saveSampleFile(blob, 'report.csv')
+    expect(create).toHaveBeenCalledWith(blob)
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(revoke).toHaveBeenCalledWith('blob:1')
+  } finally {
+    click.mockRestore()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
 })

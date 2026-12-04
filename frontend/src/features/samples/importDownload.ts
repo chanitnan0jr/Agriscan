@@ -1,17 +1,5 @@
 import type { FailedRow } from './importApi'
 
-export function saveImportFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  try {
-    anchor.click()
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-}
-
 function csvCell(value: string) {
   const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value
   return '"' + safe.replaceAll('"', '""') + '"'
