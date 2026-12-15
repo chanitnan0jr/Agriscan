@@ -2,7 +2,7 @@
 
 เอกสารแหล่งความจริงกลาง (Source of Truth) สำหรับสถานะการปรับปรุงความปลอดภัย, ประสิทธิภาพ, คุณภาพโค้ด และผลการตรวจสอบ Gates ของ **AgriScan Pro (Rewrite MVP)** ใน Phase 1–3
 
-> **เอกสารที่เกี่ยวข้อง:** [Root README](../README.md) · [บันทึกส่งต่อ](./agent.md) · [Architecture & ADRs](./ArchitectureDiagram/README.md) · [API Contract](./APIContract/README.md) · [CLI Entrypoint](../backend/cmd/agriscan/README.md)
+> **เอกสารที่เกี่ยวข้อง:** [Root README](../README.md) · [บันทึกส่งต่อ](./agent.md) · [Architecture & ADRs](./ArchitectureDiagram/README.md) · [API Contract](./APIContract/README.md) · [CLI Entrypoint](../backend/cmd/agriscan/README.md) · [Load & Resource Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml)
 
 ---
 
@@ -37,6 +37,7 @@
 | **Streaming Benchmarks** | `BenchmarkExportCSV` / `BenchmarkExportXLSX` (`internal/export`) · `BenchmarkParseCSV20MB` (`internal/ingestion`) | `BenchmarkExportCSV-12`: **`411,403 ns/op` (`5,011 B/op`, `6 allocs/op`)** · `BenchmarkExportXLSX-12`: **`17,067,231 ns/op` (`8,729,323 B/op`, `139,570 allocs/op`)** · `BenchmarkParseCSV20MB-12`: `762.27 ms/op` (`4,772.37 kB`) |
 | **Mutation Testing (`gremlins`)** | `gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/<pkg>` | `export`: **95.00%** (`76/4`, mutator cov `97.56%`), `samples`: **100.00%** (`55/0`), `platform`: **90.91%** (`30/3`, mutator cov `100.00%`), `rbac`: **100.00%** (`5/0`), `auth`: **92.93%** (`92/7`), `ingestion` (Phase 2): `96.35%` (`185/7`) |
 | **Live Container Smoke** | `docker compose up -d --build --wait api` + `GET /health` + `GET /api/v1/samples/export?format=csv` | `api` Healthy (`tmpfs` `64m`, `GOMEMLIMIT=400MiB`) · `/health`: `200 OK` · `/api/v1/samples/export?format=csv`: `401 MISSING_TOKEN` พร้อม `Cache-Control: no-store` และ Security Headers ครบ |
+| **One-Box Load & Resource-Cap Benchmark (`t3.medium`)** | `docker-compose.bench.yml` (`1.0` vCPU, `512m` no-swap, `GOMEMLIMIT=400MiB`) + `k6` + `monitor-stats.sh` | Go Read/Filter **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX storm `Peak API RAM <= 133.0 MiB` (`111.2 MiB` on oversized CSV), `/tmp <= 18.37 MiB`, `OOMKilled=false`; Go API image `53.7 MB` content / `231 MB` disk (vs legacy `253 MB` / `1.05 GB`) · [BENCHMARK.md](../BENCHMARK.md) · [docker-compose.bench.yml](../docker-compose.bench.yml) |
 
 ---
 

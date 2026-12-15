@@ -8,6 +8,7 @@
 | **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
 | **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `30/30` test files `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
+| **Load & Resource Benchmark** | จำลอง One-Box EC2 `t3.medium` (`1.0` vCPU + `512 MiB` RAM/container, no swap): Go API **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX upload storm `OOMKilled=false` (`RAM <= 133.0 MiB`), Go API image `53.7 MB` content / `231 MB` disk | [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) |
 
 ---
 
@@ -34,6 +35,7 @@
 - **ภาพรวมและเงื่อนไขรับงาน (Q1–Q7):** [บันทึกส่งต่อ (Agent Handoff)](./doc/agent.md) · [User Stories (12 Stories)](./doc/UserStory/USER_STORIES.md)
 - **สัญญาข้อมูลและสิทธิ์:** [API Contract & File Spec](./doc/APIContract/README.md) · [Permission Matrix](./doc/PermissionMatrix/README.md)
 - **สถานะ Hardening & Security Gates:** [Code Review & Hardening Ledger](./doc/CODE_REVIEW.md)
+- **Load & Resource-Cap Benchmark:** [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) · [`scripts/bench/`](./scripts/bench/)
 
 ### สำหรับนักพัฒนา (Golden Path Quick Start)
 
@@ -141,4 +143,12 @@ cd frontend
 bun run typecheck && bun run lint && bun run build
 bun run test
 bun run test:mutation
+```
+
+### Load & Resource-Cap Benchmark (One-Box EC2 `t3.medium`)
+
+ชุดทดสอบจำลองขีดจำกัด `1.0` vCPU + `512 MiB` RAM (ปิด swap) ต่อ container ด้วย `k6` และ [`scripts/bench/`](./scripts/bench/) (ดูคำสั่งทำซ้ำครบทุกขั้นตอนใน [`BENCHMARK.md`](./BENCHMARK.md#6-reproducing-these-benchmarks)):
+
+```bash
+docker compose -p agriscan-bench -f docker-compose.bench.yml up -d --build --wait
 ```
