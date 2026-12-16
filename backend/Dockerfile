@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
 # =============================================================================
-# Stage 1: Build single Go 1.26.11 binary
+# Stage 1: Build single Go 1.26.12 binary
 # =============================================================================
-FROM golang:1.26.11-bookworm AS builder
+FROM golang:1.26.12-bookworm AS builder
 
 WORKDIR /src
 
