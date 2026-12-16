@@ -53,8 +53,7 @@
      - `google.go` ↔ `google_test.go`
 
 2. **Statement Coverage ต้องครบ 100.0% ทุก Package และทุกฟังก์ชัน**:
-   - ก่อนจบทุกงานต้องรัน `go test -race -coverprofile=coverage.out ./...` และตรวจด้วย `go tool cover -func=coverage.out` จนได้ **100.0% of statements**
-   - ต้องรัน `golangci-lint run ./...` ได้ **0 issues**
+   - ก่อนจบทุกงานต้องรัน [`scripts/verify.sh`](./scripts/verify.sh) `[backend|frontend] [--full]` ให้ขึ้น `PASS` (ตั้ง PATH/`.env` ให้เอง; ตรวจ 1:1 pairing, gofmt, `go test -race` coverage **100.0%**, `golangci-lint` **0 issues**, `govulncheck`, และฝั่ง frontend typecheck/lint/test/build; `--full` เพิ่ม mutation testing) — CI ([ci.yml](./.github/workflows/ci.yml)) รันสคริปต์เดียวกัน
 
 3. **ห้าม Lazy Testing เด็ดขาด**:
    - ห้ามเขียนเทสแค่ให้บรรทัดโค้ดถูกรันผ่านๆ โดยไม่ตรวจผลลัพธ์ (assertion) ที่แท้จริง

@@ -4,7 +4,7 @@
 
 | ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
 |---|---|---|
-| **Backend Runtime** | Go `1.26.11` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
+| **Backend Runtime** | Go `1.26.12` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
 | **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
 | **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `30/30` test files `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
@@ -123,26 +123,13 @@
 
 ## Engineering & Quality Gates
 
-### Backend (`backend/`)
+คำสั่งเดียวที่ทั้งนักพัฒนา, agent และ [CI](./.github/workflows/ci.yml) ใช้ร่วมกัน ([verify.sh](./scripts/verify.sh)):
 
 ```bash
-set -a && source .env && set +a
-cd backend
-gofmt -l .
-go test -race -count=1 -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out && rm -f coverage.out
-golangci-lint run ./...
-govulncheck ./...
-```
-
-### Frontend (`frontend/`)
-
-```bash
-export PATH="$HOME/.bun/bin:$PATH"
-cd frontend
-bun run typecheck && bun run lint && bun run build
-bun run test
-bun run test:mutation
+scripts/verify.sh                  # backend + frontend
+scripts/verify.sh backend          # 1:1 pairing, gofmt, go test -race (100.0%), golangci-lint, govulncheck
+scripts/verify.sh frontend         # 1:1 pairing, typecheck, lint, vitest (100.0% per file), build
+scripts/verify.sh backend --full   # + mutation testing (gremlins / Stryker >= 90%)
 ```
 
 ### Load & Resource-Cap Benchmark (One-Box EC2 `t3.medium`)

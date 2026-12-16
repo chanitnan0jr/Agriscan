@@ -112,7 +112,7 @@ frontend/
 - **ชุดเครื่องมือมาตรฐานเมื่อรัน Unit & Mutation Testing**:
   - **Runner & Coverage**: **Vitest** (`provider: 'v8'`, `environment: 'jsdom'`) — ตั้ง `thresholds: { perFile: true, statements: 100, branches: 100, functions: 100, lines: 100 }`
   - **Component & Interaction**: **React Testing Library (`@testing-library/react`)** + **`@testing-library/user-event`** (ห้ามใช้ `fireEvent` เมื่อ `userEvent` จำลองพฤติกรรมผู้ใช้ได้ตรงกว่า)
-  - **Mutation Testing**: **StrykerJS** (`@stryker-mutator/core`, `@stryker-mutator/vitest-runner`, `@stryker-mutator/typescript-checker`) พร้อม `coverageAnalysis: "perTest"` และ `vitest: { related: true }`
+  - **Mutation Testing**: **StrykerJS** (`@stryker-mutator/core`, `@stryker-mutator/vitest-runner`; ไม่ใช้ `typescript-checker` เพราะ TypeScript 7 native ไม่มี JS API — type safety ตรวจด้วย `bun run typecheck` แทน ดู [stryker.config.mjs](./stryker.config.mjs)) พร้อม `coverageAnalysis: "perTest"` และ `vitest: { related: true }`
   - **Mutation Score Gate**: ตั้ง `thresholds: { high: 90, low: 80, break: 90 }` — คะแนน mutation ต้อง **≥ 90%** บนไฟล์ logic, hooks, guards และ interactive components
 
 ### 6.3 100.0% Statement & Branch Coverage Mandate — ห้าม Lazy Testing เด็ดขาด
@@ -136,21 +136,11 @@ frontend/
 
 ## 7. Checklist ก่อนจบงานใน `frontend/`
 
-รันจาก `frontend/` ทุกครั้งก่อนรายงานจบงาน:
+รันจาก root ทุกครั้งก่อนรายงานจบงาน (สคริปต์ตั้ง PATH ให้เอง):
 
 ```bash
-export PATH="$HOME/.bun/bin:$PATH"
-cd frontend
-bun run typecheck
-bun run build
-bun run lint
-```
-
-และเมื่อมีชุดเทส Vitest / StrykerJS ติดตั้งในโปรเจกต์แล้ว ให้รันเพิ่มทุกครั้ง:
-
-```bash
-bun run test          # Vitest + v8 coverage (100.0% statements/branches/functions/lines per file)
-bun run test:mutation # StrykerJS mutation testing (>= 90% mutation score)
+scripts/verify.sh frontend         # 1:1 pairing, typecheck, lint, test (100.0% per file), build
+scripts/verify.sh frontend --full  # + StrykerJS mutation testing (>= 90% mutation score)
 ```
 
 ตรวจซ้ำด้วยตาเปล่าเมื่อเปลี่ยน UI: เดสก์ท็อป + มือถือ, โหมดภาษา TH + EN, โหมดแสงสว่าง + `.app-dark`, คีย์บอร์ด (`Tab`/`Escape`) และลิงก์/ปุ่มที่ทำงานได้จริงทั้งหมด
