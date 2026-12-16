@@ -41,7 +41,8 @@ function open(initial: string, options: Parameters<typeof SampleFilters>[0]['opt
 }
 
 it('waits while typing, applies with Enter, normalizes values and preserves focus and sort', async () => {
-  const user = userEvent.setup()
+  // No per-key delay: under a loaded full-suite run, paced typing could outlast the debounce and commit mid-word.
+  const user = userEvent.setup({ delay: null })
   const { change } = open('/samples?sort=sample_id_asc&page=3')
   expect(screen.queryByRole('button', { name: 'Apply filters' })).not.toBeInTheDocument()
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
@@ -54,7 +55,7 @@ it('waits while typing, applies with Enter, normalizes values and preserves focu
   expect(change).not.toHaveBeenCalled()
   await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('search=Rice&sort=sample_id_asc', true))
   expect(search).toHaveFocus()
-  expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/samples?sort=sample_id_asc')
+  expect(await screen.findByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/samples?sort=sample_id_asc')
   const commodity = screen.getByRole('textbox', { name: 'Commodity' })
   await user.type(commodity, 'Maize{Enter}')
   expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&sort=sample_id_asc', true)
