@@ -78,10 +78,18 @@ function DuplicateChoice({ review, canOverwrite, onPolicy }: {
       <ImportIDs ids={review.data.duplicate_sample_ids} label={t.duplicates} />
       <fieldset className="import-policy">
         <legend>{t.duplicatePolicy}</legend>
-        <label><input type="radio" name="duplicate-policy" checked={review.policy === 'skip'} onChange={() => onPolicy('skip')} />{t.skip}</label>
-        {canOverwrite && (
-          <label><input type="radio" name="duplicate-policy" checked={review.policy === 'overwrite'} onChange={() => onPolicy('overwrite')} />{t.overwrite}</label>
-        )}
+        <div className="import-options">
+          <div className="import-option">
+            <label><input type="radio" name="duplicate-policy" checked={review.policy === 'skip'} onChange={() => onPolicy('skip')} />{t.skip}</label>
+            <p>{t.skipSummary}</p>
+          </div>
+          {canOverwrite && (
+            <div className="import-option">
+              <label><input type="radio" name="duplicate-policy" checked={review.policy === 'overwrite'} onChange={() => onPolicy('overwrite')} />{t.overwrite}</label>
+              <p>{t.overwriteSummary}</p>
+            </div>
+          )}
+        </div>
         {review.policy === 'overwrite' && <p>{t.overwriteHelp}</p>}
       </fieldset>
     </>
@@ -165,7 +173,12 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
     <div className="import-file">
       <h2 className="ws-section-title">{t.stepFile}</h2>
       <label className="import-drop">
-        <span aria-hidden="true">{t.file}</span>
+        <span className="import-drop-label" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+          </svg>
+          {t.file}
+        </span>
         <span className="import-filename" id="import-filename" aria-live="polite">{file?.name}</span>
         <input type="file" accept=".csv,.xlsx" disabled={locked} aria-label={t.file} aria-describedby="import-formats import-filename"
           onDrop={drop} onDragOver={event => event.preventDefault()} onChange={({ currentTarget }) => {
@@ -296,7 +309,7 @@ export default function ImportPage() {
       <PageHeading title={t.title} description={t.subtitle}
         actions={<Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>} />
       <div className="ws-stack">
-        <ImportSteps current={stepOf(flow)} />
+        <ImportSteps current={stepOf(flow)} hasFile={file !== null} />
         <div className="ws-surface">
           <div className="ws-surface-body">
             <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
@@ -334,15 +347,15 @@ function stepOf(flow: Flow): number {
   return flow.status === 'previewing' || flow.file ? 1 : 0
 }
 
-function ImportSteps({ current }: { current: number }) {
+function ImportSteps({ current, hasFile }: { current: number; hasFile: boolean }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   const labels = [t.stepMode, t.stepFile, t.stepReview, t.stepResult]
   return (
     <ol className="import-steps" aria-label={t.steps}>
       {labels.map((label, index) => (
-        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current}>
-          <span aria-hidden="true">{index + 1}</span>{label}
+        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current || (index === 0 && hasFile)}>
+          <span aria-hidden="true">{index === 0 && hasFile || index < current ? '✓' : index + 1}</span>{label}
         </li>
       ))}
     </ol>
