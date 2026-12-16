@@ -120,3 +120,52 @@ it('admits only one of two download events dispatched before a rerender', () => 
   expect(downloadTemplate).toHaveBeenCalledOnce()
   expect(downloadTemplate).toHaveBeenCalledWith('update', 'csv', token, expect.any(AbortSignal))
 })
+
+it('treats a forbidden template request as a plain failure, not a session expiry', async () => {
+  vi.mocked(downloadTemplate).mockRejectedValue(new ApiError(403, 'INSUFFICIENT_PERMISSION', ''))
+  const { user } = setup()
+  await user.click(screen.getByRole('button', { name: 'CSV' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Could not download the template')
+  expect(alert).not.toHaveTextContent('Your session has expired')
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+})
+
+it('keeps the loading state until every prefill source is ready', async () => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listTemplateColumns).mockImplementation(() => new Promise(() => {}))
+  const { user } = setup()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  expect(await screen.findByText('Loading…')).toBeVisible()
+})
+
+it('refetches the prefill list when the list page filter changes', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', collection_date: null,
+    received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
+  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  const ui = render(<LocaleProvider><QueryClientProvider client={client}>
+    <ImportTemplate mode="update" token={token} listQuery="province=Bangkok" signInAgain={signInAgain} />
+  </QueryClientProvider></LocaleProvider>)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: /use sample ids/i }))
+  await screen.findByRole('checkbox', { name: 'AFB1' })
+  expect(listSamples).toHaveBeenCalledWith('province=Bangkok', token, expect.any(AbortSignal))
+  expect(client.getQueryData(['import-template-samples', 'province=Bangkok'])).toEqual({ data, total: 26, page: 2, page_size: 25 })
+  expect(client.getQueryData(['import-template-columns'])).toEqual(['AFB1'])
+  ui.rerender(<LocaleProvider><QueryClientProvider client={client}>
+    <ImportTemplate mode="update" token={token} listQuery="province=ChiangMai" signInAgain={signInAgain} />
+  </QueryClientProvider></LocaleProvider>)
+  await waitFor(() => expect(listSamples).toHaveBeenCalledWith('province=ChiangMai', token, expect.any(AbortSignal)))
+})
+
+it('does not save a template that resolved after the request was aborted', async () => {
+  let resolveDownload: (d: typeof csv) => void = () => { throw new Error('Download was not started') }
+  vi.mocked(downloadTemplate).mockImplementation(() => new Promise(resolve => { resolveDownload = resolve }))
+  const { user, unmount } = setup()
+  await user.click(screen.getByRole('button', { name: 'CSV' }))
+  unmount()
+  await act(async () => resolveDownload(csv))
+  expect(saveSampleFile).not.toHaveBeenCalled()
+})
