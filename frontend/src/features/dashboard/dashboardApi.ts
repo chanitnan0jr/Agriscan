@@ -58,7 +58,7 @@ const readings = z.object({
   soil_temperature_c: z.number().nullable(),
 })
 
-const weather = z.discriminatedUnion('status', [
+export const weatherSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unavailable'), data: z.null() }),
   z.object({
     status: z.enum(['fresh', 'stale']),
@@ -73,7 +73,7 @@ const weather = z.discriminatedUnion('status', [
 export const DASHBOARD_ACTION = 'dashboard:view_internal'
 export type DashboardSections = z.infer<typeof dashboard>['sections']
 export type DashboardScope = z.infer<typeof dashboard>['data_scope']
-export type WeatherResponse = z.infer<typeof weather>
+export type WeatherResponse = z.infer<typeof weatherSchema>
 
 const dashboardPath = '/api/v1/dashboard'
 const requestTimeout = 25_000
@@ -93,7 +93,7 @@ export async function getWeather(criteria: string, token: string, signal: AbortS
   const payload = await apiRequest(dashboardPath + '/weather' + query, {
     accessToken: token, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeout)]),
   })
-  return weather.parse(payload)
+  return weatherSchema.parse(payload)
 }
 
 export function weatherQueryOptions(criteria: string, scope: DashboardScope, token: string) {
