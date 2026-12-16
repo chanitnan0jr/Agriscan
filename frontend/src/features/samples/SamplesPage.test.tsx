@@ -334,6 +334,8 @@ it('downloads a scoped CSV when permitted and exposes a retryable failure', asyn
   await screen.findByRole('link', { name: 'A+B' })
   await user.click(screen.getByLabelText('Export'))
   expect(screen.getByRole('link', { name: 'Export options' })).toHaveAttribute('href', '/samples/export?province=Bangkok')
+  expect(screen.getByRole('button', { name: 'Export as Excel (XLSX)' })).toBeVisible()
+  expect(screen.getByText('Uses the current filters.')).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not export the samples.')

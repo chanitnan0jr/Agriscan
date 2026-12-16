@@ -373,7 +373,8 @@ export default function SamplesPage() {
           )}
           {canExport && criteria && (
             <Disclosure label={t.export} className="samples-export-menu">
-              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.exportCsv} />
+              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} formats={['csv', 'xlsx']} />
+              <p className="samples-export-hint">{t.exportMenuHint}</p>
               <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">{t.exportOptions}</Link>
             </Disclosure>
           )}
