@@ -13,6 +13,7 @@ import { parseDashboardCriteria } from './dashboardCriteria'
 import { DashboardFilters } from './DashboardFilters'
 import { DashboardGeography } from './DashboardGeography'
 import PublicHealthSummary from './PublicHealthSummary'
+import './chartTokens.css'
 import './Dashboard.css'
 
 const DashboardAnalytics = lazy(() => import('./DashboardAnalytics').then((module) => ({ default: module.DashboardAnalytics })))

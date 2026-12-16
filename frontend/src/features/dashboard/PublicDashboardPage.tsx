@@ -10,6 +10,7 @@ import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
 import { fill, formatCount, formatDateTime, formatPercent, publicCopy } from './publicCopy'
 import { getConfiguredSnapshotUrl, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
+import './chartTokens.css'
 import './PublicDashboard.css'
 
 type Sections = PublicSnapshotResult['snapshot']['sections']
@@ -52,7 +53,7 @@ function Notices({ result }: { result: PublicSnapshotResult }) {
 function suppressedNote(locale: Locale, count: number | null | undefined): string | null {
   if (count === undefined || count === 0) return null
   const t = publicCopy[locale]
-  return count === null ? t.suppressedUnknown : fill(t.suppressedGroups, { count: formatCount(locale, count) ?? '' })
+  return count === null ? t.suppressedUnknown : fill(t.suppressedGroups, { count: new Intl.NumberFormat(locale).format(count) })
 }
 
 function Section({ id, title, suppressed, empty, children }: {
@@ -168,7 +169,7 @@ function Body({ url, query }: { url: string; query: UseQueryResult<PublicSnapsho
   return <Content result={query.data} />
 }
 
-function PublicDashboard() {
+function PublicDashboard({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undefined }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
   const url = getConfiguredSnapshotUrl()
@@ -177,12 +178,18 @@ function PublicDashboard() {
     <section className="ws-page public-dashboard">
       <PageHeading title={appCopy[locale].dashboard} meta={query.data && <DataTime result={query.data} />} description={t.description} />
       <Body url={url} query={query} />
-      <p className="ws-section-note">{t.signInHint}</p>
+      {onOpenSignIn && (
+        <p className="ws-section-note flex flex-wrap items-center gap-3">
+          {t.signInHint}
+          <button type="button" className="ws-control" onClick={onOpenSignIn}>{appCopy[locale].signIn}</button>
+        </p>
+      )}
     </section>
   )
 }
 
-export default function PublicDashboardPage() {
+/** onOpenSignIn is passed only for anonymous visitors; signed-in accounts without internal access get no prompt. */
+export default function PublicDashboardPage({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undefined }) {
   const [client] = useState(() => new QueryClient())
-  return <QueryClientProvider client={client}><PublicDashboard /></QueryClientProvider>
+  return <QueryClientProvider client={client}><PublicDashboard onOpenSignIn={onOpenSignIn} /></QueryClientProvider>
 }

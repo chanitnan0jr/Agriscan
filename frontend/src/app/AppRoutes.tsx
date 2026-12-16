@@ -34,13 +34,13 @@ function RouteLoading() {
 
 /** Internal analytics for accounts with dashboard:view_internal; everyone else gets the public Snapshot v2 page. */
 function DashboardRoute({ onOpenSignIn, sampleExportPath }: { onOpenSignIn: () => void; sampleExportPath: string | undefined }) {
-  const { can, initializing } = useAuth()
+  const { can, initializing, session } = useAuth()
   if (initializing) return <RouteLoading />
   return (
     <Suspense fallback={<RouteLoading />}>
       {can(INTERNAL_DASHBOARD_ACTION)
         ? <DashboardPage onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />
-        : <PublicDashboardPage />}
+        : <PublicDashboardPage onOpenSignIn={session ? undefined : onOpenSignIn} />}
     </Suspense>
   )
 }

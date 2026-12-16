@@ -71,7 +71,18 @@ it('renders the published snapshot in overview-then-detail order with data time,
   expect(screen.getByText('Groups withheld (fewer than 5 samples): 1')).toBeVisible()
   expect(within(screen.getByRole('row', { name: /Nan \(North\)/ })).getAllByText('Withheld').length).toBeGreaterThan(0)
   expect(screen.getByRole('row', { name: /Aflatoxin B1 \(AFB1\)/ })).toHaveTextContent('35.7%')
-  expect(screen.getByText(/Researchers: sign in/)).toBeVisible()
+  expect(screen.queryByText(/Researchers can sign in/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+})
+
+it('offers anonymous visitors a sign-in button that opens the sign-in dialog', async () => {
+  vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
+  const onOpenSignIn = vi.fn()
+  render(<LocaleProvider><PublicDashboardPage onOpenSignIn={onOpenSignIn} /></LocaleProvider>)
+  await screen.findByText('Samples reported')
+  expect(screen.getByText(/Researchers can sign in to see laboratory data and filters\./)).toBeVisible()
+  screen.getByRole('button', { name: 'Sign in' }).click()
+  expect(onOpenSignIn).toHaveBeenCalledOnce()
 })
 
 it('marks an expired snapshot as stale and says which version is shown', async () => {

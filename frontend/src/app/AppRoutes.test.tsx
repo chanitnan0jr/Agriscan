@@ -48,7 +48,8 @@ it('links Home and the laboratory workspace to the Dashboard and gates analytics
   open('/', guest)
   const dashboard = within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' })
   await userEvent.click(dashboard)
-  expect(await screen.findByText('Draft slot — Public Dashboard', {}, { timeout: 4000 })).toBeVisible()
+  expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
+  expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
 })
@@ -212,7 +213,14 @@ it('opens the internal dashboard for accounts with dashboard:view_internal', asy
   vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
   open('/dashboard', { ...signedIn, session: { ...session, permissions: [internal] }, can: (action) => action === internal.action })
   expect(await screen.findByRole('heading', { level: 1, name: 'Surveillance dashboard' }, { timeout: 4000 })).toBeVisible()
-  expect(screen.queryByText('Draft slot — Public Dashboard')).not.toBeInTheDocument()
+  expect(screen.queryByText('The public snapshot is not configured for this deployment.')).not.toBeInTheDocument()
+})
+
+it('shows signed-in accounts without internal access the public dashboard with no sign-in prompt', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+  open('/dashboard', { ...signedIn, can: () => false })
+  expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
+  expect(screen.queryByText(/Researchers can sign in/)).not.toBeInTheDocument()
 })
 
 it('renders the homepage when a deep-linked section no longer exists', () => {

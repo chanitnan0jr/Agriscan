@@ -1,0 +1,72 @@
+/* Chart palette shared by the internal and public dashboards: one source so both pages read the same colours. */
+.ws-shell {
+  --dashboard-chart-grid: rgb(37 37 37 / 10%);
+  --dashboard-chart-axis: #c9c7c3;
+  --dashboard-chart-outline: #8f8b88;
+  --dashboard-chart-selected: #741f2a;
+  --dashboard-chart-nodata: #ecebe8;
+  --dashboard-map-bg: #f4f3f1;
+  --dashboard-chart-rate-1: #478568;
+  --dashboard-chart-rate-2: #d49a32;
+  --dashboard-chart-rate-3: #c0642b;
+  --dashboard-chart-rate-4: #a03744;
+  --dashboard-chart-count-1: #bfd4ea;
+  --dashboard-chart-count-2: #86adda;
+  --dashboard-chart-count-3: #4f85c2;
+  --dashboard-chart-count-4: #2d5f9a;
+  --dashboard-chart-count-5: #173a63;
+  --dashboard-chart-heat-0: #efeeeb;
+  --dashboard-chart-hot: #c78b1f;
+  --dashboard-chart-heat-1: #efd9a4;
+  --dashboard-chart-heat-2: #d49a32;
+  --dashboard-chart-heat-3: #b2493a;
+  --dashboard-chart-heat-4: #741f2a;
+  --dashboard-chart-clear: #478568;
+  --dashboard-chart-detected: #a03744;
+  --dashboard-chart-air: #a03744;
+  --dashboard-chart-humidity: #2f78a8;
+  --dashboard-chart-rain: #4a62b8;
+  --dashboard-chart-soil: #c78b1f;
+  --dashboard-chart-node-1: #741f2a;
+  --dashboard-chart-node-2: #b2661f;
+  --dashboard-chart-node-3: #2f78a8;
+  --dashboard-chart-node-4: #478568;
+  --dashboard-chart-node-5: #6b4fa3;
+  --dashboard-chart-node-6: #a8445f;
+}
+
+.app-dark .ws-shell {
+  --dashboard-chart-grid: rgb(255 255 255 / 12%);
+  --dashboard-chart-axis: #5a5155;
+  --dashboard-chart-outline: #8f8589;
+  --dashboard-chart-selected: #f3acb7;
+  --dashboard-chart-nodata: #3a3236;
+  --dashboard-map-bg: #1c191a;
+  --dashboard-chart-rate-1: #85c5a2;
+  --dashboard-chart-rate-2: #edbe68;
+  --dashboard-chart-rate-3: #e68f58;
+  --dashboard-chart-rate-4: #f39ba4;
+  --dashboard-chart-count-1: #2d4663;
+  --dashboard-chart-count-2: #3f6a9a;
+  --dashboard-chart-count-3: #5f93c9;
+  --dashboard-chart-count-4: #8fb8e3;
+  --dashboard-chart-count-5: #c3dbf3;
+  --dashboard-chart-heat-0: #332d30;
+  --dashboard-chart-hot: #edbe68;
+  --dashboard-chart-heat-1: #7a6532;
+  --dashboard-chart-heat-2: #8f6a1f;
+  --dashboard-chart-heat-3: #9e4140;
+  --dashboard-chart-heat-4: #b8404f;
+  --dashboard-chart-clear: #85c5a2;
+  --dashboard-chart-detected: #f39ba4;
+  --dashboard-chart-air: #f39ba4;
+  --dashboard-chart-humidity: #7bb6dc;
+  --dashboard-chart-rain: #9aaaf0;
+  --dashboard-chart-soil: #edbe68;
+  --dashboard-chart-node-1: #c0586a;
+  --dashboard-chart-node-2: #c98a45;
+  --dashboard-chart-node-3: #4f95c2;
+  --dashboard-chart-node-4: #5fa682;
+  --dashboard-chart-node-5: #9c82d1;
+  --dashboard-chart-node-6: #cc6f89;
+}
