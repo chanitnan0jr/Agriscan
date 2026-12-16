@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../features/auth/auth'
+import { DevRoleSwitcher } from '../features/auth/DevRoleSwitcher'
 import emblem from '../shared/assets/thammasat-emblem.webp'
 import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
 import { LanguageSwitch } from '../shared/ui/LanguageSwitch'
@@ -199,6 +200,7 @@ export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSi
           >
             <ThemeIcon dark={dark} />
           </button>
+          {import.meta.env.DEV && <DevRoleSwitcher />}
           <button
             type="button"
             disabled={initializing}

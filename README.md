@@ -86,6 +86,8 @@
 
 บัญชีใหม่ที่สคริปต์สร้างใช้รหัสผ่าน `AgriScan-dev-only-2026!` สำหรับทดสอบบนเครื่อง เปิด `DEV-MOCK-A-026+QA` เพื่อดูผล `0.00001`, `0` และ `<LOD` ในตัวอย่างเดียว สคริปต์ทำงานใน transaction และข้ามบัญชีหรือตัวอย่างที่มีรหัสเดิมเมื่อรันซ้ำ
 
+บน dev server (`bun run dev`) จะมีปุ่ม `DEV` ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมล/รหัสผ่าน (ตัวสลับนี้จะไม่ถูก build ลง production)
+
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
 - **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)
 - **สถาปัตยกรรมและลำดับการทำงาน:** [System Architecture & ADRs](./doc/ArchitectureDiagram/README.md) · [Sequence Diagrams](./doc/SequenceDiagram/README.md) · [Infrastructure Tech Stack](./doc/TechStack/Infrastructure.md)

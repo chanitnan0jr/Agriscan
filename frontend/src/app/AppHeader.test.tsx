@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthSession } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppHeader } from './AppHeader'
@@ -58,7 +58,11 @@ function renderHeader(options: {
   return { onToggleDark, onOpenSignIn }
 }
 
-afterEach(() => vi.restoreAllMocks())
+beforeEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
 
 describe('AppHeader (editorial)', () => {
   it('renders the rounded header with catalog links and wires theme + auth actions', async () => {
@@ -213,5 +217,19 @@ describe('AppHeader (workspace)', () => {
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Dashboard'])
     expect(nav.queryByText(/\//)).not.toBeInTheDocument()
+  })
+})
+
+describe('AppHeader (dev role switcher)', () => {
+  it('omits the switcher outside the dev server', () => {
+    vi.stubEnv('DEV', false)
+    renderHeader()
+    expect(screen.queryByLabelText('Switch developer account')).not.toBeInTheDocument()
+  })
+
+  it('shows the switcher on the dev server', () => {
+    vi.stubEnv('DEV', true)
+    renderHeader()
+    expect(screen.getByLabelText('Switch developer account')).toBeInTheDocument()
   })
 })

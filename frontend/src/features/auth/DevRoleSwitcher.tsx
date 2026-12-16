@@ -1,0 +1,87 @@
+import { useState } from 'react'
+import { useLocale, type Locale } from '../../shared/i18n/locale'
+import { Disclosure } from '../../shared/ui/Disclosure'
+import { useAuth } from './auth'
+import { DEV_PASSWORD, devAccounts } from './devAccounts'
+
+const en = {
+  switcher: 'Switch developer account',
+  guest: 'Guest',
+  seedError: 'Run `./scripts/seed-dev.sh` first to create the dev accounts.',
+} as const
+
+type Copy = { readonly [K in keyof typeof en]: string }
+
+const copy = {
+  en,
+  th: {
+    switcher: 'สลับบัญชีนักพัฒนา',
+    guest: 'บุคคลทั่วไป',
+    seedError: 'กรุณารัน `./scripts/seed-dev.sh` ก่อนเพื่อสร้างบัญชี dev',
+  },
+} as const satisfies Record<Locale, Copy>
+
+type SwitchState = 'idle' | 'pending' | 'failed'
+
+export function DevRoleSwitcher() {
+  const { locale } = useLocale()
+  const { session, login, logout } = useAuth()
+  const t = copy[locale]
+  const [state, setState] = useState<SwitchState>('idle')
+
+  const activeAccount = devAccounts.find((account) => account.email === session?.user.email)
+  const currentLabel = activeAccount ? activeAccount.label[locale] : t.guest
+  const pending = state === 'pending'
+
+  async function select(email: string | null) {
+    setState('pending')
+    try {
+      if (email === null) {
+        await logout()
+      } else {
+        await login(email, DEV_PASSWORD)
+      }
+      setState('idle')
+    } catch {
+      setState('failed')
+    }
+  }
+
+  return (
+    <Disclosure label={t.switcher} icon={
+      <>
+        <span className="ws-badge" data-tone="in_progress">DEV</span>
+        <span className="hidden sm:inline">{currentLabel}</span>
+        <span aria-hidden="true" className="ws-chevron" />
+      </>
+    }>
+      <div className="grid gap-1.5">
+        {state === 'failed' && <p role="alert" className="ws-section-note text-danger">{t.seedError}</p>}
+        <button
+          type="button"
+          className="ws-control w-full justify-between"
+          aria-current={session === null ? 'true' : undefined}
+          disabled={pending}
+          aria-busy={pending}
+          onClick={() => void select(null)}
+        >
+          {t.guest}
+        </button>
+        {devAccounts.map((account) => (
+          <button
+            key={account.id}
+            type="button"
+            className="ws-control w-full justify-between"
+            aria-current={activeAccount?.id === account.id ? 'true' : undefined}
+            disabled={pending}
+            aria-busy={pending}
+            onClick={() => void select(account.email)}
+          >
+            <span>{account.label[locale]}</span>
+            <span className="ws-section-note">{account.note[locale]}</span>
+          </button>
+        ))}
+      </div>
+    </Disclosure>
+  )
+}
