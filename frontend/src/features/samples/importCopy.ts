@@ -29,6 +29,7 @@ const en = {
   denied: 'Your account cannot perform this import.', expired: 'Your session has expired.', limited: 'The import service is busy. Try again shortly.',
   reportLimit: 'The file or error report exceeds the limit. Split the file into smaller batches.',
   failedRequest: 'The file could not be checked. Try again.', uncertain: 'The import result could not be confirmed. Check the latest samples before submitting any rows again.',
+  steps: 'Import steps', stepMode: 'Mode and template', stepFile: 'File', stepReview: 'Review', stepResult: 'Result', invalid: 'Rows with errors',
   leave: 'An import is being saved. Leave this page?', newDuplicates: 'Some Sample IDs changed after the file was checked. Check those rows again.',
 }
 
@@ -63,6 +64,7 @@ export const importCopy = {
     denied: 'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้', expired: 'เซสชันหมดอายุ', limited: 'ระบบนำเข้ากำลังทำงาน กรุณาลองใหม่อีกครั้ง',
     reportLimit: 'ไฟล์หรือรายงานข้อผิดพลาดเกินขนาดที่รองรับ กรุณาแบ่งไฟล์เป็นชุดเล็กลง',
     failedRequest: 'ตรวจไฟล์ไม่สำเร็จ กรุณาลองอีกครั้ง', uncertain: 'ยังยืนยันผลการนำเข้าไม่ได้ กรุณาตรวจรายการล่าสุดก่อนส่งแถวใดซ้ำ',
+    steps: 'ขั้นตอนนำเข้า', stepMode: 'โหมดและแม่แบบ', stepFile: 'ไฟล์', stepReview: 'ตรวจสอบ', stepResult: 'ผลลัพธ์', invalid: 'แถวที่มีข้อผิดพลาด',
     leave: 'กำลังบันทึกผลนำเข้า ต้องการออกจากหน้านี้หรือไม่', newDuplicates: 'บางรหัสเปลี่ยนหลังตรวจไฟล์ กรุณาตรวจแถวเหล่านั้นใหม่',
   },
 } satisfies Record<Locale, Record<keyof typeof en, string>>

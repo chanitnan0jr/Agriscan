@@ -5,12 +5,13 @@ import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { importCopy } from './importCopy'
 import { commitImport, importTimeout, maxImportBytes, previewImport, type DuplicatePolicy,
   type ImportMode, type ImportPreview, type ImportResult } from './importApi'
-import { ImportCounts, ImportFailures, ImportIDs } from './ImportReport'
+import { ImportFailures, ImportIDs } from './ImportReport'
 import { ImportTemplate } from './ImportTemplate'
 import { sampleCopy } from './copy'
 import { parseSampleCriteria } from './sampleCriteria'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { PageHeading } from '../../shared/ui/PageHeading'
+import { StatStrip } from '../../shared/ui/StatStrip'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
   | 'verifyAgain' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
@@ -99,14 +100,16 @@ function ReviewContent({ review, canOverwrite, onPolicy, onSave, signInAgain }: 
   const { data: stats, policy } = review
   return (
     <>
-      <ImportCounts counts={[[t.total, stats.total_rows], [t.valid, stats.valid_rows]]} />
-      <p>{t.reviewNote}</p>
+      <StatStrip stats={[
+        { label: t.total, value: stats.total_rows }, { label: t.valid, value: stats.valid_rows },
+        { label: t.duplicates, value: stats.duplicate_sample_ids.length }, { label: t.invalid, value: stats.failed_rows.length },
+      ]} note={t.reviewNote} />
       <DuplicateChoice review={review} canOverwrite={canOverwrite} onPolicy={onPolicy} />
+      {review.error && <FailureMessage failure={review.error} signInAgain={signInAgain} />}
+      <button type="button" className="ws-control ws-primary import-submit" disabled={stats.valid_rows === 0 || policy === null}
+        onClick={policy === null ? undefined : () => onSave(policy)}>{t.save}</button>
       <ImportIDs ids={stats.unmatched_sample_ids} label={t.missing} />
       <ImportFailures rows={stats.failed_rows} />
-      {review.error && <FailureMessage failure={review.error} signInAgain={signInAgain} />}
-      <button type="button" className="import-primary" disabled={stats.valid_rows === 0 || policy === null}
-        onClick={policy === null ? undefined : () => onSave(policy)}>{t.save}</button>
     </>
   )
 }
@@ -117,10 +120,13 @@ function ResultContent({ data }: { data: ImportResult }) {
   const written = data.created_count + data.overwritten_count + data.updated_count
   return (
     <>
-      <ImportCounts counts={[[t.created, data.created_count], [t.overwritten, data.overwritten_count], [t.updated, data.updated_count], [t.skipped, data.skipped_count]]} />
-      {written === 0 && <p>{t.noWrites}</p>}
-      {written > 0 && (data.failed_rows.length > 0 || data.unmatched_sample_ids.length > 0) && <p>{t.partial}</p>}
-      {data.failed_rows.some(row => row.code === 'DUPLICATE_REQUIRES_CONFIRMATION') && <p>{t.newDuplicates}</p>}
+      <StatStrip stats={[
+        { label: t.created, value: data.created_count }, { label: t.overwritten, value: data.overwritten_count },
+        { label: t.updated, value: data.updated_count }, { label: t.skipped, value: data.skipped_count },
+      ]} />
+      {written === 0 && <p className="ws-section-note">{t.noWrites}</p>}
+      {written > 0 && (data.failed_rows.length > 0 || data.unmatched_sample_ids.length > 0) && <p className="ws-section-note">{t.partial}</p>}
+      {data.failed_rows.some(row => row.code === 'DUPLICATE_REQUIRES_CONFIRMATION') && <p className="ws-section-note">{t.newDuplicates}</p>}
       <ImportIDs ids={data.unmatched_sample_ids} label={t.missing} />
       <ImportFailures rows={data.failed_rows} />
     </>
@@ -133,13 +139,13 @@ function ModePicker({ mode, canCreate, canUpdate, disabled, onChange }: {
   const { locale } = useLocale()
   const t = importCopy[locale]
   return (
-    <fieldset className="import-step import-modes" disabled={disabled}>
-      <legend>{t.mode}</legend>
+    <fieldset className="import-modes" disabled={disabled}>
+      <legend className="ws-section-title">{t.mode}</legend>
       <div className="import-controls">
         {canCreate && <label><input name="mode" type="radio" checked={mode === 'create'} onChange={() => onChange('create')} />{t.create}</label>}
         {canUpdate && <label><input name="mode" type="radio" checked={mode === 'update'} onChange={() => onChange('update')} />{t.update}</label>}
       </div>
-      <p>{mode === 'create' ? t.createHelp : t.updateHelp}</p>
+      <p className="ws-section-note">{mode === 'create' ? t.createHelp : t.updateHelp}</p>
     </fieldset>
   )
 }
@@ -156,7 +162,8 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
     onPick(event.dataTransfer.files)
   }
   return (
-    <div className="import-step">
+    <div className="import-file">
+      <h2 className="ws-section-title">{t.stepFile}</h2>
       <label className="import-drop">
         <span aria-hidden="true">{t.file}</span>
         <span className="import-filename" id="import-filename" aria-live="polite">{file?.name}</span>
@@ -167,11 +174,11 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
             currentTarget.value = ''
           }} />
       </label>
-      <p id="import-formats">{t.formats}</p>
+      <p id="import-formats" className="ws-section-note">{t.formats}</p>
       {flow.status === 'ready' && flow.error && <FailureMessage failure={flow.error} signInAgain={signInAgain} />}
-      {flow.status === 'ready' && <button type="button" className="import-primary" disabled={!file}
+      {flow.status === 'ready' && <button type="button" className="ws-control ws-primary import-submit" disabled={!file}
         onClick={file ? () => onPreview(file) : undefined}>{t.preview}</button>}
-      {flow.status === 'previewing' && <output>{t.previewing}</output>}
+      {flow.status === 'previewing' && <output className="ws-section-note">{t.previewing}</output>}
     </div>
   )
 }
@@ -288,28 +295,57 @@ export default function ImportPage() {
     <section className="ws-page samples-import">
       <PageHeading title={t.title} description={t.subtitle}
         actions={<Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>} />
-      <div className="import-surface">
-        <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
-        <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={signInAgain} />
-        {!complete && <FilePicker file={file} flow={flow} onPick={pick} signInAgain={signInAgain}
-          onPreview={candidate => { void preview(candidate) }} />}
-        {committing && <output className="import-step">{t.saving}</output>}
+      <div className="ws-stack">
+        <ImportSteps current={stepOf(flow)} />
+        <div className="ws-surface">
+          <div className="ws-surface-body">
+            <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
+          </div>
+          <div className="ws-surface-body import-intake">
+            <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={signInAgain} />
+            {!complete && <FilePicker file={file} flow={flow} onPick={pick} signInAgain={signInAgain}
+              onPreview={candidate => { void preview(candidate) }} />}
+          </div>
+        </div>
+        {committing && <output className="ws-surface ws-surface-body ws-section-note">{t.saving}</output>}
         {flow.status === 'review' && (
-          <section className="import-step" aria-labelledby="import-review">
-            <h2 id="import-review" ref={heading} tabIndex={-1}>{t.review}</h2>
+          <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-review">
+            <h2 className="ws-section-title" id="import-review" ref={heading} tabIndex={-1}>{t.review}</h2>
             <ReviewContent review={flow} canOverwrite={canUpdate} onPolicy={policy => setFlow({ ...flow, policy })}
               onSave={policy => { void save(flow, policy) }} signInAgain={signInAgain} />
           </section>
         )}
         {complete && (
-          <section className="import-step" aria-labelledby="import-result">
-            <h2 id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
+          <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-result">
+            <h2 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
             {flow.status === 'result' ? <ResultContent data={flow.data} /> : <UncertainResult text={t.uncertain} requestId={flow.requestId} />}
-            <button type="button" className="ws-control" onClick={reset}>{t.again}</button>
+            <button type="button" className="ws-control import-submit" onClick={reset}>{t.again}</button>
           </section>
         )}
       </div>
     </section>
+  )
+}
+
+/** 0 = mode and template, 1 = file, 2 = review, 3 = result. Mode and template stay editable until a file is checked. */
+function stepOf(flow: Flow): number {
+  if (flow.status === 'review' || flow.status === 'committing') return 2
+  if (flow.status === 'result' || flow.status === 'uncertain') return 3
+  return flow.status === 'previewing' || flow.file ? 1 : 0
+}
+
+function ImportSteps({ current }: { current: number }) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const labels = [t.stepMode, t.stepFile, t.stepReview, t.stepResult]
+  return (
+    <ol className="import-steps" aria-label={t.steps}>
+      {labels.map((label, index) => (
+        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current}>
+          <span aria-hidden="true">{index + 1}</span>{label}
+        </li>
+      ))}
+    </ol>
   )
 }
 

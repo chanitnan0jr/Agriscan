@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useLocale } from '../../shared/i18n/locale'
 import type { FailedRow } from './importApi'
 import { importCopy } from './importCopy'
@@ -13,9 +13,9 @@ function Paging({ page, count, onChange }: { page: number; count: number; onChan
   const pages = Math.ceil(count / pageSize)
   if (pages <= 1) return null
   return (
-    <div className="import-paging">
+    <div className="ws-pagination">
       <button type="button" className="ws-control" disabled={page === 0} onClick={() => onChange(page - 1)}>{t.prev}</button>
-      <output>{page + 1} / {pages}</output>
+      <output className="ws-current-page">{page + 1} / {pages}</output>
       <button type="button" className="ws-control" disabled={page + 1 >= pages} onClick={() => onChange(page + 1)}>{t.next}</button>
     </div>
   )
@@ -39,20 +39,22 @@ function FailureTable({ rows, caption }: { rows: FailedRow[]; caption: string })
   const { locale } = useLocale()
   const t = importCopy[locale]
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scroll region needs keyboard access.
-    <section className="import-table-wrap" tabIndex={0} aria-label={caption}>
-      <table className="import-table">
-        <caption className="sr-only">{caption}</caption>
-        <thead><tr><th scope="col">{t.row}</th><th scope="col">{t.id}</th><th scope="col">{t.reason}</th></tr></thead>
-        <tbody>
-          {rows.map(row => (
-            <tr key={row.row_number}>
-              <td>{row.row_number}</td><td>{row.sample_id || '—'}</td><td>{row.import_error}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <div className="ws-table-frame">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scroll region needs keyboard access. */}
+      <section className="ws-table-scroll" tabIndex={0} aria-label={caption}>
+        <table className="ws-table">
+          <caption className="sr-only">{caption}</caption>
+          <thead><tr><th scope="col">{t.row}</th><th scope="col">{t.id}</th><th scope="col">{t.reason}</th></tr></thead>
+          <tbody>
+            {rows.map(row => (
+              <tr key={row.row_number}>
+                <th scope="row">{row.row_number}</th><td>{row.sample_id || '—'}</td><td className="import-reason">{row.import_error}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
   )
 }
 
@@ -81,15 +83,7 @@ function ReportDownload({ rows }: { rows: FailedRow[] }) {
   return (
     <div className="import-report-download">
       <button type="button" className="ws-control" onClick={download}>{t.downloadReport}</button>
-      <p>{t.reportHelp}</p>
+      <p className="ws-section-note">{t.reportHelp}</p>
     </div>
-  )
-}
-
-export function ImportCounts({ counts }: { counts: [string, ReactNode][] }) {
-  return (
-    <dl className="import-counts">
-      {counts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl>
   )
 }

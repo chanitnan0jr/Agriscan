@@ -44,12 +44,12 @@ export function ImportTemplate({ mode, token, listQuery, signInAgain }: Template
 
   const pending = status.kind === 'pending'
   return (
-    <section className="import-step" aria-labelledby="import-template-title">
-      <h2 id="import-template-title">{t.template}</h2>
+    <section className="import-template" aria-labelledby="import-template-title">
+      <h2 id="import-template-title" className="ws-section-title">{t.template}</h2>
       <div className="import-controls">
         <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
         <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
-        {pending && <output>{t.downloading}</output>}
+        {pending && <output className="ws-section-note">{t.downloading}</output>}
       </div>
       {mode === 'update' && listQuery !== null && (
         <div className="import-prefill">

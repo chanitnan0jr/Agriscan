@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
-import { ImportCounts, ImportFailures, ImportIDs } from './ImportReport'
+import { ImportFailures, ImportIDs } from './ImportReport'
 import { saveSampleFile } from './samplesApi'
 
 vi.mock('./samplesApi', () => ({ saveSampleFile: vi.fn() }))
@@ -26,12 +26,9 @@ it('pages duplicate IDs and error rows separately without changing the report', 
   expect(saveSampleFile).toHaveBeenCalledWith(expect.any(Blob), 'agriscan-import-errors.csv')
 })
 
-it('renders only the counts when there are no issues', () => {
-
-  const { rerender } = render(<LocaleProvider><ImportCounts counts={[[ 'Read', 2 ]]} /><ImportIDs ids={[]} label="IDs" /><ImportFailures rows={[]} /></LocaleProvider>)
-
-  expect(screen.getByText('Read')).toBeVisible()
-  expect(screen.getByText('2')).toBeVisible()
+it('renders nothing when there are no issues and shows a dash for a missing ID', () => {
+  const { rerender, container } = render(<LocaleProvider><ImportIDs ids={[]} label="IDs" /><ImportFailures rows={[]} /></LocaleProvider>)
+  expect(container).toBeEmptyDOMElement()
   expect(screen.queryByRole('table')).toBeNull()
   rerender(<LocaleProvider><ImportFailures rows={[{ row_number: 2, sample_id: '', code: 'REQUIRED', import_error: 'ID required', raw_row: {} }]} /></LocaleProvider>)
   expect(screen.getByRole('cell', { name: '—' })).toBeVisible()
