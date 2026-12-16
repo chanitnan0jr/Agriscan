@@ -46,22 +46,21 @@ function sessionWith(permissions: { action: string; data_scope: string }[], chan
 
 afterEach(() => vi.restoreAllMocks())
 
-it('waits for auth and keeps analytics private from guests and sessions without a scoped permission', async () => {
+it('waits for auth and keeps analytics private from guests and sessions without a scoped permission', () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const guest = { ...auth, session: null }
   const path = '/dashboard?province=Bangkok'
   const view = open(path, { ...guest, initializing: true })
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   view.rerender(tree(path, guest, view.signIn))
-  expect(screen.getByRole('heading', { name: 'Sign in to view the laboratory dashboard' })).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-  expect(view.signIn).toHaveBeenCalledOnce()
+  expect(screen.getByRole('alert')).toHaveTextContent('You do not have permission to view this dashboard.')
   for (const permissions of [
     [], [{ ...viewPermission, data_scope: 'public' }],
     [{ action: 'sample:view_list_detail', data_scope: 'own_samples' }],
   ]) {
     view.rerender(tree(path, { ...auth, session: sessionWith(permissions) }, view.signIn))
-    expect(screen.getByRole('heading', { name: 'You do not have permission to view this dashboard.' })).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('You do not have permission to view this dashboard.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Surveillance dashboard' })).toBeVisible()
   }
   expect(request).not.toHaveBeenCalled()
 })
@@ -90,12 +89,14 @@ it('applies filter changes once, retains choices on an empty result, and exports
     ['Provinces covered', '2'], ['Toxins detected', '2'],
   ] as const) {
     const kpis = within(screen.getByRole('region', { name: 'KPI Summary' }))
-    expect(kpis.getAllByText(label)[0]?.parentElement?.nextElementSibling?.textContent).toBe(value)
+    expect(kpis.getByText(label).nextElementSibling?.textContent).toBe(value)
   }
   await screen.findByRole('heading', { name: 'Analytics & Trends' }, { timeout: 4500 })
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export')
   await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
+  expect(screen.getByTestId('route')).toBeEmptyDOMElement()
+  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByTestId('route')).toHaveTextContent('?region=Northern')
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   expect(screen.queryByRole('heading', { name: 'Province ranking' })).not.toBeInTheDocument()
@@ -120,7 +121,7 @@ it('keeps filters available for an invalid URL without requesting private data',
   open('/dashboard?from=broken', auth, '/samples/export')
   expect(screen.getByText('My samples')).toBeVisible()
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
-  expect(screen.getByRole('region', { name: 'Dashboard Filters' })).toBeVisible()
+  expect(screen.getByRole('form', { name: 'Dashboard Filters' })).toBeVisible()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
@@ -182,7 +183,7 @@ it('shows an unavailable top commodity when an aggregate has no commodity breakd
   })
   open()
   const kpis = within(await screen.findByRole('region', { name: 'KPI Summary' }))
-  expect(kpis.getByText('Top Commodity by Sample Count').parentElement?.nextElementSibling).toHaveTextContent('—')
+  expect(kpis.getByText('Top commodity').nextElementSibling).toHaveTextContent('—')
 })
 
 it.each([
@@ -199,18 +200,19 @@ it.each([
   })
   const user = userEvent.setup()
   open()
-  await screen.findByRole('heading', { name: 'KPI Summary' })
+  await screen.findByRole('heading', { name: 'Public Health Summary' })
   await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
-  await screen.findByRole('heading', { name: 'KPI Summary' })
+  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+  await screen.findByRole('heading', { name: 'Public Health Summary' })
   vi.spyOn(Date, 'now').mockReturnValue(now + 60_000)
   denied = true
   await user.click(screen.getByRole('link', { name: 'Clear filters' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   if (status === 503) {
-    expect(screen.getByRole('heading', { name: 'KPI Summary' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Public Health Summary' })).toBeVisible()
     expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
   } else {
-    expect(screen.queryByRole('heading', { name: 'KPI Summary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Public Health Summary' })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Central' })).not.toBeInTheDocument()
   }
 })

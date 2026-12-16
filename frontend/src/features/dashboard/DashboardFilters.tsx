@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Calendar as CalendarIcon, ChevronDown, Filter, X } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Calendar as CalendarIcon, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
+import { Disclosure } from '../../shared/ui/Disclosure'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
 import { parseDashboardCriteria, type DashboardCriteria } from './dashboardCriteria'
@@ -11,105 +12,72 @@ const selects = [
   ['sub_type', 'commodities'], ['region', 'regions'], ['province', 'provinces'],
 ] as const
 const emptyOptions: readonly string[] = []
-const control = 'flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-gfs-maroon/20 bg-white/80 px-4 py-2 text-xs font-bold sm:px-5 text-gfs-text-primary hover:bg-gfs-maroon/5 dark:bg-slate-900/80 dark:text-white'
 const quarterEnds = ['03-31', '06-30', '09-30', '12-31']
 
-export function DashboardFilters({ criteria, options, onApply, actions }: {
+/** Applied criteria come from the URL; the draft is remounted whenever they change (map, ranking, clear). */
+export function DashboardFilters({ criteria, options, onApply }: {
   criteria: DashboardCriteria
   options?: FilterOptions | undefined
-  actions?: ReactNode
+  onApply: (query: string) => void
+}) {
+  return <FilterBar key={JSON.stringify(criteria)} criteria={criteria} options={options} onApply={onApply} />
+}
+
+function FilterBar({ criteria, options, onApply }: {
+  criteria: DashboardCriteria
+  options?: FilterOptions | undefined
   onApply: (query: string) => void
 }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
+  const [draft, setDraft] = useState(criteria)
   const [invalid, setInvalid] = useState(false)
-  const [datesOpen, setDatesOpen] = useState(false)
-
-  function apply(changes: Partial<DashboardCriteria>) {
-    const next = parseDashboardCriteria(new URLSearchParams({ ...criteria, ...changes }))
-    setInvalid(!next.valid)
-    if (!next.valid) return false
-    onApply(next.query)
-    setDatesOpen(false)
-    return true
-  }
-
-  return (
-    <section aria-label={t.filterTitle} className="dashboard-filter-bar relative z-10 w-full rounded-2xl border border-gfs-maroon/15 bg-white/90 px-4 py-4 font-sans shadow-gfs-card backdrop-blur-xl sm:px-6 dark:border-white/10 dark:bg-slate-900/90">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-        <div className="flex shrink-0 items-center gap-3">
-          <span className="rounded-xl bg-gfs-maroon/10 p-2 text-gfs-maroon dark:bg-gfs-gold/15 dark:text-gfs-gold"><Filter className="size-4" /></span>
-          <span className="text-base font-bold tracking-tight text-gfs-maroon dark:text-white">{t.filterTitle}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DateFilter criteria={criteria} open={datesOpen} invalid={invalid} onToggle={(open) => { setInvalid(false); setDatesOpen(open) }} onApply={apply} />
-          {selects.map(([field, list]) => <FilterSelect key={field} label={t[field]} value={criteria[field]}
-            options={options?.[list] ?? emptyOptions} onChange={(value) => apply({ [field]: value })} />)}
-          <QuarterFilter range={options?.date_range} criteria={criteria} onApply={apply} />
-          {actions}
-          {Object.values(criteria).some(Boolean) && (
-            <Link to="/dashboard" aria-label={t.clear} title={t.clear} className={control}
-              onClick={() => { setDatesOpen(false); setInvalid(false) }}>
-              <X className="size-4 text-gfs-maroon dark:text-gfs-gold" />{t.clear}
-            </Link>
-          )}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function DateFilter({ criteria, open, invalid, onToggle, onApply }: {
-  criteria: DashboardCriteria
-  open: boolean
-  invalid: boolean
-  onToggle: (open: boolean) => void
-  onApply: (changes: Partial<DashboardCriteria>) => boolean
-}) {
-  const { locale } = useLocale()
-  const t = dashboardCopy[locale]
-  const button = useRef<HTMLButtonElement>(null)
-  const value = criteria.from || criteria.to ? (criteria.from || '…') + ' – ' + (criteria.to || '…') : t.reset
+  const change = (changes: Partial<DashboardCriteria>) => { setInvalid(false); setDraft((current) => ({ ...current, ...changes })) }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const from = data.get('from')
-    const to = data.get('to')
-    if (typeof from === 'string' && typeof to === 'string' && onApply({ from, to })) button.current?.focus()
+    const next = parseDashboardCriteria(new URLSearchParams(draft))
+    setInvalid(!next.valid)
+    if (next.valid) onApply(next.query)
   }
 
   return (
-    <div role="presentation" className="relative"
-      onBlur={({ currentTarget, relatedTarget }) => {
-        if (open && !currentTarget.contains(relatedTarget)) onToggle(false)
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !open) return
-        onToggle(false)
-        button.current?.focus()
-      }}>
-      <button ref={button} type="button" className={control} aria-label={t.dateRange}
-        aria-describedby="dashboard-date-value" aria-controls="dashboard-date-options"
-        aria-expanded={open} onClick={() => onToggle(!open)}>
-        <CalendarIcon className="size-3.5 text-gfs-maroon dark:text-gfs-gold" />
-        <span id="dashboard-date-value">{value}</span>
-      </button>
-      {open && (
-        <form key={criteria.from + '/' + criteria.to} id="dashboard-date-options" aria-label={t.dateRange} onSubmit={submit}
-          className="absolute start-0 top-full z-10 mt-2 grid w-56 gap-2 rounded-gfs-card border border-gfs-maroon/20 bg-surface p-3 shadow-gfs-card">
-          <label className="grid gap-1 text-xs font-bold">{t.from}<input ref={focusDateInput} type="date" name="from" defaultValue={criteria.from} className="dash-control" /></label>
-          <label className="grid gap-1 text-xs font-bold">{t.to}<input type="date" name="to" defaultValue={criteria.to} className="dash-control" /></label>
-          {invalid && <p role="alert" className="text-xs text-danger">{t.invalidDates}</p>}
-          <button type="submit" className="dash-control dash-primary">{t.apply}</button>
-        </form>
+    <form aria-label={t.filterTitle} onSubmit={submit} className="ws-surface ws-toolbar dash-filters">
+      <DateFilter draft={draft} applied={criteria} onChange={change} />
+      {selects.map(([field, list]) => <FilterSelect key={field} label={t[field]} value={draft[field]}
+        options={options?.[list] ?? emptyOptions} onChange={(value) => change({ [field]: value })} />)}
+      <QuarterFilter range={options?.date_range} draft={draft} onChange={change} />
+      <button type="submit" className="ws-control ws-primary">{t.apply}</button>
+      {Object.values(criteria).some(Boolean) && (
+        <Link to="/dashboard" className="ws-control"><X aria-hidden="true" className="size-4" />{t.clear}</Link>
       )}
-    </div>
+      {invalid && <p role="alert" className="w-full px-1 text-danger">{t.invalidDates}</p>}
+    </form>
   )
 }
 
-function focusDateInput(input: HTMLInputElement | null) {
-  input?.focus()
+function DateFilter({ draft, applied, onChange }: {
+  draft: DashboardCriteria
+  applied: DashboardCriteria
+  onChange: (changes: Partial<DashboardCriteria>) => void
+}) {
+  const { locale } = useLocale()
+  const t = dashboardCopy[locale]
+  const value = applied.from || applied.to ? (applied.from || '…') + ' – ' + (applied.to || '…') : t.reset
+  return (
+    <Disclosure label={t.dateRange} className="dash-date" icon={<>
+      <CalendarIcon aria-hidden="true" className="size-4" />{value}<span aria-hidden="true" className="ws-chevron" />
+    </>}>
+      <div className="dash-date-popover">
+        <label>{t.from}
+          <input type="date" name="from" value={draft.from} className="ws-field" onChange={(event) => onChange({ from: event.currentTarget.value })} />
+        </label>
+        <label>{t.to}
+          <input type="date" name="to" value={draft.to} className="ws-field" onChange={(event) => onChange({ to: event.currentTarget.value })} />
+        </label>
+      </div>
+    </Disclosure>
+  )
 }
 
 function FilterSelect({ label, value, options, onChange }: {
@@ -120,29 +88,26 @@ function FilterSelect({ label, value, options, onChange }: {
 }) {
   const choices = value && !options.includes(value) ? [value, ...options] : options
   return (
-    <div className="relative min-w-0">
-      <select aria-label={label} className={control + ' max-w-44 appearance-none pe-9'} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-        <option value="">{label}</option>
-        {choices.map((item) => <option key={item} value={item}>{item}</option>)}
-      </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-4 top-1/2 size-3 -translate-y-1/2 text-gfs-maroon dark:text-gfs-gold" />
-    </div>
+    <select aria-label={label} className="ws-control" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+      <option value="">{label}</option>
+      {choices.map((item) => <option key={item} value={item}>{item}</option>)}
+    </select>
   )
 }
 
-function QuarterFilter({ range, criteria, onApply }: {
+function QuarterFilter({ range, draft, onChange }: {
   range: FilterOptions['date_range'] | undefined
-  criteria: DashboardCriteria
-  onApply: (changes: Partial<DashboardCriteria>) => boolean
+  draft: DashboardCriteria
+  onChange: (changes: Partial<DashboardCriteria>) => void
 }) {
   const { locale } = useLocale()
   const quarters = useMemo(() => availableQuarters(range), [range])
   if (quarters.length === 0) return null
-  const selected = quarters.find(({ from, to }) => criteria.from === from && criteria.to === to)
+  const selected = quarters.find(({ from, to }) => draft.from === from && draft.to === to)
   return <FilterSelect label={dashboardCopy[locale].quarter} value={selected?.label ?? ''} options={quarters.map(({ label }) => label)}
     onChange={(label) => {
       const quarter = quarters.find((item) => item.label === label)
-      onApply({ from: quarter?.from ?? '', to: quarter?.to ?? '' })
+      onChange({ from: quarter?.from ?? '', to: quarter?.to ?? '' })
     }} />
 }
 

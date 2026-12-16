@@ -1,17 +1,18 @@
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, type SimulationNodeDatum } from 'd3-force'
+import { chartVar } from './chartColors'
 import { useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
 
 type Network = DashboardSections['co_contamination']['network']
 type Node = Network['nodes'][number] & SimulationNodeDatum & { radius: number; x: number; y: number }
-const colors = ['#7a1f1f', '#b45309', '#0369a1', '#047857', '#6d28d9', '#be123c']
+const nodeColors = 6
 
 export default function CoOccurrenceNetwork({ networkData }: { networkData: Network }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   if (networkData.links.length === 0) {
-    return <p className="text-sm text-gfs-text-muted">{t.unavailableSection}</p>
+    return <p className="text-sm text-muted">{t.unavailableSection}</p>
   }
 
   const nodes = layOutNetwork(networkData)
@@ -29,7 +30,7 @@ export default function CoOccurrenceNetwork({ networkData }: { networkData: Netw
       })}
       {nodes.map((node, index) => (
         <g key={node.id} transform={`translate(${node.x},${node.y})`}>
-          <circle r={node.radius} fill={colors[index % colors.length]} />
+          <circle r={node.radius} fill={chartVar('node-' + (index % nodeColors + 1))} />
           <text textAnchor="middle" dominantBaseline="central" className="fill-white text-xs font-bold">{node.id}</text>
           <title>{node.label} · {node.frequency} {t.samples}</title>
         </g>

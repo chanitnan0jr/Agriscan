@@ -30,3 +30,10 @@ it('localizes an empty most-common pair', () => {
   expect(screen.getByText('Most common pair · None')).toBeVisible()
   expect(screen.queryByRole('table', { name: 'Detected combinations' })).not.toBeInTheDocument()
 })
+
+it('shows the network empty state without a second chart column when no pairs co-occur', () => {
+  const data = fixture.sections.co_contamination
+  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, network: { nodes: [], links: [] } }} /></LocaleProvider>)
+  expect(screen.getByText('No data in this section.')).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Toxins per positive sample' })).toBeVisible()
+})

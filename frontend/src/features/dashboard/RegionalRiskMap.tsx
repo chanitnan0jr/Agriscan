@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { FeatureCollection, MultiPolygon } from 'geojson'
-import { geoJSON, type GeoJSON as GeoJSONLayer, type Map as LeafletMap, type PathOptions } from 'leaflet'
+import { geoJSON, latLngBounds, type GeoJSON as GeoJSONLayer, type Map as LeafletMap, type PathOptions } from 'leaflet'
 import { MapContainer, TileLayer, useMap } from 'react-leaflet'
-import { Maximize2, Minus, Plus } from 'lucide-react'
+import { LocateFixed, Maximize2, Minus, Plus } from 'lucide-react'
+import { chartVar, countLevel, countLevels, rateLevel, rateLevels } from './chartColors'
 import { useNavigate } from 'react-router'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import shapes from './assets/thailand-provinces.json'
@@ -18,15 +19,13 @@ type Mode = 'rate' | 'count' | Metric
 type ProvinceMetadata = { name: string; key: string }
 
 const metrics = ['temperature_c', 'relative_humidity_pct', 'precipitation_mm_hour', 'soil_temperature_c'] as const
-const sampleColors = ['#60a5fa', '#3b82f6', '#2563eb', '#1d4ed8', '#172554'] as const
-const rateColors = ['#10b981', '#ffc72c', '#ea580c', '#7a1f1f'] as const
 const provinceAliases = new Map(Object.entries({
   bangkokmetropolis: 'bangkok', กรุงเทพมหานคร: 'bangkok', 'กรุงเทพฯ': 'bangkok',
   phranakhonsiayutthaya: 'ayutthaya', พระนครศรีอยุธยา: 'ayutthaya', เชียงใหม่: 'chiangmai',
 }))
+const thailandBounds = latLngBounds([5.6, 97.3], [20.5, 105.7])
 const osmTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const osmAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap contributors</a>'
-const mapControl = 'grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl border border-gfs-maroon/20 bg-white/90 text-gfs-maroon hover:bg-gfs-maroon hover:text-white dark:bg-slate-900/90 dark:text-gfs-gold'
 
 function provinceKey(name: string) {
   const normalized = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
@@ -83,32 +82,28 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
   }
 
   return (
-    <section ref={shell} data-map-shell="" className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-gfs-card border border-gfs-maroon/15 bg-white shadow-gfs-card dark:border-white/10 dark:bg-slate-900/80"
-      aria-labelledby="dashboard-map-title">
-      <header className="flex items-center justify-between gap-3 border-b border-gfs-maroon/10 px-6 pt-5 pb-3 dark:border-white/10 dark:bg-slate-900">
-        <div className="flex items-center gap-3">
-          <span className="h-6 w-1.5 shrink-0 rounded-full bg-gfs-gold" />
-          <div>
-            <h2 id="dashboard-map-title" className="text-xl font-bold tracking-tight text-gfs-maroon dark:text-white">{t.atlas}</h2>
-            <p className="text-xs font-medium text-gfs-text-muted">{t.mapDescription}</p>
-          </div>
+    <section ref={shell} data-map-shell="" className="ws-surface relative isolate" aria-labelledby="dashboard-map-title">
+      <header className="ws-surface-body dash-section-head">
+        <div>
+          <h2 id="dashboard-map-title" className="ws-section-title">{t.atlas}</h2>
+          <p className="ws-section-note">{t.mapDescription}</p>
         </div>
-        <button type="button" className={mapControl} aria-label={fullscreen ? t.close : t.fullScreen} onClick={() => { void toggleFullscreen() }}>
-          <Maximize2 className="size-4" />
+        <button type="button" className="ws-control dash-collapse" aria-label={fullscreen ? t.close : t.fullScreen} onClick={() => { void toggleFullscreen() }}>
+          <Maximize2 aria-hidden="true" className="size-4" />
         </button>
       </header>
-      {fullscreenError && <p role="alert" className="px-6 text-sm text-danger">{t.fullscreenUnavailable}</p>}
-      <div className="flex min-h-0 flex-1 flex-col px-4 pt-4 pb-6 sm:px-6">
-        <section className="relative isolate min-h-[420px] flex-1 overflow-hidden rounded-gfs-card border border-gfs-maroon/15 shadow-inner" aria-label={t.map}>
-          <MapContainer ref={map} center={[13.7, 100.5]} zoom={6} minZoom={3} maxZoom={10}
+      {fullscreenError && <p role="alert" className="ws-surface-body text-danger">{t.fullscreenUnavailable}</p>}
+      <div className="ws-surface-body flex min-h-0 flex-1 flex-col gap-4">
+        <section className="dash-map" aria-label={t.map}>
+          <MapContainer ref={map} bounds={thailandBounds} zoomSnap={0.25} minZoom={3} maxZoom={10}
             className="absolute inset-0 h-full w-full" zoomControl={false} scrollWheelZoom={false} zoomAnimation={false}>
             <TileLayer url={osmTiles} attribution={osmAttribution} referrerPolicy="strict-origin-when-cross-origin" noWrap />
             <ProvinceLayer rows={rows} mode={mode} province={province} query={query} maxCount={maxCount} />
             <MapResize />
           </MapContainer>
           <MapZoomButtons map={map} />
-          <div className="absolute end-4 top-4 z-[1000] grid justify-items-end gap-2">
-            <select aria-label={t.mapMode} value={mode} className="h-11 max-w-full cursor-pointer rounded-full border border-gfs-maroon/20 bg-white/90 px-3 text-xs font-bold text-gfs-maroon shadow-sm dark:bg-slate-900/90 dark:text-gfs-gold" onChange={(event) => changeMode(event.currentTarget.value)}>
+          <div className="dash-map-select">
+            <select aria-label={t.mapMode} value={mode} className="ws-control" onChange={(event) => changeMode(event.currentTarget.value)}>
               <option value="rate">{t.rate}</option>
               <option value="count">{t.positive_samples}</option>
               {metrics.map((metric) => <option key={metric} value={metric}>{t[metric]}</option>)}
@@ -158,7 +153,7 @@ function ProvinceLayer({ rows, mode, province, query, maxCount }: {
       const row = data.get(key)
       const selected = key === selectedKey
       return {
-        color: selected ? '#7a1f1f' : '#64748b',
+        color: chartVar(selected ? 'selected' : 'outline'),
         weight: selected ? 2.5 : 0.7,
         fillColor: mapFill(row, mode, selected, maxCount),
         fillOpacity: row ? 0.72 : 0.24,
@@ -170,22 +165,17 @@ function ProvinceLayer({ rows, mode, province, query, maxCount }: {
 }
 
 function mapFill(row: Province | undefined, mode: Mode, selected: boolean, maxCount: number) {
-  if (selected && mode !== 'count' && mode !== 'rate') return '#0891b2'
-  if (!row) return '#e2e8f0'
-  if (mode === 'count') {
-    if (row.positive_count === 0) return '#f0e8dc'
-    const fraction = row.positive_count / maxCount
-    return sampleColors.reduce<string>((color, band, index) => fraction > index / sampleColors.length ? band : color, sampleColors[0])
-  }
-  if (row.positive_pct >= 75) return rateColors[3]
-  if (row.positive_pct >= 50) return rateColors[2]
-  if (row.positive_pct >= 25) return rateColors[1]
-  return rateColors[0]
+  if (selected && mode !== 'count' && mode !== 'rate') return chartVar('humidity')
+  if (!row) return chartVar('nodata')
+  if (mode === 'count') return row.positive_count === 0 ? chartVar('heat-0') : chartVar('count-' + countLevel(row.positive_count, maxCount))
+  return chartVar('rate-' + rateLevel(row.positive_pct))
 }
 
 function MapResize() {
   const map = useMap()
   useEffect(() => {
+    map.invalidateSize({ pan: false })
+    map.fitBounds(thailandBounds)
     const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
     observer.observe(map.getContainer())
     return () => observer.disconnect()
@@ -196,9 +186,10 @@ function MapResize() {
 function MapZoomButtons({ map }: { map: RefObject<LeafletMap | null> }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  return <div className="absolute bottom-6 left-6 z-[1000] flex gap-2">
-    <button type="button" className={mapControl} aria-label={t.zoomOut} onClick={() => map.current?.zoomOut()}><Minus className="size-4" /></button>
-    <button type="button" className={mapControl} aria-label={t.zoomIn} onClick={() => map.current?.zoomIn()}><Plus className="size-4" /></button>
+  return <div className="dash-map-zoom">
+    <button type="button" className="ws-control" aria-label={t.resetView} onClick={() => map.current?.fitBounds(thailandBounds)}><LocateFixed aria-hidden="true" className="size-4" /></button>
+    <button type="button" className="ws-control" aria-label={t.zoomOut} onClick={() => map.current?.zoomOut()}><Minus aria-hidden="true" className="size-4" /></button>
+    <button type="button" className="ws-control" aria-label={t.zoomIn} onClick={() => map.current?.zoomIn()}><Plus aria-hidden="true" className="size-4" /></button>
   </div>
 }
 
@@ -208,27 +199,25 @@ function MapWeather({ metric, query, token, scope }: { metric: Metric; query: st
   const result = useQuery(weatherQueryOptions(query, scope, token))
   const data = result.data?.data
   const value = data?.summary[metric]
-  return <div className="rounded-gfs-card border border-gfs-maroon/20 bg-white/90 p-3 text-xs font-bold shadow-gfs-card dark:bg-slate-900/90">
-    <p className="text-gfs-text-muted">NASA POWER {data?.location.label}</p>
-    <p className="mt-1 text-lg text-gfs-maroon dark:text-gfs-gold">{value == null ? '—' : new Intl.NumberFormat(locale).format(value)}</p>
-    <p>{result.isPending ? appCopy[locale].loading : t[metric]}</p>
+  return <div className="ws-surface ws-surface-body grid gap-1 py-3">
+    <p className="ws-section-note">NASA POWER {data?.location.label}</p>
+    <p className="text-lg font-semibold tabular-nums">{value == null ? '—' : new Intl.NumberFormat(locale).format(value)}</p>
+    <p className="ws-section-note">{result.isPending ? appCopy[locale].loading : t[metric]}</p>
   </div>
 }
 
 function Legend({ byCount, maxCount }: { byCount: boolean; maxCount: number }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  return <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gfs-maroon/10 pt-4 text-[10px] font-bold text-gfs-text-muted">
-    <span className="uppercase">{byCount ? t.positive_samples : t.rate}</span>
+  return <div className="dash-legend">
+    <span className="font-semibold text-body">{byCount ? t.positive_samples : t.rate}</span>
     {byCount ? (
-      <div className="flex items-center gap-1">
-        <span>0</span>
-        {sampleColors.map((color) => <span key={color} className="h-2.5 w-4 rounded-sm" style={{ backgroundColor: color }} />)}
-        <span>{new Intl.NumberFormat(locale).format(maxCount)}</span>
-      </div>
-    ) : rateColors.map((color, index) => <span key={color} className="flex items-center gap-1.5">
-      <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />
-      {index * 25}–{(index + 1) * 25}%
+      <span>
+        0{countLevels.map((level) => <i key={level} className="dash-swatch" data-count={level} />)}
+        {new Intl.NumberFormat(locale).format(maxCount)}
+      </span>
+    ) : rateLevels.map((level) => <span key={level}>
+      <i className="dash-swatch" data-rate={level} />{(level - 1) * 25}–{level * 25}%
     </span>)}
   </div>
 }

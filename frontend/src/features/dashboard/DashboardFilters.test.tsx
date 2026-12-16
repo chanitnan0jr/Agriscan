@@ -8,111 +8,83 @@ import fixture from './__fixtures__/response.json'
 
 const empty = { region: '', province: '', sub_type: '', from: '', to: '' }
 const choices = fixture.sections.filter_options
-function open(criteria = empty, options = choices) {
+const tree = (criteria: typeof empty, onApply: (query: string) => void, options?: typeof choices) =>
+  <MemoryRouter><LocaleProvider><DashboardFilters criteria={criteria} options={options} onApply={onApply} /></LocaleProvider></MemoryRouter>
+function open(criteria = empty, options: typeof choices | undefined = choices) {
   const onApply = vi.fn()
-  render(<MemoryRouter><LocaleProvider><DashboardFilters criteria={criteria} options={options} onApply={onApply} /></LocaleProvider></MemoryRouter>)
-  return onApply
+  const view = render(tree(criteria, onApply, options))
+  return { onApply, view }
 }
 
-it('applies a legacy selector immediately and exposes a reset link', async () => {
-  const apply = open({ ...empty, region: 'Central', province: 'Khon Kaen' })
+it('collects selector changes as a draft and applies them together with Apply', async () => {
+  const { onApply } = open({ ...empty, region: 'Central', province: 'Khon Kaen' })
   const province = screen.getByRole('combobox', { name: 'Province' })
   expect(province).toHaveValue('Khon Kaen')
   const region = screen.getByRole('combobox', { name: 'Region' })
   expect(within(region).getAllByRole('option').map((item) => item.textContent)).toEqual(['Region', 'Central', 'Northern'])
-  expect(region).toHaveValue('Central')
   await userEvent.selectOptions(province, 'Chiang Mai')
-  expect(apply).toHaveBeenCalledExactlyOnceWith('region=Central&province=Chiang+Mai')
-  await userEvent.click(screen.getByRole('button', { name: 'Date range' }))
-  const clear = screen.getByRole('link', { name: 'Clear filters' })
-  expect(clear).toHaveAttribute('href', '/dashboard')
-  await userEvent.click(clear)
-  expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Commodity' }), 'Rice')
+  expect(onApply).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(onApply).toHaveBeenCalledExactlyOnceWith('region=Central&province=Chiang+Mai&sub_type=Rice')
+  expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/dashboard')
 })
 
-it('opens dates on demand, rejects invalid dates, and dismisses with Escape', async () => {
-  const apply = open({ ...empty, from: '2026-05-31', to: '2026-05-01' })
+it('offers no clear link without applied criteria and drops an unapplied draft when the URL changes', async () => {
+  const { onApply, view } = open()
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
+  view.rerender(tree({ ...empty, province: 'Bangkok' }, onApply, choices))
+  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('')
+  expect(screen.getByRole('combobox', { name: 'Province' })).toHaveValue('Bangkok')
+  expect(onApply).not.toHaveBeenCalled()
+})
+
+it('rejects an inverted date range until it is corrected and shows the applied range on the trigger', async () => {
+  const { onApply } = open()
   const user = userEvent.setup()
-  const dates = screen.getByRole('button', { name: 'Date range' })
-  expect(dates).toHaveTextContent('2026-05-31 – 2026-05-01')
-  expect(dates).toHaveAttribute('aria-expanded', 'false')
+  const dates = screen.getByLabelText('Date range')
+  expect(dates).toHaveTextContent('All time')
   await user.click(dates)
-  expect(dates).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByLabelText('Collected from')).toHaveFocus()
+  await user.type(screen.getByLabelText('Collected from'), '2026-05-31')
+  await user.type(screen.getByLabelText('Collected through'), '2026-05-01')
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
-  expect(apply).not.toHaveBeenCalled()
-  await user.keyboard('{Escape}')
-  expect(dates).toHaveFocus()
-  expect(screen.queryByRole('form')).not.toBeInTheDocument()
-  await user.click(dates)
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(onApply).not.toHaveBeenCalled()
   await user.clear(screen.getByLabelText('Collected from'))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
-  expect(apply).toHaveBeenCalledExactlyOnceWith('to=2026-05-01')
-  expect(dates).toHaveAttribute('aria-expanded', 'false')
+  expect(onApply).toHaveBeenCalledExactlyOnceWith('to=2026-05-01')
 })
 
-it('derives quarter shortcuts from the API date range and clears only dates when a quarter is deselected', async () => {
-  const apply = open({ ...empty, region: 'Central', from: '2026-01-01', to: '2026-03-31' }, {
+it.each([
+  [{ from: '2026-05-02' }, '2026-05-02 – …'],
+  [{ to: '2026-05-31' }, '… – 2026-05-31'],
+  [{ from: '2026-05-31', to: '2026-05-31' }, '2026-05-31 – 2026-05-31'],
+])('shows the applied date range %j on the trigger', (range, text) => {
+  open({ ...empty, ...range })
+  expect(screen.getByLabelText('Date range')).toHaveTextContent(text)
+})
+
+it('derives quarter shortcuts from the API date range and clears only the dates when deselected', async () => {
+  const { onApply } = open({ ...empty, region: 'Central', from: '2026-01-01', to: '2026-03-31' }, {
     ...choices, date_range: { from: '2025-10-22', to: '2026-05-31' },
   })
   const quarter = screen.getByRole('combobox', { name: 'Quarter' })
   expect(quarter).toHaveValue('2026 Q1')
   expect(within(quarter).getAllByRole('option').map((item) => item.textContent)).toEqual(['Quarter', '2026 Q1', '2026 Q2', '2025 Q4'])
   await userEvent.selectOptions(quarter, '2025 Q4')
-  expect(apply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
+  expect(screen.getByLabelText('Collected from')).toHaveValue('2025-10-01')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
   await userEvent.selectOptions(quarter, '')
-  expect(apply).toHaveBeenLastCalledWith('region=Central')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(onApply).toHaveBeenLastCalledWith('region=Central')
 })
 
 it('keeps direct criteria available while choices are loading', () => {
-  render(<MemoryRouter><LocaleProvider><DashboardFilters criteria={{ ...empty, region: 'Central' }} onApply={vi.fn()} /></LocaleProvider></MemoryRouter>)
+  render(tree({ ...empty, region: 'Central' }, vi.fn()))
   expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Central')
   expect(screen.queryByRole('combobox', { name: 'Quarter' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Date range' })).toHaveTextContent('All time')
-})
-
-it('does not apply a partial date form and labels the unfiltered date range', async () => {
-  const apply = open()
-  const user = userEvent.setup()
-  const dates = screen.getByRole('button', { name: 'Date range' })
-  expect(dates).toHaveTextContent('All time')
-  dates.focus()
-  await user.keyboard('{Escape}')
-  expect(dates).toHaveAttribute('aria-expanded', 'false')
-  await user.click(dates)
-  const from = screen.getByLabelText<HTMLInputElement>('Collected from')
-  const to = screen.getByLabelText<HTMLInputElement>('Collected through')
-  to.focus()
-  from.disabled = true
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
-  expect(apply).not.toHaveBeenCalled()
-  from.disabled = false
-  to.disabled = true
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
-  expect(apply).not.toHaveBeenCalled()
-  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
-})
-
-it.each([
-  [{ from: '2026-05-02' }, '2026-05-02 – …'],
-  [{ to: '2026-05-31' }, '… – 2026-05-31'],
-])('announces the applied partial date range %j', (range, text) => {
-  open({ ...empty, ...range })
-  expect(screen.getByRole('button', { name: 'Date range' })).toHaveAccessibleDescription(text)
-})
-
-it('closes the date editor when keyboard focus leaves without applying the draft', async () => {
-  const apply = open()
-  const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'Date range' }))
-  await user.tab()
-  expect(screen.getByLabelText('Collected through')).toHaveFocus()
-  await user.tab()
-  expect(screen.getByRole('button', { name: 'Apply filters' })).toHaveFocus()
-  await user.tab()
-  expect(screen.getByRole('combobox', { name: 'Commodity' })).toHaveFocus()
-  expect(screen.queryByRole('form')).not.toBeInTheDocument()
-  expect(apply).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Date range')).toHaveTextContent('All time')
 })

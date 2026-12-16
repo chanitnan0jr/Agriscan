@@ -7,10 +7,11 @@ import PublicHealthSummary from './PublicHealthSummary'
 it('retains the legacy summary columns using scoped detections, commodity rates and region totals', () => {
   render(<LocaleProvider><PublicHealthSummary sections={fixture.sections} /></LocaleProvider>)
   const summary = within(screen.getByRole('region', { name: 'Public Health Summary' }))
-  expect(summary.getByText('Positive samples · 2')).toBeVisible()
+  expect(summary.getByText('Positive samples').nextElementSibling).toHaveTextContent('2')
   const rice = summary.getByText('Rice').parentElement
   expect(rice).toHaveTextContent('33.3%')
   expect(rice?.nextElementSibling?.firstElementChild).toHaveStyle({ width: '33.3%' })
+  expect(rice?.nextElementSibling?.firstElementChild).toHaveAttribute('data-rate', '2')
   expect(summary.getByText('Central').nextElementSibling).toHaveTextContent('1 / 3')
   expect(summary.getByText('Maize').compareDocumentPosition(summary.getByText('Rice'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })
