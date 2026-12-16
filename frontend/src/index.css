@@ -39,6 +39,11 @@
   outline-offset: 3px;
 }
 
+/* Route changes move focus to <main> for screen readers; it is not an interactive target, so no ring. */
+main[tabindex='-1']:focus-visible {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;

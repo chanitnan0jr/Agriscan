@@ -277,13 +277,13 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
   const t = sampleCopy[locale]
 
   return (
-    <div className="rounded-2xl border border-brand/15 bg-surface px-6 py-12 text-center shadow-card">
-      <span className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-brand/15 bg-brand/8 text-brand">
+    <div className="ws-state">
+      <span className="ws-state-icon">
         <Icon className="size-5"><path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8" /></Icon>
       </span>
-      <output className="mt-4 block text-base font-bold text-editorial">{filtered ? t.noMatches : t.empty}</output>
+      <output className="ws-state-title">{filtered ? t.noMatches : t.empty}</output>
       {filtered && (
-        <Link to={samplesUrl(clearedSampleFilters(criteria))} className="ws-control mt-4">
+        <Link to={samplesUrl(clearedSampleFilters(criteria))} className="ws-control">
           {t.resetFilters}
         </Link>
       )}
@@ -334,14 +334,14 @@ export default function SamplesPage() {
   let body: ReactNode
   if (!criteria) {
     body = (
-      <p role="alert" className="flex items-center gap-2.5 rounded-2xl border border-danger/25 bg-danger/8 p-5 text-sm font-semibold text-danger shadow-card">
+      <p role="alert" className="ws-alert ws-alert-title">
         <Icon className="size-5 shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></Icon>
         {t.invalidFilters}
       </p>
     )
   } else if (result.isPending || (result.isPlaceholderData && result.data.total === 0)) {
     body = (
-      <div className="flex items-center justify-center gap-3 rounded-2xl border border-brand/15 bg-surface px-6 py-12 shadow-card">
+      <div className="ws-state ws-state-inline">
         <Icon className="ws-spinner size-5 text-brand"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></Icon>
         <output className="text-sm font-semibold text-muted">{t.loading}</output>
       </div>

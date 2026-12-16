@@ -35,14 +35,14 @@ function findSampleScope(
 function BoundaryMessage({ title, action }: { title: string; action?: ReactNode }) {
   return (
     <section className="mx-auto max-w-[1440px] px-4 pt-28 pb-20 sm:px-10 lg:px-12">
-      <div className="mx-auto max-w-xl space-y-5 rounded-2xl border border-brand/15 bg-surface p-8 text-center shadow-card">
-        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-brand/15 bg-brand/8 text-brand">
+      <div className="ws-state mx-auto max-w-xl">
+        <span className="ws-state-icon">
           <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
         </span>
-        <h1 className="ws-heading text-2xl font-extrabold tracking-tight">{title}</h1>
+        <h1 className="ws-state-title text-xl">{title}</h1>
         {action}
       </div>
     </section>
@@ -99,7 +99,7 @@ export function SamplesBoundary({
         action={(
           <button
             type="button"
-            className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-brand px-6 text-sm font-bold text-white transition-colors hover:bg-brand-hover"
+            className="ws-control ws-primary"
             onClick={onOpenSignIn}
           >
             {t.signIn}

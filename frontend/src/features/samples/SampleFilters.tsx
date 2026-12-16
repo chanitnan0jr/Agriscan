@@ -54,13 +54,13 @@ function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; 
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-bold tracking-wider text-muted uppercase">{t.activeFilters}:</span>
       {chips.map((chip) => (
-        <span key={chip.field} className="inline-flex items-center gap-1.5 rounded-full border border-brand/20 bg-brand/8 py-1 pr-1.5 pl-3 text-xs font-bold text-brand">
+        <span key={chip.field} className="ws-chip">
           <span>{chip.label}: {chip.value}</span>
           <button
             type="button"
             aria-label={`${t.removeFilter}: ${chip.label}`}
             onClick={() => onRemove(chip.field)}
-            className="samples-chip-remove"
+            className="ws-chip-remove"
           >
             <span aria-hidden="true">×</span>
           </button>

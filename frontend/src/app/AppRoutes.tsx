@@ -19,8 +19,8 @@ function NotFoundPage() {
   const t = appCopy[locale]
   return (
     <section className="mx-auto max-w-6xl px-4 pt-24 pb-20">
-      <div className="space-y-4 rounded-2xl border border-brand/15 bg-surface p-6 shadow-card">
-        <h1 className="text-2xl font-bold text-editorial">{t.notFound}</h1>
+      <div className="ws-state">
+        <h1 className="ws-state-title text-2xl">{t.notFound}</h1>
         <Link to="/" className="text-brand underline">{t.home}</Link>
       </div>
     </section>

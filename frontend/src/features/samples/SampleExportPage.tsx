@@ -25,10 +25,10 @@ function OptionCard({ name, checked, disabled = false, title, note, onSelect }: 
   onSelect: () => void
 }) {
   return (
-    <label className="samples-export-option">
+    <label className="ws-option">
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onSelect} />
-      <span className="samples-export-option-title">{title}</span>
-      <span className="samples-export-option-note">{note}</span>
+      <span className="ws-option-title">{title}</span>
+      <span className="ws-option-note">{note}</span>
     </label>
   )
 }
@@ -110,7 +110,7 @@ export default function SampleExportPage() {
             ) : (
               <fieldset className="ws-surface-body samples-export-group">
                 <legend className="ws-section-title">{t.exportScope}</legend>
-                <div className="samples-export-options">
+                <div className="ws-options">
                   <OptionCard name="records" checked={!useCurrentSelection} title={t.exportAll} note={allNote} onSelect={() => setBulk(true)} />
                   <OptionCard name="records" checked={useCurrentSelection} disabled={!hasCurrentSelection}
                     title={currentLabel}
@@ -120,7 +120,7 @@ export default function SampleExportPage() {
             )}
             <fieldset className="ws-surface-body samples-export-group">
               <legend className="ws-section-title">{t.exportFormat}</legend>
-              <div className="samples-export-options">
+              <div className="ws-options">
                 {formats.map((option) => (
                   <OptionCard key={option} name="format" checked={format === option} onSelect={() => setFormat(option)}
                     title={option === 'csv' ? t.exportCsvName : t.exportXlsxName} note={option === 'csv' ? t.exportCsvNote : t.exportXlsxNote} />
