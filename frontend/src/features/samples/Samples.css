@@ -70,16 +70,11 @@
 .import-modes > * + *, .import-template > * + *, .import-file > * + *, .import-stage > * + *, .import-prefill > * + *, .import-column-picker > * + *, .import-policy > * + * { margin-top: 0.65rem; }
 .import-intake { display: grid; gap: 1.25rem; }
 .import-controls, .import-report-download { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; }
-.import-modes label, .import-policy label, .import-column-options label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; font-size: 0.875rem; cursor: pointer; }
-.import-modes label, .import-policy label { padding-inline: 0.75rem; border: 1px solid var(--ws-border); border-radius: 6px; }
-.import-modes label:has(input:checked), .import-policy label:has(input:checked) { border-color: var(--color-brand); color: var(--color-brand); background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)); }
+.import-column-options label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; font-size: 0.875rem; cursor: pointer; }
 .samples-import input:is([type="checkbox"], [type="radio"]) { accent-color: var(--color-brand); }
 .import-column-picker legend, .import-policy legend { font-weight: 600; font-size: 0.875rem; }
 .import-policy { display: grid; gap: 0.5rem; }
-.import-policy > p, .import-option > p { font-size: 0.8125rem; color: var(--color-muted); }
-.import-options { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-start; }
-.import-option { display: grid; gap: 0.35rem; max-width: 22rem; }
-.import-option > p { margin-top: 0; }
+.import-policy > p { font-size: 0.8125rem; color: var(--color-muted); }
 .import-drop-label { display: inline-flex; align-items: center; gap: 0.6rem; }
 .import-drop-label > svg { flex: none; color: var(--color-brand); }
 .import-column-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.2rem, 1fr)); max-height: 12rem; overflow: auto; padding-inline: 0.25rem; }
@@ -101,6 +96,6 @@
   .import-intake { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.75rem; }
 }
 @media (width < 640px) {
-  .import-modes label, .import-policy label, .import-submit, .import-option { width: 100%; max-width: none; }
+  .import-submit { width: 100%; max-width: none; }
   .import-controls { align-items: stretch; }
 }

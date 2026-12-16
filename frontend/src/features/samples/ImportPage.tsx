@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router'
 import { ApiError, isRecord } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
@@ -67,6 +67,17 @@ function RequestId({ value }: { value: string | null | undefined }) {
   return value ? <p>{sampleCopy[locale].requestId} · <code>{value}</code></p> : null
 }
 
+function PolicyOption({ checked, title, note, onSelect }: { checked: boolean; title: string; note: string; onSelect: () => void }) {
+  const id = useId()
+  return (
+    <label className="ws-option">
+      <input type="radio" name="duplicate-policy" checked={checked} onChange={onSelect} aria-labelledby={`${id}-title`} aria-describedby={`${id}-note`} />
+      <span id={`${id}-title`} className="ws-option-title">{title}</span>
+      <span id={`${id}-note`} className="ws-option-note">{note}</span>
+    </label>
+  )
+}
+
 function DuplicateChoice({ review, canOverwrite, onPolicy }: {
   review: Review; canOverwrite: boolean; onPolicy: (policy: DuplicatePolicy) => void
 }) {
@@ -78,16 +89,10 @@ function DuplicateChoice({ review, canOverwrite, onPolicy }: {
       <ImportIDs ids={review.data.duplicate_sample_ids} label={t.duplicates} />
       <fieldset className="import-policy">
         <legend>{t.duplicatePolicy}</legend>
-        <div className="import-options">
-          <div className="import-option">
-            <label><input type="radio" name="duplicate-policy" checked={review.policy === 'skip'} onChange={() => onPolicy('skip')} />{t.skip}</label>
-            <p>{t.skipSummary}</p>
-          </div>
+        <div className="ws-options">
+          <PolicyOption checked={review.policy === 'skip'} title={t.skip} note={t.skipSummary} onSelect={() => onPolicy('skip')} />
           {canOverwrite && (
-            <div className="import-option">
-              <label><input type="radio" name="duplicate-policy" checked={review.policy === 'overwrite'} onChange={() => onPolicy('overwrite')} />{t.overwrite}</label>
-              <p>{t.overwriteSummary}</p>
-            </div>
+            <PolicyOption checked={review.policy === 'overwrite'} title={t.overwrite} note={t.overwriteSummary} onSelect={() => onPolicy('overwrite')} />
           )}
         </div>
         {review.policy === 'overwrite' && <p>{t.overwriteHelp}</p>}
@@ -149,9 +154,9 @@ function ModePicker({ mode, canCreate, canUpdate, disabled, onChange }: {
   return (
     <fieldset className="import-modes" disabled={disabled}>
       <legend className="ws-section-title">{t.mode}</legend>
-      <div className="import-controls">
-        {canCreate && <label><input name="mode" type="radio" checked={mode === 'create'} onChange={() => onChange('create')} />{t.create}</label>}
-        {canUpdate && <label><input name="mode" type="radio" checked={mode === 'update'} onChange={() => onChange('update')} />{t.update}</label>}
+      <div className="ws-options">
+        {canCreate && <label className="ws-option"><input name="mode" type="radio" checked={mode === 'create'} onChange={() => onChange('create')} /><span className="ws-option-title">{t.create}</span></label>}
+        {canUpdate && <label className="ws-option"><input name="mode" type="radio" checked={mode === 'update'} onChange={() => onChange('update')} /><span className="ws-option-title">{t.update}</span></label>}
       </div>
       <p className="ws-section-note">{mode === 'create' ? t.createHelp : t.updateHelp}</p>
     </fieldset>
