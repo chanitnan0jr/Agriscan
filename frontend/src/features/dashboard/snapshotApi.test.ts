@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import publicSnapshotFixture from './__fixtures__/publicSnapshot.json'
 import suppressedSnapshotFixture from './__fixtures__/publicSnapshotSuppressed.json'
@@ -287,6 +288,83 @@ describe('snapshotApi', () => {
       meta: undefined,
     })
     expect(queried?.snapshot.snapshot_id).toBe(publicSnapshotFixture.snapshot_id)
+  })
+
+  it('accepts a numeric UTC offset in ISO datetimes', async () => {
+    const snapshot = { ...publicSnapshotFixture, generated_at: '2026-11-25T13:00:00+07:00', expires_at: '2026-11-26T13:00:00+07:00' }
+    const bodyText = JSON.stringify(snapshot)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifestFor(snapshot, bodyText)))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    const result = await loadPublicSnapshot('https://cdn.example.test/v2/')
+    expect(result.source).toBe('network')
+    expect(result.snapshot.snapshot_id).toBe(snapshot.snapshot_id)
+  })
+
+  it.each(['a'.repeat(65), 'a'.repeat(64) + 'z'])('rejects a manifest checksum that is not exactly 64 hex digits', async (checksum) => {
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(manifestFor(publicSnapshotFixture, bodyText, { checksum_sha256: checksum }))))
+    await expect(loadPublicSnapshot('https://cdn.example.test/v2/')).rejects.toThrow(/must match pattern/)
+  })
+
+  it('falls back to cache on an exact 500 status (inclusive boundary)', async () => {
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    const manifest = manifestFor(publicSnapshotFixture, bodyText)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifest))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    await loadPublicSnapshot('https://cdn.example.test/v2/')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({}, 500)))
+    expect((await loadPublicSnapshot('https://cdn.example.test/v2/')).source).toBe('cache')
+  })
+
+  it('rejects when Web Crypto is entirely absent', async () => {
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    vi.stubGlobal('crypto', undefined)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifestFor(publicSnapshotFixture, bodyText)))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    await expect(loadPublicSnapshot('https://cdn.example.test/v2/')).rejects.toThrow('Web Crypto API is unavailable')
+  })
+
+  it('does not fall back to cache when the manifest itself is invalid', async () => {
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    const manifest = manifestFor(publicSnapshotFixture, bodyText)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifest))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    await loadPublicSnapshot('https://cdn.example.test/v2/')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ invalid: true })))
+    await expect(loadPublicSnapshot('https://cdn.example.test/v2/')).rejects.toThrow()
+  })
+
+  it('passes an aborted query signal through so the loader never falls back to cache', async () => {
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    const manifest = manifestFor(publicSnapshotFixture, bodyText)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifest))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    await loadPublicSnapshot('https://cdn.example.test/v2/')
+    const controller = new AbortController()
+    controller.abort()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('offline')))
+    const options = publicSnapshotQueryOptions('https://cdn.example.test/v2/')
+    await expect(options.queryFn?.({ client: new QueryClient(), queryKey: options.queryKey, signal: controller.signal, meta: undefined })).rejects.toThrow('offline')
+  })
+
+  it('prefers the in-memory copy over a stale CacheStorage copy', async () => {
+    const cacheStorage = createMemoryCacheStorage()
+    vi.stubGlobal('caches', cacheStorage.api)
+    const bodyText = JSON.stringify(publicSnapshotFixture)
+    const manifest = manifestFor(publicSnapshotFixture, bodyText)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(manifest))
+      .mockResolvedValueOnce(jsonResponse(bodyText)))
+    await loadPublicSnapshot('https://cdn.example.test/v2/')
+    const bucket = cacheStorage.buckets.get('agriscan-public-snapshot-v2')
+    bucket?.set('https://cdn.example.test/v2/', JSON.stringify({ manifest, bodyText: JSON.stringify({ ...publicSnapshotFixture, snapshot_id: 'corrupted' }) }))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('offline')))
+    expect((await loadPublicSnapshot('https://cdn.example.test/v2/')).source).toBe('cache')
   })
 })
 

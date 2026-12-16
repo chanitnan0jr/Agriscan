@@ -73,6 +73,23 @@ it('renders the published snapshot in overview-then-detail order with data time,
   expect(screen.getByRole('row', { name: /Aflatoxin B1 \(AFB1\)/ })).toHaveTextContent('35.7%')
   expect(screen.queryByText(/Researchers can sign in/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+  expect(screen.getByText('Current')).toHaveAttribute('data-tone', 'completed')
+  expect(screen.queryByText(/verified copy saved earlier/)).toBeNull()
+  expect(screen.getByText('Positive samples', { selector: 'dt' }).nextElementSibling).toHaveTextContent('18')
+  expect(screen.getByText('Provinces covered', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3')
+  expect(screen.getByText('Toxins detected', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3')
+  const regionsTable = screen.getByRole('table', { name: 'Regions' })
+  expect(within(regionsTable).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Region', 'Samples', 'Positive', 'Positive share'])
+  expect(within(regionsTable).getByRole('row', { name: /Central/ })).toHaveTextContent('20')
+  expect(within(screen.getByRole('table', { name: 'Provinces' })).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Province', 'Dominant toxin', 'Samples', 'Positive', 'Positive share'])
+  const commoditiesTable = screen.getByRole('table', { name: 'Commodities' })
+  expect(within(commoditiesTable).getByRole('columnheader', { name: 'Commodity' })).toBeVisible()
+  expect(within(commoditiesTable).getByRole('row', { name: /Maize/ })).toHaveTextContent('26')
+  expect(within(screen.getByRole('table', { name: 'Mycotoxins' })).getByRole('columnheader', { name: 'Toxin' })).toBeVisible()
+  expect(screen.getByRole('table', { name: 'Region by commodity' })).toBeVisible()
+  expect(screen.getByText('Average toxins per sample')).toBeVisible()
+  expect(screen.getByText('Groups withheld (fewer than 5 samples): 2')).toHaveClass('ws-section-note')
+  expect(screen.getAllByText(/Groups withheld \(fewer than 5 samples\):/)).toHaveLength(2)
 })
 
 it('offers anonymous visitors a sign-in button that opens the sign-in dialog', async () => {
@@ -90,7 +107,7 @@ it('marks an expired snapshot as stale and says which version is shown', async (
   vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
   render(page())
   await screen.findByText('Samples reported')
-  expect(screen.getByText('Stale')).toBeVisible()
+  expect(screen.getByText('Stale')).toHaveAttribute('data-tone', 'in_progress')
   expect(screen.getByText(/expired on Nov 26, 2026, 1:00 PM/)).toBeVisible()
 })
 
@@ -152,5 +169,57 @@ it('shows no withheld-groups note when the snapshot says zero groups were withhe
   render(page())
   await screen.findByText('Samples reported')
   expect(screen.queryByText('Groups withheld (fewer than 5 samples): 2')).toBeNull()
+  expect(screen.queryByText('Groups withheld (fewer than 5 samples): 0')).toBeNull()
   expect(screen.getByText('Groups withheld (fewer than 5 samples): 1')).toBeVisible()
+})
+
+it.each([
+  {
+    table: 'Provinces',
+    snapshot: {
+      ...suppressedFixture,
+      sections: {
+        ...suppressedFixture.sections,
+        regional: { provinces: snapshotFixture.sections.regional.provinces, regions: [], suppressed_count: null },
+        commodities: { distribution: snapshotFixture.sections.commodities.distribution, suppressed_count: null },
+        heatmap: snapshotFixture.sections.heatmap,
+      },
+    },
+  },
+  {
+    table: 'Regions',
+    snapshot: {
+      ...suppressedFixture,
+      sections: {
+        ...suppressedFixture.sections,
+        kpis: snapshotFixture.sections.kpis,
+        regional: { provinces: [], regions: snapshotFixture.sections.regional.regions, suppressed_count: null },
+        toxins: { distribution: snapshotFixture.sections.toxins.distribution },
+        co_contamination: snapshotFixture.sections.co_contamination,
+      },
+    },
+  },
+])('does not claim an all-withheld snapshot when a $table is published', async ({ table, snapshot }) => {
+  vi.stubGlobal('fetch', vi.fn(serve(snapshot)))
+  const { unmount } = render(page())
+  expect(await screen.findByText('Samples reported')).toBeVisible()
+  expect(screen.queryByText(/Every group in this snapshot is withheld/)).toBeNull()
+  expect(screen.getByRole('table', { name: table })).toBeVisible()
+  unmount()
+})
+
+it.each([
+  { sections: { ...suppressedFixture.sections, kpis: snapshotFixture.sections.kpis } },
+  { sections: { ...suppressedFixture.sections, regional: { provinces: snapshotFixture.sections.regional.provinces, regions: [], suppressed_count: null } } },
+  { sections: { ...suppressedFixture.sections, regional: { provinces: [], regions: snapshotFixture.sections.regional.regions, suppressed_count: null } } },
+  { sections: { ...suppressedFixture.sections, commodities: { distribution: snapshotFixture.sections.commodities.distribution, suppressed_count: null } } },
+  { sections: { ...suppressedFixture.sections, toxins: { distribution: snapshotFixture.sections.toxins.distribution } } },
+  { sections: { ...suppressedFixture.sections, heatmap: snapshotFixture.sections.heatmap } },
+  { sections: { ...suppressedFixture.sections, co_contamination: snapshotFixture.sections.co_contamination } },
+])('does not show the all-withheld banner when any single section has data', async ({ sections }) => {
+  vi.stubGlobal('fetch', vi.fn(serve({ ...suppressedFixture, sections })))
+  const { unmount } = render(page())
+  expect(await screen.findByText('Samples reported')).toBeVisible()
+  expect(screen.queryByText(/Every group in this snapshot is withheld/)).toBeNull()
+  unmount()
 })
