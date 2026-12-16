@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthSession } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppHeader } from './AppHeader'
+import { activeNavItem, navItems, type NavItem, type ShellVariant } from './shell'
 
 const signedInSession: AuthSession = {
   accessToken: 'tok',
@@ -13,54 +14,56 @@ const signedInSession: AuthSession = {
   permissions: [],
 }
 
+const home = navItems.filter(({ id }) => id === 'home')
+const labItems = navItems.filter(({ id }) => id === 'home' || id === 'samples' || id === 'import')
+
 function renderHeader(options: {
+  variant?: ShellVariant
+  path?: string
+  items?: readonly NavItem[]
   dark?: boolean
   session?: AuthSession | null
   initializing?: boolean
-  showSamples?: boolean
-  samplesWorkspace?: boolean
   homeSectionPrefix?: string
-  onToggleDark?: () => void
-  onOpenSignIn?: () => void
 } = {}) {
-  const onToggleDark = options.onToggleDark ?? vi.fn()
-  const onOpenSignIn = options.onOpenSignIn ?? vi.fn()
-  const header = (
-    <LocaleProvider>
-      <AuthContext
-        value={{
-          session: options.session ?? null,
-          initializing: options.initializing ?? false,
-          login: async () => undefined,
-          forgetSession: () => undefined,
-          logout: async () => undefined,
-          can: () => false,
-        }}
-      >
-        <AppHeader
-          dark={options.dark ?? false}
-          onToggleDark={onToggleDark}
-          onOpenSignIn={onOpenSignIn}
-          {...(options.showSamples === undefined ? {} : { showSamples: options.showSamples })}
-          {...(options.samplesWorkspace === undefined ? {} : { samplesWorkspace: options.samplesWorkspace })}
-          {...(options.homeSectionPrefix === undefined ? {} : { homeSectionPrefix: options.homeSectionPrefix })}
-        />
-      </AuthContext>
-    </LocaleProvider>
+  const onToggleDark = vi.fn()
+  const onOpenSignIn = vi.fn()
+  const path = options.path ?? '/'
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <AuthContext
+          value={{
+            session: options.session ?? null,
+            initializing: options.initializing ?? false,
+            login: async () => undefined,
+            forgetSession: () => undefined,
+            logout: async () => undefined,
+            can: () => false,
+          }}
+        >
+          <AppHeader
+            variant={options.variant ?? 'editorial'}
+            items={options.items ?? home}
+            active={activeNavItem(path)}
+            dark={options.dark ?? false}
+            onToggleDark={onToggleDark}
+            onOpenSignIn={onOpenSignIn}
+            {...(options.homeSectionPrefix === undefined ? {} : { homeSectionPrefix: options.homeSectionPrefix })}
+          />
+        </AuthContext>
+      </LocaleProvider>
+    </MemoryRouter>,
   )
-  return {
-    ...render(<MemoryRouter initialEntries={[options.homeSectionPrefix || options.showSamples ? '/samples' : '/']}>{header}</MemoryRouter>),
-    onToggleDark,
-    onOpenSignIn,
-  }
+  return { onToggleDark, onOpenSignIn }
 }
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('AppHeader', () => {
-  it('renders Home and Dashboard links and wires theme and auth actions', async () => {
+describe('AppHeader (editorial)', () => {
+  it('renders the rounded header with catalog links and wires theme + auth actions', async () => {
     const user = userEvent.setup()
-    const { onToggleDark, onOpenSignIn } = renderHeader({ dark: false })
+    const { onToggleDark, onOpenSignIn } = renderHeader()
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
     const banner = screen.getByRole('banner')
@@ -69,12 +72,11 @@ describe('AppHeader', () => {
     expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('flex-col')
     expect(within(banner).getByText('Thammasat University')).toHaveClass('sm:block')
     expect(desktopNav).toHaveClass('gap-6', 'md:flex')
-    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
-    expect(within(desktopNav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
+    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home'])
     const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
     expect(homeLink).toHaveAttribute('href', '#main-content')
     expect(homeLink).toHaveAttribute('aria-current', 'page')
-    expect(homeLink.className).toBe('text-brand underline decoration-accent decoration-2 underline-offset-6')
+    expect(screen.queryByText('Workspace')).not.toBeInTheDocument()
 
     const themeBtn = screen.getByRole('button', { name: 'Toggle color theme' })
     expect(themeBtn).toHaveAttribute('aria-pressed', 'false')
@@ -118,7 +120,6 @@ describe('AppHeader', () => {
     expect(menuBtn).toHaveTextContent('×')
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(mobileNav).toBeVisible()
-    expect(within(mobileNav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     const mobileHome = within(mobileNav).getByRole('link', { name: 'Home' })
     expect(mobileHome).toHaveAttribute('aria-current', 'page')
     mobileHome.addEventListener('click', (e) => e.preventDefault())
@@ -133,50 +134,84 @@ describe('AppHeader', () => {
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
   })
 
-  it('uses SPA links prefixed with / on non-home pages and highlights Samples in desktop and mobile navs', async () => {
+  it('uses SPA links prefixed with / off the home page and marks the nested active item in desktop and mobile navs', async () => {
     const user = userEvent.setup()
-    renderHeader({ showSamples: true, homeSectionPrefix: '/' })
+    renderHeader({ items: labItems, path: '/samples/import', homeSectionPrefix: '/' })
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Samples', 'Import'])
     const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
     expect(homeLink).toHaveAttribute('href', '/#main-content')
     expect(homeLink).not.toHaveAttribute('aria-current')
-    expect(homeLink.className).toBe('hover:text-brand')
-    expect(within(desktopNav).getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
-    expect(within(desktopNav).getByRole('link', { name: 'Samples' })).toHaveClass('aria-[current=page]:underline')
+    expect(within(desktopNav).getByRole('link', { name: 'Samples' })).not.toHaveAttribute('aria-current')
+    expect(within(desktopNav).getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
+    expect(within(desktopNav).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/samples/import')
 
     await user.click(screen.getByRole('button', { name: 'Toggle menu' }))
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(within(mobileNav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/#main-content')
-    expect(within(mobileNav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    expect(within(mobileNav).getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
     await user.click(within(mobileNav).getByRole('link', { name: 'Samples' }))
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
   })
 })
 
-it('shows the compact workspace breadcrumb and administrator role', () => {
-  renderHeader({
-    session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator' } },
-    showSamples: true,
-    samplesWorkspace: true,
-    homeSectionPrefix: '/',
+describe('AppHeader (workspace)', () => {
+  it('shows the flat header with Workspace / section / page breadcrumb and the administrator role', () => {
+    renderHeader({
+      variant: 'workspace',
+      items: labItems,
+      path: '/samples/import',
+      homeSectionPrefix: '/',
+      session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator' } },
+    })
+    const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
+    const nav = within(navigation)
+    expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Import'])
+    const root = nav.getByRole('link', { name: 'Home' })
+    expect(root).toHaveAttribute('href', '/#main-content')
+    expect(root).not.toHaveAttribute('aria-current')
+    expect(nav.getByText('/ Laboratory /')).toBeVisible()
+    expect(nav.getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
+    expect(navigation).toHaveClass('border-l', 'gap-3')
+    const banner = screen.getByRole('banner')
+    expect(banner).toHaveClass('fixed', 'border-b')
+    expect(banner).not.toHaveClass('shadow-header')
+    expect(banner.firstElementChild).toHaveClass('min-h-15')
+    expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('gap-2.5')
+    expect(within(banner).getByText('Thammasat University')).toHaveClass('border-l')
+    expect(screen.getByRole('button', { name: 'Lab Admin Administrator' })).toHaveClass('rounded-md')
   })
-  const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
-  expect(nav.getByRole('link', { name: 'Home' })).toHaveTextContent('Workspace')
-  expect(nav.getByText(/Laboratory/)).toBeVisible()
-  expect(nav.getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
-  const banner = screen.getByRole('banner')
-  expect(banner).toHaveClass('fixed', 'border-b')
-  expect(banner).not.toHaveClass('shadow-header')
-  expect(banner.firstElementChild).toHaveClass('min-h-15')
-  expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('gap-2.5')
-  expect(within(banner).getByText('Thammasat University')).toHaveClass('border-l')
-  expect(screen.getByRole('navigation', { name: 'Main navigation' })).toHaveClass('border-l', 'gap-3')
-  expect(nav.getByRole('link', { name: 'Samples' })).toHaveClass('text-brand')
-  expect(screen.getByRole('button', { name: 'Lab Admin Administrator' })).toHaveClass('rounded-md')
-})
 
-it('shows the researcher role in the workspace', () => {
-  renderHeader({ session: signedInSession, showSamples: true, samplesWorkspace: true, homeSectionPrefix: '/' })
-  expect(screen.getByRole('button', { name: 'Dr. Nida Researcher' })).toBeVisible()
+  it('marks the Workspace root as current on the home page and adds no page crumb', () => {
+    renderHeader({ variant: 'workspace', session: signedInSession })
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    expect(nav.getAllByRole('link')).toHaveLength(1)
+    expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.queryByText(/\//)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dr. Nida Researcher' })).toBeVisible()
+  })
+
+  it('shows only the Workspace root on routes outside the catalog', () => {
+    renderHeader({ variant: 'workspace', path: '/missing', homeSectionPrefix: '/' })
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace'])
+    expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('omits the section crumb for a page without a section', () => {
+    const topLevel: NavItem = { id: 'dashboard', path: '/dashboard', label: 'dashboard', section: null, actions: [], icon: '' }
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <LocaleProvider>
+          <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, logout: async () => undefined, can: () => false }}>
+            <AppHeader variant="workspace" items={[topLevel]} active={topLevel} dark={false} onToggleDark={vi.fn()} onOpenSignIn={vi.fn()} homeSectionPrefix="/" />
+          </AuthContext>
+        </LocaleProvider>
+      </MemoryRouter>,
+    )
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Dashboard'])
+    expect(nav.queryByText(/\//)).not.toBeInTheDocument()
+  })
 })

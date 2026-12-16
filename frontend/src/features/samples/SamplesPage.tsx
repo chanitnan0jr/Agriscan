@@ -4,13 +4,15 @@ import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { sampleCopy, sortCopy, statusCopy } from './copy'
 import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
-import { SampleDisclosure } from './SampleDisclosure'
+import { Disclosure } from '../../shared/ui/Disclosure'
 import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
 import { SampleExportButton } from './SampleExportButton'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { listSampleLocations, listSamples, type SampleSummary } from './samplesApi'
 import './Samples.css'
+import { PageHeading } from '../../shared/ui/PageHeading'
+import { StatStrip } from '../../shared/ui/StatStrip'
 
 const emptyCriteria = new URLSearchParams()
 
@@ -81,21 +83,13 @@ function readHiddenColumns(): ReadonlySet<string> {
 function SummaryStrip({ stats }: { stats: PageStats | null }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const labels = [t.count, statusCopy[locale].completed, t.statInQueue, statusCopy[locale].flagged]
-  const values = [stats?.total, stats?.completed, stats?.inQueue, stats?.flagged]
-
   return (
-    <div className="samples-summary">
-      <dl aria-describedby="sample-count-scope">
-        {labels.map((label, index) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{values[index] ?? '—'}</dd>
-          </div>
-        ))}
-      </dl>
-      <p id="sample-count-scope">{t.onThisPage}</p>
-    </div>
+    <StatStrip note={t.onThisPage} stats={[
+      { label: t.count, value: stats?.total },
+      { label: statusCopy[locale].completed, value: stats?.completed },
+      { label: t.statInQueue, value: stats?.inQueue },
+      { label: statusCopy[locale].flagged, value: stats?.flagged },
+    ]} />
   )
 }
 
@@ -111,7 +105,7 @@ function StatusTabs({ criteria }: { criteria: URLSearchParams }) {
     { value: 'flagged', label: st.flagged },
   ]
   return (
-    <nav aria-label={t.status} className="samples-tabs">
+    <nav aria-label={t.status} className="ws-tabs">
       {items.map(({ value, label }) => {
         const next = new URLSearchParams(criteria)
         next.delete('page')
@@ -141,8 +135,8 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
   }
 
   return (
-    <SampleDisclosure label={t.customize} className="samples-customize">
-      <input type="search" aria-label={t.columnSearch} placeholder={t.columnSearch} className="sample-field mb-3" value={search}
+    <Disclosure label={t.customize} className="samples-customize">
+      <input type="search" aria-label={t.columnSearch} placeholder={t.columnSearch} className="ws-field mb-3" value={search}
         onChange={(event) => setSearch(event.currentTarget.value)} />
       <fieldset className="grid gap-1">
         <legend className="mb-1 text-xs text-muted">{t.columns}</legend>
@@ -155,7 +149,7 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
         ))}
       </fieldset>
       <button type="button" className="mt-3 cursor-pointer text-xs font-semibold text-brand hover:underline" onClick={() => onChange(new Set())}>{t.resetColumns}</button>
-    </SampleDisclosure>
+    </Disclosure>
   )
 }
 
@@ -171,7 +165,7 @@ function SampleRow({ row, criteria, updating, columns }: {
     province: row.province,
     collected: row.collection_date ?? t.unspecified,
     received: <time dateTime={row.received_at}>{row.received_at.slice(0, 10)}</time>,
-    status: <span className="samples-table-status" data-tone={row.status}><i aria-hidden="true" />{statusCopy[locale][row.status]}</span>,
+    status: <span className="ws-status" data-tone={row.status}><i aria-hidden="true" />{statusCopy[locale][row.status]}</span>,
     tested: row.tested_toxin_count,
     positive: <span className={row.positive_toxin_count > 0 ? 'font-semibold text-danger' : undefined}>{row.positive_toxin_count}</span>,
   }
@@ -183,7 +177,7 @@ function SampleRow({ row, criteria, updating, columns }: {
         : <td key={label}>{values[label]}</td>)}
       <td className="samples-actions-cell">
         {!updating && (
-          <Link to={detail} className="samples-control samples-view-details" aria-label={`${t.viewDetails} · ${row.sample_id}`} title={t.viewDetails}>
+          <Link to={detail} className="ws-control samples-view-details" aria-label={`${t.viewDetails} · ${row.sample_id}`} title={t.viewDetails}>
             <Icon className="size-4"><path d="M5 12h14m-6-6 6 6-6 6" /></Icon>
           </Link>
         )}
@@ -230,15 +224,15 @@ function SamplesPagination({ criteria, page, pages, pageSize, total, shown, upda
   const t = sampleCopy[locale]
   const offset = (page - 1) * pageSize
   return (
-    <nav aria-label={t.page} className="samples-pagination">
+    <nav aria-label={t.page} className="ws-pagination">
       <output>{updating ? t.updating : `${offset + 1}–${offset + shown} ${t.rangeOf} ${total} ${t.count.toLocaleLowerCase(locale)}`}</output>
       <div className="flex flex-wrap items-center gap-2">
-        {!updating && page > 1 && <Link className="samples-control" to={pageUrl(criteria, page - 1)}>{t.previous}</Link>}
-        <span className="samples-current-page" aria-current="page">{t.page} {page} / {pages}</span>
-        {!updating && page < pages && <Link className="samples-control" to={pageUrl(criteria, page + 1)}>{t.next}</Link>}
+        {!updating && page > 1 && <Link className="ws-control" to={pageUrl(criteria, page - 1)}>{t.previous}</Link>}
+        <span className="ws-current-page" aria-current="page">{t.page} {page} / {pages}</span>
+        {!updating && page < pages && <Link className="ws-control" to={pageUrl(criteria, page + 1)}>{t.next}</Link>}
         <label className="flex items-center gap-2">
           <span className="sr-only">{t.perPage}</span>
-          <select className="samples-control" value={pageSize} onChange={(event) => onSize(event.currentTarget.value)}>
+          <select className="ws-control" value={pageSize} onChange={(event) => onSize(event.currentTarget.value)}>
             {samplePageSizes.map((size) => <option key={size} value={size}>{size} · {t.perPage}</option>)}
           </select>
         </label>
@@ -254,10 +248,10 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   return (
-    <div className="samples-table-frame">
+    <div className="ws-table-frame">
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
-      <section className="samples-table-scroll" aria-label={t.title} aria-busy={updating} tabIndex={0}>
-        <table className="samples-table">
+      <section className="ws-table-scroll" aria-label={t.title} aria-busy={updating} tabIndex={0}>
+        <table className="ws-table">
           <caption className="sr-only">{t.title}</caption>
           <thead>
             <tr>
@@ -289,7 +283,7 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
       </span>
       <output className="mt-4 block text-base font-bold text-editorial">{filtered ? t.noMatches : t.empty}</output>
       {filtered && (
-        <Link to={samplesUrl(clearedSampleFilters(criteria))} className="samples-control mt-4">
+        <Link to={samplesUrl(clearedSampleFilters(criteria))} className="ws-control mt-4">
           {t.resetFilters}
         </Link>
       )}
@@ -348,7 +342,7 @@ export default function SamplesPage() {
   } else if (result.isPending || (result.isPlaceholderData && result.data.total === 0)) {
     body = (
       <div className="flex items-center justify-center gap-3 rounded-2xl border border-brand/15 bg-surface px-6 py-12 shadow-card">
-        <Icon className="sample-spinner size-5 text-brand"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></Icon>
+        <Icon className="ws-spinner size-5 text-brand"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></Icon>
         <output className="text-sm font-semibold text-muted">{t.loading}</output>
       </div>
     )
@@ -365,29 +359,26 @@ export default function SamplesPage() {
   }
 
   return (
-    <section className="samples-workspace">
-      <header className="samples-page-heading samples-list-heading">
-        <div>
-          <div className="samples-title">
-            <h1>{t.title}</h1>
-            <span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>
-          </div>
-          <p>{t.subtitle}</p>
-        </div>
-        <div className="samples-header-actions">
+    <section className="ws-page">
+      <PageHeading
+        className="samples-list-heading"
+        title={t.title}
+        meta={<span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>}
+        description={t.subtitle}
+        actions={<>
           {(canCreate || canUpdate) && (
-            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="samples-control samples-primary">
+            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="ws-control ws-primary">
               {t.importData}
             </Link>
           )}
           {canExport && criteria && (
-            <SampleDisclosure label={t.export} className="samples-export-menu">
+            <Disclosure label={t.export} className="samples-export-menu">
               <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} label={t.exportCsv} />
-              <Link to={{ pathname: '/samples/export', search: query }} className="samples-control">{t.exportOptions}</Link>
-            </SampleDisclosure>
+              <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">{t.exportOptions}</Link>
+            </Disclosure>
           )}
-        </div>
-      </header>
+        </>}
+      />
       <SummaryStrip stats={stats} />
       <SampleFilters
         criteria={criteria ?? emptyCriteria}

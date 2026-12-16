@@ -1,12 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { SampleDisclosure } from './SampleDisclosure'
+import { Disclosure } from './Disclosure'
 
 it('opens the panel, dismisses it from outside, and returns focus on Escape', async () => {
   const user = userEvent.setup()
   render(<>
-    <SampleDisclosure label="Customize view"><input aria-label="Search columns" /></SampleDisclosure>
+    <Disclosure label="Customize view"><input aria-label="Search columns" /></Disclosure>
     <button type="button">Outside</button>
   </>)
   const trigger = screen.getByLabelText('Customize view')
@@ -28,12 +28,12 @@ it('uses the supplied visible trigger icon, keeps internal clicks open and remov
   const user = userEvent.setup()
   const listen = vi.spyOn(document, 'addEventListener')
   const unlisten = vi.spyOn(document, 'removeEventListener')
-  const view = render(<SampleDisclosure label="Row actions" className="row-menu" icon={<span>···</span>}>
+  const view = render(<Disclosure label="Row actions" className="row-menu" icon={<span>···</span>}>
     <button type="button">View details</button>
-  </SampleDisclosure>)
+  </Disclosure>)
   const trigger = screen.getByLabelText('Row actions')
   const details = trigger.closest('details')
-  expect(details).toHaveClass('samples-disclosure', 'row-menu')
+  expect(details).toHaveClass('ws-disclosure', 'row-menu')
   expect(trigger).toHaveTextContent('···')
   const clicks = listen.mock.calls.filter(([event]) => event === 'pointerdown')
   expect(clicks).toHaveLength(0)

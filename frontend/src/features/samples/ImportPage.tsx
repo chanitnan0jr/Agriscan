@@ -10,6 +10,7 @@ import { ImportTemplate } from './ImportTemplate'
 import { sampleCopy } from './copy'
 import { parseSampleCriteria } from './sampleCriteria'
 import type { SamplesOutletContext } from './SamplesBoundary'
+import { PageHeading } from '../../shared/ui/PageHeading'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
   | 'verifyAgain' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
@@ -55,7 +56,7 @@ function FailureMessage({ failure, signInAgain }: { failure: Failure; signInAgai
       <p>{importCopy[locale][failure.key]}</p>
       {failure.detail && <p>{failure.detail}</p>}
       <RequestId value={failure.requestId} />
-      {failure.key === 'expired' && <button type="button" className="samples-control" onClick={signInAgain}>{appCopy[locale].signIn}</button>}
+      {failure.key === 'expired' && <button type="button" className="ws-control" onClick={signInAgain}>{appCopy[locale].signIn}</button>}
     </div>
   )
 }
@@ -284,11 +285,9 @@ export default function ImportPage() {
   const file = 'file' in flow ? flow.file : null
   const complete = flow.status === 'result' || flow.status === 'uncertain'
   return (
-    <section className="samples-workspace samples-import">
-      <header className="samples-page-heading">
-        <div><h1>{t.title}</h1><p>{t.subtitle}</p></div>
-        <Link className="samples-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>
-      </header>
+    <section className="ws-page samples-import">
+      <PageHeading title={t.title} description={t.subtitle}
+        actions={<Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>} />
       <div className="import-surface">
         <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
         <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={signInAgain} />
@@ -306,7 +305,7 @@ export default function ImportPage() {
           <section className="import-step" aria-labelledby="import-result">
             <h2 id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
             {flow.status === 'result' ? <ResultContent data={flow.data} /> : <UncertainResult text={t.uncertain} requestId={flow.requestId} />}
-            <button type="button" className="samples-control" onClick={reset}>{t.again}</button>
+            <button type="button" className="ws-control" onClick={reset}>{t.again}</button>
           </section>
         )}
       </div>

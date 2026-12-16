@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
-import { EXPORT_SAMPLES_ACTION, SamplesBoundary, VIEW_SAMPLES_ACTION } from '../features/samples/SamplesBoundary'
+import { EXPORT_SAMPLES_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { AppLayout } from './AppLayout'
 
@@ -11,6 +11,8 @@ const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage
 const SampleExportPage = lazy(() => import('../features/samples/SampleExportPage'))
 const ImportPage = lazy(() => import('../features/samples/ImportPage'))
 const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage'))
+const PublicDashboardPage = lazy(() => import('../features/dashboard/PublicDashboardPage'))
+const INTERNAL_DASHBOARD_ACTION = 'dashboard:view_internal'
 
 function NotFoundPage() {
   const { locale } = useLocale()
@@ -25,9 +27,26 @@ function NotFoundPage() {
   )
 }
 
+function RouteLoading() {
+  const { locale } = useLocale()
+  return <output className="ws-page block text-sm text-muted">{appCopy[locale].loading}</output>
+}
+
+/** Internal analytics for accounts with dashboard:view_internal; everyone else gets the public Snapshot v2 page. */
+function DashboardRoute({ onOpenSignIn, sampleExportPath }: { onOpenSignIn: () => void; sampleExportPath: string | undefined }) {
+  const { can, initializing } = useAuth()
+  if (initializing) return <RouteLoading />
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      {can(INTERNAL_DASHBOARD_ACTION)
+        ? <DashboardPage onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />
+        : <PublicDashboardPage />}
+    </Suspense>
+  )
+}
+
 export function AppRoutes() {
   const { can } = useAuth()
-  const { locale } = useLocale()
   const { pathname, hash } = useLocation()
   const home = pathname === '/'
   const [heroVisible, setHeroVisible] = useState(true)
@@ -49,18 +68,12 @@ export function AppRoutes() {
     <AppLayout
       headerHidden={home && heroVisible}
       homeSectionPrefix={home ? '' : '/'}
-      showSamples={can(VIEW_SAMPLES_ACTION)}
       focusKey={home ? undefined : pathname}
-      samplesWorkspace={/^\/samples(?:\/(?:export|import))?\/?$/i.test(pathname)}
     >
       {(onOpenSignIn) => (
         <Routes>
           <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} sampleExportPath={sampleExportPath} dashboardPath="/dashboard" />} />
-          <Route path="dashboard" element={(
-            <Suspense fallback={<output className="block px-8 pt-24">{appCopy[locale].loading}</output>}>
-              <DashboardPage onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />
-            </Suspense>
-          )} />
+          <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />} />
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />
             <Route path="detail" element={<SampleDetailPage />} />

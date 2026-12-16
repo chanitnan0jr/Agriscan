@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-export function SampleDisclosure({ label, children, className = '', icon }: {
+export function Disclosure({ label, children, className = '', icon }: {
   label: string
   children: ReactNode
   className?: string
@@ -30,11 +30,11 @@ export function SampleDisclosure({ label, children, className = '', icon }: {
   }, [open])
 
   return (
-    <details ref={details} className={`samples-disclosure ${className}`} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary ref={trigger} className="samples-control" aria-label={label}>
-        {icon ?? <>{label}<span aria-hidden="true" className="samples-chevron" /></>}
+    <details ref={details} className={`ws-disclosure ${className}`} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary ref={trigger} className="ws-control" aria-label={label}>
+        {icon ?? <>{label}<span aria-hidden="true" className="ws-chevron" /></>}
       </summary>
-      <div className="samples-popover">{children}</div>
+      <div className="ws-popover">{children}</div>
     </details>
   )
 }

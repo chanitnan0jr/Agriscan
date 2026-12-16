@@ -1,6 +1,6 @@
 # AgriScan Pro — Frontend Agent Rules (`frontend/AGENTS.md`)
 
-ใช้กติกานี้กับงานทั้งหมดใน `frontend/` ควบคู่กับ [AGENTS.md ของ repo](../AGENTS.md), [Code Quality & Performance Rule](../.agents/rules/code-quality-and-performance.md) และบทเรียนกันพลาดซ้ำใน [Frontend Lessons & Guardrails](../.agents/rules/frontend-lessons-and-guardrails.md) รายละเอียดเครื่องมือและขั้นตอนรันอยู่ใน [Frontend README](./README.md) สัญญาระบบอยู่ใน [Frontend Tech Stack](../doc/TechStack/Frontend.md) และ [API Contract](../doc/APIContract/README.md)
+ใช้กติกานี้กับงานทั้งหมดใน `frontend/` ควบคู่กับ [AGENTS.md ของ repo](../AGENTS.md), [Code Quality & Performance Rule](../.agents/rules/code-quality-and-performance.md) บทเรียนกันพลาดซ้ำใน [Frontend Lessons & Guardrails](../.agents/rules/frontend-lessons-and-guardrails.md) และหน้าตาทุกหน้าตาม [Frontend Design System](../.agents/rules/frontend-design-system.md) รายละเอียดเครื่องมือและขั้นตอนรันอยู่ใน [Frontend README](./README.md) สัญญาระบบอยู่ใน [Frontend Tech Stack](../doc/TechStack/Frontend.md) และ [API Contract](../doc/APIContract/README.md)
 
 ---
 
@@ -32,7 +32,7 @@ frontend/
   - `features/<A>/` ห้าม import ข้ามไป `features/<B>/` เมื่อประกอบที่ `app/` ได้ (เช่น `AppLayout` เป็นเจ้าของ `SignInDialog` ไม่ใช่ `HomePage`)
   - ไฟล์ที่หลาย feature ใช้ร่วมกัน (โลโก้กลาง, `Locale`, `LanguageSwitch`, `ActionLink`) วางใน `shared/`
 - **Single App Shell (`src/app/`)**:
-  - Header, Footer และ Layout ระดับแอปมี **ชุดเดียว** ใน `src/app/` ห้ามแตก 2 ร่าง (`CoeHeader` vs `AppHeader`) หรือสลับพฤติกรรมด้วย `if (pathname === '/')` และห้ามใช้ `window.dispatchEvent` ข้าม feature
+  - Header, Footer และ Layout ระดับแอปมี **ชุดเดียว** ใน `src/app/` โดยมี 2 variant (`workspace` เป็นค่าเริ่มต้น และ `editorial`) สลับได้ที่ `SHELL_VARIANT` และเมนูทั้งหมดมาจาก `navItems` ใน [`app/shell.ts`](./src/app/shell.ts) ห้ามแตก 2 ร่าง (`CoeHeader` vs `AppHeader`) หรือสลับพฤติกรรมด้วย `if (pathname === '/')` และห้ามใช้ `window.dispatchEvent` ข้าม feature
   - ถ้าหน้าใดต้องการพฤติกรรมพิเศษ (เช่นซ่อน Header ตอนเห็น `HeroBanner`) ให้สื่อสารผ่าน prop/callback ชัดเจนพร้อม cleanup ตอน unmount
 - **ปรัชญา `/ponytail` (Zero Bloat & No Speculative Layers)**:
   - เริ่มวางไฟล์ข้างเจ้าของก่อน แยกไฟล์/abstraction เมื่อมีผู้เรียกมากกว่า 1 จุดหรือมีขอบเขต state/logic ชัดเจน ห้ามสร้าง wrapper file ที่มีผู้เรียกจุดเดียว (เช่น `navigation.ts` ก่อนมี Router/RBAC) และห้ามทิ้ง prop หรือ data field ที่ไม่ได้ใช้งาน

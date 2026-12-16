@@ -48,8 +48,7 @@ it('links Home and the laboratory workspace to the Dashboard and gates analytics
   open('/', guest)
   const dashboard = within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' })
   await userEvent.click(dashboard)
-  const heading = await screen.findByRole('heading', { name: 'Sign in to view the laboratory dashboard' }, { timeout: 4000 })
-  expect(heading).toBeVisible()
+  expect(await screen.findByText('Draft slot — Public Dashboard', {}, { timeout: 4000 })).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
 })
@@ -59,7 +58,7 @@ it('gates direct export links with the export action independently from the list
   const path = '/samples/export?province=Bangkok'
   const guest = open(path, { ...signedIn, session: null, can: () => false })
   expect(screen.getByRole('heading', { name: 'Sign in to export samples' })).toBeVisible()
-  expect(guest.container.firstElementChild).toHaveClass('samples-shell')
+  expect(guest.container.firstElementChild).toHaveClass('ws-shell')
   guest.unmount()
 
   const viewer = open(path, signedIn)
@@ -125,7 +124,7 @@ it('waits for auth and avoids requesting private data for Guest and denied state
     </MemoryRouter>,
   )
   expect(main.getByRole('heading', { name: 'You do not have permission to view samples.' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Samples' })).not.toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Samples' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -168,7 +167,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
   // Navigate to /samples and return to /#main-content resets hero visibility to hide header over HeroBanner
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Samples' }))
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
@@ -191,13 +190,29 @@ it('shows a localized shell around an unknown route', () => {
   const view = open('/unknown#main-content', signedIn)
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible()
   expect(within(screen.getByRole('main')).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
-  expect(view.container.firstElementChild).not.toHaveClass('samples-shell')
+  expect(view.container.firstElementChild).toHaveClass('ws-shell')
   expect(scrollIntoView).not.toHaveBeenCalled()
 })
 
-it.each(['/samples/detail', '/x/samples', '/samples/export/unknown'])('keeps the samples workspace shell off %s', (path) => {
+it.each(['/', '/samples/detail', '/x/samples', '/samples/export/unknown'])('uses the workspace shell on %s too', (path) => {
+  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const view = open(path, { ...signedIn, session: null, can: () => false })
-  expect(view.container.firstElementChild).not.toHaveClass('samples-shell')
+  expect(view.container.firstElementChild).toHaveClass('ws-shell')
+})
+
+it('waits for auth before choosing between the public and internal dashboard', () => {
+  open('/dashboard', { ...signedIn, initializing: true })
+  expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent('Loading')
+})
+
+it('opens the internal dashboard for accounts with dashboard:view_internal', async () => {
+  const internal = { action: 'dashboard:view_internal', data_scope: 'lab_all_samples' }
+  const session = signedIn.session
+  if (!session) throw new Error('Expected a test session')
+  vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+  open('/dashboard', { ...signedIn, session: { ...session, permissions: [internal] }, can: (action) => action === internal.action })
+  expect(await screen.findByRole('heading', { level: 1, name: 'Surveillance dashboard' }, { timeout: 4000 })).toBeVisible()
+  expect(screen.queryByText('Draft slot — Public Dashboard')).not.toBeInTheDocument()
 })
 
 it('renders the homepage when a deep-linked section no longer exists', () => {

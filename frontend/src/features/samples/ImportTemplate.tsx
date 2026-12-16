@@ -47,13 +47,13 @@ export function ImportTemplate({ mode, token, listQuery, signInAgain }: Template
     <section className="import-step" aria-labelledby="import-template-title">
       <h2 id="import-template-title">{t.template}</h2>
       <div className="import-controls">
-        <button type="button" className="samples-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
-        <button type="button" className="samples-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
+        <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
+        <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
         {pending && <output>{t.downloading}</output>}
       </div>
       {mode === 'update' && listQuery !== null && (
         <div className="import-prefill">
-          <button type="button" className="samples-control" aria-expanded={prefill}
+          <button type="button" className="ws-control" aria-expanded={prefill}
             onClick={() => setPrefill(value => !value)}>{t.prefilled}</button>
           {prefill && <PrefillOptions token={token} query={listQuery} pending={pending} onDownload={(ids, columns) => {
             void download(signal => downloadPrefilledTemplate(ids, columns, token, signal))
@@ -72,7 +72,7 @@ function TemplateError({ error, onSignIn }: { error: unknown; onSignIn: () => vo
   return (
     <div role="alert" className="import-error">
       <p>{expired ? t.expired : t.templateFailed}</p>
-      {expired && <button className="samples-control" type="button" onClick={onSignIn}>{appCopy[locale].signIn}</button>}
+      {expired && <button className="ws-control" type="button" onClick={onSignIn}>{appCopy[locale].signIn}</button>}
     </div>
   )
 }
@@ -120,7 +120,7 @@ function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
           </label>
         ))}
       </div>
-      <button type="button" className="samples-control" disabled={!selected.size}
+      <button type="button" className="ws-control" disabled={!selected.size}
         onClick={() => onDownload(data.map(row => row.sample_id), [...selected])}>{t.prefilledDownload}</button>
     </fieldset>
   )

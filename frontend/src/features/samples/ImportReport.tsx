@@ -14,9 +14,9 @@ function Paging({ page, count, onChange }: { page: number; count: number; onChan
   if (pages <= 1) return null
   return (
     <div className="import-paging">
-      <button type="button" className="samples-control" disabled={page === 0} onClick={() => onChange(page - 1)}>{t.prev}</button>
+      <button type="button" className="ws-control" disabled={page === 0} onClick={() => onChange(page - 1)}>{t.prev}</button>
       <output>{page + 1} / {pages}</output>
-      <button type="button" className="samples-control" disabled={page + 1 >= pages} onClick={() => onChange(page + 1)}>{t.next}</button>
+      <button type="button" className="ws-control" disabled={page + 1 >= pages} onClick={() => onChange(page + 1)}>{t.next}</button>
     </div>
   )
 }
@@ -80,7 +80,7 @@ function ReportDownload({ rows }: { rows: FailedRow[] }) {
   }
   return (
     <div className="import-report-download">
-      <button type="button" className="samples-control" onClick={download}>{t.downloadReport}</button>
+      <button type="button" className="ws-control" onClick={download}>{t.downloadReport}</button>
       <p>{t.reportHelp}</p>
     </div>
   )

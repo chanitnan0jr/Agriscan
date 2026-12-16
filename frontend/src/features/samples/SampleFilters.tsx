@@ -34,7 +34,7 @@ function FilterSelect({ name, label, value, options, labels, all, disabled, onCh
   return (
     <label className="samples-filter-field">
       <span>{label}</span>
-      <select className="sample-field" name={name} value={value} disabled={disabled}
+      <select className="ws-field" name={name} value={value} disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value)}>
         <option value="">{all}</option>
         {value && !options.includes(value) && <option value={value}>{value}</option>}
@@ -206,17 +206,17 @@ export function SampleFilters({ criteria, options, onChange }: {
   return (
     <section aria-label={t.filtersHeading} className="samples-filters">
       <div className="samples-filter-surface">
-        <div className="samples-toolbar">
+        <div className="ws-toolbar">
           <label className="samples-search">
             <span className="sr-only">{t.search}</span>
             <svg viewBox="0 0 24 24" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
             </svg>
-            <input className="sample-field sample-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
+            <input className="ws-field ws-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
               onChange={(event) => textChanged('search', event.currentTarget.value)} onKeyDown={textKey}
               onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition('search', event.currentTarget.value)} />
           </label>
-          <button type="button" className="samples-control samples-filter-button" aria-expanded={expanded}
+          <button type="button" className="ws-control samples-filter-button" aria-expanded={expanded}
             aria-controls={panelId} onClick={() => setExpanded(value => !value)}>
             <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 6h16M7 12h10m-7 6h4" />
@@ -231,7 +231,7 @@ export function SampleFilters({ criteria, options, onChange }: {
             disabled={unavailable} onChange={(value) => choose('province', value)} />
           <label className="samples-filter-field">
             <span>{t.commodity}</span>
-            <input className="sample-field" name="sub_type" value={draft.sub_type}
+            <input className="ws-field" name="sub_type" value={draft.sub_type}
               onChange={(event) => textChanged('sub_type', event.currentTarget.value)} onKeyDown={textKey}
               onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition('sub_type', event.currentTarget.value)} />
           </label>
@@ -244,7 +244,7 @@ export function SampleFilters({ criteria, options, onChange }: {
             {(['from', 'to'] as const).map((field: DateField) => (
               <label key={field} className="samples-filter-field">
                 <span>{t[field]}</span>
-                <input className="sample-field" type="date" name={field} value={draft[field]}
+                <input className="ws-field" type="date" name={field} value={draft[field]}
                   aria-invalid={dateError} aria-describedby={dateError ? dateErrorId : undefined}
                   onChange={(event) => setDraft({ ...draft, [field]: event.currentTarget.value })} onKeyDown={dateKey} onBlur={leaveDates} />
               </label>
@@ -255,7 +255,7 @@ export function SampleFilters({ criteria, options, onChange }: {
           {options.status === 'error' && (
             <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 text-sm text-muted">
               {t.locationsFailed}
-              <button type="button" className="samples-control" onClick={options.retry}>{t.retryLocations}</button>
+              <button type="button" className="ws-control" onClick={options.retry}>{t.retryLocations}</button>
             </div>
           )}
         </div>

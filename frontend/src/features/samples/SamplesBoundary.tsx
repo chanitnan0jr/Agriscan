@@ -42,7 +42,7 @@ function BoundaryMessage({ title, action }: { title: string; action?: ReactNode 
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
         </span>
-        <h1 className="samples-heading text-2xl font-extrabold tracking-tight">{title}</h1>
+        <h1 className="ws-heading text-2xl font-extrabold tracking-tight">{title}</h1>
         {action}
       </div>
     </section>
@@ -53,7 +53,7 @@ function LoadingStatus() {
   const { locale } = useLocale()
   return (
     <section className="mx-auto flex min-h-[60vh] max-w-[1440px] flex-col items-center justify-center gap-3 px-4 pt-24 pb-20 text-center">
-      <svg viewBox="0 0 24 24" className="sample-spinner size-8 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="ws-spinner size-8 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
         <path d="M21 12a9 9 0 1 1-6.2-8.56" />
       </svg>
       <output className="text-sm font-bold text-editorial">{appCopy[locale].loading}</output>

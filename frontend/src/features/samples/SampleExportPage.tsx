@@ -7,6 +7,7 @@ import { parseSampleCriteria, readSampleID, sampleDetailUrl, samplesUrl } from '
 import { SampleExportButton } from './SampleExportButton'
 import { VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
 import type { SampleFileFormat } from './samplesApi'
+import { PageHeading } from '../../shared/ui/PageHeading'
 
 const unfiltered = new URLSearchParams()
 const formats = ['csv', 'xlsx'] as const satisfies readonly SampleFileFormat[]
@@ -30,7 +31,7 @@ export default function SampleExportPage() {
   let exportCriteria = useCurrentSelection ? returnCriteria : unfiltered
   if (id) exportCriteria = new URLSearchParams({ sample_id: id })
   const back = can(VIEW_SAMPLES_ACTION) && (
-    <Link to={id ? sampleDetailUrl(id, returnCriteria) : samplesUrl(returnCriteria)} className="samples-control self-start">
+    <Link to={id ? sampleDetailUrl(id, returnCriteria) : samplesUrl(returnCriteria)} className="ws-control self-start">
       {id ? t.detail : t.back}
     </Link>
   )
@@ -40,14 +41,8 @@ export default function SampleExportPage() {
   else if (!criteria) error = t.exportInvalidFilters
 
   return (
-    <section className="samples-workspace">
-      <header className="samples-page-heading">
-        <div>
-          <h1>{t.exportTitle}</h1>
-          <p>{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</p>
-        </div>
-        {back}
-      </header>
+    <section className="ws-page">
+      <PageHeading title={t.exportTitle} description={scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn} actions={back} />
       {error ? <p role="alert" className="text-danger">{error}</p> : (
         <div className="max-w-2xl space-y-6 rounded-lg border border-brand/15 bg-surface p-5 sm:p-6">
           {id ? <p className="wrap-anywhere"><strong>{t.id}</strong> · {id}</p> : (

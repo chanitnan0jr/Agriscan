@@ -37,7 +37,7 @@ function ResultRow({ result }: { result: SampleDetail['mycotoxin_results'][numbe
         </span>
       </th>
       <td className="px-4 py-4">
-        <span className="sample-badge font-mono" data-tone={tone}>
+        <span className="ws-badge font-mono" data-tone={tone}>
           {result.is_below_lod ? '<LOD' : result.value}
         </span>
       </td>
@@ -58,8 +58,8 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand/10 px-5 py-4 sm:px-6">
         <h2 className="text-lg font-extrabold text-editorial">{t.results}</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="sample-badge tabular-nums">{t.tested}: {detail.tested_toxin_count}</span>
-          <span className="sample-badge tabular-nums" data-tone={detail.positive_toxin_count > 0 ? 'positive' : 'neutral'}>
+          <span className="ws-badge tabular-nums">{t.tested}: {detail.tested_toxin_count}</span>
+          <span className="ws-badge tabular-nums" data-tone={detail.positive_toxin_count > 0 ? 'positive' : 'neutral'}>
             {t.positive}: {detail.positive_toxin_count}
           </span>
         </div>
@@ -95,7 +95,7 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
   if (query.isPending) {
     return (
       <div className="flex items-center justify-center gap-3 rounded-2xl border border-brand/15 bg-surface px-6 py-12 shadow-card">
-        <svg viewBox="0 0 24 24" className="sample-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="ws-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-6.2-8.56" />
         </svg>
         <output className="text-sm font-semibold text-muted">{t.loading}</output>
@@ -133,8 +133,8 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
           <div className="min-w-0">
             <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.status}</dt>
             <dd className="mt-1.5">
-              <span className="sample-badge" data-tone={detail.status}>
-                <span className="sample-dot" data-tone={detail.status} aria-hidden="true" />
+              <span className="ws-badge" data-tone={detail.status}>
+                <span className="ws-dot" data-tone={detail.status} aria-hidden="true" />
                 {statusCopy[locale][detail.status]}
               </span>
             </dd>
@@ -142,7 +142,7 @@ function DetailContent({ id, criteria }: { id: string; criteria: URLSearchParams
           <div className="min-w-0">
             <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.screening}</dt>
             <dd className="mt-1.5">
-              <span className="sample-badge" data-tone={screeningTone(detail.screening_result)}>{screeningLabel}</span>
+              <span className="ws-badge" data-tone={screeningTone(detail.screening_result)}>{screeningLabel}</span>
             </dd>
           </div>
           <div className="col-span-full border-t border-brand/12 pt-3">
@@ -176,7 +176,7 @@ export default function SampleDetailPage() {
       </div>
       <header className="space-y-1.5">
         <p className="text-xs font-extrabold tracking-[0.18em] text-brand uppercase">{t.detail}</p>
-        <h1 className="samples-heading text-3xl font-extrabold tracking-tight break-words sm:text-4xl">{id || t.detail}</h1>
+        <h1 className="ws-heading text-3xl font-extrabold tracking-tight break-words sm:text-4xl">{id || t.detail}</h1>
       </header>
       {id ? <DetailContent id={id} criteria={criteria} /> : (
         <p role="alert" className="rounded-2xl border border-danger/25 bg-danger/8 p-5 text-sm font-semibold text-danger shadow-card">

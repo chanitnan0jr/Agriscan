@@ -26,7 +26,6 @@
 | [`importCopy.ts`](./importCopy.ts) | [`importCopy.test.ts`](./importCopy.test.ts) | ข้อความ Import ภาษาไทยและอังกฤษ |
 | [`SampleDetailPage.tsx`](./SampleDetailPage.tsx) | [`SampleDetailPage.test.tsx`](./SampleDetailPage.test.tsx) | หน้ารายละเอียดแบบเต็มหน้าในสไตล์ CoE-GFS (ปุ่มกลับ pill คง URL filters, การ์ด Key Information แยก tile, badge สถานะ/ผลคัดกรอง, ตาราง `mycotoxin_results` คง decimal string ดิบ เช่น `0.00001` และแยก `0` จาก `<LOD` ด้วย semantic tone) |
 | [`SampleFilters.tsx`](./SampleFilters.tsx) | [`SampleFilters.test.tsx`](./SampleFilters.test.tsx) | กรองขณะใช้งาน โดยรอ 350 ms สำหรับช่องพิมพ์ ตรวจวันที่ก่อนส่ง และเลือกจังหวัดตามภูมิภาค พร้อมชิปที่ลบทีละค่าได้ |
-| [`SampleDisclosure.tsx`](./SampleDisclosure.tsx) | [`SampleDisclosure.test.tsx`](./SampleDisclosure.test.tsx) | แผงควบคุมที่เปิดจาก toolbar และเมนูรายละเอียด ปิดด้วย Escape หรือคลิกด้านนอก |
 | [`SampleError.tsx`](./SampleError.tsx) | [`SampleError.test.tsx`](./SampleError.test.tsx) | การ์ดแจ้งเตือน (`role="alert"`) พร้อมไอคอน, ป้าย monospace `Request ID`, ปุ่ม pill `Sign in` เฉพาะ `401` และ `Retry` เฉพาะ transient errors |
 | [`Samples.css`](./Samples.css) | — | พาเลตและตัวอักษรของพื้นที่ทำงาน ตารางและแผงตัวกรอง responsive พร้อมธีมสว่างและมืด |
 | [`sampleCriteria.ts`](./sampleCriteria.ts) | [`sampleCriteria.test.ts`](./sampleCriteria.test.ts) | ตรวจ URL ตัวกรอง กำหนดลำดับที่ใช้ได้บนหัวคอลัมน์ และใช้เวลารับล่าสุดก่อนและ 25 ตัวอย่างต่อหน้าเป็นค่าเริ่มต้น เลือก 50 หรือ 100 รายการได้ |
