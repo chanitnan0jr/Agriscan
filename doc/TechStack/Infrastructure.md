@@ -7,6 +7,16 @@
 
 ## 1. โครงสร้าง Infrastructure รุ่น MVP (`[ทีมยืนยัน]`)
 
+### สถานะการนำขึ้น AWS
+
+มีเทมเพลต CloudFormation สำหรับ EC2/EBS, Route 53 สำหรับ API origin, S3, CloudFront, ECR, IAM, SSM, DLM, CloudWatch, SNS และ Budgets ใน repository แล้ว เทมเพลตผ่าน `cfn-lint` และยังไม่ได้สร้าง stack ในบัญชี AWS [เทมเพลต Production](../../infra/aws/production.yml)
+
+ก่อนเปิด production ยังต้องตั้ง TLS ให้ API origin, ติดตั้ง production Compose, เชื่อม GitHub Actions กับ SSM และทำงาน logical backup กับ snapshot publisher ให้พร้อม รวมถึงทดสอบการกู้คืนฐานข้อมูล [คู่มือ AWS และขั้นตอนตรวจ change set](../../infra/aws/README.md)
+
+เทมเพลตตรึง AMI ID ใช้ EBS แยกสำหรับ PostgreSQL และกำหนดให้เก็บดิสก์เมื่อเปลี่ยนหรือลบ resource หลังสร้าง stack ต้องติดตั้ง [stack policy](../../infra/aws/stack-policy.json) และ mount ดิสก์ก่อนเริ่ม Compose การแจ้งเตือน CPU ใช้ค่าเฉลี่ย 5 นาทีสองช่วงติดต่อกันตาม EC2 Basic Monitoring
+
+### สถาปัตยกรรมที่ทีมกำหนด
+
 คงโครงสร้างหลักแบบ **AWS V2** ที่ประหยัดงบ โดยลด container บน EC2 เหลือเพียง **2 ตัว (`api` + `db`)** และปิดช่องโหว่ด้านความปลอดภัย การกู้คืน และ Backup:
 
 ```text
@@ -43,7 +53,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 3. **กัน OOM Killer และดิสก์เต็ม:**
    - ตั้ง `mem_limit` ให้ `api` แยกจาก `db` เพื่อกันไฟล์ใหญ่กิน RAM จน OOM killer ฆ่า PostgreSQL
    - ตั้ง Docker log rotation ทุก container (`driver: json-file`, `max-size: 10m`, `max-file: 5`)
-4. **กรณี PostgreSQL Container ล่ม:** `db` รีสตาร์ตอัตโนมัติบน named volume (`postgres_data`), `pgxpool` ทำ auto-reconnect และ `GET /health` คืน `503` จนกว่า DB จะพร้อม
+4. **กรณี PostgreSQL Container ล่ม:** `db` รีสตาร์ตอัตโนมัติบน EBS ที่ bind mount จาก `/srv/agriscan-db/postgres`, `pgxpool` ทำ auto-reconnect และ `GET /health` คืน `503` จนกว่า DB จะพร้อม
 
 ---
 
@@ -81,6 +91,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 | **ชั้นที่ 1: Logical DB Backup (หลัก)** | `pg_dump -Fc --no-owner` บีบอัดแล้วอัปโหลดขึ้น **Private S3 Backup Bucket** (SSE-AES256/KMS, Versioning, Block Public Access) พร้อม `pg_advisory_lock` กันรันซ้อน | 1) **On-Demand (+Delay 5 นาที Debounce):** ทุกครั้งที่ Import Sample สำเร็จ (max wait 15 นาที) เก็บ `on-demand/` 7 วัน<br>2) **Daily:** วันละ 1 ครั้ง (02:00 น. UTC+7) เก็บ `daily/` 30 วัน, รายสัปดาห์ 12 สัปดาห์<br>3) **Pre-Migration:** รันก่อน `goose up` ทุกครั้ง | ปกป้อง Sample ใหม่เกือบจะทันทีหลังนำเข้า, กู้ข้ามเครื่องได้, กัน human error |
 | **ชั้นที่ 2: Block-Level EBS Snapshot** | **AWS Data Lifecycle Manager (DLM)** ทำ Snapshot ของ EBS Volume อัตโนมัติ | **วันละ 1 ครั้ง** · เก็บย้อนหลัง 7–14 วัน | กู้ทั้งเครื่องและ volume กลับได้เร็วเมื่อ OS/filesystem เสียหาย |
 
+- **อายุไฟล์ใน S3** เทมเพลตกำหนด `pre-migration/` ไว้ 30 วันตามรอบ daily เป็นค่าเริ่มต้น ใช้ object key ใหม่ทุกครั้งในแต่ละ prefix เมื่อเวอร์ชันปัจจุบันหมดอายุ S3 จะเก็บเวอร์ชันเก่าต่ออีก 1 วันก่อนเข้าเกณฑ์ลบถาวร การลบจริงอาจล่าช้าตามรอบประมวลผลของ S3
 - **เวลาตั้งงานสำรอง** เริ่มนับ 5 นาทีจาก commit ล่าสุดและให้ timer ครบกำหนดภายใน 15 นาทีจาก commit แรกในชุด ระยะรอล็อก เวลา dump และการส่งขึ้น S3 ยังต้องนับต่อ หาก host หรือ process หยุดก่อนสำรองเสร็จ timer ในหน่วยความจำอาจสูญหาย
 - **จุดกู้คืนจริง** วัดจากเวลา snapshot ของสำเนาล่าสุดที่อัปโหลดสำเร็จและกู้คืนได้ บันทึกทั้งเวลาเริ่ม snapshot และเวลาที่อัปโหลดเสร็จ หากสำเนา On-Demand ขาดช่วง ให้ตรวจ Daily หรือ EBS ล่าสุดที่ใช้ได้ ซึ่งอาจย้อนหลังถึงรอบรายวันหรือนานกว่านั้นหากงานสำรองล้มเหลว แจ้งเตือนเมื่อสำรองล้มเหลวหรืองานรายวันขาดรอบ
 - **RTO:** Container crash < 30 วินาที · EC2 Reboot/Recover 3–10 นาที · Rebuild + `pg_restore` 20–45 นาที

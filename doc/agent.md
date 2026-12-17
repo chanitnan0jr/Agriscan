@@ -1,6 +1,8 @@
 # AgriScan Pro — บันทึกส่งต่องาน Rewrite
 
-**สถานะ ณ 22 พฤศจิกายน 2026** เอกสาร MVP พร้อมใช้ขึ้นโครง React + Go + PostgreSQL ครอบคลุม 12 User Story (10 เรื่องในรุ่นแรก) จับคู่กับ Use Case, Permission Matrix, Tech Stack, Architecture, Sequence, ERD/SQL และ API Contract งานแรกคือเดิน Sample เดียวให้ผ่านการนำเข้า แก้ผล ส่งออก และนับบน Dashboard ตาม [กรณีตรวจรับด้านล่าง](#first-flow)
+**ความคืบหน้า 18 ธันวาคม 2026** เพิ่ม CloudFormation สำหรับ AWS พร้อม stack policy ชุดทดสอบ และขั้นตอนติดตั้งดิสก์ PostgreSQL แยก รอทดสอบสร้าง stack และกู้ข้อมูลจริง [คู่มือ AWS](../infra/aws/README.md)
+
+**แผนตั้งต้น 22 พฤศจิกายน 2026** เอกสาร MVP พร้อมใช้ขึ้นโครง React + Go + PostgreSQL ครอบคลุม 12 User Story (10 เรื่องในรุ่นแรก) จับคู่กับ Use Case, Permission Matrix, Tech Stack, Architecture, Sequence, ERD/SQL และ API Contract งานแรกคือเดิน Sample เดียวให้ผ่านการนำเข้า แก้ผล ส่งออก และนับบน Dashboard ตาม [กรณีตรวจรับด้านล่าง](#first-flow)
 
 ## ขอบเขตรุ่นแรก (MVP) ที่ทีมยืนยันแล้ว
 
@@ -23,6 +25,7 @@
 | ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 7 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
 | ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.26.11 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
 | ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) · [Code Review & Hardening](CODE_REVIEW.md) |
+| เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
 | ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 6 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
 | ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract 15 Operations (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
