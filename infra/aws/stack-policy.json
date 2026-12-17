@@ -1,0 +1,21 @@
+{
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "Update:*",
+      "Resource": "*"
+    },
+    {
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["Update:Replace", "Update:Delete"],
+      "Resource": [
+        "LogicalResourceId/Host",
+        "LogicalResourceId/DatabaseVolume",
+        "LogicalResourceId/DatabaseAttachment",
+        "LogicalResourceId/Address"
+      ]
+    }
+  ]
+}

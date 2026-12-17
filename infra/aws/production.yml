@@ -1,0 +1,793 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AgriScan Pro production AWS infrastructure
+Parameters:
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: Pinned Ubuntu Server 24.04 LTS amd64 AMI in this region
+  DataDiskGiB:
+    Type: Number
+    Default: 40
+    MinValue: 20
+  InstanceType:
+    Type: String
+    Default: t3.medium
+  DiskGiB:
+    Type: Number
+    Default: 40
+    MinValue: 20
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+  OriginDomain:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9.-]+'
+  OriginVerifySecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    AllowedPattern: '[a-zA-Z0-9_-]+'
+  AlarmEmail:
+    Type: String
+  GitHubSubject:
+    Type: String
+    AllowedPattern: repo:[^*?]+
+  GitHubOidcProviderArn:
+    Type: String
+  CloudFrontPrefixList:
+    Type: String
+    AllowedPattern: pl-[0-9a-f]+
+  MonthlyBudgetUsd:
+    Type: Number
+    MinValue: 1
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.80.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId:
+        Ref: Vpc
+      CidrBlock: 10.80.0.0/24
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+    Properties: {}
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId:
+        Ref: Vpc
+      InternetGatewayId:
+        Ref: Gateway
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:
+        Ref: Vpc
+  InternetRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId:
+        Ref: RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId:
+        Ref: Gateway
+    DependsOn: GatewayAttachment
+  SubnetRoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: Subnet
+      RouteTableId:
+        Ref: RouteTable
+  OriginSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId:
+        Ref: Vpc
+      GroupDescription: HTTPS from CloudFront only
+      SecurityGroupIngress:
+      - IpProtocol: tcp
+        FromPort: 443
+        ToPort: 443
+        SourcePrefixListId:
+          Ref: CloudFrontPrefixList
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+        - ServerSideEncryptionByDefault:
+            SSEAlgorithm: AES256
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  SnapshotBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+        - ServerSideEncryptionByDefault:
+            SSEAlgorithm: AES256
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+        - ServerSideEncryptionByDefault:
+            SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+        - Id: on-demand
+          Prefix: on-demand/
+          Status: Enabled
+          ExpirationInDays: 7
+          NoncurrentVersionExpiration:
+            NoncurrentDays: 1
+        - Id: daily
+          Prefix: daily/
+          Status: Enabled
+          ExpirationInDays: 30
+          NoncurrentVersionExpiration:
+            NoncurrentDays: 1
+        - Id: pre-migration
+          Prefix: pre-migration/
+          Status: Enabled
+          ExpirationInDays: 30
+          NoncurrentVersionExpiration:
+            NoncurrentDays: 1
+        - Id: weekly
+          Prefix: weekly/
+          Status: Enabled
+          ExpirationInDays: 84
+          NoncurrentVersionExpiration:
+            NoncurrentDays: 1
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  Registry:
+    Type: AWS::ECR::Repository
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action: sts:AssumeRole
+          Principal:
+            Service: ec2.amazonaws.com
+      ManagedPolicyArns:
+      - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+      - PolicyName: Application
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action:
+            - s3:PutObject
+            - s3:GetObject
+            Resource:
+            - Fn::Sub: ${SnapshotBucket.Arn}/*
+            - Fn::Sub: ${BackupBucket.Arn}/*
+          # Managed SSM policies grant reads on *. Limit their effective scope.
+          - Effect: Deny
+            Action:
+            - ssm:GetParameter
+            - ssm:GetParameters
+            - ssm:GetParameterHistory
+            NotResource:
+              Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/production-env
+          - Effect: Deny
+            Action: ssm:GetParametersByPath
+            Resource: '*'
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: '*'
+          - Effect: Allow
+            Action:
+            - ecr:BatchGetImage
+            - ecr:GetDownloadUrlForLayer
+            - ecr:BatchCheckLayerAvailability
+            Resource:
+              Fn::GetAtt:
+              - Registry
+              - Arn
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+      - Ref: HostRole
+  DatabaseVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone:
+        Fn::GetAtt: [Subnet, AvailabilityZone]
+      Encrypted: true
+      Size:
+        Ref: DataDiskGiB
+      VolumeType: gp3
+      Tags:
+      - Key: AgriScanStack
+        Value:
+          Ref: AWS::StackName
+  DatabaseAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      Device: /dev/sdf
+      InstanceId:
+        Ref: Host
+      VolumeId:
+        Ref: DatabaseVolume
+  Host:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId:
+        Ref: AmiId
+      InstanceType:
+        Ref: InstanceType
+      SubnetId:
+        Ref: Subnet
+      SecurityGroupIds:
+      - Ref: OriginSecurityGroup
+      IamInstanceProfile:
+        Ref: HostProfile
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          for attempt in {1..30}; do
+            if apt-get update -o APT::Update::Error-Mode=any && apt-get install -y docker.io docker-compose-v2; then
+              systemctl enable --now docker
+              install -d -m 0755 /opt/agriscan/bin
+              exit 0
+            fi
+            sleep 20
+          done
+          exit 1
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+      - DeviceName: /dev/sda1
+        Ebs:
+          Encrypted: true
+          VolumeSize:
+            Ref: DiskGiB
+          VolumeType: gp3
+          DeleteOnTermination: false
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+      - Key: AgriScanStack
+        Value:
+          Ref: AWS::StackName
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+    DependsOn: GatewayAttachment
+  AddressBinding:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId:
+        Fn::GetAtt:
+        - Address
+        - AllocationId
+      InstanceId:
+        Ref: Host
+  OriginDns:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId:
+        Ref: HostedZoneId
+      Name:
+        Ref: OriginDomain
+      Type: A
+      TTL: '60'
+      ResourceRecords:
+      - Ref: Address
+  Oac:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name:
+          Fn::Sub: ${AWS::StackName}-s3
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  SpaRouter:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name:
+        Fn::Sub: ${AWS::StackName}-spa
+      AutoPublish: true
+      FunctionConfig:
+        Comment: React SPA routes
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+            var request = event.request;
+            if (request.uri.split('/').pop().indexOf('.') === -1) {
+                request.uri = '/index.html';
+            }
+            return request;
+        }
+  SnapshotCors:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name:
+          Fn::Sub: ${AWS::StackName}-snapshot-cors
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders:
+            Items:
+            - '*'
+          AccessControlAllowMethods:
+            Items:
+            - GET
+            - HEAD
+          AccessControlAllowOrigins:
+            Items:
+            - '*'
+          OriginOverride: true
+  FrontendCdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2
+        Origins:
+        - Id: static
+          DomainName:
+            Fn::GetAtt:
+            - FrontendBucket
+            - RegionalDomainName
+          OriginAccessControlId:
+            Fn::GetAtt:
+            - Oac
+            - Id
+          S3OriginConfig:
+            OriginAccessIdentity: ''
+        - Id: api
+          DomainName:
+            Ref: OriginDomain
+          CustomOriginConfig:
+            OriginProtocolPolicy: https-only
+            OriginSSLProtocols:
+            - TLSv1.2
+          OriginCustomHeaders:
+          - HeaderName: X-Origin-Verify
+            HeaderValue:
+              Ref: OriginVerifySecret
+        DefaultCacheBehavior:
+          TargetOriginId: static
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          Compress: true
+          FunctionAssociations:
+          - EventType: viewer-request
+            FunctionARN:
+              Fn::GetAtt:
+              - SpaRouter
+              - FunctionARN
+        CacheBehaviors:
+        - TargetOriginId: api
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          Compress: true
+          PathPattern: /api/*
+          AllowedMethods:
+          - GET
+          - HEAD
+          - OPTIONS
+          - PUT
+          - PATCH
+          - POST
+          - DELETE
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+        - TargetOriginId: api
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          Compress: true
+          PathPattern: /health
+          AllowedMethods:
+          - GET
+          - HEAD
+          - OPTIONS
+          - PUT
+          - PATCH
+          - POST
+          - DELETE
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+    DependsOn: OriginDns
+  FrontendPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket:
+        Ref: FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action: s3:GetObject
+          Resource:
+            Fn::Sub: ${FrontendBucket.Arn}/*
+          Principal:
+            Service: cloudfront.amazonaws.com
+          Condition:
+            StringEquals:
+              AWS:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendCdn}
+  SnapshotCdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2
+        Origins:
+        - Id: static
+          DomainName:
+            Fn::GetAtt:
+            - SnapshotBucket
+            - RegionalDomainName
+          OriginAccessControlId:
+            Fn::GetAtt:
+            - Oac
+            - Id
+          S3OriginConfig:
+            OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: static
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          Compress: true
+          ResponseHeadersPolicyId:
+            Ref: SnapshotCors
+  SnapshotPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket:
+        Ref: SnapshotBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action: s3:GetObject
+          Resource:
+            Fn::Sub: ${SnapshotBucket.Arn}/*
+          Principal:
+            Service: cloudfront.amazonaws.com
+          Condition:
+            StringEquals:
+              AWS:SourceArn:
+                Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${SnapshotCdn}
+  DlmRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action: sts:AssumeRole
+          Principal:
+            Service: dlm.amazonaws.com
+      ManagedPolicyArns:
+      - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole
+  DiskSnapshots:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Daily AgriScan EBS snapshots
+      State: ENABLED
+      ExecutionRoleArn:
+        Fn::GetAtt:
+        - DlmRole
+        - Arn
+      PolicyDetails:
+        ResourceTypes:
+        - VOLUME
+        TargetTags:
+        - Key: AgriScanStack
+          Value:
+            Ref: AWS::StackName
+        Schedules:
+        - Name: Daily
+          CreateRule:
+            Interval: 24
+            IntervalUnit: HOURS
+            Times:
+            - '19:00'
+          RetainRule:
+            Count: 14
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+      - Protocol: email
+        Endpoint:
+          Ref: AlarmEmail
+  RecoverAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_System
+      Dimensions:
+      - Name: InstanceId
+        Value:
+          Ref: Host
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+      - Ref: Alerts
+      - Fn::Sub: arn:${AWS::Partition}:automate:${AWS::Region}:ec2:recover
+  RebootAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_Instance
+      Dimensions:
+      - Name: InstanceId
+        Value:
+          Ref: Host
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+      - Ref: Alerts
+      - Fn::Sub: arn:${AWS::Partition}:automate:${AWS::Region}:ec2:reboot
+  CpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+      - Name: InstanceId
+        Value:
+          Ref: Host
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+      - Ref: Alerts
+  MemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: CWAgent
+      MetricName: mem_used_percent
+      Dimensions:
+      - Name: InstanceId
+        Value:
+          Ref: Host
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 10
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+      - Ref: Alerts
+  DiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: CWAgent
+      MetricName: disk_used_percent
+      Dimensions:
+      - Name: InstanceId
+        Value:
+          Ref: Host
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 10
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+      - Ref: Alerts
+  DeployCommand:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        mainSteps:
+        - action: aws:runShellScript
+          name: deploy
+          inputs:
+            runCommand:
+            - exec /opt/agriscan/bin/deploy
+  PublishSnapshotCommand:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        mainSteps:
+        - action: aws:runShellScript
+          name: publishsnapshot
+          inputs:
+            runCommand:
+            - exec /opt/agriscan/bin/publish-snapshot
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Federated:
+              Ref: GitHubOidcProviderArn
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals:
+              token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              token.actions.githubusercontent.com:sub:
+                Ref: GitHubSubject
+      Policies:
+      - PolicyName: Release
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: '*'
+          - Effect: Allow
+            Action:
+            - ecr:BatchCheckLayerAvailability
+            - ecr:InitiateLayerUpload
+            - ecr:UploadLayerPart
+            - ecr:CompleteLayerUpload
+            - ecr:PutImage
+            Resource:
+              Fn::GetAtt:
+              - Registry
+              - Arn
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource:
+              Fn::GetAtt:
+              - FrontendBucket
+              - Arn
+          - Effect: Allow
+            Action:
+            - s3:PutObject
+            - s3:GetObject
+            - s3:DeleteObject
+            Resource:
+              Fn::Sub: ${FrontendBucket.Arn}/*
+          - Effect: Allow
+            Action: cloudfront:CreateInvalidation
+            Resource:
+              Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendCdn}
+          - Effect: Allow
+            Action: ssm:SendCommand
+            Resource:
+            - Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployCommand}
+            - Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${PublishSnapshotCommand}
+            - Fn::Sub: arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}
+          - Effect: Allow
+            Action: ssm:GetCommandInvocation
+            Resource: '*'
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount:
+            Ref: MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+      - Notification:
+          NotificationType: ACTUAL
+          ComparisonOperator: GREATER_THAN
+          Threshold: 50
+          ThresholdType: PERCENTAGE
+        Subscribers:
+        - SubscriptionType: EMAIL
+          Address:
+            Ref: AlarmEmail
+      - Notification:
+          NotificationType: ACTUAL
+          ComparisonOperator: GREATER_THAN
+          Threshold: 80
+          ThresholdType: PERCENTAGE
+        Subscribers:
+        - SubscriptionType: EMAIL
+          Address:
+            Ref: AlarmEmail
+      - Notification:
+          NotificationType: ACTUAL
+          ComparisonOperator: GREATER_THAN
+          Threshold: 100
+          ThresholdType: PERCENTAGE
+        Subscribers:
+        - SubscriptionType: EMAIL
+          Address:
+            Ref: AlarmEmail
+Outputs:
+  DatabaseVolumeId:
+    Value:
+      Ref: DatabaseVolume
+  InstanceId:
+    Value:
+      Ref: Host
+  OriginIp:
+    Value:
+      Ref: Address
+  SiteUrl:
+    Value:
+      Fn::Sub: https://${FrontendCdn.DomainName}
+  SnapshotUrl:
+    Value:
+      Fn::Sub: https://${SnapshotCdn.DomainName}/v2
+  FrontendBucket:
+    Value:
+      Ref: FrontendBucket
+  SnapshotBucket:
+    Value:
+      Ref: SnapshotBucket
+  BackupBucket:
+    Value:
+      Ref: BackupBucket
+  RegistryUrl:
+    Value:
+      Fn::GetAtt:
+      - Registry
+      - RepositoryUri
+  GitHubRoleArn:
+    Value:
+      Fn::GetAtt:
+      - GitHubRole
+      - Arn
+  DeployDocument:
+    Value:
+      Ref: DeployCommand
+  SnapshotDocument:
+    Value:
+      Ref: PublishSnapshotCommand

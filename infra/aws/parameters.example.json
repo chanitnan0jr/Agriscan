@@ -1,0 +1,11 @@
+[
+  {"ParameterKey": "AmiId", "ParameterValue": "ami-REPLACE"},
+  {"ParameterKey": "HostedZoneId", "ParameterValue": "ZREPLACE"},
+  {"ParameterKey": "OriginDomain", "ParameterValue": "origin.example.org"},
+  {"ParameterKey": "OriginVerifySecret", "ParameterValue": "REPLACE"},
+  {"ParameterKey": "AlarmEmail", "ParameterValue": "ops@example.org"},
+  {"ParameterKey": "GitHubSubject", "ParameterValue": "repo:ORG/REPO:environment:production"},
+  {"ParameterKey": "GitHubOidcProviderArn", "ParameterValue": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},
+  {"ParameterKey": "CloudFrontPrefixList", "ParameterValue": "pl-REPLACE"},
+  {"ParameterKey": "MonthlyBudgetUsd", "ParameterValue": "100"}
+]
