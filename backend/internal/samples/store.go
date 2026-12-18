@@ -73,10 +73,26 @@ type SampleDetail struct {
 
 // ListResult represents the paginated sample listing payload.
 type ListResult struct {
-	Data     []SampleSummary `json:"data"`
-	Total    int64           `json:"total"`
-	Page     int             `json:"page"`
-	PageSize int             `json:"page_size"`
+	Data  []SampleSummary `json:"data"`
+	Total int64           `json:"total"`
+	// StatusCounts breaks Total down by status over the same filtered set.
+	StatusCounts StatusCounts `json:"status_counts"`
+	Page         int          `json:"page"`
+	PageSize     int          `json:"page_size"`
+}
+
+// StatusCounts holds per-status row counts for the filtered sample set.
+type StatusCounts struct {
+	Pending    int64 `json:"pending"`
+	InProgress int64 `json:"in_progress"`
+	Completed  int64 `json:"completed"`
+	Flagged    int64 `json:"flagged"`
+}
+
+// FilterOptions holds the scoped values offered by the sample list filters.
+type FilterOptions struct {
+	Locations []SampleLocation `json:"locations"`
+	SubTypes  []string         `json:"sub_types"`
 }
 
 // SampleLocation holds filterable geographic values from a scoped sample.
@@ -87,8 +103,8 @@ type SampleLocation struct {
 
 // Store defines the persistence operations required by the samples service.
 type Store interface {
-	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
-	ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error)
+	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
+	ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
 	GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error)
 }
 
@@ -102,11 +118,11 @@ func NewPGStore(pool *pgxpool.Pool) *PGStore {
 	return &PGStore{pool: pool}
 }
 
-// ListLocations returns all distinct region–province pairs in scope without pagination.
-func (s *PGStore) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+// ListFilterOptions returns the distinct locations and sub types in scope without pagination.
+func (s *PGStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
 	where, args, ok := BuildWhere(QueryFilter{Scope: scope}, nil)
 	if !ok {
-		return nil, ErrScopeForbidden
+		return FilterOptions{}, ErrScopeForbidden
 	}
 
 	// #nosec G202 -- BuildWhere supplies static predicates with positional parameters.
@@ -116,21 +132,28 @@ func (s *PGStore) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]
 				CASE WHEN s.region !~ '^[[:space:]]|[[:space:]]$' THEN s.region ELSE '' END AS region,
 				CASE WHEN s.province !~ '^[[:space:]]|[[:space:]]$' THEN s.province ELSE '' END AS province
 			FROM samples s WHERE ` + where + `
+		),
+		sub_types AS (
+			SELECT DISTINCT BTRIM(s.sub_type) AS sub_type
+			FROM samples s WHERE ` + where + `
 		)
-		SELECT COALESCE(json_agg(locations ORDER BY region, province), '[]'::json)
-		FROM locations WHERE region <> '' OR province <> ''`
-	var locations []SampleLocation
-	if err := s.pool.QueryRow(ctx, query, args...).Scan(&locations); err != nil {
-		return nil, fmt.Errorf("list sample locations: %w", err)
+		SELECT json_build_object(
+			'locations', COALESCE((SELECT json_agg(locations ORDER BY region, province) FROM locations WHERE region <> '' OR province <> ''), '[]'::json),
+			'sub_types', COALESCE((SELECT json_agg(sub_type ORDER BY sub_type COLLATE "C") FROM sub_types WHERE sub_type <> ''), '[]'::json)
+		)`
+	var options FilterOptions
+	if err := s.pool.QueryRow(ctx, query, args...).Scan(&options); err != nil {
+		return FilterOptions{}, fmt.Errorf("list sample filter options: %w", err)
 	}
-	return locations, nil
+	return options, nil
 }
 
-// List returns scoped, filtered, sorted sample summaries and total matching row count.
-func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+// List returns scoped, filtered, sorted sample summaries, the total matching row
+// count and its per-status breakdown (all over the same filtered set).
+func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 	where, args, ok := BuildWhere(f.QueryFilter, nil)
 	if !ok {
-		return []SampleSummary{}, 0, nil
+		return []SampleSummary{}, 0, StatusCounts{}, nil
 	}
 
 	limitPos := len(args) + 1
@@ -153,7 +176,7 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 			LIMIT $%d OFFSET $%d
 		)
 		SELECT
-			(SELECT COUNT(*) FROM filtered),
+			c.total, c.pending, c.in_progress, c.completed, c.flagged,
 			COALESCE(
 				(SELECT json_agg(row_to_json(r) ORDER BY r.ord ASC)
 				 FROM (
@@ -192,16 +215,26 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 				 ) r),
 				'[]'::json
 			)
+		FROM (
+			SELECT
+				COUNT(*) AS total,
+				COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+				COUNT(*) FILTER (WHERE status = 'in_progress') AS in_progress,
+				COUNT(*) FILTER (WHERE status = 'completed') AS completed,
+				COUNT(*) FILTER (WHERE status = 'flagged') AS flagged
+			FROM filtered
+		) c
 	`, where, orderExpr, orderExpr, limitPos, offsetPos)
 
 	var (
-		total int64
-		items []SampleSummary
+		total  int64
+		counts StatusCounts
+		items  []SampleSummary
 	)
-	if err := s.pool.QueryRow(ctx, query, args...).Scan(&total, &items); err != nil {
-		return nil, 0, fmt.Errorf("list samples: %w", err)
+	if err := s.pool.QueryRow(ctx, query, args...).Scan(&total, &counts.Pending, &counts.InProgress, &counts.Completed, &counts.Flagged, &items); err != nil {
+		return nil, 0, StatusCounts{}, fmt.Errorf("list samples: %w", err)
 	}
-	return items, total, nil
+	return items, total, counts, nil
 }
 
 // GetBySampleID fetches a single sample and its exact-decimal mycotoxin results.

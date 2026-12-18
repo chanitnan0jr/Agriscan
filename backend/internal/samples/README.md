@@ -41,7 +41,7 @@ flowchart LR
 - `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc`, `sample_id_desc` และ `region`, `province`, `district`, `food_feed_type`, `status` แต่ละตัวต่อท้ายด้วย `_asc` หรือ `_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` และ `food_feed_type` วางค่า `null` ไว้ท้ายรายการ
 - ค่า pagination (รวม `page` ที่ทำให้ offset ล้น `math.MaxInt`), วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
 
-ผลลัพธ์มี `data`, `total`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`
+ผลลัพธ์มี `data`, `total`, `status_counts`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วน `status_counts` (`pending`, `in_progress`, `completed`, `flagged`) นับจากชุดเดียวกันใน query เดียว ครบสี่คีย์เสมอ ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`
 
 ### `GET /api/v1/sample-details?sample_id=...` และ `GET /api/v1/samples/{sample_id}` (สิทธิ์ `sample:view_list_detail`)
 
@@ -82,3 +82,4 @@ go tool cover -func=coverage.out
 gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/samples
 ```
 
+`GET /api/v1/sample-filter-options` คืน `{ locations, sub_types }` โดย `sub_types` เป็น `sub_type` ที่ไม่ซ้ำ ตัดช่องว่าง ไม่ว่าง เรียงจากน้อยไปมาก ภายใน scope ของผู้เรียก (`own_samples` เห็นเฉพาะของตน) และคืน `403` เมื่อ scope ไม่อนุญาต

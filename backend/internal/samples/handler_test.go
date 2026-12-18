@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,12 +32,12 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	var lastFilter ListFilter
 
 	store := &stubStore{
-		listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+		listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 			lastFilter = f
 			if f.Search == "dbfail" {
-				return nil, 0, errors.New("db down")
+				return nil, 0, StatusCounts{}, errors.New("db down")
 			}
-			return []SampleSummary{{ID: 1, SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, 1, nil
+			return []SampleSummary{{ID: 1, SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, 1, StatusCounts{Completed: 1}, nil
 		},
 		getFn: func(_ context.Context, sampleID string) (SampleDetail, error) {
 			switch sampleID {
@@ -106,6 +107,9 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		if recOK.Code != http.StatusOK || recOK.Header().Get("Cache-Control") != "no-store" || recOK.Header().Get("Content-Type") != "application/json" {
 			t.Fatalf("unexpected 200 list headers/code: %d %v", recOK.Code, recOK.Header())
 		}
+		if !strings.Contains(recOK.Body.String(), `"status_counts":{"pending":0,"in_progress":0,"completed":1,"flagged":0}`) {
+			t.Fatalf("status_counts missing from list JSON: %s", recOK.Body.String())
+		}
 		var out ListResult
 		if err := json.Unmarshal(recOK.Body.Bytes(), &out); err != nil || out.Total != 1 || len(out.Data) != 1 || out.Page != 2 || out.PageSize != 10 {
 			t.Fatalf("unexpected list response: %+v err=%v", out, err)
@@ -163,18 +167,18 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	})
 }
 
-func TestListLocationsHTTP(t *testing.T) {
+func TestListFilterOptionsHTTP(t *testing.T) {
 	t.Parallel()
 	const path = "/api/v1/sample-filter-options"
 	mux := http.NewServeMux()
-	store := &stubStore{locationsFn: func(_ context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
+	store := &stubStore{optionsFn: func(_ context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
 		switch scope.ActorID {
 		case 1:
-			return []SampleLocation{{Region: "North", Province: "Chiang Mai"}}, nil
+			return FilterOptions{Locations: []SampleLocation{{Region: "North", Province: "Chiang Mai"}}, SubTypes: []string{"Maize"}}, nil
 		case 2:
-			return nil, ErrScopeForbidden
+			return FilterOptions{}, ErrScopeForbidden
 		default:
-			return nil, errors.New("database unavailable")
+			return FilterOptions{}, errors.New("database unavailable")
 		}
 	}}
 	NewHandler(NewService(store)).Register(mux)
@@ -199,7 +203,7 @@ func TestListLocationsHTTP(t *testing.T) {
 		if tc.code != "" {
 			assertSampleProblem(t, w, tc.status, tc.code)
 		} else if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" ||
-			w.Body.String() != "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}]}\n" {
+			w.Body.String() != "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"]}\n" {
 			t.Fatalf("unexpected options response %d %s", w.Code, w.Body.String())
 		}
 	}

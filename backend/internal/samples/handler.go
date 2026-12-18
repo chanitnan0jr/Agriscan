@@ -27,21 +27,19 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
 	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
 	mux.Handle("GET /api/v1/sample-details", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByQuery))))
-	mux.Handle("GET /api/v1/sample-filter-options", platform.NoStore(requireView(http.HandlerFunc(h.listLocations))))
+	mux.Handle("GET /api/v1/sample-filter-options", platform.NoStore(requireView(http.HandlerFunc(h.listFilterOptions))))
 }
 
-func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listFilterOptions(w http.ResponseWriter, r *http.Request) {
 	scope, _ := rbac.ScopeFilterFromContext(r.Context())
-	locations, err := h.svc.ListLocations(r.Context(), scope)
+	options, err := h.svc.ListFilterOptions(r.Context(), scope)
 	switch {
 	case errors.Is(err, ErrScopeForbidden):
 		platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "sample locations are outside your data scope")
 	case err != nil:
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to load sample filter options")
 	default:
-		platform.WriteJSON(w, http.StatusOK, struct {
-			Locations []SampleLocation `json:"locations"`
-		}{Locations: locations})
+		platform.WriteJSON(w, http.StatusOK, options)
 	}
 }
 
