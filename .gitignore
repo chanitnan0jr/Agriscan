@@ -30,3 +30,10 @@ Thumbs.db
 *.swp
 *.swo
 
+
+# Agent / tooling (local only)
+.agents/
+.claude/
+.githooks/
+.backlog/
+.design/
