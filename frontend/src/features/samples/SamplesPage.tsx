@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
@@ -8,12 +8,12 @@ import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDet
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
+import { SampleKpis } from './SampleKpis'
 import { SampleExportButton } from './SampleExportButton'
 import type { SamplesOutletContext } from './SamplesBoundary'
-import { listSampleLocations, listSamples, type SampleSummary } from './samplesApi'
+import { listSampleFilterOptions, listSamples, type SampleSummary } from './samplesApi'
 import './Samples.css'
 import { PageHeading } from '../../shared/ui/PageHeading'
-import { StatStrip } from '../../shared/ui/StatStrip'
 
 const emptyCriteria = new URLSearchParams()
 
@@ -51,31 +51,12 @@ const sortArrows = {
   none: 'M8 19V5m-4 4 4-4 4 4m4-4v14m-4-4 4 4 4-4',
 }
 
-type PageStats = {
-  readonly total: number
-  readonly completed: number
-  readonly inQueue: number
-  readonly flagged: number
-}
-
 function Icon({ className, children }: { className: string; children: ReactNode }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {children}
     </svg>
   )
-}
-
-function summarizePage(rows: readonly SampleSummary[], total: number): PageStats {
-  let completed = 0
-  let inQueue = 0
-  let flagged = 0
-  for (const row of rows) {
-    if (row.status === 'completed') completed += 1
-    else if (row.status === 'flagged') flagged += 1
-    else inQueue += 1
-  }
-  return { total, completed, inQueue, flagged }
 }
 
 function pageUrl(criteria: URLSearchParams, page: number) {
@@ -97,19 +78,6 @@ function readHiddenColumns(): ReadonlySet<string> {
     // Unreadable preferences fall back to the defaults.
   }
   return new Set(defaultHiddenColumns)
-}
-
-function SummaryStrip({ stats }: { stats: PageStats | null }) {
-  const { locale } = useLocale()
-  const t = sampleCopy[locale]
-  return (
-    <StatStrip note={t.onThisPage} stats={[
-      { label: t.count, value: stats?.total },
-      { label: statusCopy[locale].completed, value: stats?.completed },
-      { label: t.statInQueue, value: stats?.inQueue },
-      { label: statusCopy[locale].flagged, value: stats?.flagged },
-    ]} />
-  )
 }
 
 function StatusTabs({ criteria }: { criteria: URLSearchParams }) {
@@ -388,12 +356,20 @@ export default function SamplesPage() {
     enabled: criteria !== null,
     placeholderData: (previous, source) => source?.queryKey[1] === scope ? previous : undefined,
   })
-  const locations = useQuery({
-    queryKey: ['sample-locations', scope],
-    queryFn: ({ signal }) => listSampleLocations(token, signal),
+  const filterOptions = useQuery({
+    queryKey: ['sample-filter-options', scope],
+    queryFn: ({ signal }) => listSampleFilterOptions(token, signal),
   })
 
-  const stats = criteria && result.isSuccess && !result.isPlaceholderData ? summarizePage(result.data.data, result.data.total) : null
+  let optionsState: ComponentProps<typeof SampleFilters>['options'] = { status: 'pending' }
+  if (filterOptions.isSuccess) {
+    optionsState = { status: 'ready', locations: filterOptions.data.locations, subTypes: filterOptions.data.sub_types }
+  } else if (filterOptions.isError) {
+    optionsState = { status: 'error', retry: () => { void filterOptions.refetch() } }
+  }
+  const stats = criteria && result.isSuccess && !result.isPlaceholderData
+    ? { total: result.data.total, counts: result.data.status_counts }
+    : null
   const count = criteria && result.isSuccess ? { shown: result.data.data.length, total: result.data.total } : null
   const filtered = criteria !== null && sampleFilterFields.some((field) => criteria.has(field))
 
@@ -431,13 +407,11 @@ export default function SamplesPage() {
         meta={<span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>}
         description={t.subtitle}
       />
-      <SummaryStrip stats={stats} />
+      <SampleKpis stats={stats} />
       <SampleFilters
         criteria={criteria ?? emptyCriteria}
         onChange={(next, replace) => setCurrent(next, { replace, state: { sampleFilterUpdate: true } })}
-        options={locations.isSuccess ? { status: 'ready', locations: locations.data } : locations.isError
-          ? { status: 'error', retry: () => { void locations.refetch() } }
-          : { status: 'pending' }}
+        options={optionsState}
       />
       <div className="samples-results-bar">
         <StatusTabs criteria={criteria ?? emptyCriteria} />

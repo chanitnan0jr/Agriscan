@@ -11,6 +11,8 @@ const sample = {
   collection_date: null, received_at: '2026-05-02T08:30:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
 }
 
+const status_counts = { pending: 1, in_progress: 2, completed: 3, flagged: 4 }
+
 function open(path: string, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false, locale: Locale = 'en') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -28,6 +30,7 @@ function mockList() {
   const list = vi.fn<typeof fetch>()
   const locations = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
     locations: [{ region: 'Central', province: 'Bangkok' }, { region: 'Northern', province: 'Chiang Mai' }],
+    sub_types: ['Maize', 'Rice'],
   }))
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     input === '/api/v1/sample-filter-options' ? locations(input, init) : list(input, init))
@@ -43,12 +46,20 @@ afterEach(() => {
 it('shows counts and moves between pages while preserving the filters and exact detail ID', async () => {
   const request = mockList().list.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://localhost')
-    return Response.json({ data: [sample], total: 28, page: Number(url.searchParams.get('page') ?? 1), page_size: 25 })
+    return Response.json({ data: [sample], total: 28, page: Number(url.searchParams.get('page') ?? 1), page_size: 25, status_counts })
   })
   open('/samples?province=Bangkok')
   expect(screen.getByText('Loading samples…')).toBeVisible()
   expect(screen.getAllByText('—')).toHaveLength(4)
   await screen.findByText('Page 1 / 2')
+  const kpis = within(screen.getByRole('region', { name: 'Sample status summary' }))
+  for (const [label, value, caption] of [
+    ['Total samples', '28', 'Matching current filters'], ['Completed', '3', '11% of total'],
+    ['In analysis', '3', '11% in processing queue'], ['Flagged', '4', '14% need action'],
+  ] as const) {
+    expect(kpis.getByText(label, { selector: 'dt' }).parentElement).toHaveTextContent(`${value}${caption}`)
+  }
+  expect(screen.queryByText(/counts are for this page/)).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Previous page' })).not.toBeInTheDocument()
   const table = within(screen.getByRole('table', { name: 'Samples' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
@@ -63,7 +74,6 @@ it('shows counts and moves between pages while preserving the filters and exact 
   expect(screen.getByRole('link', { name: 'Previous page' })).toHaveAttribute('href', '/samples?province=Bangkok')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&page=2', expect.any(Object))
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok&page=2')
-  await userEvent.click(screen.getByRole('button', { name: /^Filters/ }))
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Province' }), 'Chiang Mai')
   await screen.findByText('Page 1 / 2')
   expect(request).toHaveBeenLastCalledWith(expect.stringContaining('province=Chiang+Mai'), expect.any(Object))
@@ -72,7 +82,7 @@ it('shows counts and moves between pages while preserving the filters and exact 
 it('sorts through column headers, resets to the first page, and keeps the filter and default page size', async () => {
   const request = mockList().list.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://localhost')
-    return Response.json({ data: [sample], total: 30, page: Number(url.searchParams.get('page') ?? 1), page_size: 25 })
+    return Response.json({ data: [sample], total: 30, page: Number(url.searchParams.get('page') ?? 1), page_size: 25, status_counts })
   })
   open('/samples?province=Bangkok&page=2&page_size=5')
   await screen.findByText('Page 2 / 2')
@@ -114,16 +124,16 @@ it.each([
   ['/samples?sort=sample_id_desc&page_size=10', 'There are no samples in your scope yet.'],
   ['/samples?status=flagged', 'No samples match these filters.'],
 ])('keeps filters when %s has no records', async (url, message) => {
-  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts }))
   open(url)
   expect(await screen.findByText(message)).toBeVisible()
-  expect(screen.getByRole('region', { name: 'Surveillance filters' })).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Sample filters' })).toBeVisible()
 })
 
 it('repairs an out-of-range page with one follow-up', async () => {
   const request = mockList().list
-    .mockResolvedValueOnce(Response.json({ data: [], total: 1, page: 3, page_size: 25 }))
-    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ data: [], total: 1, page: 3, page_size: 25, status_counts }))
+    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
   open('/samples?page=3')
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/samples?page=3', '/api/v1/samples'])
@@ -135,14 +145,14 @@ it('does not request data for invalid URLs and supports retry when an API call i
   expect(screen.getByRole('alert')).toHaveTextContent('Check the filters')
   expect(request).not.toHaveBeenCalled()
   request.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ data: [{ ...sample, collection_date: '2026-05-01' }], total: 1, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ ...sample, collection_date: '2026-05-01' }], total: 1, page: 1, page_size: 25, status_counts }))
   await userEvent.click(screen.getByRole('link', { name: 'Completed' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('May 1, 2026')).toBeVisible()
 })
 
 it('keeps a valid empty deep link instead of navigating or treating page as a filter', async () => {
-  const request = mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 4, page_size: 25 }))
+  const request = mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 4, page_size: 25, status_counts }))
   open('/samples?page=4')
   expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: 'Flagged' })).toBeVisible()
@@ -158,19 +168,18 @@ it('summarizes all statuses, lab scope, toxin indicators, and active-filter rese
     { ...sample, sample_id: 'S-4', status: 'flagged', province: 'Songkhla', region: 'Southern', tested_toxin_count: 2, positive_toxin_count: 0 },
   ]
   mockList().list
-    .mockResolvedValueOnce(Response.json({ data: rows, total: 4, page: 1, page_size: 25 }))
-    .mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ data: rows, total: 4, page: 1, page_size: 25, status_counts: { pending: 1, in_progress: 1, completed: 1, flagged: 1 } }))
+    .mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts }))
 
   open('/samples?province=Bangkok', 'lab_all_samples')
   expect(screen.getByText('All lab samples')).toBeVisible()
   await screen.findByRole('link', { name: 'S-1' })
 
-  expect(screen.getByText('Status counts are for this page.')).toBeVisible()
   const tabs = within(screen.getByRole('navigation', { name: 'Status' }))
   expect(tabs.getByRole('link', { name: 'All samples' })).toHaveAttribute('aria-current', 'page')
-  for (const [label, value] of [['Matching samples', '4'], ['Completed', '1'], ['In analysis', '2'], ['Flagged', '1']] as const) {
-    const metric = screen.getByText(label, { selector: 'dt' })
-    expect(metric.nextElementSibling).toHaveTextContent(value ?? '')
+  const kpis = within(screen.getByRole('region', { name: 'Sample status summary' }))
+  for (const [label, value] of [['Total samples', '4'], ['Completed', '1'], ['In analysis', '2'], ['Flagged', '1']] as const) {
+    expect(kpis.getByText(label, { selector: 'dt' }).nextElementSibling).toHaveTextContent(value)
   }
   expect(tabs.getByRole('link', { name: 'Completed' })).toHaveAttribute('href', '/samples?province=Bangkok&status=completed')
   expect(tabs.getByRole('link', { name: 'In analysis' })).toHaveAttribute('href', '/samples?province=Bangkok&status=in_analysis')
@@ -194,7 +203,7 @@ it('summarizes all statuses, lab scope, toxin indicators, and active-filter rese
 })
 
 it('shows reset CTA when active filters return no matches', async () => {
-  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts }))
   open('/samples?status=flagged&sort=sample_id_asc')
   expect(await screen.findByText('No samples match these filters.')).toBeVisible()
   expect(screen.getByText('My samples')).toBeVisible()
@@ -203,7 +212,7 @@ it('shows reset CTA when active filters return no matches', async () => {
 
 it('keeps prior rows inert while fetching, cancels stale results, and reuses scoped options', async () => {
   const { list, locations } = mockList()
-  const page = { data: [sample], total: 28, page: 1, page_size: 25 }
+  const page = { data: [sample], total: 28, page: 1, page_size: 25, status_counts }
   let staleSignal: AbortSignal | null | undefined
   let finishStale: ((value: Response) => void) | undefined
   list.mockResolvedValueOnce(Response.json(page))
@@ -214,14 +223,13 @@ it('keeps prior rows inert while fetching, cancels stale results, and reuses sco
     .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...sample, sample_id: 'Current' }], total: 1 }))
   open('/samples')
   await screen.findByRole('link', { name: 'A+B' })
-  await userEvent.click(screen.getByRole('button', { name: 'Filters' }))
-  const status = screen.getByRole('combobox', { name: 'Status' })
-  await userEvent.selectOptions(status, 'flagged')
+  const status = screen.getByRole('combobox', { name: 'Food or feed' })
+  await userEvent.selectOptions(status, 'feed')
   expect(await screen.findByText('Updating samples…')).toBeVisible()
   expect(screen.getByRole('rowheader', { name: 'A+B' })).toBeVisible()
   expect(screen.queryByRole('link', { name: 'A+B' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Next page' })).not.toBeInTheDocument()
-  await userEvent.selectOptions(status, 'completed')
+  await userEvent.selectOptions(status, 'food')
   expect(staleSignal?.aborted).toBe(true)
   await screen.findByRole('link', { name: 'Current' })
   finishStale?.(Response.json(page))
@@ -232,11 +240,10 @@ it('keeps prior rows inert while fetching, cancels stale results, and reuses sco
 
 it('lets users retry an options failure while keeping the list available', async () => {
   const { list, locations } = mockList()
-  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
   locations.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
   open('/samples')
   await screen.findByRole('link', { name: 'A+B' })
-  await userEvent.click(screen.getByRole('button', { name: 'Filters' }))
   const retry = await screen.findByRole('button', { name: 'Retry loading locations' })
   await userEvent.click(retry)
   await screen.findByRole('combobox', { name: 'Province' })
@@ -246,15 +253,14 @@ it('lets users retry an options failure while keeping the list available', async
 
 it('replaces an empty result with a loading status while the new filter and geography are pending', async () => {
   const { list, locations } = mockList()
-  list.mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  list.mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts }))
     .mockImplementationOnce(() => new Promise(() => {}))
   locations.mockImplementationOnce(() => new Promise(() => {}))
   open('/samples')
   await screen.findByText('There are no samples in your scope yet.')
-  await userEvent.click(screen.getByRole('button', { name: 'Filters' }))
   expect(screen.getByText('Loading locations…')).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'Region' })).toBeDisabled()
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'pending')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(await screen.findByText('Loading samples…')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
   expect(locations).toHaveBeenCalledOnce()
@@ -263,7 +269,7 @@ it('replaces an empty result with a loading status while the new filter and geog
 it('persists supported column visibility, keeps the ID and row detail action, and restores defaults', async () => {
   const user = userEvent.setup()
   const { list } = mockList()
-  list.mockImplementation(async () => Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  list.mockImplementation(async () => Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
   localStorage.setItem('agriscan.samples.hidden-columns', '["province","id"]')
   open('/samples')
   const table = within(await screen.findByRole('table'))
@@ -302,7 +308,7 @@ it('applies the selected status and page size, preserving other filters and rese
   const { list } = mockList()
   list.mockImplementation(async (path) => {
     const params = new URL(String(path), 'http://localhost').searchParams
-    return Response.json({ data: [sample], total: 130, page: Number(params.get('page') ?? 1), page_size: Number(params.get('page_size') ?? 25) })
+    return Response.json({ data: [sample], total: 130, page: Number(params.get('page') ?? 1), page_size: Number(params.get('page_size') ?? 25), status_counts })
   })
   open('/samples?province=Bangkok&page=2&page_size=50&sort=sample_id_asc')
   await screen.findByText('51–51 of 130 matching samples')
@@ -328,7 +334,7 @@ it('downloads a scoped CSV when permitted and exposes a retryable failure', asyn
   vi.stubGlobal('URL', class extends URL { static createObjectURL = create; static revokeObjectURL = revoke })
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
   const { list } = mockList()
-  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
     .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
     .mockResolvedValueOnce(new Response('Sample ID', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="scoped.csv"' } }))
   open('/samples?province=Bangkok', 'own_samples', true)
@@ -350,7 +356,7 @@ it('downloads a scoped CSV when permitted and exposes a retryable failure', asyn
 
 it.each(['{}', 'malformed-json'])('falls back to visible columns for invalid preferences %s', async (value) => {
   localStorage.setItem('agriscan.samples.hidden-columns', value)
-  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
   open('/samples')
   expect(await screen.findByRole('columnheader', { name: 'Province' })).toBeVisible()
 })
@@ -360,7 +366,7 @@ it('disables export while pending and aborts it when the workspace unmounts', as
   let controller: AbortSignal | null | undefined
   let rejectExport: ((error: Error) => void) | undefined
   mockList().list
-    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25 }))
+    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
     .mockImplementationOnce((_input, init) => {
       controller = init?.signal
       return new Promise((_resolve, reject) => { rejectExport = reject })
@@ -376,7 +382,7 @@ it('disables export while pending and aborts it when the workspace unmounts', as
 })
 
 it('shows Import for update-only permissions and keeps the current list query', async () => {
-  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 27, page: 2, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 27, page: 2, page_size: 25, status_counts }))
   open('/samples?province=Bangkok&page=2', 'own_samples', false, true)
   expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', '/samples/import?province=Bangkok&page=2')
   await screen.findByText('Page 2 / 2')
@@ -388,7 +394,7 @@ const full = {
 }
 
 function listOf(...rows: object[]) {
-  mockList().list.mockImplementation(async () => Response.json({ data: rows, total: rows.length, page: 1, page_size: 25 }))
+  mockList().list.mockImplementation(async () => Response.json({ data: rows, total: rows.length, page: 1, page_size: 25, status_counts }))
 }
 
 it('renders region, district, food or feed badge, UTC dates, and the toxin indicators hidden by default', async () => {
@@ -470,7 +476,7 @@ it.each([
   ['Region', 'region'], ['Province', 'province'], ['District', 'district'], ['Food / Feed', 'food_feed_type'], ['Status', 'status'],
 ])('sorts by the %s header and toggles direction', async (name, key) => {
   const { list } = mockList()
-  list.mockImplementation(async () => Response.json({ data: [full], total: 1, page: 1, page_size: 25 }))
+  list.mockImplementation(async () => Response.json({ data: [full], total: 1, page: 1, page_size: 25, status_counts }))
   open('/samples')
   const header = await screen.findByRole('columnheader', { name })
   expect(header).not.toHaveAttribute('aria-sort')
@@ -499,7 +505,7 @@ it('shows the count toolbar with its actions in the loading, empty and error sta
   expect(screen.getByRole('link', { name: 'Import Data' })).toBeVisible()
   first.unmount()
 
-  list.mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+  list.mockResolvedValueOnce(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts }))
   const empty = open('/samples', 'own_samples', true, true)
   expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
   expect(screen.getByText('Showing 0 of 0 samples')).toBeVisible()
@@ -515,7 +521,7 @@ it('shows the count toolbar with its actions in the loading, empty and error sta
 })
 
 it('counts the rows on the current page against the total and hides actions without permission', async () => {
-  mockList().list.mockResolvedValue(Response.json({ data: [full, { ...full, sample_id: 'X-2' }], total: 30, page: 1, page_size: 25 }))
+  mockList().list.mockResolvedValue(Response.json({ data: [full, { ...full, sample_id: 'X-2' }], total: 30, page: 1, page_size: 25, status_counts }))
   open('/samples')
   expect(await screen.findByText('Showing 2 of 30 samples')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Import Data' })).not.toBeInTheDocument()

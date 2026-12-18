@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate, useSearchParams } from 'react-router'
 import { expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { LocaleContext } from '../../shared/i18n/locale'
 import { SampleFilters } from './SampleFilters'
 
 const locations = [
@@ -13,14 +14,14 @@ const locations = [
   { region: 'Northern', province: 'Chiang Mai' },
   { region: '', province: 'Unknown region' },
 ]
-const ready = { status: 'ready', locations } as const
+const ready = { status: 'ready', locations, subTypes: ['Maize', 'Rice'] } as const
 
 function pickerChoices(picker: HTMLElement): string[] {
   if (!(picker instanceof HTMLSelectElement)) throw new Error('Missing options for the location picker')
   return Array.from(picker.options, (option) => option.value).filter(Boolean)
 }
 
-function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready, expanded = true) {
+function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready) {
   const change = vi.fn()
   function FormRoute() {
     const [params, setParams] = useSearchParams()
@@ -36,7 +37,6 @@ function open(initial: string, options: Parameters<typeof SampleFilters>[0]['opt
     </>
   }
   const view = render(<MemoryRouter initialEntries={[initial]}><LocaleProvider><FormRoute /></LocaleProvider></MemoryRouter>)
-  if (expanded) fireEvent.click(screen.getByRole('button', { name: /^Filters/ }))
   return { change, ...view }
 }
 
@@ -46,22 +46,21 @@ it('waits while typing, applies with Enter, normalizes values and preserves focu
   const { change } = open('/samples?sort=sample_id_asc&page=3')
   expect(screen.queryByRole('button', { name: 'Apply filters' })).not.toBeInTheDocument()
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
-  const filters = within(screen.getByRole('region', { name: 'Surveillance filters' }))
-  expect(filters.queryByText('8')).not.toBeInTheDocument()
-  expect(filters.queryByText('0')).not.toBeInTheDocument()
-  expect(screen.getByLabelText('Collected from')).toHaveValue('')
-  expect(screen.getByLabelText('Collected through')).toHaveValue('')
+  expect(screen.getByRole('region', { name: 'Sample filters' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Filters/ })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Start date')).toHaveValue('')
+  expect(screen.getByLabelText('End date')).toHaveValue('')
   await user.type(search, ' Rice ')
   expect(change).not.toHaveBeenCalled()
   await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('search=Rice&sort=sample_id_asc', true))
   expect(search).toHaveFocus()
   expect(await screen.findByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/samples?sort=sample_id_asc')
-  const commodity = screen.getByRole('textbox', { name: 'Commodity' })
-  await user.type(commodity, 'Maize{Enter}')
-  expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&sort=sample_id_asc', true)
-  expect(commodity).toHaveFocus()
-  await user.keyboard('{Enter}')
-  expect(change).toHaveBeenCalledTimes(2)
+  await user.type(search, '{Enter}')
+  expect(change).toHaveBeenCalledOnce()
+  await user.clear(search)
+  await user.type(search, 'Maize{Enter}')
+  expect(change).toHaveBeenLastCalledWith('search=Maize&sort=sample_id_asc', true)
+  expect(search).toHaveFocus()
 })
 
 it('waits for composition to finish and ignores Enter from the IME', async () => {
@@ -78,8 +77,8 @@ it('waits for composition to finish and ignores Enter from the IME', async () =>
 it('validates the date group, keeps the last valid dates when another filter changes and accepts one boundary', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?from=2026-05-01&to=2026-05-20')
-  const from = screen.getByLabelText('Collected from')
-  const to = screen.getByLabelText('Collected through')
+  const from = screen.getByLabelText('Start date')
+  const to = screen.getByLabelText('End date')
   await user.click(from)
   fireEvent.change(from, { target: { value: '2026-06-01' } })
   await user.click(to)
@@ -87,27 +86,60 @@ it('validates the date group, keeps the last valid dates when another filter cha
   await user.keyboard('{Enter}')
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid collection date range.')
   expect(change).not.toHaveBeenCalled()
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'completed')
-  expect(change).toHaveBeenLastCalledWith('status=completed&from=2026-05-01&to=2026-05-20', false)
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'feed')
+  expect(change).toHaveBeenLastCalledWith('food_feed_type=feed&from=2026-05-01&to=2026-05-20', false)
   expect(from).toHaveValue('2026-06-01')
   await user.click(to)
   fireEvent.change(to, { target: { value: '' } })
   await user.tab()
-  expect(change).toHaveBeenLastCalledWith('status=completed&from=2026-06-01', false)
+  expect(change).toHaveBeenLastCalledWith('food_feed_type=feed&from=2026-06-01', false)
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Remove filter: Collected from' }))
-  expect(change).toHaveBeenLastCalledWith('status=completed', false)
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Start date' }))
+  expect(change).toHaveBeenLastCalledWith('food_feed_type=feed', false)
 })
 
-it('supports composition in commodity and commits other selections without sending half-written text', async () => {
+it('commits a selection without sending half-written search text composed with an IME', async () => {
   const { change } = open('/samples')
-  const commodity = screen.getByRole('textbox', { name: 'Commodity' })
-  fireEvent.compositionStart(commodity)
-  fireEvent.change(commodity, { target: { value: 'ข้า' } })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'pending' } })
-  expect(change).toHaveBeenCalledExactlyOnceWith('status=pending', false)
-  fireEvent.compositionEnd(commodity, { data: 'ข้าวโพด', target: { value: 'ข้าวโพด' } })
-  await waitFor(() => expect(change).toHaveBeenLastCalledWith('sub_type=%E0%B8%82%E0%B9%89%E0%B8%B2%E0%B8%A7%E0%B9%82%E0%B8%9E%E0%B8%94&status=pending', true))
+  const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
+  fireEvent.compositionStart(search)
+  fireEvent.change(search, { target: { value: 'ข้า' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Variety' }), { target: { value: 'Rice' } })
+  expect(change).toHaveBeenCalledExactlyOnceWith('sub_type=Rice', false)
+  fireEvent.compositionEnd(search, { data: 'ข้าวโพด', target: { value: 'ข้าวโพด' } })
+  await waitFor(() => expect(change).toHaveBeenLastCalledWith('search=%E0%B8%82%E0%B9%89%E0%B8%B2%E0%B8%A7%E0%B9%82%E0%B8%9E%E0%B8%94&sub_type=Rice', true))
+})
+
+it('feeds Variety from the options, keeps an unlisted current value and commits it to the URL without page', async () => {
+  const user = userEvent.setup()
+  const { change, unmount } = open('/samples?page=4&sort=sample_id_asc')
+  const variety = screen.getByRole('combobox', { name: 'Variety' })
+  expect(pickerChoices(variety)).toEqual(['Maize', 'Rice'])
+  expect(within(variety).getByRole('option', { name: 'All varieties' })).toHaveValue('')
+  await user.selectOptions(variety, 'Maize')
+  expect(change).toHaveBeenCalledExactlyOnceWith('sub_type=Maize&sort=sample_id_asc', false)
+  await user.selectOptions(variety, '')
+  expect(change).toHaveBeenLastCalledWith('sort=sample_id_asc', false)
+  unmount()
+  open('/samples?sub_type=Legacy')
+  expect(screen.getByRole('combobox', { name: 'Variety' })).toHaveValue('Legacy')
+  expect(pickerChoices(screen.getByRole('combobox', { name: 'Variety' }))).toEqual(['Legacy', 'Maize', 'Rice'])
+  expect(screen.getByText('Variety: Legacy')).toBeVisible()
+})
+
+it('renders every filter at once with self-describing selects and no status or free-text variety field', () => {
+  open('/samples')
+  expect(screen.getByRole('heading', { level: 2, name: 'Sample filters' })).toBeVisible()
+  for (const [name, empty] of [['Region', 'All regions'], ['Province', 'All provinces'], ['Variety', 'All varieties'], ['Food or feed', 'All food / feed']] as const) {
+    const select = screen.getByRole('combobox', { name })
+    expect(within(select).getByRole('option', { name: empty })).toHaveValue('')
+    expect(select).toHaveValue('')
+  }
+  expect(screen.getAllByRole('combobox')).toHaveLength(4)
+  expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Commodity' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Start date')).toHaveAttribute('type', 'date')
+  expect(screen.getByLabelText('End date')).toHaveAttribute('type', 'date')
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
 
 it('limits provinces by region, clears an incompatible selection in one navigation, and restores history', async () => {
@@ -140,7 +172,6 @@ it('keeps legacy values removable, localizes chips, and preserves sort when remo
   const user = userEvent.setup()
   const { change } = open('/samples?region=Old&province=Bangkok&food_feed_type=feed&status=flagged&sort=sample_id_asc')
   expect(screen.getByRole('combobox', { name: 'Food or feed' })).toHaveValue('feed')
-  expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('flagged')
   expect(screen.queryByText('Loading locations…')).not.toBeInTheDocument()
   expect(screen.getByText('Status: Flagged')).toBeVisible()
   expect(screen.getByText('Food or feed: Animal feed')).toBeVisible()
@@ -160,6 +191,8 @@ it('lets other filters work while geography is unavailable and retries it indepe
   const retry = vi.fn()
   const { change, unmount } = open('/samples?food_feed_type=unknown&status=custom', { status: 'error', retry })
   expect(screen.getByRole('combobox', { name: 'Province' })).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Variety' })).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Food or feed' })).toBeEnabled()
   expect(screen.getByText('Food or feed: unknown')).toBeVisible()
   expect(screen.getByText('Status: custom')).toBeVisible()
   await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry loading locations' }))
@@ -169,6 +202,7 @@ it('lets other filters work while geography is unavailable and retries it indepe
   const pending = open('/samples', { status: 'pending' })
   expect(screen.getByText('Loading locations…')).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'Region' })).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Variety' })).toBeDisabled()
   await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(pending.change).toHaveBeenCalledExactlyOnceWith('food_feed_type=food', false)
 })
@@ -177,13 +211,13 @@ it('discards a pending search when navigating back', () => {
   vi.useFakeTimers()
   try {
     const { change } = open('/samples')
-    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'completed' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Food or feed' }), { target: { value: 'feed' } })
     const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
     fireEvent.change(search, { target: { value: 'Rice' } })
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
     expect(search).toHaveValue('')
     act(() => vi.advanceTimersByTime(350))
-    expect(change).toHaveBeenCalledExactlyOnceWith('status=completed', false)
+    expect(change).toHaveBeenCalledExactlyOnceWith('food_feed_type=feed', false)
   } finally {
     vi.useRealTimers()
   }
@@ -193,25 +227,25 @@ it('restores every editable value from a deep link and updates control text when
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice&sub_type=Maize&from=2026-05-01&to=2026-05-06')
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
-  const commodity = screen.getByRole('textbox', { name: 'Commodity' })
-  const from = screen.getByLabelText('Collected from')
-  const to = screen.getByLabelText('Collected through')
+  const variety = screen.getByRole('combobox', { name: 'Variety' })
+  const from = screen.getByLabelText('Start date')
+  const to = screen.getByLabelText('End date')
   expect(search).toHaveValue('Rice')
-  expect(commodity).toHaveValue('Maize')
+  expect(variety).toHaveValue('Maize')
   expect(from).toHaveValue('2026-05-01')
   expect(to).toHaveValue('2026-05-06')
 
-  await user.click(screen.getByRole('button', { name: 'Remove filter: Collected through' }))
+  await user.click(screen.getByRole('button', { name: 'Remove filter: End date' }))
   expect(to).toHaveValue('')
   expect(from).toHaveValue('2026-05-01')
-  expect(commodity).toHaveValue('Maize')
+  expect(variety).toHaveValue('Maize')
   expect(search).toHaveValue('Rice')
   expect(from).toHaveAttribute('aria-invalid', 'false')
   expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&from=2026-05-01', false)
 
   await user.click(screen.getByRole('button', { name: 'Remove filter: Search' }))
   expect(search).toHaveValue('')
-  expect(commodity).toHaveValue('Maize')
+  expect(variety).toHaveValue('Maize')
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
@@ -254,10 +288,10 @@ it('groups a pending search with a dropdown selection and restores its previous 
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice')
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
-  const status = screen.getByRole('combobox', { name: 'Status' })
+  const status = screen.getByRole('combobox', { name: 'Food or feed' })
   fireEvent.change(search, { target: { value: 'Maize' } })
-  fireEvent.change(status, { target: { value: 'completed' } })
-  expect(change).toHaveBeenCalledExactlyOnceWith('search=Maize&status=completed', false)
+  fireEvent.change(status, { target: { value: 'feed' } })
+  expect(change).toHaveBeenCalledExactlyOnceWith('search=Maize&food_feed_type=feed', false)
   expect(search).toHaveValue('Maize')
   await user.click(screen.getByRole('button', { name: 'Go back' }))
   expect(search).toHaveValue('Rice')
@@ -280,8 +314,8 @@ it('preserves pending search text while clearing a different filter', () => {
 it('keeps the date draft editable until Enter, and clears an error only when its date filter changes', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice&from=2026-05-01&to=2026-05-31')
-  const from = screen.getByLabelText('Collected from')
-  const to = screen.getByLabelText('Collected through')
+  const from = screen.getByLabelText('Start date')
+  const to = screen.getByLabelText('End date')
   await user.click(from)
   fireEvent.change(from, { target: { value: '2026-06-01' } })
   fireEvent.keyDown(from, { key: 'ArrowLeft' })
@@ -294,7 +328,7 @@ it('keeps the date draft editable until Enter, and clears an error only when its
   await user.click(screen.getByRole('button', { name: 'Remove filter: Search' }))
   expect(from).toHaveAttribute('aria-invalid', 'true')
   expect(change).toHaveBeenLastCalledWith('from=2026-05-01&to=2026-05-31', false)
-  await user.click(screen.getByRole('button', { name: 'Remove filter: Collected from' }))
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Start date' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(change).toHaveBeenLastCalledWith('to=2026-05-31', false)
 })
@@ -303,14 +337,14 @@ it('restores a prior form navigation on Back and accepts query links with unrela
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice')
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
-  const status = screen.getByRole('combobox', { name: 'Status' })
-  fireEvent.change(status, { target: { value: 'pending' } })
+  const status = screen.getByRole('combobox', { name: 'Food or feed' })
+  fireEvent.change(status, { target: { value: 'food' } })
   fireEvent.change(search, { target: { value: 'Maize' } })
-  fireEvent.change(status, { target: { value: 'completed' } })
-  expect(change).toHaveBeenLastCalledWith('search=Maize&status=completed', false)
+  fireEvent.change(status, { target: { value: 'feed' } })
+  expect(change).toHaveBeenLastCalledWith('search=Maize&food_feed_type=feed', false)
   await user.click(screen.getByRole('button', { name: 'Go back' }))
   expect(search).toHaveValue('Rice')
-  expect(status).toHaveValue('pending')
+  expect(status).toHaveValue('food')
   await user.click(screen.getByRole('button', { name: 'Open external query' }))
   expect(search).toHaveValue('External')
   expect(status).toHaveValue('')
@@ -319,7 +353,7 @@ it('restores a prior form navigation on Back and accepts query links with unrela
 it('rejects native invalid dates on blur and clears a date error when removing the end boundary', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?to=2026-05-31')
-  const from = screen.getByLabelText<HTMLInputElement>('Collected from')
+  const from = screen.getByLabelText<HTMLInputElement>('Start date')
   await user.click(from)
   fireEvent.change(from, { target: { value: '2026-05-01' } })
   from.setCustomValidity('Incomplete date')
@@ -327,7 +361,7 @@ it('rejects native invalid dates on blur and clears a date error when removing t
   expect(change).not.toHaveBeenCalled()
   expect(from).toHaveAttribute('aria-invalid', 'true')
   from.setCustomValidity('')
-  await user.click(screen.getByRole('button', { name: 'Remove filter: Collected through' }))
+  await user.click(screen.getByRole('button', { name: 'Remove filter: End date' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(change).toHaveBeenCalledExactlyOnceWith('', false)
 })
@@ -348,21 +382,13 @@ it('clears filters while keeping sort and the chosen page size', async () => {
   expect(screen.queryByText('Province: Bangkok')).not.toBeInTheDocument()
 })
 
-it('shows the filter count when collapsed and opens both location selectors together', async () => {
-  const user = userEvent.setup()
-  open('/samples?region=Northern&search=Rice', ready, false)
-  const toggle = screen.getByRole('button', { name: 'Filters 1' })
-  expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.queryByRole('combobox', { name: 'Region' })).not.toBeInTheDocument()
-  await user.click(toggle)
-  expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Northern')
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Province' }), 'Chiang Mai')
-  expect(toggle).toHaveAccessibleName('Filters 2')
-  await user.click(toggle)
-  expect(screen.queryByRole('combobox', { name: 'Province' })).not.toBeInTheDocument()
-  expect(screen.getByText('Province: Chiang Mai')).toBeVisible()
-  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
-  expect(toggle).toHaveAccessibleName('Filters')
-  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+it('localizes the headings, labels and empty options in Thai', () => {
+  render(<MemoryRouter initialEntries={['/samples']}><LocaleContext value={{ locale: 'th', setLocale: () => undefined }}>
+    <SampleFilters criteria={new URLSearchParams()} options={ready} onChange={vi.fn()} />
+  </LocaleContext></MemoryRouter>)
+  expect(screen.getByRole('heading', { level: 2, name: 'ตัวกรองตัวอย่าง' })).toBeVisible()
+  expect(screen.getByLabelText('วันที่เริ่ม')).toBeVisible()
+  expect(screen.getByLabelText('วันที่สิ้นสุด')).toBeVisible()
+  const empties = screen.getAllByRole('combobox').map((select) => within(select).getAllByRole('option')[0]?.textContent)
+  expect(empties).toEqual(['ทุกภูมิภาค', 'ทุกจังหวัด', 'ทุกพันธุ์', 'อาหารและอาหารสัตว์ทั้งหมด'])
 })

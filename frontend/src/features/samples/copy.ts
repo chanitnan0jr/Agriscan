@@ -5,9 +5,9 @@ const en = {
   title: 'Samples', detail: 'Sample details', keyInfo: 'Key information', back: 'Back to samples',
   subtitle: 'Manage and monitor agricultural laboratory samples.',
   count: 'Matching samples', showing: 'Showing', scopeOwn: 'My samples', scopeAll: 'All lab samples',
-  filtersHeading: 'Surveillance filters', activeFilters: 'Active filters', removeFilter: 'Remove filter', resetFilters: 'Reset all filters',
-  statInQueue: 'In analysis', onThisPage: 'Status counts are for this page.', allSamples: 'All samples',
-  dateRange: 'Date range', filters: 'Filters', searchPlaceholder: 'Search samples…', clear: 'Clear filters',
+  filtersHeading: 'Sample filters', activeFilters: 'Active filters', removeFilter: 'Remove filter', resetFilters: 'Reset all filters',
+  statInQueue: 'In analysis', allSamples: 'All samples',
+  dateRange: 'Date range', searchPlaceholder: 'Search samples…', clear: 'Clear filters',
   customize: 'Customize view', columnSearch: 'Search columns', resetColumns: 'Restore defaults', columns: 'Show in table', noColumns: 'No columns match your search.',
   perPage: 'Rows per page', rangeOf: 'of', actions: 'Actions', viewDetails: 'View details', close: 'Close',
   export: 'Export', exporting: 'Exporting…', exportFailed: 'Could not export the samples.',
@@ -27,8 +27,9 @@ const en = {
   exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'A spreadsheet with a header row. Best for smaller selections.',
   exportMenuHint: 'Uses the current filters.', exportSelected: 'Selected sample',
   search: 'Search by sample ID, commodity, or province', searchChip: 'Search', region: 'Region', province: 'Province',
-  commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Collected from', to: 'Collected through',
-  sort: 'Sort by', all: 'All',
+  commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Start date', to: 'End date', variety: 'Variety',
+  allRegions: 'All regions', allProvinces: 'All provinces', allVarieties: 'All varieties', allFood: 'All food / feed',
+  sort: 'Sort by',
   updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
   retryLocations: 'Retry loading locations', provinceCleared: 'The selected province was cleared for this region.',
   invalidDates: 'Enter a valid collection date range.',
@@ -45,6 +46,11 @@ const en = {
   detected: 'Positive', notDetected: 'Negative',
   foodFeed: 'Food / Feed', risk: 'Risk', samplesUnit: 'samples',
   riskPositive: 'Positive', riskNotDetected: 'Not detected', riskNoResults: 'No results',
+  kpiTotal: 'Total samples', kpiTotalCaption: 'Matching current filters', kpiTotalBadge: 'Total',
+  kpiCompletedCaption: '{p}% of total', kpiCompletedBadge: 'Completed',
+  kpiQueueCaption: '{p}% in processing queue', kpiQueueBadge: 'In queue',
+  kpiFlaggedCaption: '{p}% need action', kpiFlaggedBadge: 'Action required',
+  kpiSummary: 'Sample status summary',
 }
 
 type SampleCopy = { [Key in keyof typeof en]: string }
@@ -55,9 +61,9 @@ export const sampleCopy = {
     title: 'ตัวอย่าง', detail: 'รายละเอียดตัวอย่าง', keyInfo: 'ข้อมูลสำคัญ', back: 'กลับรายการตัวอย่าง',
     subtitle: 'จัดการและติดตามตัวอย่างทางการเกษตรในห้องปฏิบัติการ',
     count: 'จำนวนตัวอย่างที่ตรงเงื่อนไข', showing: 'แสดง', scopeOwn: 'ตัวอย่างของฉัน', scopeAll: 'ตัวอย่างทั้งห้องปฏิบัติการ',
-    filtersHeading: 'ตัวกรองข้อมูลตัวอย่าง', activeFilters: 'ตัวกรองที่ใช้งาน', removeFilter: 'ลบตัวกรอง', resetFilters: 'รีเซ็ตตัวกรองทั้งหมด',
-    statInQueue: 'กำลังดำเนินการ', onThisPage: 'จำนวนตามสถานะนับเฉพาะหน้านี้', allSamples: 'ตัวอย่างทั้งหมด',
-    dateRange: 'ช่วงวันที่', filters: 'ตัวกรอง', searchPlaceholder: 'ค้นหาตัวอย่าง…', clear: 'ล้างตัวกรอง',
+    filtersHeading: 'ตัวกรองตัวอย่าง', activeFilters: 'ตัวกรองที่ใช้งาน', removeFilter: 'ลบตัวกรอง', resetFilters: 'รีเซ็ตตัวกรองทั้งหมด',
+    statInQueue: 'กำลังดำเนินการ', allSamples: 'ตัวอย่างทั้งหมด',
+    dateRange: 'ช่วงวันที่', searchPlaceholder: 'ค้นหาตัวอย่าง…', clear: 'ล้างตัวกรอง',
     customize: 'ปรับมุมมอง', columnSearch: 'ค้นหาคอลัมน์', resetColumns: 'คืนค่าเริ่มต้น', columns: 'แสดงในตาราง', noColumns: 'ไม่พบคอลัมน์ที่ตรงกับคำค้น',
     perPage: 'จำนวนแถวต่อหน้า', rangeOf: 'จาก', actions: 'การทำงาน', viewDetails: 'ดูรายละเอียด', close: 'ปิด',
     export: 'ส่งออก', exporting: 'กำลังส่งออก…', exportFailed: 'ส่งออกข้อมูลตัวอย่างไม่สำเร็จ',
@@ -77,8 +83,9 @@ export const sampleCopy = {
     exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'ไฟล์สเปรดชีตพร้อมหัวตาราง เหมาะกับข้อมูลจำนวนไม่มาก',
     exportMenuHint: 'ใช้ตัวกรองปัจจุบัน', exportSelected: 'ตัวอย่างที่เลือก',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', searchChip: 'คำค้น', region: 'ภูมิภาค', province: 'จังหวัด',
-    commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เก็บตั้งแต่', to: 'ถึงวันที่',
-    sort: 'เรียงตาม', all: 'ทั้งหมด',
+    commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
+    allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
+    sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
     retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่เลือกแล้ว เนื่องจากไม่อยู่ในภูมิภาคนี้',
     invalidDates: 'กรอกช่วงวันที่เก็บตัวอย่างให้ถูกต้อง',
@@ -95,6 +102,11 @@ export const sampleCopy = {
     detected: 'ผลบวก', notDetected: 'ผลลบ',
     foodFeed: 'อาหาร / อาหารสัตว์', risk: 'ความเสี่ยง', samplesUnit: 'ตัวอย่าง',
     riskPositive: 'พบสารพิษ', riskNotDetected: 'ไม่พบ', riskNoResults: 'ยังไม่มีผล',
+    kpiTotal: 'ตัวอย่างทั้งหมด', kpiTotalCaption: 'ตามตัวกรองปัจจุบัน', kpiTotalBadge: 'ทั้งหมด',
+    kpiCompletedCaption: '{p}% ของทั้งหมด', kpiCompletedBadge: 'เสร็จแล้ว',
+    kpiQueueCaption: '{p}% อยู่ในคิว', kpiQueueBadge: 'ในคิว',
+    kpiFlaggedCaption: '{p}% ต้องดำเนินการ', kpiFlaggedBadge: 'ต้องดำเนินการ',
+    kpiSummary: 'สรุปสถานะตัวอย่าง',
   },
 } satisfies Record<Locale, SampleCopy>
 
@@ -111,7 +123,7 @@ export const foodCopy = {
 export type SampleFilterField = (typeof sampleFilterFields)[number]
 
 const filterLabels = {
-  search: 'searchChip', region: 'region', province: 'province', sub_type: 'commodity',
+  search: 'searchChip', region: 'region', province: 'province', sub_type: 'variety',
   food_feed_type: 'food', status: 'status', from: 'from', to: 'to',
 } as const satisfies Record<SampleFilterField, keyof SampleCopy>
 

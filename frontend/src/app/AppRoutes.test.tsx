@@ -140,9 +140,9 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
     received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, mycotoxin_results: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
-    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [] })
+    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [] })
     if (path === '/api/v1/sample-details?sample_id=A%2BB') return Response.json(sampleRow)
-    return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25 })
+    return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
   })
 
   open('/samples', signedIn)
@@ -234,7 +234,7 @@ it('renders the homepage when a deep-linked section no longer exists', () => {
 it('cancels list fetches when the route is unmounted', async () => {
   let captured: AbortSignal | null | undefined
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [] }))
+    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [] }))
     captured = init?.signal
     return new Promise(() => {})
   })
@@ -254,9 +254,9 @@ it('aborts private sample and location requests when the account changes', async
       return new Promise<Response>((resolve) => delayed.push(resolve))
     }
     if (path === '/api/v1/sample-filter-options') {
-      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }] }))
+      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [] }))
     }
-    return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25 }))
+    return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }))
   })
   const view = open('/samples', signedIn)
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
@@ -276,7 +276,7 @@ it('aborts private sample and location requests when the account changes', async
   expect(previousSignals.every((signal) => signal.aborted)).toBe(true)
   await act(async () => {
     for (const resolve of delayed) {
-      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }] }))
+      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [] }))
     }
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()

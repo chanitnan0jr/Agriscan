@@ -41,7 +41,7 @@ function mockApi(total: number | 'error') {
     const url = String(input)
     if (url.includes('/samples/export')) return Response.json({}, { status: 404 })
     if (total === 'error') return Response.json({}, { status: 500 })
-    return Response.json({ data: [], total, page: 1, page_size: 25 })
+    return Response.json({ data: [], total, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
   })
 }
 

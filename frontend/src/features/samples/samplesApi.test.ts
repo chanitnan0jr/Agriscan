@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportSamples, getSample, listSampleLocations, listSamples, saveSampleFile } from './samplesApi'
+import { exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile } from './samplesApi'
 
 const row = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
@@ -7,7 +7,8 @@ const row = {
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
 const detail = { ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null, mycotoxin_results: [toxin] }
-const page = { data: [row], total: 1, page: 1, page_size: 25 }
+const status_counts = { pending: 0, in_progress: 0, completed: 1, flagged: 0 }
+const page = { data: [row], total: 1, page: 1, page_size: 25, status_counts }
 const signal = new AbortController().signal
 
 afterEach(() => vi.restoreAllMocks())
@@ -31,7 +32,9 @@ describe('Samples API', () => {
     { ...page, data: [{ ...row, food_feed_type: 'drink' }] }, { ...page, data: [{ ...row, district: null }] },
     { ...page, data: [{ ...row, district: undefined }] },
     { ...page, page: 0 }, { ...page, page: -1 }, { ...page, total: -1 }, { ...page, total: 0.1 },
-    { ...page, total: '1' }, { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
+    { ...page, total: '1' }, { ...page, status_counts: undefined }, { ...page, status_counts: null }, { ...page, status_counts: { ...status_counts, flagged: undefined } },
+    ...Object.keys(status_counts).map((key) => Object.assign({}, page, { status_counts: Object.assign({}, status_counts, { [key]: -1 }) })),
+    ...Object.keys(status_counts).map((key) => Object.assign({}, page, { status_counts: Object.assign({}, status_counts, { [key]: 1.5 }) })), { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
   ])('rejects invalid list bodies', async (body) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
     await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
@@ -53,21 +56,24 @@ describe('Samples API', () => {
   })
 })
 
-it('reads the scoped location catalog with an abort signal and accepts empty and partial pairs', async () => {
+it('reads the scoped filter options with an abort signal and accepts empty and partial pairs', async () => {
   const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
   const request = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ locations }))
-    .mockResolvedValueOnce(Response.json({ locations: [] }))
-  await expect(listSampleLocations('token', signal)).resolves.toEqual(locations)
-  await expect(listSampleLocations('token', signal)).resolves.toEqual([])
+    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'] }))
+    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [] }))
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'] })
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [] })
   expect(request).toHaveBeenCalledWith('/api/v1/sample-filter-options', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
 })
 
-it.each([[], { locations: {} }, { locations: [null] }, { locations: [{ region: false, province: 'Bangkok' }] }, { locations: [{ region: 'Central' }] }])
-  ('rejects an invalid location catalog', async (body) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
-    await expect(listSampleLocations('token', signal)).rejects.toThrow('Invalid sample filter options response')
-  })
+it.each([
+  [], { locations: {}, sub_types: [] }, { locations: [null], sub_types: [] },
+  { locations: [{ region: false, province: 'Bangkok' }], sub_types: [] }, { locations: [{ region: 'Central' }], sub_types: [] },
+  { locations: [] }, { locations: [], sub_types: 'Rice' }, { locations: [], sub_types: [1] }, { locations: [], sub_types: null },
+])('rejects an invalid filter options body', async (body) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
+  await expect(listSampleFilterOptions('token', signal)).rejects.toThrow('Invalid sample filter options response')
+})
 
 it('exports the current criteria as CSV without pagination and validates file headers', async () => {
   const body = 'Sample ID\nA+B'

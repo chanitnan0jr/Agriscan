@@ -69,14 +69,24 @@ function isDetail(value: unknown): value is SampleDetail {
     && Array.isArray(results) && results.every(isToxin) && isSummary(value)
 }
 
+export type SampleStatusCounts = Record<SampleStatus, number>
+
+function readStatusCounts(value: unknown): SampleStatusCounts | null {
+  if (!isRecord(value)) return null
+  const { pending, in_progress, completed, flagged } = value
+  if (!isCount(pending) || !isCount(in_progress) || !isCount(completed) || !isCount(flagged)) return null
+  return { pending, in_progress, completed, flagged }
+}
+
 export async function listSamples(criteria: string, token: string, signal: AbortSignal) {
   const path = criteria ? '/api/v1/samples?' + criteria : '/api/v1/samples'
   const payload = await apiRequest(path, { accessToken: token, signal })
   if (isRecord(payload)) {
     const { data, total, page, page_size } = payload
+    const status_counts = readStatusCounts(payload['status_counts'])
     if (Array.isArray(data) && data.every(isSummary) && isCount(total) && isCount(page) && page > 0
-      && isCount(page_size) && page_size > 0 && page_size <= 100) {
-      return { data, total, page, page_size }
+      && isCount(page_size) && page_size > 0 && page_size <= 100 && status_counts) {
+      return { data, total, page, page_size, status_counts }
     }
   }
   throw new Error('Invalid sample list response')
@@ -88,10 +98,17 @@ function isSampleLocation(value: unknown): value is SampleLocation {
   return isRecord(value) && typeof value['region'] === 'string' && typeof value['province'] === 'string'
 }
 
-export async function listSampleLocations(token: string, signal: AbortSignal): Promise<SampleLocation[]> {
+export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[] }
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
-  if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)) {
-    return result['locations']
+  if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
+    && isTextList(result['sub_types'])) {
+    return { locations: result['locations'], sub_types: result['sub_types'] }
   }
   throw new Error('Invalid sample filter options response')
 }

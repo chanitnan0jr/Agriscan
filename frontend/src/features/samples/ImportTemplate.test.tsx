@@ -11,6 +11,7 @@ import { listSamples, saveSampleFile } from './samplesApi'
 vi.mock('./importApi', () => ({ downloadPrefilledTemplate: vi.fn(), downloadTemplate: vi.fn(), listTemplateColumns: vi.fn() }))
 vi.mock('./samplesApi', () => ({ listSamples: vi.fn(), saveSampleFile: vi.fn() }))
 
+const status_counts = { pending: 1, in_progress: 0, completed: 0, flagged: 0 }
 const token = 'token'
 const listQuery = 'province=Bangkok&page=2'
 const signInAgain = vi.fn()
@@ -42,7 +43,7 @@ it('offers standard CSV and Excel downloads, with no prefill for the create mode
 it('loads the previous server-filtered page on demand and exports only chosen result columns', async () => {
   const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
     received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
-  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
+  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockResolvedValue(['screening_result', 'AFB1', 'DON'])
   vi.mocked(downloadPrefilledTemplate).mockResolvedValue(workbook)
   const { user } = setup()
@@ -61,7 +62,7 @@ it('loads the previous server-filtered page on demand and exports only chosen re
 })
 
 it('shows an empty state for a page without samples', async () => {
-  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
@@ -101,7 +102,7 @@ it('disables downloads while one is pending and aborts on unmount', async () => 
 })
 
 it('reports an expired session from the column catalog even when the sample list loads', async () => {
-  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockRejectedValue(new ApiError(401, 'MISSING_TOKEN', ''))
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
@@ -132,7 +133,7 @@ it('treats a forbidden template request as a plain failure, not a session expiry
 })
 
 it('keeps the loading state until every prefill source is ready', async () => {
-  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25 })
+  vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockImplementation(() => new Promise(() => {}))
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
@@ -143,7 +144,7 @@ it('refetches the prefill list when the list page filter changes', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
     received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
-  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
+  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
   const ui = render(<LocaleProvider><QueryClientProvider client={client}>
     <ImportTemplate mode="update" token={token} listQuery="province=Bangkok" signInAgain={signInAgain} />
@@ -152,7 +153,7 @@ it('refetches the prefill list when the list page filter changes', async () => {
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
   await screen.findByRole('checkbox', { name: 'AFB1' })
   expect(listSamples).toHaveBeenCalledWith('province=Bangkok', token, expect.any(AbortSignal))
-  expect(client.getQueryData(['import-template-samples', 'province=Bangkok'])).toEqual({ data, total: 26, page: 2, page_size: 25 })
+  expect(client.getQueryData(['import-template-samples', 'province=Bangkok'])).toEqual({ data, total: 26, page: 2, page_size: 25, status_counts })
   expect(client.getQueryData(['import-template-columns'])).toEqual(['AFB1'])
   ui.rerender(<LocaleProvider><QueryClientProvider client={client}>
     <ImportTemplate mode="update" token={token} listQuery="province=ChiangMai" signInAgain={signInAgain} />

@@ -1,25 +1,24 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { isRecord } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
-import { foodCopy, sampleCopy, sampleFilterChips, statusCopy, type SampleFilterField } from './copy'
-import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleFilterStatuses, samplesUrl } from './sampleCriteria'
+import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
+import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
 
 const TEXT_DELAY = 350
 const emptyLocations: readonly SampleLocation[] = []
-type TextField = 'search' | 'sub_type'
+const emptyVarieties: readonly string[] = []
 type DateField = 'from' | 'to'
 type LocationFieldName = 'region' | 'province'
 type LocationOptions =
   | { status: 'pending' }
   | { status: 'error'; retry: () => void }
-  | { status: 'ready'; locations: readonly SampleLocation[] }
+  | { status: 'ready'; locations: readonly SampleLocation[]; subTypes: readonly string[] }
 
 function readDraft(criteria: URLSearchParams) {
   return {
     search: criteria.get('search') ?? '',
-    sub_type: criteria.get('sub_type') ?? '',
     from: criteria.get('from') ?? '',
     to: criteria.get('to') ?? '',
   }
@@ -27,13 +26,21 @@ function readDraft(criteria: URLSearchParams) {
 
 type ChipField = SampleFilterField
 
+function FilterIcon({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
 function FilterSelect({ name, label, value, options, labels, all, disabled, onChange }: {
   name: string; label: string; value: string; options: readonly string[]; labels?: Readonly<Record<string, string>>
   all: string; disabled?: boolean; onChange: (value: string) => void
 }) {
   return (
     <label className="samples-filter-field">
-      <span>{label}</span>
+      <span className="sr-only">{label}</span>
       <select className="ws-field" name={name} value={value} disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value)}>
         <option value="">{all}</option>
@@ -70,6 +77,43 @@ function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; 
   )
 }
 
+type Draft = ReturnType<typeof readDraft>
+
+function DateFields({ draft, error, errorId, onChange, onKey, onBlur }: {
+  draft: Draft; error: boolean; errorId: string; onChange: (field: DateField, value: string) => void
+  onKey: (event: KeyboardEvent<HTMLInputElement>) => void; onBlur: (event: FocusEvent<HTMLInputElement>) => void
+}) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  return (
+    <fieldset className="samples-date-fields">
+      <legend className="sr-only">{t.dateRange}</legend>
+      {(['from', 'to'] as const).map((field: DateField) => (
+        <label key={field} className="samples-filter-field">
+          <span>{t[field]}</span>
+          <input className="ws-field" type="date" name={field} value={draft[field]}
+            aria-invalid={error} aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange(field, event.currentTarget.value)} onKeyDown={onKey} onBlur={onBlur} />
+        </label>
+      ))}
+      {error && <p id={errorId} role="alert" className="samples-date-error">{t.invalidDates}</p>}
+    </fieldset>
+  )
+}
+
+function OptionsNotice({ options }: { options: LocationOptions }) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  if (options.status === 'pending') return <p className="samples-filter-note">{t.loadingLocations}</p>
+  if (options.status !== 'error') return null
+  return (
+    <div role="alert" className="samples-filter-note">
+      {t.locationsFailed}
+      <button type="button" className="ws-control" onClick={options.retry}>{t.retryLocations}</button>
+    </div>
+  )
+}
+
 export function SampleFilters({ criteria, options, onChange }: {
   criteria: URLSearchParams
   options: LocationOptions
@@ -80,9 +124,8 @@ export function SampleFilters({ criteria, options, onChange }: {
   const { key, state } = useLocation()
   const navigation = useNavigationType()
   const ownNavigation = navigation !== 'POP' && isRecord(state) && state['sampleFilterUpdate'] === true
-  const panelId = useId()
+  const headingId = useId()
   const dateErrorId = useId()
-  const [expanded, setExpanded] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const composing = useRef(false)
   const appliedCriteria = useRef(criteria)
@@ -93,6 +136,7 @@ export function SampleFilters({ criteria, options, onChange }: {
   const region = criteria.get('region') ?? ''
   const province = criteria.get('province') ?? ''
   const locations = options.status === 'ready' ? options.locations : emptyLocations
+  const varieties = options.status === 'ready' ? options.subTypes : emptyVarieties
   const regions = useMemo(() => [...new Set(locations.map((location) => location.region).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, locale)), [locations, locale])
   const provinces = useMemo(() => [...new Set(locations
@@ -132,22 +176,19 @@ export function SampleFilters({ criteria, options, onChange }: {
     onChange(next, replace)
   }
 
-  function textChanged(field: TextField, value: string) {
-    const next = { ...draft, [field]: value }
-    setDraft(next)
+  function searchChanged(value: string) {
+    setDraft({ ...draft, search: value })
     window.clearTimeout(timer.current)
     if (!composing.current) {
-      timer.current = window.setTimeout(() => {
-        commit({ search: next.search, sub_type: next.sub_type }, true)
-      }, TEXT_DELAY)
+      timer.current = window.setTimeout(() => commit({ search: value }, true), TEXT_DELAY)
     }
   }
 
-  function textKey(event: KeyboardEvent<HTMLInputElement>) {
+  function searchKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== 'Enter' || composing.current || event.nativeEvent.isComposing) return
     event.preventDefault()
     window.clearTimeout(timer.current)
-    commit({ search: draft.search, sub_type: draft.sub_type }, true)
+    commit({ search: draft.search }, true)
   }
 
   function startComposition() {
@@ -155,16 +196,16 @@ export function SampleFilters({ criteria, options, onChange }: {
     window.clearTimeout(timer.current)
   }
 
-  function finishComposition(field: TextField, value: string) {
+  function finishComposition(value: string) {
     composing.current = false
-    textChanged(field, value)
+    searchChanged(value)
   }
 
   function draftText() {
-    return composing.current ? {} : { search: draft.search, sub_type: draft.sub_type }
+    return composing.current ? {} : { search: draft.search }
   }
 
-  function choose(field: 'food_feed_type' | 'status' | LocationFieldName, value: string) {
+  function choose(field: 'food_feed_type' | 'sub_type' | LocationFieldName, value: string) {
     const removeProvince = field === 'region' && value !== '' && value !== region && province !== '' &&
       !locations.some((location) => location.region === value && location.province === province)
     setProvinceCleared(removeProvince)
@@ -185,7 +226,7 @@ export function SampleFilters({ criteria, options, onChange }: {
       return
     }
     setDateError(false)
-    commit({ search: draft.search, sub_type: draft.sub_type, from, to })
+    commit({ search: draft.search, from, to })
   }
 
   function leaveDates(event: FocusEvent<HTMLInputElement>) {
@@ -200,65 +241,41 @@ export function SampleFilters({ criteria, options, onChange }: {
   }
 
   const unavailable = options.status !== 'ready'
-  const filterCount = sampleFilterFields.filter((field) => field !== 'search' && criteria.has(field)).length
-  const hasFilters = filterCount > 0 || criteria.has('search')
+  const hasFilters = sampleFilterFields.some((field) => criteria.has(field))
 
   return (
-    <section aria-label={t.filtersHeading} className="samples-filters">
-      <div className="samples-filter-surface">
-        <div className="ws-toolbar">
+    <section aria-labelledby={headingId} className="samples-filters">
+      <div className="ws-surface samples-filter-surface">
+        <div className="samples-filter-heading">
+          <span className="samples-filter-icon">
+            <FilterIcon className="size-4"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z" /></FilterIcon>
+          </span>
+          <h2 id={headingId} className="ws-section-title">{t.filtersHeading}</h2>
+        </div>
+        <div className="samples-filter-row samples-filter-main">
           <label className="samples-search">
             <span className="sr-only">{t.search}</span>
-            <svg viewBox="0 0 24 24" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <FilterIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted">
               <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-            </svg>
+            </FilterIcon>
             <input className="ws-field ws-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
-              onChange={(event) => textChanged('search', event.currentTarget.value)} onKeyDown={textKey}
-              onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition('search', event.currentTarget.value)} />
+              onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
+              onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
           </label>
-          <button type="button" className="ws-control samples-filter-button" aria-expanded={expanded}
-            aria-controls={panelId} onClick={() => setExpanded(value => !value)}>
-            <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 6h16M7 12h10m-7 6h4" />
-            </svg>
-            {t.filters}{filterCount > 0 && <> <span className="samples-filter-count">{filterCount}</span></>}
-          </button>
+          <DateFields draft={draft} error={dateError} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
+            onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
         </div>
-        <div id={panelId} className="samples-filter-fields" hidden={!expanded}>
-          <FilterSelect name="region" label={t.region} value={region} options={regions} all={t.all}
+        <div className="samples-filter-row samples-filter-selects">
+          <FilterSelect name="region" label={t.region} value={region} options={regions} all={t.allRegions}
             disabled={unavailable} onChange={(value) => choose('region', value)} />
-          <FilterSelect name="province" label={t.province} value={province} options={provinces} all={t.all}
+          <FilterSelect name="province" label={t.province} value={province} options={provinces} all={t.allProvinces}
             disabled={unavailable} onChange={(value) => choose('province', value)} />
-          <label className="samples-filter-field">
-            <span>{t.commodity}</span>
-            <input className="ws-field" name="sub_type" value={draft.sub_type}
-              onChange={(event) => textChanged('sub_type', event.currentTarget.value)} onKeyDown={textKey}
-              onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition('sub_type', event.currentTarget.value)} />
-          </label>
-          <FilterSelect name="status" label={t.status} value={criteria.get('status') ?? ''} options={sampleFilterStatuses}
-            labels={{ ...statusCopy[locale], in_analysis: t.statInQueue }} all={t.all} onChange={(value) => choose('status', value)} />
+          <FilterSelect name="sub_type" label={t.variety} value={criteria.get('sub_type') ?? ''} options={varieties} all={t.allVarieties}
+            disabled={unavailable} onChange={(value) => choose('sub_type', value)} />
           <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
-            options={sampleFoodTypes} labels={foodCopy[locale]} all={t.all} onChange={(value) => choose('food_feed_type', value)} />
-          <fieldset className="samples-date-fields">
-            <legend className="sr-only">{t.dateRange}</legend>
-            {(['from', 'to'] as const).map((field: DateField) => (
-              <label key={field} className="samples-filter-field">
-                <span>{t[field]}</span>
-                <input className="ws-field" type="date" name={field} value={draft[field]}
-                  aria-invalid={dateError} aria-describedby={dateError ? dateErrorId : undefined}
-                  onChange={(event) => setDraft({ ...draft, [field]: event.currentTarget.value })} onKeyDown={dateKey} onBlur={leaveDates} />
-              </label>
-            ))}
-            {dateError && <p id={dateErrorId} role="alert" className="col-span-full text-sm text-danger">{t.invalidDates}</p>}
-          </fieldset>
-          {options.status === 'pending' && <p className="col-span-full text-sm text-muted">{t.loadingLocations}</p>}
-          {options.status === 'error' && (
-            <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 text-sm text-muted">
-              {t.locationsFailed}
-              <button type="button" className="ws-control" onClick={options.retry}>{t.retryLocations}</button>
-            </div>
-          )}
+            options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => choose('food_feed_type', value)} />
         </div>
+        <OptionsNotice options={options} />
       </div>
       {provinceCleared && <output className="mt-3 block text-sm text-muted">{t.provinceCleared}</output>}
       <div className="samples-filter-chips">
