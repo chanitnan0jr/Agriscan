@@ -134,7 +134,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 
 1. ให้ v1 เสิร์ฟ manifest เดิมที่ `<prefix>/manifest.json` แล้วเปิดปลายทางคู่ขนานที่ `<prefix>/v2/` สำหรับ publisher ใหม่ ตรวจสิทธิ์ S3/CloudFront และ lifecycle ของ prefix ใหม่ ให้ `agriscan snapshot publish` เขียน `v2/versions/<id>.json` ก่อน `v2/manifest.json` เสมอ ค่า `snapshot_url` เป็น path จาก root ของ distribution ที่รวม prefix และรุ่น
 2. เพิ่มงานตรวจ v2 ให้ดึง manifest และไฟล์ที่ manifest ชี้ ตรวจ `schema_version == 2` ทั้งคู่ ตรวจ `snapshot_id`, SHA-256 และอายุไฟล์ ตรวจตัวอย่างกลุ่มเล็กที่ระดับ JSON ด้วย ระหว่างนี้ให้ตัวตรวจ v1 ตรวจปลายทางเดิมต่อ เพราะ workflow และตัวอ่านหน้าเว็บเดิมรับเฉพาะรุ่น 1 (อ้างอิง repository เดิม: `.github/workflows/dashboard-snapshot.yml` · `frontend/src/lib/dashboardSnapshot.ts`) · [ตัวอย่างข้อมูลที่ปกปิด](../APIContract/README.md#public-privacy)
-3. เมื่อ v2 ผ่านการตรวจผ่าน CloudFront ให้ปล่อย frontend ที่มี schema v2 และตั้ง `VITE_DASHBOARD_SNAPSHOT_URL` ไปที่ `<prefix>/v2` ทดสอบ Guest จากหน้าแรกถึง Dashboard คง publisher และ endpoint v1 ระหว่างช่วงสลับ หากย้อนกลับให้คืน frontend รุ่นก่อนพร้อม URL v1 ปิดงาน v1 เมื่อพ้นช่วงย้อนกลับและ client เก่าเลิกใช้งาน
+3. เมื่อ v2 ผ่านการตรวจผ่าน CloudFront ให้ปล่อย frontend ที่มี schema v2 และตั้ง `VITE_SNAPSHOT_URL` ไปที่ `<prefix>/v2` ทดสอบ Guest จากหน้าแรกถึง Dashboard คง publisher และ endpoint v1 ระหว่างช่วงสลับ หากย้อนกลับให้คืน frontend รุ่นก่อนพร้อม URL v1 ปิดงาน v1 เมื่อพ้นช่วงย้อนกลับและ client เก่าเลิกใช้งาน
 
 ## 6. ตารางสรุป Failure Matrix
 

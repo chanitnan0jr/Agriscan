@@ -28,16 +28,16 @@ const testSyntheticDSN = "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?s
 
 type stubSamplesStore struct{}
 
-func (stubSamplesStore) List(context.Context, samples.ListFilter) ([]samples.SampleSummary, int64, error) {
-	return nil, 0, nil
+func (stubSamplesStore) List(context.Context, samples.ListFilter) ([]samples.SampleSummary, int64, samples.StatusCounts, error) {
+	return nil, 0, samples.StatusCounts{}, nil
 }
 
 func (stubSamplesStore) GetBySampleID(context.Context, string) (samples.SampleDetail, error) {
 	return samples.SampleDetail{}, samples.ErrNotFound
 }
 
-func (stubSamplesStore) ListLocations(context.Context, rbac.ScopeFilter) ([]samples.SampleLocation, error) {
-	return nil, nil
+func (stubSamplesStore) ListFilterOptions(context.Context, rbac.ScopeFilter) (samples.FilterOptions, error) {
+	return samples.FilterOptions{}, nil
 }
 
 func TestHealthAndWiring(t *testing.T) {

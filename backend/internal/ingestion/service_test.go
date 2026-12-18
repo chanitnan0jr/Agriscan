@@ -477,3 +477,61 @@ func TestServiceSkipRechecksConfirmedDuplicate(t *testing.T) {
 		})
 	}
 }
+
+func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
+	t.Parallel()
+	owner, other := int64(17), int64(18)
+	researcher := rbac.Identity{UserID: owner, Role: rbac.RoleResearcher}
+	admin := rbac.Identity{UserID: owner, Role: rbac.RoleAdministrator}
+	const ownID = "=001"
+	const otherID = "00042"
+	dbErr := errors.New("unavailable")
+	svc := NewService(&stubStore{findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+		if ids[0] == "DB-FAIL" {
+			return nil, dbErr
+		}
+		return map[string]ExistingSample{ownID: {RecordedByID: &owner}, otherID: {RecordedByID: &other}}, nil
+	}}, nil, Config{})
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name         string
+		ids, columns []string
+		want         error
+	}{
+		{"no columns", []string{ownID}, nil, ErrValidation},
+		{"unknown column", []string{ownID}, []string{"sample_id"}, ErrValidation},
+		{"duplicate column", []string{ownID}, []string{"AFB1", "AFB1"}, ErrValidation},
+		{"no IDs", nil, []string{"AFB1"}, ErrValidation},
+		{"duplicate IDs", []string{ownID, ownID}, []string{"AFB1"}, ErrValidation},
+		{"unmatched ID", []string{"missing"}, []string{"AFB1"}, ErrInsufficientPermission},
+		{"another owner", []string{ownID, otherID}, []string{"AFB1"}, ErrInsufficientPermission},
+		{"store failure", []string{"DB-FAIL"}, []string{"AFB1"}, dbErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := svc.BuildPrefilledTemplate(ctx, researcher, true, tc.ids, tc.columns, &out)
+			if !errors.Is(err, tc.want) || out.Len() != 0 {
+				t.Fatalf("err = %v, wrote %d bytes, want %v with no file", err, out.Len(), tc.want)
+			}
+		})
+	}
+
+	var out bytes.Buffer
+	if err := svc.BuildPrefilledTemplate(ctx, admin, true, []string{ownID, otherID}, []string{"AFB1"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := excelize.OpenReader(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = workbook.Close() }()
+	rows, err := workbook.GetRows("Sheet1")
+	want := [][]string{{"sample_id", "AFB1"}, {ownID}, {otherID}}
+	if err != nil || !slices.EqualFunc(rows, want, slices.Equal[[]string]) {
+		t.Fatalf("rows = %v, err = %v, want %v", rows, err, want)
+	}
+	formula, err := workbook.GetCellFormula("Sheet1", "A2")
+	if err != nil || formula != "" {
+		t.Fatalf("sample ID should be text, formula = %q, err = %v", formula, err)
+	}
+}

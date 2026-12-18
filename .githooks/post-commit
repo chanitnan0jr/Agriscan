@@ -1,0 +1,7 @@
+#!/bin/sh
+
+root=$(git rev-parse --show-toplevel) || exit 0
+revision=$(git rev-parse --verify HEAD) || exit 0
+
+"$root/scripts/audit-commit.sh" "$revision" ||
+  printf 'Local commit audit failed for %.12s.\n' "$revision" >&2

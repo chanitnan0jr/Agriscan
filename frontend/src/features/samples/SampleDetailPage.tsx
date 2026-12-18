@@ -1,12 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
+import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
-import { sampleCopy, statusCopy } from './copy'
-import { parseSampleCriteria, samplesUrl } from './sampleCriteria'
+import { PageHeading } from '../../shared/ui/PageHeading'
+import { StatStrip } from '../../shared/ui/StatStrip'
+import { sampleCopy, statusCopy, unitLabel } from './copy'
+import { parseSampleCriteria, readSampleID, sampleExportUrl, samplesUrl } from './sampleCriteria'
 import { SampleError } from './SampleError'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { getSample, type SampleDetail } from './samplesApi'
 import './Samples.css'
+
+type ToxinResult = SampleDetail['mycotoxin_results'][number]
+
+const resultColumns = ['toxin', 'value', 'unit', 'updated'] as const
 
 function formatScreening(value: string | null, detected: string, notDetected: string, unspecified: string): string {
   if (value === 'positive') return detected
@@ -20,30 +27,26 @@ function screeningTone(value: string | null): 'positive' | 'negative' | 'neutral
   return 'neutral'
 }
 
-function concentrationTone(result: SampleDetail['mycotoxin_results'][number]): 'lod' | 'zero' | 'positive' {
+function concentrationTone(result: ToxinResult): 'lod' | 'zero' | 'positive' {
   if (result.is_below_lod) return 'lod'
   return /[1-9]/.test(result.value) ? 'positive' : 'zero'
 }
 
-function ResultRow({ result }: { result: SampleDetail['mycotoxin_results'][number] }) {
-  const tone = concentrationTone(result)
-
+function ResultRow({ result }: { result: ToxinResult }) {
   return (
-    <tr className="sample-row-accent" data-detected={tone === 'positive' ? 'true' : undefined}>
-      <th scope="row" className="px-5 py-4 font-semibold text-editorial">
+    <tr>
+      <th scope="row">
         <span>{result.label}</span>
-        <span className="ml-2 inline-block rounded-md border border-brand/15 bg-brand/8 px-2 py-0.5 font-mono text-xs font-bold text-brand">
-          ({result.toxin_code})
-        </span>
+        <span className="ms-1.5 font-mono text-xs text-muted">({result.toxin_code})</span>
       </th>
-      <td className="px-4 py-4">
-        <span className="sample-badge font-mono" data-tone={tone}>
+      <td>
+        <span className="ws-badge font-mono" data-tone={concentrationTone(result)}>
           {result.is_below_lod ? '<LOD' : result.value}
         </span>
       </td>
-      <td className="px-4 py-4 font-mono text-xs font-semibold text-muted">{result.unit}</td>
-      <td className="px-4 py-4 whitespace-nowrap text-xs font-medium text-muted tabular-nums">
-        <time dateTime={result.updated_at}>{result.updated_at}</time>
+      <td className="text-muted">{unitLabel(result.unit)}</td>
+      <td className="text-muted tabular-nums">
+        <time dateTime={result.updated_at}>{formatDateTime(result.updated_at)}</time>
       </td>
     </tr>
   )
@@ -54,35 +57,87 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
   const t = sampleCopy[locale]
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-brand/15 bg-surface shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand/10 px-5 py-4 sm:px-6">
-        <h2 className="text-lg font-extrabold text-editorial">{t.results}</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="sample-badge tabular-nums">{t.tested}: {detail.tested_toxin_count}</span>
-          <span className="sample-badge tabular-nums" data-tone={detail.positive_toxin_count > 0 ? 'positive' : 'neutral'}>
-            {t.positive}: {detail.positive_toxin_count}
-          </span>
-        </div>
+    <section className="ws-surface" aria-labelledby="sample-results">
+      <div className="ws-surface-body">
+        <h2 id="sample-results" className="ws-section-title">{t.results}</h2>
       </div>
-
       {detail.mycotoxin_results.length === 0 ? (
-        <p className="m-5 rounded-xl border border-dashed border-brand/20 bg-canvas/60 px-6 py-10 text-center text-sm font-semibold text-muted sm:m-6">
-          {t.noResults}
-        </p>
+        <div className="ws-surface-body">
+          <output className="ws-state">{t.noResults}</output>
+        </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <caption className="sr-only">{t.results}</caption>
-            <thead className="border-b border-brand/15 bg-canvas/70 text-xs font-bold tracking-wider text-muted uppercase">
-              <tr>{[t.toxin, t.value, t.unit, t.updated].map((name) => <th key={name} scope="col" className="px-4 py-3.5 first:pl-5">{name}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-brand/10">
-              {detail.mycotoxin_results.map((result) => <ResultRow key={result.toxin_code} result={result} />)}
-            </tbody>
-          </table>
+        <div className="ws-table-frame">
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
+          <section className="ws-table-scroll" aria-label={t.results} tabIndex={0}>
+            <table className="ws-table">
+              <caption className="sr-only">{t.results}</caption>
+              <thead>
+                <tr>{resultColumns.map((column) => <th key={column} scope="col">{t[column]}</th>)}</tr>
+              </thead>
+              <tbody>
+                {detail.mycotoxin_results.map((result) => <ResultRow key={result.toxin_code} result={result} />)}
+              </tbody>
+            </table>
+          </section>
         </div>
       )}
     </section>
+  )
+}
+
+function day(iso: string | null) {
+  return iso ? <time dateTime={iso}>{formatDate(iso)}</time> : null
+}
+
+function KeyInfo({ detail }: { detail: SampleDetail }) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  const fields = [
+    [t.commodity, detail.sub_type], [t.region, detail.region], [t.province, detail.province],
+    [t.district, detail.district], [t.collected, day(detail.collection_date)], [t.received, day(detail.received_at)],
+  ] as const
+
+  return (
+    <section className="ws-surface" aria-labelledby="sample-key-info">
+      <div className="ws-surface-body">
+        <h2 id="sample-key-info" className="ws-section-title">{t.keyInfo}</h2>
+        <dl className="sample-detail-fields">
+          {fields.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value || t.unspecified}</dd>
+            </div>
+          ))}
+          <div className="sample-detail-notes">
+            <dt>{t.notes}</dt>
+            <dd>{detail.additional_info || t.unspecified}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  )
+}
+
+function DetailStats({ detail }: { detail: SampleDetail }) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  const screening = formatScreening(detail.screening_result, t.detected, t.notDetected, t.unspecified)
+
+  return (
+    <StatStrip stats={[
+      { label: t.tested, value: detail.tested_toxin_count },
+      { label: t.positive, value: <span className={detail.positive_toxin_count > 0 ? 'font-semibold text-danger' : undefined}>{detail.positive_toxin_count}</span> },
+      {
+        label: t.status,
+        value: (
+          <span className="ws-badge" data-tone={detail.status}>
+            <span className="ws-dot" data-tone={detail.status} aria-hidden="true" />
+            {statusCopy[locale][detail.status]}
+          </span>
+        ),
+      },
+      { label: t.screening, value: <span className="ws-badge" data-tone={screeningTone(detail.screening_result)}>{screening}</span> },
+    ]} />
   )
 }
 
@@ -94,8 +149,8 @@ function DetailContent({ id }: { id: string }) {
 
   if (query.isPending) {
     return (
-      <div className="flex items-center justify-center gap-3 rounded-2xl border border-brand/15 bg-surface px-6 py-12 shadow-card">
-        <svg viewBox="0 0 24 24" className="sample-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <div className="ws-state ws-state-inline">
+        <svg viewBox="0 0 24 24" className="ws-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-6.2-8.56" />
         </svg>
         <output className="text-sm font-semibold text-muted">{t.loading}</output>
@@ -104,74 +159,35 @@ function DetailContent({ id }: { id: string }) {
   }
   if (query.isError) return <SampleError error={query.error} onRetry={() => { void query.refetch() }} onSignIn={signInAgain} />
 
-  const detail = query.data
-  const screeningLabel = formatScreening(detail.screening_result, t.detected, t.notDetected, t.unspecified)
-  const fields = [
-    [t.commodity, detail.sub_type], [t.region, detail.region], [t.province, detail.province],
-    [t.district, detail.district], [t.collected, detail.collection_date], [t.received, detail.received_at],
-  ] as const
-
   return (
-    <>
-      <section className="rounded-2xl border border-brand/15 bg-surface p-5 shadow-card sm:p-6">
-        <h2 className="text-xs font-extrabold tracking-[0.16em] text-brand uppercase">{t.keyInfo}</h2>
-        <dl className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {fields.map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
-              <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{label}</dt>
-              <dd className="mt-1.5 text-sm font-bold break-words text-editorial">{value || t.unspecified}</dd>
-            </div>
-          ))}
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
-            <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.status}</dt>
-            <dd className="mt-1.5">
-              <span className="sample-badge" data-tone={detail.status}>
-                <span className="sample-dot" data-tone={detail.status} aria-hidden="true" />
-                {statusCopy[locale][detail.status]}
-              </span>
-            </dd>
-          </div>
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4">
-            <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.screening}</dt>
-            <dd className="mt-1.5">
-              <span className="sample-badge" data-tone={screeningTone(detail.screening_result)}>{screeningLabel}</span>
-            </dd>
-          </div>
-          <div className="rounded-xl border border-brand/12 bg-canvas/60 p-4 sm:col-span-2 lg:col-span-3">
-            <dt className="text-[11px] font-bold tracking-wider text-muted uppercase">{t.notes}</dt>
-            <dd className="mt-1.5 text-sm font-medium break-words text-editorial">{detail.additional_info || t.unspecified}</dd>
-          </div>
-        </dl>
-      </section>
-      <ResultsTable detail={detail} />
-    </>
+    <div className="ws-stack">
+      <DetailStats detail={query.data} />
+      <KeyInfo detail={query.data} />
+      <ResultsTable detail={query.data} />
+    </div>
   )
 }
 
 export default function SampleDetailPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
+  const { canExport } = useOutletContext<SamplesOutletContext>()
   const [params] = useSearchParams()
-  const ids = params.getAll('sample_id')
-  const id = ids.length === 1 ? ids[0]?.trim() : undefined
-  const back = samplesUrl(parseSampleCriteria(params) ?? new URLSearchParams())
+  const id = readSampleID(params)
+  const criteria = parseSampleCriteria(params) ?? new URLSearchParams()
+  const exportHref = canExport && id ? sampleExportUrl(id, criteria) : null
 
   return (
-    <section className="mx-auto max-w-[1440px] space-y-6 px-4 pt-24 pb-20 sm:px-10 lg:px-12">
-      <div>
-        <Link to={back} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-brand/20 bg-surface px-4 text-sm font-semibold text-brand shadow-2xs transition-colors hover:border-brand hover:bg-brand/8">
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          {t.back}
-        </Link>
-      </div>
-      <header className="space-y-1.5">
-        <p className="text-xs font-extrabold tracking-[0.18em] text-brand uppercase">{t.detail}</p>
-        <h1 className="samples-heading text-3xl font-extrabold tracking-tight break-words sm:text-4xl">{id || t.detail}</h1>
-      </header>
+    <section className="ws-page">
+      <PageHeading
+        title={id ?? t.detail}
+        actions={<>
+          <Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>
+          {exportHref && <Link to={exportHref} className="ws-control">{t.exportThisSample}</Link>}
+        </>}
+      />
       {id ? <DetailContent id={id} /> : (
-        <p role="alert" className="rounded-2xl border border-danger/25 bg-danger/8 p-5 text-sm font-semibold text-danger shadow-card">
+        <p role="alert" className="ws-alert ws-alert-title">
           {t.invalidId}
         </p>
       )}

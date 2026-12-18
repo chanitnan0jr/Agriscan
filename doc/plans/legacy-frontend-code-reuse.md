@@ -2,9 +2,20 @@
 
 คัด `frontend/src` และ `frontend/public` ของ Legacy มาเป็นสำเนาอ้างอิงหนึ่งชุด แล้วนำ JSX, ข้อความ, รูป และส่วนแสดงผลที่ยังใช้ได้มาปรับใน feature ที่เป็นเจ้าของ ใช้ Home, Hero และ Samples ที่ใช้งานอยู่เป็นฐานย้ายฟีเจอร์ต่อ เกณฑ์ตัดสินพฤติกรรมคือ Go API, สิทธิ์ และสเปกของ Rewrite ส่วนภาพ Playwright ใช้ตรวจหน้าตาและลำดับการใช้งาน [แผนรายหน้า](2026-11-25-legacy-frontend-migration.md) · [ภาพอ้างอิง](frontend-reference/README.md)
 
+## ความคืบหน้า
+
+[แผน Export สำหรับ Home, Dashboard และ Samples](export-home-dashboard-samples.md) ขยายจากงานนำร่องด้านล่างและกำหนดข้อมูล รูปแบบ และสิทธิ์ของแต่ละทางเข้า
+
+- Internal Dashboard เปิดที่ `http://127.0.0.1:5174/dashboard` ใช้ Go v2 ใช้คอมโพเนนต์ Legacy สำหรับตัวกรอง, KPI, แผนที่ Leaflet, heatmap, co-contamination และ Weather ทางลัด CSV/XLSX ส่งต่อตัวกรองใน URL ไปหน้า Export ข้อมูลรายตัวอย่าง ส่วน Public Dashboard รอ Snapshot v2
+
+- Checkpoint ก่อนย้ายอยู่ที่ `0396730` บน `checkpoint/pre-legacy-frontend` งานย้ายอยู่ที่ `feat/legacy-frontend-migration` ใน `.worktrees/legacy-frontend-migration`
+- Export เปิดทดสอบที่ `http://127.0.0.1:5174/samples/export` ผ่าน Docker preview ที่ใช้ Go API dev เดิม Playwright ดาวน์โหลด CSV/XLSX จริง ครอบคลุมข้อมูล 30 รายการข้ามหน้าและ 26 รายการตาม scope ของ Researcher A พร้อมตรวจ audit จาก PostgreSQL
+- Production entry เปลี่ยนจาก 106.91 เป็น 107.10 kB gzip และ Home ยังไม่โหลด JavaScript ของหน้า Export
+- Export ผ่าน typecheck, lint, build, 255 เทสที่ coverage 100% และ mutation รวม 94.58% คะแนนหน้า Export 100% และปุ่มดาวน์โหลด 92%
+
 ## 0. เตรียมสำเนาและเก็บ baseline
 
-- [ ] เมื่อเริ่ม implementation ให้ดึงเฉพาะไฟล์ tracked จาก commit `a660f88266f258d20a99515981446b95ee169d15` รวม 171 ไฟล์ (ประมาณ 13 MiB) ไปไว้ใน `/tmp` ขอบเขตนี้เก็บโค้ด เทส และ assets ที่อ้างกัน ส่วน `.env`, lockfile, build config, `node_modules` และ `dist` อยู่นอกขอบเขต มีเฉพาะไฟล์ที่ผ่านการปรับและเทสแล้วเข้า `frontend/src` ของ Rewrite จึงมีแอปและ dependency tree สำหรับ production ชุดเดียว
+- [x] ดึงเฉพาะไฟล์ tracked จาก commit `a660f88266f258d20a99515981446b95ee169d15` รวม 171 ไฟล์ (ประมาณ 13 MiB) ไปไว้ใน `/tmp` ขอบเขตนี้เก็บโค้ด เทส และ assets ที่อ้างกัน ส่วน `.env`, lockfile, build config, `node_modules` และ `dist` อยู่นอกขอบเขต มีเฉพาะไฟล์ที่ผ่านการปรับและเทสแล้วเข้า `frontend/src` ของ Rewrite จึงมีแอปและ dependency tree สำหรับ production ชุดเดียว
 
 ```bash
 set -o pipefail
@@ -27,7 +38,7 @@ legacy_snapshot=$(mktemp -d /tmp/agriscan-legacy-frontend.XXXXXX) &&
 |---|---|---|
 | 1. Export เป็นงานนำร่อง | `features/samples/components/SampleList.tsx` คัดส่วนเมนูเลือก CSV/XLSX และข้อความของ action | ขยาย `features/samples/samplesApi.ts` และการใช้เกณฑ์จาก `sampleCriteria.ts` ชุดเดียว เพิ่ม `/samples/export` เป็น route ที่ตรวจ `sample:export_records` ของตัวเอง เก็บ CSV เดิมที่หน้า Samples ตรวจ Bulk และ Filter ที่มีผลเกินหนึ่งหน้า, `404` เมื่อไม่มีผล, ได้ไฟล์จริงทั้งสองรูปแบบ และตรวจ audit ฝั่ง Go ด้วยบัญชี dev |
 | 2. Import | `features/samples/components/UnifiedImportForm.tsx` คัดการจัดส่วน Create/Update, ปุ่มแม่แบบ และตัวเลือกไฟล์ | เพิ่ม `features/samples/ImportPage.tsx` และ `importApi.ts` ต่อ route `/samples/import` แยกสิทธิ์ตามโหมด reuse `shared/api/client.ts` ให้ส่ง `FormData` ผ่าน error parser เดิม ให้ Go อ่านไฟล์ต้นฉบับและตรวจ 20 MiB โหมด Create ต้อง Preview ก่อนยืนยัน Skip/Overwrite โหมด Update ส่งตรงได้และ Preview เป็นตัวเลือก ตรวจไฟล์เปลี่ยนระหว่าง Preview, เขียนบางแถวสำเร็จ, กดซ้ำ และผลที่ยังยืนยันไม่ได้หลังส่ง Commit |
-| 3. Internal Dashboard | `components/surveillance/{DashboardFilterBar,KPICards,RegionalRiskRanking,CoOccurrenceHeatmap,UpSetPlot,ToxinDistributionChart}.tsx` คัดโครง filter, ตารางอันดับและโค้ดแสดงกราฟที่ใช้กับ v2 ได้ `RegionalRiskMap.tsx` ใช้เทียบ interaction | เริ่มที่ `features/dashboard/{InternalDashboard,DashboardFilters,DashboardSummary}.tsx` แล้วเพิ่ม Regional, Toxins, Co-contamination และ Weather ทีละส่วน ให้ `dashboardApi.ts` รับ DTO จาก Go และ Query key แยก session/scope ใช้ filter เมื่อกด Apply และทำ URL drill-down ให้แผนที่กับอันดับตรงกัน ตรวจผลลัพธ์ศูนย์ยังกรองได้, Weather ขัดข้องยังเห็น KPI และข้อมูล A/B แยกกัน แยกโหลดกราฟและ GeoJSON จาก route หลัก ตรวจที่มาและสิทธิ์ก่อนใช้ข้อมูลแผนที่ |
+| 3. Internal Dashboard | `components/surveillance/` ที่ commit `a660f88` นำโครง filter, KPI, สภาพอากาศและกราฟ, Regional Atlas และ analytics มาใช้ | เปิดใช้ใน migration worktree ผ่าน `features/dashboard/DashboardPage.tsx` และ Go Dashboard v2 ใช้ URL drill-down และแคชแยกบัญชี/สิทธิ์ ตัวเลือกหมวดและพื้นที่ใช้ทันที ช่วงวันที่กรอกเองใช้ Apply ส่วนแผนที่และกราฟโหลดแยกจากหน้าหลัก ตรวจผลว่าง, Weather ขัดข้อง, API ปฏิเสธสิทธิ์หลัง refetch และข้อมูล A/B แยกกัน |
 | 4. Public Dashboard | `lib/dashboardSnapshot.ts` ตรวจส่วนอ่าน checksum และการแสดงสถานะ stale `components/surveillance/` คัดส่วนแสดงผลที่รับข้อมูลสำเร็จรูป | เพิ่ม `features/dashboard/{PublicDashboard.tsx,snapshotApi.ts}` ครอบ v2 schema, checksum และ cache ตามสัญญา เปิดเส้นทาง Guest หลัง publisher ผ่าน privacy tests เท่านั้น ทดสอบทั้ง `<5`, complementary suppression, ค่า `null` เทียบกับ `0` และยืนยันว่า Guest เปิด Dashboard ได้โดยไม่มีคำขอ Analytics/Weather ภายใน |
 | 5. เชื่อม Home และ Samples | `pages/Homepage.tsx`, `components/PartnerMap.tsx`, `constants/partners.ts` คัดเฉพาะข้อความ ภาพ หรือ markup ที่ยังขาดตามขอบเขต MVP | ใช้ `features/homepage/` ปัจจุบันเป็นฐาน และเก็บ `HeroBanner.tsx` ที่ทีมทำไว้ เพิ่มทางลัดไป route ที่เสร็จแล้วผ่าน `app/AppRoutes.tsx` และ Shell เดิม ส่วน `features/samples/` ใช้ filter/table/detail ปัจจุบันร่วมกับเครื่องมือ Import/Export ตรวจ TH/EN, ธีม, direct link และ Back จาก Detail คืน URL เดิม |
 
@@ -43,7 +54,7 @@ legacy_snapshot=$(mktemp -d /tmp/agriscan-legacy-frontend.XXXXXX) &&
 | การใช้ dependency และ performance | เปลี่ยนส่วนที่เรียก Axios, Django auth, ExcelJS/Papa Parse และ client-side analytics ไปใช้ API/primitive ที่มีอยู่ ตรวจ React 19 และค่า bundle ก่อนรับ dependency ของกราฟเพิ่ม Home ต้องโหลดเฉพาะโค้ดที่ใช้เอง เปรียบเทียบ gzip ต่อ route, จำนวน request, เวลา Import/Export และหน่วยความจำกับ baseline ในสภาพแวดล้อมเดียวกัน |
 | การทดสอบและการใช้งาน | เทส 1:1 ข้างไฟล์เจ้าของ พร้อม assertion happy path, error/denied และ boundary ใช้ thresholds ปัจจุบัน 100% statements/branches/functions/lines ต่อไฟล์และ mutation gate ≥90% ตรวจรายไฟล์ logic, hooks, guards และ interactive components ของงานที่ย้าย ตรวจผ่าน Playwright บน Docker กับ Go/PostgreSQL จริง ครอบคลุม desktop/mobile, TH/EN, light/dark, keyboard, loading, empty และ error |
 
-ใช้ baseline ของรอบล่าสุดเป็นข้อมูลตั้งต้นเท่านั้น รอบ redesign มี mutation รวม 93.62% และ `AppLayout` กับ `SampleDisclosure` ต่ำกว่า 90% รายไฟล์ หากงานย้ายต้องแก้ไฟล์เหล่านี้ ให้วัดซ้ำและเพิ่ม assertion สำหรับพฤติกรรมที่ยังขาดในงานนั้น [Frontend AGENTS.md](../../frontend/AGENTS.md) · [Stryker config](../../frontend/stryker.config.mjs) · [Code Quality & Performance](../../.agents/rules/code-quality-and-performance.md)
+ใช้ baseline ของรอบล่าสุดเป็นข้อมูลตั้งต้นเท่านั้น รอบ redesign มี mutation รวม 93.62% และ `AppLayout` กับ `SampleDisclosure` ต่ำกว่า 90% รายไฟล์ หากงานย้ายต้องแก้ไฟล์เหล่านี้ ให้วัดซ้ำและเพิ่ม assertion สำหรับพฤติกรรมที่ยังขาดในงานนั้น [Frontend AGENTS.md](../../frontend/AGENTS.md) · [Stryker config](../../frontend/stryker.config.mjs)
 
 รันจาก `frontend/` หลังจบแต่ละชิ้น
 

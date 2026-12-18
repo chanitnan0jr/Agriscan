@@ -13,13 +13,16 @@ import (
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
 const (
 	// DefaultMaxFileBytes is the 20 MiB upload limit enforced for CSV/XLSX imports.
-	DefaultMaxFileBytes  int64 = 20 << 20
-	defaultMaxReportCost int64 = 208 << 20
-	previewBatchSize           = 512
+	DefaultMaxFileBytes     int64 = 20 << 20
+	defaultMaxReportCost    int64 = 208 << 20
+	previewBatchSize              = 512
+	maxTemplateIDs                = 100
+	xlsxTemplateContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
 var (
@@ -117,9 +120,61 @@ func (s *Service) BuildTemplate(actor rbac.Identity, authenticated bool, mode Mo
 		return "", "", err
 	}
 	if format == FormatXLSX {
-		return fmt.Sprintf("agriscan-%s-template.xlsx", mode), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nil
+		return fmt.Sprintf("agriscan-%s-template.xlsx", mode), xlsxTemplateContentType, nil
 	}
 	return fmt.Sprintf("agriscan-%s-template.csv", mode), "text/csv; charset=utf-8", nil
+}
+
+// UpdateTemplateColumns shares the parser's canonical columns with the template picker.
+func (s *Service) UpdateTemplateColumns(actor rbac.Identity, authenticated bool) ([]string, error) {
+	if _, err := s.requireModeScope(actor, authenticated, ModeUpdate); err != nil {
+		return nil, err
+	}
+	return slices.Concat(updateMetadataColumns[1:], samples.TemplateToxinCodes()), nil
+}
+
+// BuildPrefilledTemplate includes only IDs the actor can both view and update.
+func (s *Service) BuildPrefilledTemplate(ctx context.Context, actor rbac.Identity, authenticated bool, ids, columns []string, w io.Writer) error {
+	updateScope, err := s.requireModeScope(actor, authenticated, ModeUpdate)
+	if err != nil {
+		return err
+	}
+	viewScope, _ := rbac.Resolve(actor.Role, rbac.ActionSampleViewList)
+	headers, err := prefilledHeaders(columns)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 || len(ids) > maxTemplateIDs || len(normalizeIDSet(ids)) != len(ids) {
+		return fmt.Errorf("%w: expected 1 to %d distinct Sample IDs", ErrValidation, maxTemplateIDs)
+	}
+	records, err := s.store.FindExistingBySampleIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	view := rbac.ScopeFilter{ActorID: actor.UserID, Scope: viewScope}
+	for _, id := range ids {
+		record, exists := records[id]
+		if !exists || !view.CanAccessOwner(record.RecordedByID) || !updateScope.CanAccessOwner(record.RecordedByID) {
+			return ErrInsufficientPermission
+		}
+	}
+	return writeXLSXTemplate(w, headers, ids)
+}
+
+func prefilledHeaders(columns []string) ([]string, error) {
+	allowed := slices.Concat(updateMetadataColumns[1:], samples.TemplateToxinCodes())
+	if len(columns) == 0 || len(columns) > len(allowed) {
+		return nil, fmt.Errorf("%w: choose at least one result column", ErrValidation)
+	}
+	headers := make([]string, 1, len(columns)+1)
+	headers[0] = "sample_id"
+	for _, col := range columns {
+		if !slices.Contains(allowed, col) || slices.Contains(headers, col) {
+			return nil, fmt.Errorf("%w: unknown or duplicate result column", ErrValidation)
+		}
+		headers = append(headers, col)
+	}
+	return headers, nil
 }
 
 // Preview parses and validates the uploaded file and detects duplicate/unmatched sample_ids.

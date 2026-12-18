@@ -5,28 +5,25 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { AuthContext } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppLayout } from './AppLayout'
+import type { ShellVariant } from './shell'
 
-function renderLayout(headerHidden?: boolean, workspace?: { samplesWorkspace: boolean; showSamples: boolean }) {
-  const layoutProps = headerHidden === undefined ? {} : { headerHidden }
-  const layout = (
-    <LocaleProvider>
-      <AuthContext
-        value={{
-          session: null,
-          initializing: false,
-          login: async () => undefined,
-          forgetSession: () => undefined,
-          logout: async () => undefined,
-          can: () => false,
-        }}
-      >
-        <AppLayout {...layoutProps} {...workspace}>
-          <div>page body</div>
-        </AppLayout>
-      </AuthContext>
-    </LocaleProvider>
+function renderLayout({ headerHidden, variant, path = '/', can = () => false }: {
+  headerHidden?: boolean
+  variant?: ShellVariant
+  path?: string
+  can?: (action: string) => boolean
+} = {}) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, logout: async () => undefined, can }}>
+          <AppLayout {...(headerHidden === undefined ? {} : { headerHidden })} {...(variant ? { variant } : {})}>
+            <div>page body</div>
+          </AppLayout>
+        </AuthContext>
+      </LocaleProvider>
+    </MemoryRouter>,
   )
-  return render(workspace ? <MemoryRouter initialEntries={['/samples']}>{layout}</MemoryRouter> : layout)
 }
 
 beforeEach(() => {
@@ -34,55 +31,53 @@ beforeEach(() => {
 })
 
 describe('AppLayout', () => {
-  it('renders skip link, header, main content, footer, and opens sign-in dialog by default', async () => {
+  it('defaults to the workspace shell: palette, rail offset, skip link, footer and sign-in dialog', async () => {
     const user = userEvent.setup()
     renderLayout()
 
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main-content')
-    const header = within(screen.getByRole('banner'))
-    expect(header.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '#main-content')
     const main = screen.getByRole('main')
     expect(main).toHaveTextContent('page body')
     expect(main).toHaveAttribute('tabindex', '-1')
-    expect(main).toHaveClass('flex-1')
-    expect(main.parentElement).toHaveClass('min-h-screen')
-    expect(main.parentElement?.className).toBe('flex min-h-screen flex-col bg-canvas text-body')
-    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+    expect(main.parentElement?.className).toBe('flex min-h-screen flex-col bg-canvas text-body ws-shell')
+    expect(main).toHaveClass('min-w-0', 'flex-1', 'sm:ml-16')
+    expect(screen.getByRole('contentinfo').parentElement).toHaveClass('sm:ml-16')
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Workspace')
     expect(main).not.toHaveFocus()
-    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(screen.getByRole('dialog')).toHaveAttribute('open')
   })
 
-  it('hides AppHeader when headerHidden is true', () => {
-    renderLayout(true)
+  it('renders the rail from the catalog filtered by permissions and marks the active page', () => {
+    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' })
+    const rail = screen.getByRole('navigation', { name: 'Workspace' })
+    expect(rail).toHaveClass('top-15')
+    const links = within(rail).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Home', 'Dashboard', 'Export'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/dashboard', '/samples/export'])
+    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('title', 'Export')
+    expect(within(rail).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('keeps the rail pinned to the top while the header is hidden', () => {
+    renderLayout({ headerHidden: true })
     expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Workspace' })).toHaveClass('top-0')
+    expect(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('main')).toHaveTextContent('page body')
     expect(screen.getByRole('contentinfo')).toBeInTheDocument()
   })
-})
 
-
-it.each([
-  { samplesWorkspace: true, showSamples: true, railVisible: true },
-  { samplesWorkspace: true, showSamples: false, railVisible: false },
-  { samplesWorkspace: false, showSamples: true, railVisible: false },
-])('offsets the content and footer only when the workspace rail is visible', ({ railVisible, ...layout }) => {
-  renderLayout(false, layout)
-  const main = screen.getByRole('main')
-  const rail = screen.queryByRole('navigation', { name: 'Workspace' })
-  const footer = screen.getByRole('contentinfo')
-  expect(main.parentElement?.classList.contains('samples-shell')).toBe(layout.samplesWorkspace)
-  expect(main.classList.contains('sm:ml-16')).toBe(railVisible)
-  expect(footer.parentElement?.classList.contains('sm:ml-16')).toBe(railVisible)
-  if (!railVisible || !rail) {
-    expect(rail).not.toBeInTheDocument()
-    expect(main).toHaveClass('flex-1')
-    return
-  }
-  expect(within(rail).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
-  const samples = within(rail).getByRole('link', { name: 'Samples' })
-  expect(samples).toHaveClass('size-10')
-  expect(samples).toHaveAttribute('aria-current', 'page')
+  it('switches to the editorial shell without rail, offset or workspace palette', () => {
+    renderLayout({ variant: 'editorial' })
+    const main = screen.getByRole('main')
+    expect(main.parentElement?.className).toBe('flex min-h-screen flex-col bg-canvas text-body')
+    expect(main.className).toBe('flex-1')
+    expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('sm:ml-16')
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+    expect(screen.getByRole('banner')).toHaveClass('shadow-header')
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
+  })
 })

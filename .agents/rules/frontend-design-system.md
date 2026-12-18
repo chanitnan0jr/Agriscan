@@ -1,0 +1,107 @@
+---
+description: Workspace design system for every AgriScan frontend page — shell variants and nav catalog, page anatomy, ws-* primitives, tokens, density, states, responsive/dark rules, and how to use legacy screenshots without importing the legacy look.
+---
+
+# Frontend Design System (Workspace)
+
+ทุกหน้าใน `frontend/` ต้องใช้กติกานี้เพื่อให้หน้าตาไปทางเดียวกัน ต้นแบบคือหน้า **Samples** ของ Rewrite ([desktop](../../doc/plans/frontend-reference/rewrite-workspace-samples-desktop.jpg) · [dark](../../doc/plans/frontend-reference/rewrite-workspace-samples-dark.jpg) · [mobile TH](../../doc/plans/frontend-reference/rewrite-workspace-samples-mobile-th.jpg)) ส่วนภาพ Legacy ใช้ดูว่า **มีข้อมูลอะไร เรียงลำดับอย่างไร และปุ่มหลักอยู่ตรงไหน** แต่ไม่ได้ใช้กำหนดหน้าตา
+
+โค้ดอ้างอิง: [`app/shell.ts`](../../frontend/src/app/shell.ts) · [`shared/ui/workspace.css`](../../frontend/src/shared/ui/workspace.css) · [`PageHeading`](../../frontend/src/shared/ui/PageHeading.tsx) · [`StatStrip`](../../frontend/src/shared/ui/StatStrip.tsx) · [`Disclosure`](../../frontend/src/shared/ui/Disclosure.tsx)
+
+---
+
+## 1. Shell — มี 2 แบบ สลับได้จากจุดเดียว
+
+- `SHELL_VARIANT` ใน `app/shell.ts` ใช้ค่า `'workspace'` เป็นค่าเริ่มต้น ซึ่งใช้กับทุกหน้า **รวมถึง Home**
+  - **Workspace**: header แบบแบน มี breadcrumb `Workspace / <section> / <page>`, มี icon rail ด้านซ้ายกว้าง 64px และใช้ palette `.ws-shell`
+- อีกแบบคือ `'editorial'`: header โค้งมน มีลิงก์ระดับบน ไม่มี rail และใช้ palette แบรนด์เดิม เก็บไว้เป็นทางเลือก
+- จะสลับทั้งแอปให้เปลี่ยนค่าคงที่นี้ค่าเดียว ถ้าต้องสลับเฉพาะ layout ให้ส่ง `variant` ให้ `AppLayout`
+  - **ห้าม**เขียน `if (pathname …)` เพื่อสลับหน้าตา header
+- **เมนูนำทางมีแหล่งข้อมูลเดียวคือ `navItems`** header, เมนูมือถือ, rail และ breadcrumb อ่านจากที่นี่ทั้งหมด
+  - เพิ่มหน้าใหม่ = เพิ่ม entry เดียวที่ระบุ `path`, `label` (คีย์ใน `appCopy`), `section`, `actions[]` (ว่าง = Guest เห็น) และ `icon` แล้วเพิ่ม `<Route>`
+  - **ห้าม** hardcode ลิงก์เมนูในหน้าใด
+- หน้าไม่ต้องสร้าง header หรือ sidebar เอง ให้เริ่มที่ `<section className="ws-page">` ซึ่งเผื่อระยะใต้ header แบบ fixed ไว้แล้ว
+
+## 2. โครงหน้า (เรียงจากบนลงล่าง ข้ามส่วนที่หน้านั้นไม่มี)
+
+1. `<PageHeading title meta? description? actions? />`
+   - `meta` = ป้ายขอบเขตข้อมูลที่อยู่ติด h1 เช่น "All lab samples"
+   - `actions` = ปุ่มของหน้าวางชิดขวา มี primary ได้ไม่เกิน 1 ปุ่ม (`ws-control ws-primary`) ที่เหลือเป็น `ws-control`
+2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
+   - ถ้าตัวเลขนับเฉพาะหน้าที่แสดงอยู่ ให้ใส่ `note` บอก
+3. Toolbar
+   - ใช้ `.ws-surface` + `.ws-toolbar`
+   - ช่องค้นหาใช้ `.ws-field.ws-field-search`
+   - ตัวกรองใช้ `.ws-control` และเปิดแผงด้วย `<Disclosure>`
+   - Dashboard ให้กดตัวกรองแล้วกด **Apply** ส่วน Samples ใช้ตัวกรองแบบสด
+4. `.ws-tabs` (ถ้ามี) เป็นลิงก์ที่เปลี่ยน query และมี `aria-current="page"`
+5. เนื้อหาอยู่ใน `.ws-surface` หลายกล่อง ภายในใช้ `.ws-surface-body` ซ้อนกัน มีเส้นคั่นอัตโนมัติ
+   - หัวข้อส่วนใช้ `h2.ws-section-title` คำอธิบายใช้ `.ws-section-note`
+   - ตารางใช้ `.ws-table-frame > .ws-table-scroll > table.ws-table` และ `.ws-pagination`
+   - ระยะห่างระหว่างกล่องใช้ `.ws-stack` หรือ `mt-4` (1rem)
+
+## 3. Primitive และ class ที่ใช้ร่วมกัน (`shared/ui/`)
+
+| ต้องการ | ใช้ |
+|---|---|
+| ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
+| เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
+| สถานะในตาราง | `<span className="ws-status" data-tone="…"><i aria-hidden />label</span>` |
+| ป้ายผลหรือค่า | `.ws-badge[data-tone]`, จุดใช้ `.ws-dot[data-tone]` |
+| กำลังโหลด | ไอคอน `.ws-spinner` + `<output>` |
+
+- `data-tone` ที่มี: `completed` `negative` → success, `in_progress` → warning, `flagged` `positive` → danger, `zero` `tested` → info, `pending` `neutral` `lod` → muted
+- ถ้าต้องใช้ tone ใหม่ ให้เพิ่มใน `workspace.css` ที่เดียว
+- ส่วนประกอบที่ใช้กับหน้าเดียว ให้เก็บไว้ใน `features/<name>/` และ `<Name>.css`
+- ถ้ามีหน้าที่ 2 ต้องใช้ด้วย ให้ย้ายเข้า `shared/ui/` แล้วตั้งชื่อ class ใหม่เป็น `ws-*`
+- **ห้าม** import CSS หรือ component ข้าม feature
+
+## 4. Token, รูปทรง และความหนาแน่น
+
+- **สี**ใช้ semantic token เท่านั้น: `brand`, `brand-hover`, `body`, `muted`, `canvas`, `surface`, `success`, `warning`, `danger`, `info`, `--ws-border`
+  - **ห้าม**ใช้ hex ตรง ๆ หรือ token ชุด `gfs-*` ใน workspace
+  - สีของกราฟให้ประกาศเป็นตัวแปร `--<feature>-chart-*` ไว้ใต้ `.ws-shell` และ `.app-dark .ws-shell` ใน CSS ของ feature
+- **รูปทรง**:
+  - กล่องและ popover มีมุมโค้ง 8px, ปุ่มและช่องกรอก 6px, ใช้ `999px` เฉพาะ badge/dot
+  - กล่องใช้เส้นขอบ ไม่ใช้เงา
+  - **ห้ามใช้** `rounded-2xl`, `shadow-card`, ปุ่มทรงแคปซูล, พื้นหลังไล่สี, หัวข้อเล็กตัวพิมพ์ใหญ่ทั้งหมดสีแบรนด์ หรือแถบสีทองหน้าหัวข้อ ซึ่งเป็นหน้าตาของ legacy/editorial
+- **ตัวอักษร**:
+  - ฐาน Inter/Sarabun ขนาด 14px
+  - h1 2rem น้ำหนัก 650 (มือถือ 1.75rem), h2 1rem น้ำหนัก 650
+  - label ขนาด 0.8125rem สี muted, หัวตาราง `.ws-table thead` ใช้ sentence case (ไม่ใช้ `text-transform`, `letter-spacing: normal`) ขนาด 0.8125rem น้ำหนัก 500 สี muted เหมือนกันทุกตาราง (label ของ KPI card ยังเป็นตัวพิมพ์ใหญ่ตามดีไซน์)
+  - ตัวเลขทุกตัวใช้ `tabular-nums`
+- **ข้อมูล**: ค่าความเข้มข้นแสดงเป็น string ตามที่ API ส่งมา, `<LOD` แสดงเป็นข้อความ และกลุ่มที่ถูกปกปิด (`null`) แสดงเป็น `—` พร้อมคำอธิบาย ไม่แสดงเป็น `0`
+
+## 5. สถานะที่ทุกหน้าต้องมี
+
+ต้องมีครบ loading → empty → error (`role="alert"` + ปุ่มลองใหม่ / เข้าสู่ระบบอีกครั้งเมื่อได้ 401) → access denied
+- เมื่อผลเป็น 0 รายการ ต้องยังเห็นตัวกรองและปุ่มล้างตัวกรอง
+- ระหว่างรอผล ให้ปิดปุ่มที่กดซ้ำได้ (`disabled` + `aria-busy`)
+
+## 6. Responsive, ธีม และ a11y
+
+- ตรวจ 1440×1000 และ 390×844:
+  - ต่ำกว่า 640px StatStrip เหลือ 2 คอลัมน์
+  - ตารางเลื่อนแนวนอนได้โดยคอลัมน์แรกตรึงไว้
+  - ต่ำกว่า 1024px popover กว้างเต็ม
+  - บน mobile ไม่มี rail และใช้เมนู ☰
+- ตรวจทั้ง `.app-dark` และ TH/EN (ข้อความไทยยาวกว่า ต้องไม่ล้นหรือตัดคำจนอ่านไม่ได้)
+- a11y:
+  - focus ต้องมองเห็นได้
+  - ปุ่มที่มีแต่ไอคอนต้องมี `aria-label`
+  - กราฟต้องมีตารางหรือข้อความสรุปที่ screen reader อ่านได้
+
+## 7. การใช้ภาพ Legacy
+
+- คงลำดับข้อมูล ชุด KPI ตัวกรอง และตำแหน่งปุ่มหลักตาม legacy เมื่อเข้ากับสเปกและ Go API
+- แปลงหน้าตาทั้งหมดเป็นภาษาของ workspace ตาม §2–§4
+- ฟีเจอร์ legacy ที่อยู่นอก MVP ห้ามนำมา ได้แก่ เกณฑ์ EU, threshold simulation, LLM summary และป้าย Real-time
+
+## 8. Checklist ตรวจ Draft
+
+1. ใช้ shell, PageHeading และ StatStrip ไม่สร้าง header หรือ sidebar ซ้อน
+2. ข้อมูลและลำดับครบเมื่อเทียบกับภาพ legacy ของหน้านั้น
+3. ไม่มี hex ตรง ๆ, `rounded-2xl`, `shadow-*` หรือ class legacy/editorial ในส่วนใหม่
+4. มีครบ 4 สถานะใน §5
+5. ภาพ 1440/390, TH/EN และ light/dark อ่านได้ครบ
+6. `scripts/verify.sh frontend` ผ่าน

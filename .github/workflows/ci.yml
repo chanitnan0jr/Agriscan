@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-24.04
@@ -29,25 +33,18 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
-        with:
-          version: v2.16.0
-          working-directory: backend
-      - name: Vet and check vulnerabilities
+      - name: Install verification tools
         run: |
-          go vet ./...
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          govulncheck ./...
+          GOTOOLCHAIN=auto go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
+          go vet ./...
       - name: Build and migrate with the runtime image
         run: |
           docker build -t agriscan:ci .
           docker run --rm --network host -e GOOSE_DBSTRING="$DATABASE_URL" -e GOOSE_DRIVER=postgres \
             --entrypoint goose agriscan:ci -dir /app/db/migrations up
-      - name: Race tests and exact statement coverage
-        run: |
-          go test -race -count=1 -coverprofile=coverage.out ./...
-          go tool cover -func=coverage.out
-          awk 'NR > 1 && $2 > 0 && $3 == 0 { print; missed=1 } END { exit (NR < 2 || missed) }' coverage.out
+      - run: ../scripts/verify.sh backend
       - name: Verify PostgreSQL 16 backup and restore
         run: bash ../scripts/ci/restore.sh
       - run: bash ../scripts/ci/test_roles.sh
@@ -58,7 +55,6 @@ jobs:
           go test ./internal/export -run '^$' -fuzz '^FuzzExcelNumericOrText$' -fuzztime 30s
       - name: Mutation testing
         run: |
-          GOTOOLCHAIN=auto go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
           gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./...
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save -o api.tar agriscan:ci
@@ -85,13 +81,9 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run lint
-      - run: bun run test
-      - run: bun run test:mutation
-      - run: bun run build
+      - run: ../scripts/verify.sh frontend --full
         env:
-          VITE_DASHBOARD_SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
+          VITE_SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

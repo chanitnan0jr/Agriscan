@@ -4,8 +4,13 @@ export const samplePageSizes = ['25', '50', '100'] as const
 export const sampleFoodTypes = ['food', 'feed'] as const
 export const sampleSortColumns = {
   id: ['sample_id_asc', 'sample_id_desc'],
+  region: ['region_asc', 'region_desc'],
+  province: ['province_asc', 'province_desc'],
+  district: ['district_asc', 'district_desc'],
+  foodFeed: ['food_feed_type_asc', 'food_feed_type_desc'],
   collected: ['collection_date_asc', 'collection_date_desc'],
   received: ['received_at_asc', 'received_at_desc'],
+  status: ['status_asc', 'status_desc'],
 } as const
 export type SampleSortColumn = keyof typeof sampleSortColumns
 export type SampleSort = (typeof sampleSortColumns)[SampleSortColumn][number]
@@ -76,7 +81,23 @@ export function clearedSampleFilters(criteria: URLSearchParams): URLSearchParams
 }
 
 export function sampleDetailUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/detail', id, criteria)
+}
+
+export function sampleExportUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/export', id, criteria)
+}
+
+function sampleRecordUrl(path: string, id: string, criteria: URLSearchParams): string {
   const params = new URLSearchParams({ sample_id: id })
-  criteria.forEach((value, key) => params.set(key, value))
-  return '/samples/detail?' + params.toString()
+  for (const [key, value] of criteria) {
+    if (key !== 'sample_id') params.append(key, value)
+  }
+  return path + '?' + params
+}
+
+export function readSampleID(params: URLSearchParams): string | null {
+  const ids = params.getAll('sample_id')
+  const id = ids[0]?.trim()
+  return ids.length === 1 && id ? id : null
 }

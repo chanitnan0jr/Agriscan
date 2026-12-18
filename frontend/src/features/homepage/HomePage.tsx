@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { ActionLink } from '../../shared/ui/ActionLink'
 import laboratoryResearch from './assets/laboratory-research.webp'
@@ -11,9 +12,10 @@ import './HomePage.css'
 
 type HomePageProps = {
   onHeroVisibilityChange?: (visible: boolean) => void
+  dashboardPath?: string
 }
 
-export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
+export function HomePage({ onHeroVisibilityChange, dashboardPath }: HomePageProps) {
   const { locale } = useLocale()
   const hero = useRef<HTMLElement>(null)
   const copy = homeCopy[locale]
@@ -53,6 +55,9 @@ export function HomePage({ onHeroVisibilityChange }: HomePageProps) {
           <div className="mt-7 flex flex-wrap gap-3">
             <ActionLink href="#highlights" variant="outline">{copy.overview} →</ActionLink>
             <ActionLink href="#partners">{copy.partners}</ActionLink>
+            {dashboardPath && <Link to={dashboardPath} className="inline-flex min-h-11 items-center rounded-full border border-brand/30 px-5 text-sm font-semibold text-brand hover:bg-brand/8">
+              {copy.dashboard}
+            </Link>}
           </div>
         </div>
       </section>

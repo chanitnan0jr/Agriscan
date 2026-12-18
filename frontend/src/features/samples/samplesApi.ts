@@ -1,5 +1,5 @@
 import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
-import { isSampleStatus, type sampleStatuses } from './sampleCriteria'
+import { isSampleStatus, sampleFoodTypes, type sampleStatuses } from './sampleCriteria'
 
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -15,6 +15,8 @@ function isSummary(value: unknown): value is SampleSummary {
     && typeof value['sub_type'] === 'string'
     && typeof value['province'] === 'string'
     && typeof value['region'] === 'string'
+    && typeof value['district'] === 'string'
+    && (value['food_feed_type'] === null || sampleFoodTypes.some((type) => type === value['food_feed_type']))
     && isNullableText(value['collection_date'])
     && typeof value['received_at'] === 'string'
     && isSampleStatus(value['status'])
@@ -29,6 +31,8 @@ export type SampleSummary = {
   sub_type: string
   province: string
   region: string
+  district: string
+  food_feed_type: (typeof sampleFoodTypes)[number] | null
   collection_date: string | null
   received_at: string
   status: SampleStatus
@@ -53,7 +57,6 @@ type ToxinResult = {
 }
 
 export type SampleDetail = SampleSummary & {
-  district: string
   screening_result: string | null
   additional_info: string | null
   mycotoxin_results: ToxinResult[]
@@ -62,9 +65,17 @@ export type SampleDetail = SampleSummary & {
 function isDetail(value: unknown): value is SampleDetail {
   if (!isRecord(value)) return false
   const results = value['mycotoxin_results']
-  return typeof value['district'] === 'string'
-    && isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
+  return isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
     && Array.isArray(results) && results.every(isToxin) && isSummary(value)
+}
+
+export type SampleStatusCounts = Record<SampleStatus, number>
+
+function readStatusCounts(value: unknown): SampleStatusCounts | null {
+  if (!isRecord(value)) return null
+  const { pending, in_progress, completed, flagged } = value
+  if (!isCount(pending) || !isCount(in_progress) || !isCount(completed) || !isCount(flagged)) return null
+  return { pending, in_progress, completed, flagged }
 }
 
 export async function listSamples(criteria: string, token: string, signal: AbortSignal) {
@@ -72,9 +83,10 @@ export async function listSamples(criteria: string, token: string, signal: Abort
   const payload = await apiRequest(path, { accessToken: token, signal })
   if (isRecord(payload)) {
     const { data, total, page, page_size } = payload
+    const status_counts = readStatusCounts(payload['status_counts'])
     if (Array.isArray(data) && data.every(isSummary) && isCount(total) && isCount(page) && page > 0
-      && isCount(page_size) && page_size > 0 && page_size <= 100) {
-      return { data, total, page, page_size }
+      && isCount(page_size) && page_size > 0 && page_size <= 100 && status_counts) {
+      return { data, total, page, page_size, status_counts }
     }
   }
   throw new Error('Invalid sample list response')
@@ -86,23 +98,55 @@ function isSampleLocation(value: unknown): value is SampleLocation {
   return isRecord(value) && typeof value['region'] === 'string' && typeof value['province'] === 'string'
 }
 
-export async function listSampleLocations(token: string, signal: AbortSignal): Promise<SampleLocation[]> {
+export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[] }
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
-  if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)) {
-    return result['locations']
+  if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
+    && isTextList(result['sub_types'])) {
+    return { locations: result['locations'], sub_types: result['sub_types'] }
   }
   throw new Error('Invalid sample filter options response')
 }
 
-export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal) {
-  const params = new URLSearchParams(criteria)
-  params.delete('page')
-  params.delete('page_size')
-  params.set('format', 'csv')
+const sampleFileContentTypes = {
+  csv: 'text/csv',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const
+
+export type SampleFileFormat = keyof typeof sampleFileContentTypes
+
+export async function readSampleDownload(response: Response, format: SampleFileFormat, fallback: string, source: 'samples export' | 'import template') {
+  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0]
+  if (contentType !== sampleFileContentTypes[format]) throw new Error(`Invalid ${source} response`)
+  const name = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1]
+  return { blob: await response.blob(), filename: name?.endsWith('.' + format) ? name : fallback }
+}
+
+export function saveSampleFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  try {
+    anchor.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
+export async function exportSamples(criteria: URLSearchParams, token: string, signal: AbortSignal, format: SampleFileFormat = 'csv') {
+  const params = new URLSearchParams()
+  for (const [field, value] of criteria) {
+    if (field !== 'page' && field !== 'page_size') params.append(field, value)
+  }
+  params.set('format', format)
   const response = await apiDownload('/api/v1/samples/export?' + params.toString(), { accessToken: token, signal })
-  if (!response.headers.get('Content-Type')?.startsWith('text/csv')) throw new Error('Invalid samples export response')
-  const filename = response.headers.get('Content-Disposition')?.match(/filename="([\w.-]+\.csv)"/i)?.[1] ?? 'samples.csv'
-  return { blob: await response.blob(), filename }
+  return readSampleDownload(response, format, 'samples.' + format, 'samples export')
 }
 
 export async function getSample(id: string, token: string, signal: AbortSignal): Promise<SampleDetail> {

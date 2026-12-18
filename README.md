@@ -26,8 +26,8 @@
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
-- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; หน้า `/dashboard` และ Import/Export UI อยู่ในเฟสถัดไป
-- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Frontend `/dashboard` + Import/Export UI
+- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; migration worktree เปิด Internal Dashboard ที่ `/dashboard` และ Export ที่ `/samples/export` แล้ว
+- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Public Dashboard และ Import UI
 
 ---
 
@@ -88,9 +88,32 @@
 
 บัญชีใหม่ที่สคริปต์สร้างใช้รหัสผ่าน `AgriScan-dev-only-2026!` สำหรับทดสอบบนเครื่อง เปิด `DEV-MOCK-A-026+QA` เพื่อดูผล `0.00001`, `0` และ `<LOD` ในตัวอย่างเดียว สคริปต์ทำงานใน transaction และข้ามบัญชีหรือตัวอย่างที่มีรหัสเดิมเมื่อรันซ้ำ
 
+บน dev server (`bun run dev`) จะมีปุ่ม `DEV` ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมล/รหัสผ่าน (ตัวสลับนี้จะไม่ถูก build ลง production)
+
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
 - **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)
 - **สถาปัตยกรรมและลำดับการทำงาน:** [System Architecture & ADRs](./doc/ArchitectureDiagram/README.md) · [Sequence Diagrams](./doc/SequenceDiagram/README.md) · [Infrastructure Tech Stack](./doc/TechStack/Infrastructure.md)
+
+### ตรวจโค้ดและแผนหลัง commit
+
+รันคำสั่งนี้ใน worktree ที่ต้องการเปิด hook ใช้ Git และ Python 3 สำหรับการตรวจในเครื่อง
+
+```bash
+git config --local extensions.worktreeConfig true
+git config --worktree core.hooksPath .githooks
+```
+
+เมื่อ commit สำเร็จ [post-commit](./.githooks/post-commit) จะตรวจ whitespace ของ diff และลิงก์ไปไฟล์ที่อ้างใน `doc/plans/` จาก commit นั้นโดยตรง เปิดรายงานได้ที่ `$(git rev-parse --absolute-git-dir)/commit-audits/` โดย `commit.txt` มี SHA, เวลา commit พร้อมเขตเวลา และหัวข้อ ส่วน `local-checks` สรุปผลและ `plan-links.txt` ระบุบรรทัดของลิงก์ที่ตรวจพบปัญหา
+
+ใช้ [audit-commit.sh](./scripts/audit-commit.sh) พร้อม `--review` เมื่อต้องการให้ Codex CLI ทำ Code Review, ตรวจความสอดคล้องของแผน และทำ Ponytail Audit พร้อมแก้ใน clone ชั่วคราว คำสั่งนี้ใช้ Codex CLI ที่เข้าสู่ระบบและส่งโค้ดที่ตรวจให้ Codex ประมวลผล ผลการตรวจและการแก้อยู่ใน `report.md` และ `fixes.patch` ของรอบนั้น
+
+```bash
+./scripts/audit-commit.sh --review HEAD
+git apply --check /path/to/fixes.patch
+git apply /path/to/fixes.patch
+```
+
+ใช้สองคำสั่ง `git apply` เมื่อแพตช์มีการแก้ไขและตรวจเนื้อหาแล้ว ปิด hook ใน worktree นี้ด้วย `git config --worktree --unset core.hooksPath`
 
 ---
 
@@ -125,26 +148,13 @@
 
 ## Engineering & Quality Gates
 
-### Backend (`backend/`)
+คำสั่งเดียวที่ทั้งนักพัฒนา, agent และ [CI](./.github/workflows/ci.yml) ใช้ร่วมกัน ([verify.sh](./scripts/verify.sh)):
 
 ```bash
-set -a && source .env && set +a
-cd backend
-gofmt -l .
-go test -race -count=1 -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out && rm -f coverage.out
-golangci-lint run ./...
-govulncheck ./...
-```
-
-### Frontend (`frontend/`)
-
-```bash
-export PATH="$HOME/.bun/bin:$PATH"
-cd frontend
-bun run typecheck && bun run lint && bun run build
-bun run test
-bun run test:mutation
+scripts/verify.sh                  # backend + frontend
+scripts/verify.sh backend          # 1:1 pairing, gofmt, go test -race (100.0%), golangci-lint, govulncheck
+scripts/verify.sh frontend         # 1:1 pairing, typecheck, lint, vitest (100.0% per file), build
+scripts/verify.sh backend --full   # + mutation testing (gremlins / Stryker >= 90%)
 ```
 
 ### Load & Resource-Cap Benchmark (One-Box EC2 `t3.medium`)

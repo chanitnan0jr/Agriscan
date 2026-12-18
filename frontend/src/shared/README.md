@@ -15,6 +15,10 @@
 | **i18n Provider** | [`i18n/LocaleProvider.tsx`](./i18n/LocaleProvider.tsx) | [`i18n/LocaleProvider.test.tsx`](./i18n/LocaleProvider.test.tsx) | จัดการ state ภาษาเริ่มต้น `'en'`, ซิงก์ `document.documentElement.lang` (ให้ CSS `:lang(th)` สืบทอดอัตโนมัติ) และ memoize context value |
 | **UI Primitive** | [`ui/ActionLink.tsx`](./ui/ActionLink.tsx) | [`ui/ActionLink.test.tsx`](./ui/ActionLink.test.tsx) | ปุ่มลิงก์สไตล์หลัก (`primary` / `outline`) โดย hoist `BASE_STYLE` และ `VARIANT_STYLES` ขึ้นระดับ module |
 | **UI Primitive** | [`ui/LanguageSwitch.tsx`](./ui/LanguageSwitch.tsx) | [`ui/LanguageSwitch.test.tsx`](./ui/LanguageSwitch.test.tsx) | สวิตช์สลับภาษา TH/EN ใน `<fieldset>` + `<legend className="sr-only">` และ `aria-pressed` โดย hoist `LOCALE_OPTIONS` ขึ้นระดับ module |
+| **UI Primitive** | [`ui/PageHeading.tsx`](./ui/PageHeading.tsx) | [`ui/PageHeading.test.tsx`](./ui/PageHeading.test.tsx) | หัวหน้า workspace: h1 + `meta` (ขอบเขตข้อมูล), คำอธิบาย และ actions ชิดขวา |
+| **UI Primitive** | [`ui/StatStrip.tsx`](./ui/StatStrip.tsx) | [`ui/StatStrip.test.tsx`](./ui/StatStrip.test.tsx) | แถว KPI (`dl`) พร้อม footnote ที่ผูกด้วย `aria-describedby` แสดง `—` ระหว่างรอค่า |
+| **UI Primitive** | [`ui/Disclosure.tsx`](./ui/Disclosure.tsx) | [`ui/Disclosure.test.tsx`](./ui/Disclosure.test.tsx) | ปุ่มเปิดแผง/เมนู (`details`) ปิดด้วย Escape หรือคลิกด้านนอกแล้วคืน focus |
+| **Design System** | [`ui/workspace.css`](./ui/workspace.css) | — | palette `.ws-shell` และ class `ws-*` ที่ทุกหน้าใช้ร่วม ([กติกา](../../../.agents/rules/frontend-design-system.md)) |
 | **Shared Asset** | [`assets/thammasat-emblem.webp`](./assets/thammasat-emblem.webp) | — | ตราธรรมศาสตร์ `500×500` แบบ lossless WebP RGBA (`46.9 kB`, ลดจาก PNG `126.2 kB` ลง `62.8%`) ใช้ร่วมใน `AppHeader` และ `HeroBanner` |
 
 ---

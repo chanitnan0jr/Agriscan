@@ -1,6 +1,19 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.app-dark, .app-dark *));
+
 @theme {
+  --color-gfs-maroon: #7a1f1f;
+  --color-gfs-maroon-active: #a52a2a;
+  --color-gfs-gold: #ffc72c;
+  --color-gfs-canvas: #fdf7ef;
+  --color-gfs-text-primary: #313131;
+  --color-gfs-text-secondary: #444;
+  --color-gfs-text-muted: #666;
+  --color-gfs-thumb: #f0e8dc;
+  --radius-gfs-card: 14px;
+  --shadow-gfs-card: 0 4px 14px rgb(0 0 0 / 8%);
+  --shadow-gfs-modal: 0 12px 50px rgb(0 0 0 / 45%);
   --color-brand: #7a1f1f;
   --color-brand-surface: #7a1f1f;
   --color-brand-hover: #a52a2a;
@@ -24,6 +37,11 @@
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
+}
+
+/* Route changes move focus to <main> for screen readers; it is not an interactive target, so no ring. */
+main[tabindex='-1']:focus-visible {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

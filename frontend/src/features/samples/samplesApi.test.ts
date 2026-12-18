@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportSamples, getSample, listSampleLocations, listSamples } from './samplesApi'
+import { exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile } from './samplesApi'
 
 const row = {
-  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
+  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: null, received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
 const detail = { ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null, mycotoxin_results: [toxin] }
-const page = { data: [row], total: 1, page: 1, page_size: 25 }
+const status_counts = { pending: 0, in_progress: 0, completed: 1, flagged: 0 }
+const page = { data: [row], total: 1, page: 1, page_size: 25, status_counts }
 const signal = new AbortController().signal
 
 afterEach(() => vi.restoreAllMocks())
@@ -28,8 +29,12 @@ describe('Samples API', () => {
     null, { ...page, data: 1 }, { ...page, data: [null] },
     ...Object.keys(row).map((key) => Object.assign({}, page, { data: [Object.assign({}, row, { [key]: false })] })),
     { ...page, data: [{ ...row, tested_toxin_count: -1 }] },
+    { ...page, data: [{ ...row, food_feed_type: 'drink' }] }, { ...page, data: [{ ...row, district: null }] },
+    { ...page, data: [{ ...row, district: undefined }] },
     { ...page, page: 0 }, { ...page, page: -1 }, { ...page, total: -1 }, { ...page, total: 0.1 },
-    { ...page, total: '1' }, { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
+    { ...page, total: '1' }, { ...page, status_counts: undefined }, { ...page, status_counts: null }, { ...page, status_counts: { ...status_counts, flagged: undefined } },
+    ...Object.keys(status_counts).map((key) => Object.assign({}, page, { status_counts: Object.assign({}, status_counts, { [key]: -1 }) })),
+    ...Object.keys(status_counts).map((key) => Object.assign({}, page, { status_counts: Object.assign({}, status_counts, { [key]: 1.5 }) })), { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
   ])('rejects invalid list bodies', async (body) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
     await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
@@ -51,21 +56,24 @@ describe('Samples API', () => {
   })
 })
 
-it('reads the scoped location catalog with an abort signal and accepts empty and partial pairs', async () => {
+it('reads the scoped filter options with an abort signal and accepts empty and partial pairs', async () => {
   const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
   const request = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ locations }))
-    .mockResolvedValueOnce(Response.json({ locations: [] }))
-  await expect(listSampleLocations('token', signal)).resolves.toEqual(locations)
-  await expect(listSampleLocations('token', signal)).resolves.toEqual([])
+    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'] }))
+    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [] }))
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'] })
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [] })
   expect(request).toHaveBeenCalledWith('/api/v1/sample-filter-options', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
 })
 
-it.each([[], { locations: {} }, { locations: [null] }, { locations: [{ region: false, province: 'Bangkok' }] }, { locations: [{ region: 'Central' }] }])
-  ('rejects an invalid location catalog', async (body) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
-    await expect(listSampleLocations('token', signal)).rejects.toThrow('Invalid sample filter options response')
-  })
+it.each([
+  [], { locations: {}, sub_types: [] }, { locations: [null], sub_types: [] },
+  { locations: [{ region: false, province: 'Bangkok' }], sub_types: [] }, { locations: [{ region: 'Central' }], sub_types: [] },
+  { locations: [] }, { locations: [], sub_types: 'Rice' }, { locations: [], sub_types: [1] }, { locations: [], sub_types: null },
+])('rejects an invalid filter options body', async (body) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
+  await expect(listSampleFilterOptions('token', signal)).rejects.toThrow('Invalid sample filter options response')
+})
 
 it('exports the current criteria as CSV without pagination and validates file headers', async () => {
   const body = 'Sample ID\nA+B'
@@ -78,4 +86,53 @@ it('exports the current criteria as CSV without pagination and validates file he
   expect(await exportSamples(criteria, 'token', signal)).toMatchObject({ filename: 'samples.csv' })
   await expect(exportSamples(criteria, 'token', signal)).rejects.toThrow('Invalid samples export response')
   expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples/export?province=Bangkok&format=csv', expect.objectContaining({ signal }))
+})
+
+it('uses the requested XLSX format, reads the whole response, and rejects a different content type', async () => {
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  const body = Uint8Array.of(80, 75, 3, 4)
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="run.xlsx"' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="run.csv"' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/csv-invalid' } }))
+  const criteria = new URLSearchParams('format=csv&search=A%2BB&page_size=100')
+  const result = await exportSamples(criteria, 'token', signal, 'xlsx')
+  expect(result.filename).toBe('run.xlsx')
+  expect(body).toEqual(new Uint8Array(await result.blob.arrayBuffer()))
+  expect(await exportSamples(criteria, 'token', signal, 'xlsx')).toMatchObject({ filename: 'samples.xlsx' })
+  await expect(exportSamples(criteria, 'token', signal, 'xlsx')).rejects.toThrow('Invalid samples export response')
+  await expect(exportSamples(criteria, 'token', signal)).rejects.toThrow('Invalid samples export response')
+  expect(request).toHaveBeenNthCalledWith(1, '/api/v1/samples/export?format=xlsx&search=A%2BB', expect.objectContaining({ signal }))
+  expect(criteria.toString()).toBe('format=csv&search=A%2BB&page_size=100')
+})
+
+it('surfaces a response whose file stream ended with an error', async () => {
+  const body = new ReadableStream({ start(controller) { controller.error(new Error('File stream interrupted')) } })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'text/csv' } }))
+  await expect(exportSamples(new URLSearchParams(), 'token', signal)).rejects.toThrow('File stream interrupted')
+})
+
+it('starts the download and revokes the object URL afterwards', () => {
+  vi.useFakeTimers()
+  const create = vi.fn(() => 'blob:1')
+  const revoke = vi.fn()
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe('report.csv')
+    expect(this.href).toBe('blob:1')
+  })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: create, revokeObjectURL: revoke }))
+  try {
+    const blob = new Blob(['example'])
+    saveSampleFile(blob, 'report.csv')
+    expect(create).toHaveBeenCalledWith(blob)
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(revoke).toHaveBeenCalledWith('blob:1')
+  } finally {
+    click.mockRestore()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
 })

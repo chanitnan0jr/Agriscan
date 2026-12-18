@@ -7,11 +7,12 @@ import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { SamplesBoundary, VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
 
 function ContextProbe() {
-  const { token, scope, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { token, scope, signInAgain, canExport } = useOutletContext<SamplesOutletContext>()
   return (
     <div>
       <span data-testid="token">{token}</span>
       <span data-testid="scope">{scope}</span>
+      {canExport && <span>Export permitted</span>}
       <button type="button" onClick={signInAgain}>re-auth</button>
     </div>
   )
@@ -117,11 +118,23 @@ describe('SamplesBoundary', () => {
       const container = within(document.body)
       expect(container.getByTestId('token')).toHaveTextContent('access-1')
       expect(container.getByTestId('scope')).toHaveTextContent(scope)
+      expect(container.getByText('Export permitted')).toBeVisible()
 
       await user.click(screen.getByRole('button', { name: 're-auth' }))
       expect(forgetSession).toHaveBeenCalledOnce()
       expect(onOpenSignIn).toHaveBeenCalledOnce()
     },
   )
+
+  it.each([
+    { label: 'no export permission', extra: [] },
+    { label: 'invalid export scope', extra: [{ action: 'sample:export_records', data_scope: 'public' }] },
+  ])('keeps export off with $label', ({ extra }) => {
+    const base = makeAuth()
+    if (!base.session) throw new Error('Expected a test session')
+    renderBoundary(makeAuth({ session: { ...base.session, permissions: [...base.session.permissions, ...extra] } }))
+    expect(screen.getByTestId('scope')).toHaveTextContent('own_samples')
+    expect(screen.queryByText('Export permitted')).not.toBeInTheDocument()
+  })
 })
 

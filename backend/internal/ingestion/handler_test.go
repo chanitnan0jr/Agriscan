@@ -286,3 +286,43 @@ func TestWriteUploadJSONOnDisconnect(t *testing.T) {
 		t.Fatalf("disconnected response: status=%d, write attempts=%d", w.Code, w.writes)
 	}
 }
+
+func TestPrefilledTemplateRoutes(t *testing.T) {
+	t.Parallel()
+	owner := int64(10)
+	svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+		return map[string]ExistingSample{"A-001": {RecordedByID: &owner}}, nil
+	}}, nil, Config{})
+	mux := http.NewServeMux()
+	NewHandler(svc).Register(mux, nil)
+
+	do := func(method, query, body string, role rbac.Role) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/v1/import-templates"+query, strings.NewReader(body))
+		if role != "" {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: owner, Role: role}))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	const options = "?mode=update&format=columns"
+	const valid = `{"sample_ids":["A-001"],"columns":["AFB1"]}`
+	rec := do(http.MethodGet, options, "", rbac.RoleResearcher)
+	var columns map[string][]string
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &columns) != nil ||
+		!slices.Contains(columns["columns"], "AFB1") || !slices.Contains(columns["columns"], "screening_result") {
+		t.Fatalf("unexpected template options: %d %s", rec.Code, rec.Body.String())
+	}
+	assertIngestionProblem(t, do(http.MethodGet, options, "", ""), http.StatusUnauthorized, "MISSING_TOKEN")
+	assertIngestionProblem(t, do(http.MethodPost, "", valid, ""), http.StatusUnauthorized, "MISSING_TOKEN")
+	assertIngestionProblem(t, do(http.MethodPost, "", valid, rbac.RoleGuest), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+	assertIngestionProblem(t, do(http.MethodPost, "", "{}", rbac.RoleResearcher), http.StatusBadRequest, "VALIDATION_ERROR")
+	assertIngestionProblem(t, do(http.MethodPost, "", "{", rbac.RoleResearcher), http.StatusBadRequest, "VALIDATION_ERROR")
+	assertIngestionProblem(t, do(http.MethodPost, "", valid+"{}", rbac.RoleResearcher), http.StatusBadRequest, "VALIDATION_ERROR")
+	rec = do(http.MethodPost, "", valid, rbac.RoleResearcher)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != xlsxTemplateContentType ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), "agriscan-update-samples.xlsx") ||
+		!bytes.HasPrefix(rec.Body.Bytes(), []byte("PK")) {
+		t.Fatalf("unexpected prefilled workbook: %d %v", rec.Code, rec.Header())
+	}
+}

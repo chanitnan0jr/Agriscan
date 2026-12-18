@@ -87,18 +87,18 @@ func TestPGStoreIntegration(t *testing.T) {
 	store := NewPGStore(pool)
 
 	// 1. Denied/public scope fails closed with 0 rows.
-	deniedRows, deniedTotal, err := store.List(ctx, ListFilter{
+	deniedRows, deniedTotal, deniedCounts, err := store.List(ctx, ListFilter{
 		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopePublic}}, Page: 1, PageSize: 25,
 	})
-	if err != nil || deniedTotal != 0 || len(deniedRows) != 0 {
+	if err != nil || deniedTotal != 0 || deniedCounts != (StatusCounts{}) || len(deniedRows) != 0 {
 		t.Fatalf("expected empty fail-closed result, got rows=%d total=%d err=%v", len(deniedRows), deniedTotal, err)
 	}
 
 	// 2. Own scope filters exclusively to researcher A's 1 sample (even with empty Search).
-	ownRows, ownTotal, err := store.List(ctx, ListFilter{
+	ownRows, ownTotal, ownCounts, err := store.List(ctx, ListFilter{
 		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}}, Page: 1, PageSize: 25,
 	})
-	if err != nil || ownTotal != 1 || len(ownRows) != 1 || ownRows[0].SampleID != sidA {
+	if err != nil || ownTotal != 1 || ownCounts != (StatusCounts{Completed: 1}) || len(ownRows) != 1 || ownRows[0].SampleID != sidA {
 		t.Fatalf("own scope list mismatch: total=%d rows=%+v err=%v", ownTotal, ownRows, err)
 	}
 	if ownRows[0].TestedToxinCount != 4 || ownRows[0].PositiveToxinCount != 2 {
@@ -128,7 +128,7 @@ func TestPGStoreIntegration(t *testing.T) {
 	} {
 		qf := tc.filter
 		qf.Scope = rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
-		rows, total, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 10})
+		rows, total, _, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 10})
 		if err != nil || int(total) != len(tc.want) || len(rows) != len(tc.want) || rows[0].SampleID != tc.want[0] {
 			t.Errorf("%s: got total=%d rows=%+v err=%v, want %v", tc.name, total, rows, err, tc.want)
 		}
@@ -147,7 +147,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"sample_id_asc", [3]string{sidA, sidB, sidC}},
 		{"sample_id_desc", [3]string{sidC, sidB, sidA}},
 	} {
-		rows, total, err := store.List(ctx, ListFilter{
+		rows, total, _, err := store.List(ctx, ListFilter{
 			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: ns, Sort: tc.sort}, Page: 1, PageSize: 10,
 		})
 		if err != nil || total != 3 || len(rows) != 3 ||
@@ -156,8 +156,59 @@ func TestPGStoreIntegration(t *testing.T) {
 		}
 	}
 
+	// 4b. Column sorts (region/province/district/food_feed_type/status) with ties, NULLs and id tie-break.
+	nsCol := fmt.Sprintf("IT-SMC-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, nsCol+"%")
+	})
+	colRows := []struct{ region, province, district, fft, status string }{
+		{"R2", "P1", "D2", "food", "pending"},
+		{"R1", "P2", "D1", "", "flagged"},
+		{"R2", "P1", "D1", "feed", "completed"},
+		{"R1", "P2", "D2", "feed", "pending"},
+		{"R3", "P3", "D1", "", "completed"},
+	}
+	userColID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Column Sorter', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-col@lab.th"))
+	for i, r := range colRows {
+		var fft any
+		if r.fft != "" {
+			fft = r.fft
+		}
+		_ = mustID(`
+			INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, status, recorded_by_id, updated_by_id)
+			VALUES ($1, $2, 'Rice', $3, $4, $5, $6, $7, $7) RETURNING id`,
+			fmt.Sprintf("%s-N%d", nsCol, i+1), fft, r.region, r.province, r.district, r.status, userColID)
+	}
+	for _, tc := range []struct {
+		sort string
+		want []int
+	}{
+		{"region_asc", []int{2, 4, 1, 3, 5}},
+		{"region_desc", []int{5, 3, 1, 4, 2}},
+		{"province_asc", []int{1, 3, 2, 4, 5}},
+		{"province_desc", []int{5, 4, 2, 3, 1}},
+		{"district_asc", []int{2, 3, 5, 1, 4}},
+		{"district_desc", []int{4, 1, 5, 3, 2}},
+		{"food_feed_type_asc", []int{3, 4, 1, 2, 5}},
+		{"food_feed_type_desc", []int{1, 4, 3, 5, 2}},
+		{"status_asc", []int{3, 5, 2, 1, 4}},
+		{"status_desc", []int{4, 1, 2, 5, 3}},
+	} {
+		rows, _, _, err := store.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: nsCol, Sort: tc.sort}, Page: 1, PageSize: 10,
+		})
+		if err != nil || len(rows) != len(tc.want) {
+			t.Fatalf("sort=%q rows=%d err=%v", tc.sort, len(rows), err)
+		}
+		for i, n := range tc.want {
+			if want := fmt.Sprintf("%s-N%d", nsCol, n); rows[i].SampleID != want {
+				t.Errorf("sort=%q pos %d = %s, want %s", tc.sort, i, rows[i].SampleID, want)
+			}
+		}
+	}
+
 	// 5. Pagination OFFSET multiplication ((Page-1)*PageSize = 2).
-	page2Rows, page2Total, err := store.List(ctx, ListFilter{
+	page2Rows, page2Total, _, err := store.List(ctx, ListFilter{
 		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: ns, Sort: "sample_id_asc"}, Page: 2, PageSize: 2,
 	})
 	if err != nil || page2Total != 3 || len(page2Rows) != 1 || page2Rows[0].SampleID != sidC {
@@ -193,7 +244,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("expected 0/0 counts & empty results for sidC, got %+v err=%v", detailEmpty, err)
 	}
 	for _, wild := range []string{"%", "_"} {
-		wRows, wTotal, err := store.List(ctx, ListFilter{
+		wRows, wTotal, _, err := store.List(ctx, ListFilter{
 			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Search: wild}, Page: 1, PageSize: 10,
 		})
 		if err != nil || wTotal != 0 || len(wRows) != 0 {
@@ -207,7 +258,7 @@ func TestPGStoreIntegration(t *testing.T) {
 	}
 	cancelCtx, cancelChild := context.WithCancel(ctx)
 	cancelChild()
-	if _, _, err := store.List(cancelCtx, ListFilter{
+	if _, _, _, err := store.List(cancelCtx, ListFilter{
 		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}}, Page: 1, PageSize: 10,
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from List, got %v", err)
@@ -228,19 +279,112 @@ func TestPGStoreIntegration(t *testing.T) {
 	locationsA := []SampleLocation{{Province: late.Province}, {Region: "Central", Province: "Bangkok"}, late}
 	locationsB := []SampleLocation{{Region: "North", Province: "Chiang Mai"}, {Region: "Northeast", Province: "Khon Kaen"}}
 	for id, expected := range map[int64][]SampleLocation{userAID: locationsA, userBID: locationsB, math.MaxInt64: {}} {
-		got, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: id})
+		opts, err := store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: id})
+		got := opts.Locations
 		if err != nil || got == nil || !slices.Equal(got, expected) {
 			t.Fatalf("locations for %d = %+v, err=%v, want %+v", id, got, err, expected)
 		}
 	}
-	all, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples})
+	allOpts, err := store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples})
+	all := allOpts.Locations
 	if err != nil || !slices.Contains(all, late) || !slices.Contains(all, locationsB[0]) {
 		t.Fatalf("lab locations = %+v, err=%v", all, err)
 	}
-	if _, err := store.ListLocations(ctx, rbac.ScopeFilter{Scope: rbac.ScopePublic}); !errors.Is(err, ErrScopeForbidden) {
+	if _, err := store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopePublic}); !errors.Is(err, ErrScopeForbidden) {
 		t.Fatalf("expected ErrScopeForbidden, got %v", err)
 	}
-	if _, err := store.ListLocations(cancelCtx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}); !errors.Is(err, context.Canceled) {
+	if _, err := store.ListFilterOptions(cancelCtx, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	testStatusCountsAndSubTypes(ctx, t, pool, store, ns)
+}
+
+func testStatusCountsAndSubTypes(ctx context.Context, t *testing.T, pool *pgxpool.Pool, store *PGStore, ns string) {
+	t.Helper()
+	var uid, otherUID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher C', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-c@lab.th")).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher D', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-d@lab.th")).Scan(&otherUID); err != nil {
+		t.Fatal(err)
+	}
+	seed := []struct {
+		suffix, status, subType string
+		owner                   int64
+	}{
+		{"s1", "pending", "Wheat", uid},
+		{"s2", "pending", " Barley ", uid},
+		{"s3", "in_progress", "Wheat", uid},
+		{"s4", "completed", "", uid},
+		{"s5", "completed", "   ", uid},
+		{"s6", "completed", "Oat", uid},
+		{"s7", "flagged", "Zea", otherUID},
+	}
+	for _, r := range seed {
+		if _, err := pool.Exec(ctx, `INSERT INTO samples (sample_id, sub_type, region, province, status, recorded_by_id) VALUES ($1, $2, '', '', $3, $4)`, ns+"-sc-"+r.suffix, r.subType, r.status, r.owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(qf QueryFilter) (int64, StatusCounts) {
+		t.Helper()
+		_, total, counts, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total, counts
+	}
+	lab := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+	own := rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: uid}
+
+	// Counts cover the whole filtered set, not just the requested page (PageSize 1).
+	if total, c := list(QueryFilter{Scope: lab, Search: ns + "-sc-"}); total != 7 || c != (StatusCounts{Pending: 2, InProgress: 1, Completed: 3, Flagged: 1}) {
+		t.Fatalf("lab counts: total=%d counts=%+v", total, c)
+	}
+	// Status filter narrows the counts too: other statuses read zero.
+	if total, c := list(QueryFilter{Scope: lab, Search: ns + "-sc-", Status: "completed"}); total != 3 || c != (StatusCounts{Completed: 3}) {
+		t.Fatalf("status-filtered counts: total=%d counts=%+v", total, c)
+	}
+	// Own scope excludes the other user's flagged row.
+	if total, c := list(QueryFilter{Scope: own, Search: ns + "-sc-"}); total != 6 || c != (StatusCounts{Pending: 2, InProgress: 1, Completed: 3}) {
+		t.Fatalf("own counts: total=%d counts=%+v", total, c)
+	}
+	// Empty result keeps all four zeros.
+	if total, c := list(QueryFilter{Scope: lab, Search: ns + "-no-such-row"}); total != 0 || c != (StatusCounts{}) {
+		t.Fatalf("empty counts: total=%d counts=%+v", total, c)
+	}
+
+	// Sub types: distinct, trimmed, non-empty, ascending, scope respected.
+	opts, err := store.ListFilterOptions(ctx, own)
+	if err != nil || !slices.Equal(opts.SubTypes, []string{"Barley", "Oat", "Wheat"}) {
+		t.Fatalf("own sub_types = %+v err=%v", opts.SubTypes, err)
+	}
+	opts, err = store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: otherUID})
+	if err != nil || !slices.Equal(opts.SubTypes, []string{"Zea"}) {
+		t.Fatalf("other sub_types = %+v err=%v", opts.SubTypes, err)
+	}
+	opts, err = store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: math.MaxInt64})
+	if err != nil || opts.SubTypes == nil || len(opts.SubTypes) != 0 || opts.Locations == nil {
+		t.Fatalf("empty options = %+v err=%v", opts, err)
+	}
+	// Mixed case sorts case-insensitively; exact-case ties fall back to byte order.
+	var mixedUID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher E', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-e@lab.th")).Scan(&mixedUID); err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range []string{"rice", "Maize", "barley", "Rice"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO samples (sample_id, sub_type, region, province, status, recorded_by_id) VALUES ($1, $2, '', '', 'pending', $3)`, fmt.Sprintf("%s-mc-%d", ns, i), v, mixedUID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts, err = store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: mixedUID})
+	if err != nil || !slices.Equal(opts.SubTypes, []string{"barley", "Maize", "Rice", "rice"}) {
+		t.Fatalf("mixed-case sub_types = %+v err=%v", opts.SubTypes, err)
+	}
+	opts, err = store.ListFilterOptions(ctx, lab)
+	if err != nil || !slices.IsSortedFunc(opts.SubTypes, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
+	}) || !slices.Contains(opts.SubTypes, "Barley") || !slices.Contains(opts.SubTypes, "Zea") || slices.Contains(opts.SubTypes, "") {
+		t.Fatalf("lab sub_types = %+v err=%v", opts.SubTypes, err)
 	}
 }

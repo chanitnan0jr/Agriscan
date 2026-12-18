@@ -34,7 +34,7 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 		return ListResult{}, err
 	}
 
-	rows, total, err := s.store.List(ctx, f)
+	rows, total, counts, err := s.store.List(ctx, f)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -42,23 +42,27 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 		rows = []SampleSummary{}
 	}
 	return ListResult{
-		Data:     rows,
-		Total:    total,
-		Page:     f.Page,
-		PageSize: f.PageSize,
+		Data:         rows,
+		Total:        total,
+		StatusCounts: counts,
+		Page:         f.Page,
+		PageSize:     f.PageSize,
 	}, nil
 }
 
-// ListLocations retrieves the filterable locations for the actor's sample scope.
-func (s *Service) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
-	locations, err := s.store.ListLocations(ctx, scope)
+// ListFilterOptions retrieves the filterable locations and sub types for the actor's sample scope.
+func (s *Service) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
+	options, err := s.store.ListFilterOptions(ctx, scope)
 	if err != nil {
-		return nil, err
+		return FilterOptions{}, err
 	}
-	if locations == nil {
-		return []SampleLocation{}, nil
+	if options.Locations == nil {
+		options.Locations = []SampleLocation{}
 	}
-	return locations, nil
+	if options.SubTypes == nil {
+		options.SubTypes = []string{}
+	}
+	return options, nil
 }
 
 // GetBySampleID fetches sample detail, enforces DataScope ownership, and enriches toxin labels.

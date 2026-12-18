@@ -12,16 +12,16 @@ import (
 )
 
 type stubStore struct {
-	listFn      func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error)
-	getFn       func(ctx context.Context, sampleID string) (SampleDetail, error)
-	locationsFn func(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error)
+	listFn    func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
+	getFn     func(ctx context.Context, sampleID string) (SampleDetail, error)
+	optionsFn func(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
 }
 
-func (s *stubStore) ListLocations(ctx context.Context, scope rbac.ScopeFilter) ([]SampleLocation, error) {
-	return s.locationsFn(ctx, scope)
+func (s *stubStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
+	return s.optionsFn(ctx, scope)
 }
 
-func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 	return s.listFn(ctx, f)
 }
 
@@ -37,13 +37,14 @@ func TestServiceList(t *testing.T) {
 		t.Parallel()
 		var gotFilter ListFilter
 		wantRow := SampleSummary{ID: 7, SampleID: "LAB-2026-007"}
+		wantCounts := StatusCounts{Pending: 1, InProgress: 2, Completed: 3, Flagged: 4}
 		svc := NewService(&stubStore{
-			listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+			listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 				gotFilter = f
 				if f.PageSize == 25 {
-					return nil, 0, nil
+					return nil, 0, StatusCounts{}, nil
 				}
-				return []SampleSummary{wantRow}, 1, nil
+				return []SampleSummary{wantRow}, 1, wantCounts, nil
 			},
 		})
 
@@ -56,7 +57,7 @@ func TestServiceList(t *testing.T) {
 		}
 
 		res2, err := svc.List(ctx, ListFilter{Page: 2, PageSize: 500})
-		if err != nil || res2.Page != 2 || res2.PageSize != 100 || gotFilter.PageSize != 100 || len(res2.Data) != 1 || res2.Data[0].SampleID != "LAB-2026-007" {
+		if err != nil || res2.Page != 2 || res2.PageSize != 100 || gotFilter.PageSize != 100 || len(res2.Data) != 1 || res2.Data[0].SampleID != "LAB-2026-007" || res2.StatusCounts != wantCounts {
 			t.Fatalf("expected PageSize capped at 100 with row pass-through, got res=%+v gotFilter=%+v err=%v", res2, gotFilter, err)
 		}
 
@@ -74,12 +75,12 @@ func TestServiceList(t *testing.T) {
 	t.Run("rejects overflowing offset but allows the last supported offset", func(t *testing.T) {
 		t.Parallel()
 		var called int
-		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, error) {
+		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 			called++
 			if f.Page != math.MaxInt/100+1 || f.PageSize != 100 {
 				t.Fatalf("unexpected offset boundary filter: %+v", f)
 			}
-			return nil, 0, nil
+			return nil, 0, StatusCounts{}, nil
 		}})
 		if _, err := svc.List(ctx, ListFilter{Page: math.MaxInt/100 + 2, PageSize: 500}); !errors.Is(err, ErrValidation) || called != 0 {
 			t.Fatalf("overflow should fail before store: error=%v calls=%d", err, called)
@@ -114,8 +115,8 @@ func TestServiceList(t *testing.T) {
 		t.Parallel()
 		dbErr := errors.New("connection lost")
 		svc := NewService(&stubStore{
-			listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, error) {
-				return nil, 0, dbErr
+			listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+				return nil, 0, StatusCounts{}, dbErr
 			},
 		})
 		if _, err := svc.List(ctx, ListFilter{}); !errors.Is(err, dbErr) {
@@ -190,28 +191,30 @@ func TestServiceGetBySampleID(t *testing.T) {
 	})
 }
 
-func TestServiceListLocations(t *testing.T) {
+func TestServiceListFilterOptions(t *testing.T) {
 	t.Parallel()
 	scope := rbac.ScopeFilter{ActorID: 42, Scope: rbac.ScopeOwnSamples}
 	want := SampleLocation{Region: "Northern", Province: "Chiang Mai"}
-	store := &stubStore{locationsFn: func(_ context.Context, got rbac.ScopeFilter) ([]SampleLocation, error) {
+	store := &stubStore{optionsFn: func(_ context.Context, got rbac.ScopeFilter) (FilterOptions, error) {
 		if got != scope {
 			t.Fatalf("scope = %+v, want %+v", got, scope)
 		}
-		return []SampleLocation{want}, nil
+		return FilterOptions{Locations: []SampleLocation{want}, SubTypes: []string{"Maize", "Rice"}}, nil
 	}}
 	service := NewService(store)
-	locations, err := service.ListLocations(t.Context(), scope)
-	if err != nil || len(locations) != 1 || locations[0] != want {
-		t.Fatalf("locations = %+v, err = %v", locations, err)
+	options, err := service.ListFilterOptions(t.Context(), scope)
+	if err != nil || len(options.Locations) != 1 || options.Locations[0] != want || len(options.SubTypes) != 2 || options.SubTypes[1] != "Rice" {
+		t.Fatalf("options = %+v, err = %v", options, err)
 	}
-	store.locationsFn = func(context.Context, rbac.ScopeFilter) ([]SampleLocation, error) { return nil, nil }
-	locations, err = service.ListLocations(t.Context(), scope)
-	if err != nil || locations == nil || len(locations) != 0 {
-		t.Fatalf("empty locations = %+v, err = %v", locations, err)
+	store.optionsFn = func(context.Context, rbac.ScopeFilter) (FilterOptions, error) { return FilterOptions{}, nil }
+	options, err = service.ListFilterOptions(t.Context(), scope)
+	if err != nil || options.Locations == nil || len(options.Locations) != 0 || options.SubTypes == nil || len(options.SubTypes) != 0 {
+		t.Fatalf("empty options = %+v, err = %v", options, err)
 	}
-	store.locationsFn = func(context.Context, rbac.ScopeFilter) ([]SampleLocation, error) { return nil, ErrScopeForbidden }
-	if _, err := service.ListLocations(t.Context(), scope); !errors.Is(err, ErrScopeForbidden) {
+	store.optionsFn = func(context.Context, rbac.ScopeFilter) (FilterOptions, error) {
+		return FilterOptions{}, ErrScopeForbidden
+	}
+	if _, err := service.ListFilterOptions(t.Context(), scope); !errors.Is(err, ErrScopeForbidden) {
 		t.Fatalf("err = %v, want ErrScopeForbidden", err)
 	}
 }

@@ -9,15 +9,12 @@
 2. **1:1 Test Files (`<file>.go` ↔ `<file>_test.go`)**:
    - ห้ามรวมเทสหลายไฟล์ไว้ใน `<pkg>_test.go` เดียว ทุกไฟล์ต้องมีคู่ `_test.go` ของตัวเอง
 3. **100.0% Statement Coverage & No Lazy Testing**:
-   - ทุกการแก้ไขใน `backend/` ต้องผ่านคำสั่งตรวจ 3 ขั้นตอนนี้ก่อนจบงานเสมอ:
+   - ทุกการแก้ไขใน `backend/` ต้องผ่านคำสั่งนี้ (จาก root) ก่อนจบงานเสมอ — สคริปต์ตั้ง PATH และ `source .env` ให้เอง:
      ```bash
-     export PATH="$HOME/.bun/bin:$HOME/go/bin:$PATH"
-     set -a && source ../.env && set +a
-     go test -race -coverprofile=coverage.out ./...
-     go tool cover -func=coverage.out
-     golangci-lint run ./...
+     scripts/verify.sh backend          # pairing, gofmt, go test -race + coverage, golangci-lint, govulncheck
+     scripts/verify.sh backend --full   # + gremlins (>= 90%) หลังรีแฟกเตอร์
      ```
-   - `total: (statements)` ต้องได้ **100.0%** และ `golangci-lint` ต้องได้ **0 issues**
+   - `total: (statements)` ต้องได้ **100.0%** และ `golangci-lint` ต้องได้ **0 issues** (สคริปต์ fail ให้อัตโนมัติ)
    - `store_test.go` ต้องรันกับ PostgreSQL 16 จริง (`127.0.0.1:5436`) ห้ามใช้ mock DB เพื่อปั่น coverage
 4. **Flexible & Extensible Design**:
    - **Accept Interfaces, Return Structs**: นิยาม interface ขนาดเล็กฝั่ง consumer (`Store`, external clients) และฉีด dependency ผ่าน constructor (`NewService`, `NewHandler`) เสมอ
@@ -30,5 +27,5 @@
 7. **Flat Control Flow & Hot-Path Performance** ([Code Quality & Performance Rule](../.agents/rules/code-quality-and-performance.md)):
    - ใช้ guard clauses / early return คุมความลึก nesting ให้แบน (`<= 3`, ห้าม `>= 6`) และแตกฟังก์ชันยาวหลาย stage เป็น private helper ภายในไฟล์เจ้าของเดิมเพื่อรักษา `1:1` test pairing
    - ลด allocation บน hot path: ใช้ value-struct map keys แทน string concat + `strings.Cut`, เก็บ precomputed sort key นอก `slices.SortFunc`, ใช้ stack value struct แทน intermediate slice/map ว่าง, แคชการตรวจวันที่ (`time.Parse`) และสแกน attribute รอบเดียว, hoist static tables ขึ้น package scope และใช้ `switch` แทน `slices.Contains([]string{...}, x)`
-   - หลังรีแฟกเตอร์ให้ตรวจซ้ำด้วย `gofmt -l .`, `go test -race -coverprofile=coverage.out ./...` (**100.0%**), `golangci-lint run ./...`, `govulncheck ./...` และ `gremlins unleash` (`>= 90%`)
+   - หลังรีแฟกเตอร์ให้ตรวจซ้ำด้วย `scripts/verify.sh backend --full`
 
