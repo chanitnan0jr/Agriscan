@@ -82,4 +82,4 @@ go tool cover -func=coverage.out
 gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/samples
 ```
 
-`GET /api/v1/sample-filter-options` คืน `{ locations, sub_types }` โดย `sub_types` เป็น `sub_type` ที่ไม่ซ้ำ ตัดช่องว่าง ไม่ว่าง เรียงจากน้อยไปมาก ภายใน scope ของผู้เรียก (`own_samples` เห็นเฉพาะของตน) และคืน `403` เมื่อ scope ไม่อนุญาต
+`GET /api/v1/sample-filter-options` คืน `{ locations, sub_types }` โดย `sub_types` เป็น `sub_type` ที่ไม่ซ้ำ ตัดช่องว่าง ไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) ภายใน scope ของผู้เรียก (`own_samples` เห็นเฉพาะของตน) และคืน `403` เมื่อ scope ไม่อนุญาต

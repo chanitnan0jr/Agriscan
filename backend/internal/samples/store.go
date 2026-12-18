@@ -139,7 +139,7 @@ func (s *PGStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter)
 		)
 		SELECT json_build_object(
 			'locations', COALESCE((SELECT json_agg(locations ORDER BY region, province) FROM locations WHERE region <> '' OR province <> ''), '[]'::json),
-			'sub_types', COALESCE((SELECT json_agg(sub_type ORDER BY sub_type COLLATE "C") FROM sub_types WHERE sub_type <> ''), '[]'::json)
+			'sub_types', COALESCE((SELECT json_agg(sub_type ORDER BY LOWER(sub_type) COLLATE "C", sub_type COLLATE "C") FROM sub_types WHERE sub_type <> ''), '[]'::json)
 		)`
 	var options FilterOptions
 	if err := s.pool.QueryRow(ctx, query, args...).Scan(&options); err != nil {

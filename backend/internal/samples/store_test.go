@@ -367,8 +367,24 @@ func testStatusCountsAndSubTypes(ctx context.Context, t *testing.T, pool *pgxpoo
 	if err != nil || opts.SubTypes == nil || len(opts.SubTypes) != 0 || opts.Locations == nil {
 		t.Fatalf("empty options = %+v err=%v", opts, err)
 	}
+	// Mixed case sorts case-insensitively; exact-case ties fall back to byte order.
+	var mixedUID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher E', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-e@lab.th")).Scan(&mixedUID); err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range []string{"rice", "Maize", "barley", "Rice"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO samples (sample_id, sub_type, region, province, status, recorded_by_id) VALUES ($1, $2, '', '', 'pending', $3)`, fmt.Sprintf("%s-mc-%d", ns, i), v, mixedUID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts, err = store.ListFilterOptions(ctx, rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: mixedUID})
+	if err != nil || !slices.Equal(opts.SubTypes, []string{"barley", "Maize", "Rice", "rice"}) {
+		t.Fatalf("mixed-case sub_types = %+v err=%v", opts.SubTypes, err)
+	}
 	opts, err = store.ListFilterOptions(ctx, lab)
-	if err != nil || !slices.IsSorted(opts.SubTypes) || !slices.Contains(opts.SubTypes, "Barley") || !slices.Contains(opts.SubTypes, "Zea") || slices.Contains(opts.SubTypes, "") {
+	if err != nil || !slices.IsSortedFunc(opts.SubTypes, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
+	}) || !slices.Contains(opts.SubTypes, "Barley") || !slices.Contains(opts.SubTypes, "Zea") || slices.Contains(opts.SubTypes, "") {
 		t.Fatalf("lab sub_types = %+v err=%v", opts.SubTypes, err)
 	}
 }
