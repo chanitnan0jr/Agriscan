@@ -29,7 +29,7 @@ Parameters:
     Type: String
   GitHubSubject:
     Type: String
-    AllowedPattern: repo:[^*?]+
+    AllowedPattern: 'repo:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:environment:production'
   GitHubOidcProviderArn:
     Type: String
   CloudFrontPrefixList:
@@ -167,7 +167,28 @@ Resources:
   Registry:
     Type: AWS::ECR::Repository
     Properties:
-      ImageTagMutability: IMMUTABLE
+      ImageTagMutability: IMMUTABLE_WITH_EXCLUSION
+      ImageTagMutabilityExclusionFilters:
+      - ImageTagMutabilityExclusionFilterType: WILDCARD
+        ImageTagMutabilityExclusionFilterValue: keep-live
+      - ImageTagMutabilityExclusionFilterType: WILDCARD
+        ImageTagMutabilityExclusionFilterValue: keep-previous
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [
+            {"rulePriority": 1, "description": "Protect the live digest",
+             "selection": {"tagStatus":"tagged","tagPatternList":["keep-live"],"countType":"imageCountMoreThan","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority": 2, "description": "Protect the previous digest",
+             "selection": {"tagStatus":"tagged","tagPatternList":["keep-previous"],"countType":"imageCountMoreThan","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority": 3, "description": "Retire unused CI builds after 30 days",
+             "selection":{"tagStatus":"tagged","tagPrefixList":["ci-"],"countType":"sinceImagePushed","countUnit":"days","countNumber":30},
+             "action":{"type":"expire"}},
+            {"rulePriority": 4, "description": "Clean up untagged layers",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},
+             "action":{"type":"expire"}}
+          ]}
       ImageScanningConfiguration:
         ScanOnPush: true
     DeletionPolicy: Retain
@@ -213,6 +234,7 @@ Resources:
             Resource: '*'
           - Effect: Allow
             Action:
+            - ecr:PutImage
             - ecr:BatchGetImage
             - ecr:GetDownloadUrlForLayer
             - ecr:BatchCheckLayerAvailability
@@ -277,7 +299,7 @@ Resources:
           exit 1
       MetadataOptions:
         HttpTokens: required
-        HttpPutResponseHopLimit: 2
+        HttpPutResponseHopLimit: 1
       BlockDeviceMappings:
       - DeviceName: /dev/sda1
         Ebs:
@@ -631,12 +653,17 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: '2.2'
+        parameters:
+          Digest:
+            type: String
+            allowedPattern: '^sha256:[a-f0-9]{64}$'
+            interpolationType: ENV_VAR
         mainSteps:
         - action: aws:runShellScript
           name: deploy
           inputs:
             runCommand:
-            - exec /opt/agriscan/bin/deploy
+            - exec /opt/agriscan/bin/deploy "$SSM_Digest"
   PublishSnapshotCommand:
     Type: AWS::SSM::Document
     Properties:
@@ -651,7 +678,7 @@ Resources:
           inputs:
             runCommand:
             - exec /opt/agriscan/bin/publish-snapshot
-  GitHubRole:
+  BackendDeployRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
@@ -666,7 +693,7 @@ Resources:
             StringEquals:
               token.actions.githubusercontent.com:aud: sts.amazonaws.com
               token.actions.githubusercontent.com:sub:
-                Ref: GitHubSubject
+                Fn::Sub: ${GitHubSubject}-backend
       Policies:
       - PolicyName: Release
         PolicyDocument:
@@ -678,6 +705,7 @@ Resources:
           - Effect: Allow
             Action:
             - ecr:BatchCheckLayerAvailability
+            - ecr:DescribeImages
             - ecr:InitiateLayerUpload
             - ecr:UploadLayerPart
             - ecr:CompleteLayerUpload
@@ -686,6 +714,35 @@ Resources:
               Fn::GetAtt:
               - Registry
               - Arn
+          - Effect: Allow
+            Action: ssm:SendCommand
+            Resource:
+            - Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployCommand}
+            - Fn::Sub: arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}
+          - Effect: Allow
+            Action: ssm:GetCommandInvocation
+            Resource: '*'
+  FrontendDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Federated:
+              Ref: GitHubOidcProviderArn
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals:
+              token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              token.actions.githubusercontent.com:sub:
+                Fn::Sub: ${GitHubSubject}-frontend
+      Policies:
+      - PolicyName: Release
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
           - Effect: Allow
             Action: s3:ListBucket
             Resource:
@@ -696,17 +753,38 @@ Resources:
             Action:
             - s3:PutObject
             - s3:GetObject
-            - s3:DeleteObject
             Resource:
               Fn::Sub: ${FrontendBucket.Arn}/*
           - Effect: Allow
-            Action: cloudfront:CreateInvalidation
+            Action:
+            - cloudfront:CreateInvalidation
+            - cloudfront:GetInvalidation
             Resource:
               Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FrontendCdn}
+  SnapshotDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Federated:
+              Ref: GitHubOidcProviderArn
+          Action: sts:AssumeRoleWithWebIdentity
+          Condition:
+            StringEquals:
+              token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              token.actions.githubusercontent.com:sub:
+                Fn::Sub: ${GitHubSubject}-snapshot
+      Policies:
+      - PolicyName: Release
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
           - Effect: Allow
             Action: ssm:SendCommand
             Resource:
-            - Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployCommand}
             - Fn::Sub: arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${PublishSnapshotCommand}
             - Fn::Sub: arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}
           - Effect: Allow
@@ -751,6 +829,9 @@ Resources:
           Address:
             Ref: AlarmEmail
 Outputs:
+  FrontendDistributionId:
+    Value:
+      Ref: FrontendCdn
   DatabaseVolumeId:
     Value:
       Ref: DatabaseVolume
@@ -780,11 +861,15 @@ Outputs:
       Fn::GetAtt:
       - Registry
       - RepositoryUri
-  GitHubRoleArn:
+  BackendRoleArn:
     Value:
-      Fn::GetAtt:
-      - GitHubRole
-      - Arn
+      Fn::GetAtt: [BackendDeployRole, Arn]
+  FrontendRoleArn:
+    Value:
+      Fn::GetAtt: [FrontendDeployRole, Arn]
+  SnapshotRoleArn:
+    Value:
+      Fn::GetAtt: [SnapshotDeployRole, Arn]
   DeployDocument:
     Value:
       Ref: DeployCommand
