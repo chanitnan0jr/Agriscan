@@ -72,7 +72,7 @@ export function AppRoutes() {
     >
       {(onOpenSignIn) => (
         <Routes>
-          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} sampleExportPath={sampleExportPath} dashboardPath="/dashboard" />} />
+          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} dashboardPath="/dashboard" />} />
           <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />} />
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />

@@ -84,12 +84,10 @@ describe('HomePage', () => {
     expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
   })
 
-  it('renders the supplied export link below the existing hero', () => {
-    render(<MemoryRouter><LocaleProvider><HomePage sampleExportPath="/samples/export" dashboardPath="/dashboard" /></LocaleProvider></MemoryRouter>)
-    const hero = screen.getByRole('heading', { level: 1 })
-    const link = screen.getByRole('link', { name: 'Export sample records' })
-    expect(hero.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(link).toHaveAttribute('href', '/samples/export')
+  it('renders the supplied dashboard link without a data downloads section', () => {
+    render(<MemoryRouter><LocaleProvider><HomePage dashboardPath="/dashboard" /></LocaleProvider></MemoryRouter>)
+    expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
   })
 })

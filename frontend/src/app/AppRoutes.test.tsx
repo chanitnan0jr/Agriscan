@@ -77,11 +77,11 @@ it('gates direct export links with the export action independently from the list
   expect(request).not.toHaveBeenCalled()
 })
 
-it('offers the Home export shortcut only with export permission, even without list access', async () => {
+it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
   vi.stubGlobal('IntersectionObserver', FakeObserver)
   const request = vi.spyOn(globalThis, 'fetch')
   const viewer = open('/', signedIn)
-  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
   viewer.unmount()
 
   const action = 'sample:export_records'
@@ -90,7 +90,8 @@ it('offers the Home export shortcut only with export permission, even without li
     session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
     can: (candidate) => candidate === action,
   })
-  await userEvent.click(screen.getByRole('link', { name: 'Export sample records' }))
+  expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Export' }))
   expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })
