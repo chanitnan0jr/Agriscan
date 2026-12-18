@@ -25,7 +25,7 @@ aws sts get-caller-identity
 | OriginDomain | ชื่อเต็มของ API origin ใน zone เช่น `origin.example.org` |
 | OriginVerifySecret | สุ่มอย่างน้อย 32 ตัว ใช้ตัวอักษรอังกฤษ ตัวเลข ขีดกลางหรือขีดล่าง |
 | AlarmEmail | อีเมลผู้รับ SNS และ Budgets |
-| GitHubSubject | OIDC subject แบบเจาะจงของ repo และ environment |
+| GitHubSubject | ฐาน OIDC subject รูปแบบ `repo:ORG/REPO:environment:production` |
 | GitHubOidcProviderArn | ARN ของ GitHub OIDC provider ในบัญชีนี้ |
 | CloudFrontPrefixList | ID ของ prefix list สำหรับ CloudFront origin ใน Region นี้ |
 | MonthlyBudgetUsd | งบทั้งบัญชีต่อเดือน หน่วย USD ขั้นต่ำ 1 |
@@ -33,7 +33,7 @@ aws sts get-caller-identity
 ## สร้างครั้งแรก
 
 - เลือก AWS Region และ public Route 53 hosted zone ที่ใช้งานอยู่ เตรียมชื่อ DNS สำหรับ API origin ใน zone นั้น และใช้ ID ของ managed prefix list ชื่อ `com.amazonaws.global.cloudfront.origin-facing` ใน Region ที่เลือก
-- ใช้ GitHub OIDC provider ที่มีอยู่ในบัญชี ตั้ง `GitHubSubject` เป็น subject แบบเจาะจง เช่น `repo:ORG/REPO:environment:production` และตั้ง protection สำหรับ GitHub environment ให้ตรงกับนโยบายทีม
+- ใช้ GitHub OIDC provider ที่มีอยู่ในบัญชี ตั้ง `GitHubSubject` เป็นฐานสำหรับ suffix -backend, -frontend และ -snapshot เช่น `repo:ORG/REPO:environment:production` และตั้ง protection สำหรับ GitHub environment ให้ตรงกับนโยบายทีม
 - สร้าง origin secret แบบสุ่มอย่างน้อย 32 ตัวอักษร ส่งผ่าน parameter file ที่เก็บนอก repo และใส่ค่าเดียวกันใน `ORIGIN_VERIFY_SECRET` ของ API ค่าที่ CloudFront ใช้เป็น origin header อ่านได้จากผู้มีสิทธิ์อ่าน distribution config จึงควรจำกัดสิทธิ์ดังกล่าวด้วย
 - ตั้งงบรายเดือนหน่วย USD ตามบัญชี AWS ที่ใช้ stack นี้ ค่าแจ้งเตือน Budgets ในเทมเพลตคิดจากทั้งบัญชี
 
@@ -69,9 +69,9 @@ aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outp
 
 ## เชื่อมงานแอปหลังสร้าง stack
 
-1. ตรวจ cloud-init และ SSM Session Manager บน EC2 เทมเพลต bootstrap Docker และ Compose บน Ubuntu ให้ติดตั้ง production Compose สำหรับ `api` และ `db` พร้อม systemd เก็บ env ใน SSM SecureString ชื่อ `/<stack-name>/production-env` และตั้ง `COOKIE_SECURE=true` PostgreSQL อยู่ในเครือข่าย Compose ภายในเครื่อง
+1. ตรวจ cloud-init และ SSM Session Manager บน EC2 เทมเพลตติดตั้ง Docker และ Compose บน Ubuntu เก็บ env ใน SSM SecureString ชื่อ `/<stack-name>/production-env` และตั้ง `COOKIE_SECURE=true` PostgreSQL อยู่ในเครือข่าย Compose ภายในเครื่อง
 2. ให้ API origin ตอบ HTTPS ที่พอร์ต 443 ด้วยใบรับรองที่ตรงกับ `OriginDomain` และออกโดย CA ที่ CloudFront เชื่อถือ ก่อนเปิด traffic ปัจจุบัน API ฟัง HTTP บนพอร์ต 8080 จึงต้องเพิ่ม TLS ตามแผนในเอกสาร มีเพียง CloudFront ที่เข้าถึงพอร์ต 443 ได้ ให้ใช้การยืนยันโดเมนผ่าน DNS หากออกใบรับรองเอง
-3. วางสคริปต์ production ที่ root เป็นเจ้าของไว้ที่ `/opt/agriscan/bin/deploy` และ `/opt/agriscan/bin/publish-snapshot` สอง SSM documents เรียกไฟล์เหล่านี้แบบ fixed command งานแอปยังต้องเพิ่ม compose, สคริปต์ pull/backup/migrate, snapshot publisher และ workflow GitHub Actions
+3. ติดตั้ง [Compose](../../docker-compose.ec2.yml), [deploy](deploy) และ [publish-snapshot](publish-snapshot) ตาม [คู่มือ CI/CD](../../doc/TechStack/CICD.md) ตั้ง GitHub Variables และทดสอบ manual deploy บน main เปิด schedule เมื่อ snapshot publisher พร้อมและตรวจ v2 ผ่านแล้ว
 4. ตั้ง CloudWatch Agent ให้เผยแพร่ `CWAgent/mem_used_percent` และ `disk_used_percent` แบบ aggregate ด้วย dimension `InstanceId` เพียงตัวเดียว โดยเลือก filesystem ที่เก็บ PostgreSQL ตั้ง external uptime monitor ให้เช็ก `/health` และแจ้งเตือนเมื่อ logical backup ล้มเหลวหรือขาดรอบ
 5. เมื่อ frontend รองรับ snapshot v2 และอ่าน `VITE_DASHBOARD_SNAPSHOT_URL` ตามสเปกแล้ว ให้ build โดยใช้ค่า stack output `SnapshotUrl` จากนั้น publish ไปที่ frontend bucket และทำ invalidation ทดสอบ SPA deep links, OAuth redirect, `/health`, การรักษา API error status และ snapshot v2 ผ่าน CloudFront ก่อน cutover
 6. ทดสอบสำรองและกู้ PostgreSQL จาก logical backup บน S3 และ EBS snapshot ก่อนเปิด production ถัง S3, ECR, ดิสก์ข้อมูลและ root EBS ถูกเก็บไว้เมื่อเอา stack ออก หากเปลี่ยน EC2 ให้หยุด DB และ unmount ดิสก์ก่อนถอด แล้วย้ายดิสก์ไปยังเครื่องใหม่ใน Availability Zone เดิม

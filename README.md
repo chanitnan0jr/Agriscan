@@ -4,13 +4,15 @@
 
 | ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
 |---|---|---|
-| **Backend Runtime** | Go `1.26.11` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
+| **Backend Runtime** | Go `1.26.12` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
 | **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
-| **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `30/30` test files `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
+| **Quality Verification** | Backend `9/9` Go packages `100.0%` + `golangci-lint` `0` + `govulncheck` `0` + `gremlins` `>= 90%`; Frontend `31/31` test files `100.0%` + `oxlint --deny-warnings` `0` + StrykerJS `>= 90%` | [Code Review & Hardening](./doc/CODE_REVIEW.md) |
 | **Load & Resource Benchmark** | จำลอง One-Box EC2 `t3.medium` (`1.0` vCPU + `512 MiB` RAM/container, no swap): Go API **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX upload storm `OOMKilled=false` (`RAM <= 133.0 MiB`), Go API image `53.7 MB` content / `231 MB` disk | [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) |
 
 ---
+
+[การตั้งค่า CI/CD และขั้นตอน Deploy](doc/TechStack/CICD.md)
 
 ## สถานะการพัฒนา
 

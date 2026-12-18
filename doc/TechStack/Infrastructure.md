@@ -11,7 +11,7 @@
 
 มีเทมเพลต CloudFormation สำหรับ EC2/EBS, Route 53 สำหรับ API origin, S3, CloudFront, ECR, IAM, SSM, DLM, CloudWatch, SNS และ Budgets ใน repository แล้ว เทมเพลตผ่าน `cfn-lint` และยังไม่ได้สร้าง stack ในบัญชี AWS [เทมเพลต Production](../../infra/aws/production.yml)
 
-ก่อนเปิด production ยังต้องตั้ง TLS ให้ API origin, ติดตั้ง production Compose, เชื่อม GitHub Actions กับ SSM และทำงาน logical backup กับ snapshot publisher ให้พร้อม รวมถึงทดสอบการกู้คืนฐานข้อมูล [คู่มือ AWS และขั้นตอนตรวจ change set](../../infra/aws/README.md)
+เพิ่ม [GitHub Actions CI/CD และขั้นตอนตั้งค่า](CICD.md) พร้อม production Compose และสคริปต์สำรองก่อน migration แล้ว ก่อนเปิด production ต้องติดตั้งไฟล์บน EC2 ตั้ง TLS, OIDC และ secrets ทดสอบ deploy จริงและซ้อมกู้คืน รวมถึงพัฒนา backup รายวันและหลัง import กับ snapshot publisher [คู่มือ AWS](../../infra/aws/README.md)
 
 เทมเพลตตรึง AMI ID ใช้ EBS แยกสำหรับ PostgreSQL และกำหนดให้เก็บดิสก์เมื่อเปลี่ยนหรือลบ resource หลังสร้าง stack ต้องติดตั้ง [stack policy](../../infra/aws/stack-policy.json) และ mount ดิสก์ก่อนเริ่ม Compose การแจ้งเตือน CPU ใช้ค่าเฉลี่ย 5 นาทีสองช่วงติดต่อกันตาม EC2 Basic Monitoring
 
@@ -112,6 +112,21 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 | **Scaling Readiness (MVP)** | คำขอ HTTP เชื่อมฐานข้อมูลผ่าน `DATABASE_URL` ส่วน timer สำรองอยู่ในหน่วยความจำของ process ปัจจุบัน แบบ MVP ใช้ API instance เดียว |
 
 ---
+
+### 5.1 ต้นทุนรายเดือน (ประมาณการเบื้องต้น 18 ธันวาคม 2026)
+
+**สมมติฐานเพิ่มเติมสำหรับวางงบ** ใช้ Singapore (`ap-southeast-1`) เป็นตัวอย่าง เปิด Linux On-Demand 730 ชั่วโมงต่อเดือน ใช้ขนาดเริ่มต้นตาม [CloudFormation](../../infra/aws/production.yml) ก่อนภาษี ส่วนลด และเครดิต ทีมยังต้องยืนยัน Region และงบจริง
+
+| รายการ | วิธีคำนวณ | USD ต่อเดือน |
+|---|---|---:|
+| [EC2 t3.medium](https://cloud-credits.org/prices/ec2/t3-medium/ap-southeast-1) | 730 × 0.0528 | 38.54 |
+| [EBS gp3](https://beamreach.ai/docs/aws-usage-types/ec2/ebs-volumeusage-gp3.html) | ระบบ 40 + ฐานข้อมูล 40 GiB รวม 80 × 0.096 | 7.68 |
+| [Public IPv4](https://aws.amazon.com/vpc/pricing/) | 1 Elastic IP × 730 × 0.005 | 3.65 |
+| **รวมเฉพาะสามรายการ** | | **49.87** |
+
+ต้นทุนรวมต้องบวกพื้นที่ EBS snapshot ที่คิดเงินจริง, S3 ทั้งสามถังและคำขอ, CloudFront และ traffic, ECR, CloudWatch, SNS, DNS และ CPU credits ส่วนเกินตามการใช้จริง งบ `MonthlyBudgetUsd` ใช้ยอดทั้งบัญชี AWS และแจ้งเตือนทางอีเมล ค่า 100 USD ใน [ไฟล์ตัวอย่าง](../../infra/aws/parameters.example.json) ใช้สาธิตการตั้งค่า
+
+คิด [GitHub Actions](https://docs.github.com/en/billing/reference/actions-runner-pricing) แยกจาก AWS ด้วยนาทีที่เรียกเก็บของทุก job หลังหักโควตา คูณราคาของ runner ตามแผนบัญชี ตัวอย่าง Linux x64 แบบ 2 cores คิด 0.006 USD ต่อนาที หรือ 6 USD ต่อ 1,000 นาทีที่เรียกเก็บ นับ CI บน PR และ main รวมเวลา deploy จาก artifact เดิมและงาน snapshot รายชั่วโมงเมื่อเปิดใช้ด้วย [รายละเอียด workflow](CICD.md)
 
 <a id="snapshot-cutover"></a>
 
