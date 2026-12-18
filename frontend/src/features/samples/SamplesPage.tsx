@@ -146,7 +146,7 @@ function SampleRow({ row, criteria, updating, columns }: {
     id: row.sample_id,
     region: row.region,
     province: row.province,
-    district: row.district.trim() === '' ? '—' : row.district,
+    district: row.district.trim() === '' ? t.unspecified : row.district,
     foodFeed: (
       <span className="samples-food-feed">
         {row.food_feed_type && <span className="ws-badge" data-tone="neutral">{foodCopy[locale][row.food_feed_type]}</span>}

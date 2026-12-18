@@ -21,6 +21,7 @@
   padding: 0.25rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 700;
+  letter-spacing: normal;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -119,8 +120,9 @@
 .ws-chevron { width: 0.35rem; height: 0.35rem; border-inline-end: 1px solid currentColor; border-bottom: 1px solid currentColor; rotate: 45deg; translate: 0 -1px; }
 .ws-disclosure[open] .ws-chevron { rotate: 225deg; translate: 0 1px; }
 .ws-popover { position: absolute; z-index: 10; inset-inline-end: 0; top: calc(100% + 0.375rem); width: min(19rem, calc(100vw - 2rem)); padding: 0.875rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); box-shadow: 0 8px 20px rgb(24 19 22 / 9%); }
-.ws-tabs { display: flex; flex-wrap: wrap; gap: 0.2rem 0.45rem; }
-.ws-tabs a { display: flex; min-height: 2.75rem; align-items: center; border-bottom: 2px solid transparent; padding-inline: 0.55rem; color: var(--color-muted); font-weight: 500; white-space: nowrap; }
+.ws-tabs { display: flex; flex-wrap: nowrap; gap: 0.45rem; overflow-x: auto; scrollbar-width: none; }
+.ws-tabs::-webkit-scrollbar { display: none; }
+.ws-tabs a { display: flex; flex: none; min-height: 2.75rem; align-items: center; border-bottom: 2px solid transparent; padding-inline: 0.55rem; color: var(--color-muted); font-weight: 500; white-space: nowrap; }
 .ws-tabs a[aria-current="page"] { border-bottom-color: var(--color-brand); color: var(--color-brand); font-weight: 650; }
 .ws-tabs a:hover { color: var(--color-brand); }
 .ws-tabs a:focus-visible { outline-offset: -2px; }
@@ -128,13 +130,13 @@
 .ws-table-scroll { overflow-x: auto; }
 .ws-table-scroll:focus-visible { outline-offset: -2px; }
 .ws-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; text-align: start; }
-.ws-table thead { background: var(--color-canvas); color: var(--color-muted); font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.025em; }
+.ws-table thead { background: var(--color-canvas); color: var(--color-muted); font-size: 0.8125rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
 .ws-table th, .ws-table td { text-align: start; border-bottom: 1px solid var(--ws-border); padding: 0.45rem 0.85rem; }
 .ws-table thead th { white-space: nowrap; }
 .ws-table tbody tr { height: 3rem; }
 .ws-table tbody tr:hover, .ws-table tbody tr:focus-within { background: var(--color-canvas); }
 .ws-table tbody th { padding-block: 0; }
-.ws-status { display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 5px; background: color-mix(in srgb, var(--tone) 15%, var(--color-surface)); color: var(--color-body); padding: 0.18rem 0.45rem; white-space: nowrap; font-size: 0.8125rem; }
+.ws-status { display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 5px; background: color-mix(in srgb, var(--tone) 15%, var(--color-surface)); color: var(--color-body); padding: 0.18rem 0.45rem; white-space: nowrap; font-size: 0.8125rem; letter-spacing: normal; line-height: 1.4; }
 .ws-status > i { display: block; width: 0.35rem; height: 0.35rem; border-radius: 50%; background: var(--tone); }
 .ws-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.75rem; color: var(--color-muted); font-size: 0.8125rem; }
 .ws-current-page { color: var(--color-body); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -197,4 +199,16 @@
 .ws-date-button:hover { color: var(--color-brand); }
 .ws-date-button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
 .ws-date-button:disabled { cursor: default; opacity: 0.6; }
-.ws-date-native { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ws-calendar { margin: 0; inset-inline: 0 auto; width: min(18.5rem, calc(100vw - 1rem)); padding: 0.625rem; color: var(--color-body); }
+.ws-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.375rem; }
+.ws-calendar-title { margin: 0; font-weight: 650; text-align: center; }
+.ws-calendar-nav { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; border-radius: 6px; color: var(--color-muted); cursor: pointer; }
+.ws-calendar-nav:hover { color: var(--color-brand); background: color-mix(in srgb, var(--color-brand) 10%, transparent); }
+.ws-calendar-nav:focus-visible, .ws-calendar-day:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.ws-calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: center; }
+.ws-calendar-grid th { padding-block: 0.25rem; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
+.ws-calendar-grid td { padding: 1px; }
+.ws-calendar-day { width: 100%; min-height: 2.25rem; border: 1px solid transparent; border-radius: 6px; color: var(--color-body); cursor: pointer; font-variant-numeric: tabular-nums; }
+.ws-calendar-day:hover { background: color-mix(in srgb, var(--color-brand) 10%, transparent); }
+.ws-calendar-day[aria-current="date"] { border-color: var(--color-brand); color: var(--color-brand); font-weight: 650; }
+.ws-calendar-grid td[aria-selected="true"] .ws-calendar-day { border-color: var(--color-brand); background: var(--color-brand); color: var(--color-surface); font-weight: 650; }

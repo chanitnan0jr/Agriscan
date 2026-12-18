@@ -1,6 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler, type ReactNode } from 'react'
-import { Calendar } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
+import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDate } from '../i18n/date'
+import type { Locale } from '../i18n/locale'
+import { useLocale } from '../i18n/locale'
 
 const PLACEHOLDER = 'dd/mm/yyyy'
 const DISPLAY_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/
@@ -22,12 +24,148 @@ function displayToIso(text: string) {
   return isRealDate(Number(year), Number(month), Number(day)) ? `${year}-${month}-${day}` : null
 }
 
-/** Keeps digits only and inserts `/` after dd and mm; a deletion never re-appends a trailing slash. */
+/** Keeps digits only and inserts `/` after dd and mm; a deletion keeps only a slash the user left standing. */
 function maskDate(raw: string, growing: boolean) {
   const digits = raw.replace(/\D/g, '').slice(0, 8)
   const text = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/')
   const closesPart = digits.length === 2 || digits.length === 4
-  return growing && closesPart ? `${text}/` : text
+  return closesPart && (growing || raw.endsWith('/')) ? `${text}/` : text
+}
+
+const DAY_MS = 86_400_000
+const GREGORIAN_LOCALE: Record<Locale, string> = { en: 'en-GB-u-ca-gregory', th: 'th-TH-u-ca-gregory' }
+const CALENDAR_COPY = {
+  en: { dialog: 'Choose date', previous: 'Previous month', next: 'Next month', weekdays: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] },
+  th: { dialog: 'เลือกวันที่', previous: 'เดือนก่อนหน้า', next: 'เดือนถัดไป', weekdays: ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'] },
+} as const satisfies Record<Locale, { dialog: string; previous: string; next: string; weekdays: readonly string[] }>
+
+function formatters(locale: Locale) {
+  const tag = GREGORIAN_LOCALE[locale]
+  const month = new Intl.DateTimeFormat(tag, { timeZone: 'UTC', month: 'long', year: 'numeric' })
+  const day = new Intl.DateTimeFormat(tag, { timeZone: 'UTC', dateStyle: 'full' })
+  return { month, day }
+}
+const FORMATTERS: Record<Locale, ReturnType<typeof formatters>> = { en: formatters('en'), th: formatters('th') }
+
+const isoOf = (ts: number) => new Date(ts).toISOString().slice(0, 10)
+const tsOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`)
+const daysInMonth = (ts: number) => new Date(Date.UTC(new Date(ts).getUTCFullYear(), new Date(ts).getUTCMonth() + 1, 0)).getUTCDate()
+const weekdayIndex = (ts: number) => (new Date(ts).getUTCDay() + 6) % 7
+
+function addMonths(ts: number, months: number) {
+  const date = new Date(ts)
+  const first = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1)
+  return first + (Math.min(date.getUTCDate(), daysInMonth(first)) - 1) * DAY_MS
+}
+
+/** Moves of the keyboard cursor, keyed by `KeyboardEvent.key`. */
+const KEY_MOVES: Record<string, (ts: number) => number> = {
+  ArrowLeft: (ts) => ts - DAY_MS,
+  ArrowRight: (ts) => ts + DAY_MS,
+  ArrowUp: (ts) => ts - 7 * DAY_MS,
+  ArrowDown: (ts) => ts + 7 * DAY_MS,
+  PageUp: (ts) => addMonths(ts, -1),
+  PageDown: (ts) => addMonths(ts, 1),
+  Home: (ts) => ts - weekdayIndex(ts) * DAY_MS,
+  End: (ts) => ts + (6 - weekdayIndex(ts)) * DAY_MS,
+}
+
+/** Rows of 7 cells holding the day-of-month, or null padding, for the month containing `ts`. */
+function monthWeeks(ts: number) {
+  const first = ts - (new Date(ts).getUTCDate() - 1) * DAY_MS
+  const cells: (number | null)[] = [...Array<null>(weekdayIndex(first)).fill(null), ...Array.from({ length: daysInMonth(ts) }, (_, index) => index + 1)]
+  while (cells.length % 7 !== 0) cells.push(null)
+  return Array.from({ length: cells.length / 7 }, (_, row) => cells.slice(row * 7, row * 7 + 7))
+}
+
+/** CSS `translate` that slides the popover sideways just enough to stay inside the viewport. */
+function viewportShift({ left, right }: DOMRect) {
+  const width = document.documentElement.clientWidth
+  const margin = 8
+  const overflow = right > width - margin ? width - margin - right : 0
+  const shift = left + overflow < margin ? margin - left : overflow
+  return shift === 0 ? '' : `${shift}px`
+}
+
+function CalendarPopover({ selected, onPick }: { selected: string; onPick: (iso: string) => void }) {
+  const { locale } = useLocale()
+  const copy = CALENDAR_COPY[locale]
+  const format = FORMATTERS[locale]
+  const dialog = useRef<HTMLDialogElement>(null)
+  const grid = useRef<HTMLTableElement>(null)
+  const focusGrid = useRef(true)
+  const [today] = useState(() => formatDate(new Date().toISOString()).split('/').reverse().join('-'))
+  const [cursor, setCursor] = useState(() => tsOf(selected === '' ? today : selected))
+
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.style.setProperty('translate', viewportShift(element.getBoundingClientRect()))
+    return () => { element?.style.removeProperty('translate') }
+  }, [])
+  useEffect(() => {
+    if (focusGrid.current) grid.current?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus()
+  }, [cursor])
+
+  function step(months: number) {
+    focusGrid.current = false
+    setCursor(addMonths(cursor, months))
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
+    const move = KEY_MOVES[event.key]
+    if (!move) return
+    event.preventDefault()
+    focusGrid.current = true
+    setCursor(move(cursor))
+  }
+
+  const monthStart = cursor - (new Date(cursor).getUTCDate() - 1) * DAY_MS
+  return (
+    <dialog ref={dialog} open aria-modal="false" aria-label={copy.dialog} className="ws-popover ws-calendar">
+      <div className="ws-calendar-head">
+        <button type="button" className="ws-calendar-nav" aria-label={copy.previous} onClick={() => step(-1)}>
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+        <p className="ws-calendar-title" aria-live="polite">{format.month.format(cursor)}</p>
+        <button type="button" className="ws-calendar-nav" aria-label={copy.next} onClick={() => step(1)}>
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- W3C APG date picker grid */}
+      <table ref={grid} role="grid" className="ws-calendar-grid" aria-label={format.month.format(cursor)} onKeyDown={onKeyDown}>
+        <thead>
+          <tr>{copy.weekdays.map((name) => <th key={name} scope="col">{name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {monthWeeks(cursor).map((week) => (
+            <tr key={week.find(Boolean)}>
+              {week.map((day, column) => (
+                <DayCell key={copy.weekdays[column]} ts={day === null ? null : monthStart + (day - 1) * DAY_MS} cursor={cursor}
+                  selected={selected} today={today} label={format.day} onPick={onPick} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </dialog>
+  )
+}
+
+function DayCell({ ts, cursor, selected, today, label, onPick }: {
+  ts: number | null; cursor: number; selected: string; today: string; label: Intl.DateTimeFormat; onPick: (iso: string) => void
+}) {
+  // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- explicit so assistive tech and testing tools see a grid cell
+  if (ts === null) return <td role="gridcell" aria-hidden="true" />
+  const iso = isoOf(ts)
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- explicit so assistive tech and testing tools see a grid cell
+    <td role="gridcell" aria-selected={iso === selected}>
+      <button type="button" className="ws-calendar-day" tabIndex={ts === cursor ? 0 : -1} aria-label={label.format(ts)}
+        aria-current={iso === today ? 'date' : undefined} onClick={() => onPick(iso)}>
+        {new Date(ts).getUTCDate()}
+      </button>
+    </td>
+  )
 }
 
 export function DateField({ label, name, value, calendarLabel, className, disabled, 'aria-invalid': ariaInvalid, 'aria-describedby': describedBy, onChange, onBlur, onKeyDown }: {
@@ -47,7 +185,9 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
 }) {
   const id = useId()
   const textRef = useRef<HTMLInputElement>(null)
-  const pickerRef = useRef<HTMLInputElement>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
   const [state, setState] = useState({ text: isoToDisplay(value), seen: value })
   let { text } = state
   if (state.seen !== value) {
@@ -66,27 +206,43 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
     else if (next === '' && value !== '') onChange('')
   }
 
-  function openPicker() {
-    try {
-      pickerRef.current?.showPicker()
-    } catch {
-      textRef.current?.focus()
+  useEffect(() => {
+    if (!open) return
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !groupRef.current?.contains(event.target)) setOpen(false)
     }
+    function escape(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  function pick(iso: string) {
+    onChange(iso)
+    setOpen(false)
+    buttonRef.current?.focus()
   }
 
   return (
     <div className={className}>
       <label htmlFor={id}>{label}</label>
-      <div className="ws-date" onBlur={onBlur}>
+      <div ref={groupRef} className="ws-date" onBlur={onBlur}>
         <input ref={textRef} id={id} className="ws-field" type="text" name={name} value={text} inputMode="numeric"
           placeholder={PLACEHOLDER} autoComplete="off" maxLength={10} disabled={disabled}
           aria-invalid={ariaInvalid} aria-describedby={describedBy}
           onChange={(event) => type(event.currentTarget.value)} onKeyDown={onKeyDown} />
-        <button type="button" className="ws-date-button" aria-label={calendarLabel} disabled={disabled} onClick={openPicker}>
+        <button ref={buttonRef} type="button" className="ws-date-button" aria-label={calendarLabel} aria-haspopup="dialog"
+          aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
           <Calendar aria-hidden="true" className="size-4" />
         </button>
-        <input ref={pickerRef} type="date" className="ws-date-native" tabIndex={-1} aria-hidden="true"
-          value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />
+        {open && <CalendarPopover selected={value} onPick={pick} />}
       </div>
     </div>
   )

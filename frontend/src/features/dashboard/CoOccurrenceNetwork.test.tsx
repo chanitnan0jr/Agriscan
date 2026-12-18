@@ -48,7 +48,7 @@ it('lays out real graph nodes and links without mutating the API response', () =
   // Link endpoints sit on the laid-out nodes and the tooltip carries the real names.
   expect(lines[0]).toHaveAttribute('x1', String(points[0]?.x))
   expect(lines[0]).toHaveAttribute('y1', String(points[0]?.y))
-  expect(graph.querySelector('line title')).toHaveTextContent('AFB1 · DON · 1 Samples')
+  expect(graph.querySelector('line title')).toHaveTextContent('AFB1 · DON · 1 samples')
   expect(data).toEqual(before)
 })
 

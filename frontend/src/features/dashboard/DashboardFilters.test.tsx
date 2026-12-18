@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
@@ -96,7 +96,8 @@ it('shows both date fields as dd/mm/yyyy with a calendar button and applies a pi
   expect(from).toHaveValue('02/05/2026')
   expect(from).toHaveAttribute('placeholder', 'dd/mm/yyyy')
   expect(screen.getAllByRole('button', { name: 'Open calendar' })).toHaveLength(2)
-  fireEvent.change(document.querySelector<HTMLInputElement>('input[type="date"]:not([value=""])') as HTMLInputElement, { target: { value: '2026-05-09' } })
+  await userEvent.click(screen.getAllByRole('button', { name: 'Open calendar' })[0] as HTMLElement)
+  await userEvent.click(screen.getByRole('button', { name: 'Saturday, 9 May 2026' }))
   expect(from).toHaveValue('09/05/2026')
   await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(onApply).toHaveBeenCalledExactlyOnceWith('from=2026-05-09')

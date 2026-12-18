@@ -63,7 +63,7 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Toxin', 'Concentration', 'Unit', 'Updated'])
   const aflatoxin = table.getByRole('row', { name: /Aflatoxin B1/ })
   expect(aflatoxin).toHaveTextContent('(AFB1)')
-  expect(aflatoxin).toHaveTextContent('ug_kg')
+  expect(aflatoxin).toHaveTextContent('µg/kg')
   expect(within(aflatoxin).getByText('0.00001')).toHaveAttribute('data-tone', 'positive')
   expect(terms().slice(4)).toEqual([
     'Commodity', 'Region', 'Province', 'District', 'Collection date', 'Received at', 'Notes',

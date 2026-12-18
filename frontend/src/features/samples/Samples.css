@@ -58,8 +58,6 @@
 .samples-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 0.75rem; }
 .samples-count { color: var(--color-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .samples-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
-.ws-table.samples-table thead { background: var(--color-surface); color: var(--color-muted); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.ws-table.samples-table thead tr > th:first-child { background: var(--color-surface); }
 .ws-table.samples-table th, .ws-table.samples-table td { padding-inline: 1rem; white-space: nowrap; }
 .ws-table.samples-table tbody tr { height: 3.75rem; }
 .ws-table.samples-table .samples-sort { padding-inline: 1rem; }

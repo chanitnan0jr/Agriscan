@@ -167,3 +167,10 @@ export const sortCopy = {
     status_asc: 'สถานะ ก–ฮ', status_desc: 'สถานะ ฮ–ก',
   },
 } satisfies Record<Locale, Record<SampleSort, string>>
+
+/** API unit code -> display label; unknown codes fall back to the raw code. */
+const unitLabels: Readonly<Record<string, string>> = { ug_kg: 'µg/kg' }
+
+export function unitLabel(code: string): string {
+  return unitLabels[code] ?? code
+}

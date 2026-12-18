@@ -41,7 +41,7 @@ function KpiCard({ card, stats }: { card: (typeof cards)[number]; stats: SampleK
       <dd className="sample-kpi-value">{stats ? view.value : '—'}</dd>
       <dd className="sample-kpi-meta">
         <span>{stats ? view.caption.replace('{p}', String(share(view.value, total))) : null}</span>
-        <span className="ws-badge" data-tone={card.tone}>{view.badge}</span>
+        {stats ? <span className="ws-badge" data-tone={card.tone}>{view.badge}</span> : null}
       </dd>
     </div>
   )

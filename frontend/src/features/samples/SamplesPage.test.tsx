@@ -419,11 +419,11 @@ it('renders region, district, food or feed badge, UTC dates, and the toxin indic
   expect(table.queryByRole('columnheader', { name: 'Toxins detected' })).not.toBeInTheDocument()
 })
 
-it('shows an em dash for an empty district', async () => {
+it('shows the unspecified copy for an empty district', async () => {
   listOf({ ...full, district: '  ' })
   open('/samples')
   const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
-  expect(row.getAllByRole('cell')[2]).toHaveTextContent('—')
+  expect(row.getAllByRole('cell')[2]).toHaveTextContent('Not specified')
 })
 
 it('formats dates, badges, risk and the toolbar count in Thai', async () => {

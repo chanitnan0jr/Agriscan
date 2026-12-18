@@ -25,14 +25,14 @@ export default function CoOccurrenceNetwork({ networkData }: { networkData: Netw
         if (!a || !b) return null
         return <line key={JSON.stringify([source, target])} x1={a.x} x2={b.x} y1={a.y} y2={b.y}
           stroke="var(--dashboard-chart-axis)" strokeWidth={2 + Math.sqrt(value)}>
-          <title>{source} · {target} · {value} {t.samples}</title>
+          <title>{source} · {target} · {value} {t.samplesInline}</title>
         </line>
       })}
       {nodes.map((node, index) => (
         <g key={node.id} transform={`translate(${node.x},${node.y})`}>
           <circle r={node.radius} fill={chartVar('node-' + (index % nodeColors + 1))} />
           <text textAnchor="middle" dominantBaseline="central" className="fill-white text-xs font-bold">{node.id}</text>
-          <title>{node.label} · {node.frequency} {t.samples}</title>
+          <title>{node.label} · {node.frequency} {t.samplesInline}</title>
         </g>
       ))}
     </svg>

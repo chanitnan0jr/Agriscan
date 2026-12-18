@@ -402,8 +402,10 @@ it('orders varieties case-insensitively', () => {
 })
 
 it('treats an incomplete typed date as invalid on blur and applies a calendar-picked date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-05-20T05:00:00Z'))
   const user = userEvent.setup()
-  const { change, container } = open('/samples')
+  const { change } = open('/samples')
   const from = screen.getByLabelText('Start date')
   await user.type(from, '0105')
   await user.tab()
@@ -411,12 +413,13 @@ it('treats an incomplete typed date as invalid on blur and applies a calendar-pi
   await user.click(screen.getByRole('textbox', { name: /Search by sample ID/ }))
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid collection date range.')
   expect(change).not.toHaveBeenCalled()
-  const picker = container.querySelector<HTMLInputElement>('input[type="date"]') as HTMLInputElement
-  fireEvent.change(picker, { target: { value: '2026-05-01' } })
+  await user.click(screen.getAllByRole('button', { name: 'Open calendar' })[0] as HTMLElement)
+  await user.click(screen.getByRole('button', { name: /^Friday, 1 May 2026/ }))
   expect(from).toHaveValue('01/05/2026')
   await user.click(screen.getByRole('textbox', { name: /Search by sample ID/ }))
   await user.type(from, '{Enter}')
   expect(change).toHaveBeenLastCalledWith('from=2026-05-01', false)
+  vi.useRealTimers()
 })
 
 it('clears the URL and the partial date text with one click on Clear filters', async () => {

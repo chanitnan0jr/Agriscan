@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { foodCopy, sampleCopy, sampleFilterChips, sortCopy, statusCopy } from './copy'
+import { foodCopy, sampleCopy, sampleFilterChips, sortCopy, statusCopy, unitLabel } from './copy'
 
 it('keeps every Samples label available in both languages', () => {
   for (const dictionary of [foodCopy, sampleCopy, sortCopy, statusCopy]) {
@@ -17,4 +17,9 @@ it('localizes enum filters while keeping free-form text and dates as dd/mm/yyyy'
     ['status', sampleCopy.th.statInQueue], ['from', '02/03/2026'],
   ])
   expect(sampleFilterChips(new URLSearchParams(), 'en')).toEqual([])
+})
+
+it('maps API unit codes to display labels and falls back to the raw code', () => {
+  expect(unitLabel('ug_kg')).toBe('µg/kg')
+  expect(unitLabel('mg_l')).toBe('mg_l')
 })

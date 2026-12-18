@@ -16,6 +16,8 @@ it('ranks by the active map measure and applies or clears a linked province', as
   expect(selected).toHaveAttribute('aria-current', 'true')
   expect(selected).toHaveAttribute('href', '/?sub_type=Rice')
   expect(selected).toHaveTextContent('Bangkok')
+  expect(selected).toHaveTextContent(/· [\d,]+ samples/)
+  expect(selected).not.toHaveTextContent('Samples')
   expect(selected).toHaveTextContent('Dominant toxinAFB1')
   expect(ranking.getByRole('link', { name: /Chiang Mai/ })).toHaveAttribute('href', '/?province=Chiang+Mai&sub_type=Rice')
   await userEvent.click(ranking.getByText('Regional totals'))

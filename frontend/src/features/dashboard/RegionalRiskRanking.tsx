@@ -60,7 +60,7 @@ function RankingRow({ row, rank, query, selected, number }: {
       <span className="dash-rank-n">{rank}</span>
       <span className="min-w-0">
         <strong className="block truncate font-semibold">{row.province}</strong>
-        <span className="dash-rank-meta">{row.region} · {number.format(row.sample_count)} {t.samples}</span>
+        <span className="dash-rank-meta">{row.region} · {number.format(row.sample_count)} {t.samplesInline}</span>
         <span className="dash-rank-meta block">{t.dominantToxin}<span className="ms-1 font-semibold text-body">{row.dominant_toxin || '—'}</span></span>
       </span>
       <span className="dash-rank-num">

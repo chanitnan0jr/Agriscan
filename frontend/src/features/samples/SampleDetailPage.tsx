@@ -4,7 +4,7 @@ import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
-import { sampleCopy, statusCopy } from './copy'
+import { sampleCopy, statusCopy, unitLabel } from './copy'
 import { parseSampleCriteria, readSampleID, sampleExportUrl, samplesUrl } from './sampleCriteria'
 import { SampleError } from './SampleError'
 import type { SamplesOutletContext } from './SamplesBoundary'
@@ -44,7 +44,7 @@ function ResultRow({ result }: { result: ToxinResult }) {
           {result.is_below_lod ? '<LOD' : result.value}
         </span>
       </td>
-      <td className="text-muted">{result.unit}</td>
+      <td className="text-muted">{unitLabel(result.unit)}</td>
       <td className="text-muted tabular-nums">
         <time dateTime={result.updated_at}>{formatDateTime(result.updated_at)}</time>
       </td>

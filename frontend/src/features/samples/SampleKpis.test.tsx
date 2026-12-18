@@ -58,11 +58,12 @@ it('handles an empty set without dividing by zero', () => {
   expect(card('In analysis').getByText('0% in processing queue')).toBeVisible()
 })
 
-it('shows dashes without captions while loading', () => {
+it('shows dashes without captions or badges while loading', () => {
   show(null)
   expect(screen.getAllByText('—')).toHaveLength(4)
   expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   expect(screen.queryByText('Matching current filters')).not.toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'Sample status summary' })).toHaveAttribute('aria-busy', 'true')
-  expect(screen.getByText('Action required')).toHaveAttribute('data-tone', 'flagged')
+  expect(screen.queryByText('Action required')).not.toBeInTheDocument()
+  expect(document.querySelector('.ws-badge')).toBeNull()
 })
