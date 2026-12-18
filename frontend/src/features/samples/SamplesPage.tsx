@@ -1,8 +1,8 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
+import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
-import type { Locale } from '../../shared/i18n/locale'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
 import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
@@ -38,11 +38,6 @@ const riskLabels = { positive: 'riskPositive', zero: 'riskNotDetected', pending:
 function riskTone(row: SampleSummary): keyof typeof riskLabels {
   if (row.positive_toxin_count > 0) return 'positive'
   return row.tested_toxin_count > 0 ? 'zero' : 'pending'
-}
-
-const dateFormats: Record<Locale, Intl.DateTimeFormat> = {
-  en: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }),
-  th: new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeZone: 'UTC' }),
 }
 
 const sortArrows = {
@@ -147,7 +142,6 @@ function SampleRow({ row, criteria, updating, columns }: {
   const t = sampleCopy[locale]
   const detail = sampleDetailUrl(row.sample_id, criteria)
   const tone = riskTone(row)
-  const dates = dateFormats[locale]
   const values: Record<ColumnId, ReactNode> = {
     id: row.sample_id,
     region: row.region,
@@ -159,8 +153,8 @@ function SampleRow({ row, criteria, updating, columns }: {
         {row.sub_type}
       </span>
     ),
-    collected: row.collection_date === null ? t.unspecified : <time dateTime={row.collection_date}>{dates.format(new Date(row.collection_date))}</time>,
-    received: <time dateTime={row.received_at}>{dates.format(new Date(row.received_at))}</time>,
+    collected: row.collection_date === null ? t.unspecified : <time dateTime={row.collection_date}>{formatDate(row.collection_date)}</time>,
+    received: <time dateTime={row.received_at}>{formatDate(row.received_at)}</time>,
     risk: <span className="ws-badge" data-tone={tone}>{t[riskLabels[tone]]}</span>,
     status: <span className="ws-status" data-tone={row.status}><i aria-hidden="true" />{statusCopy[locale][row.status]}</span>,
     tested: row.tested_toxin_count,

@@ -191,3 +191,10 @@
 .ws-chip-remove { position: relative; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 4px; color: var(--color-muted); cursor: pointer; }
 .ws-chip-remove::after { content: ''; position: absolute; inset: -0.625rem; }
 .ws-chip-remove:hover { background: var(--ws-border); color: var(--color-body); }
+.ws-date { position: relative; }
+.ws-date .ws-field { padding-inline-end: 2.75rem; }
+.ws-date-button { position: absolute; inset-block: 0; inset-inline-end: 0; display: grid; width: 2.75rem; place-items: center; border-radius: 6px; color: var(--color-muted); cursor: pointer; }
+.ws-date-button:hover { color: var(--color-brand); }
+.ws-date-button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.ws-date-button:disabled { cursor: default; opacity: 0.6; }
+.ws-date-native { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, typ
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { isRecord } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
+import { DateField } from '../../shared/ui/DateField'
 import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
@@ -15,6 +16,11 @@ type LocationOptions =
   | { status: 'pending' }
   | { status: 'error'; retry: () => void }
   | { status: 'ready'; locations: readonly SampleLocation[]; subTypes: readonly string[] }
+
+/** Focus heading to a reset control must not validate: the error would shift the layout and swallow the click. */
+function movesToReset(target: EventTarget | null) {
+  return target instanceof Element && target.closest('.samples-clear-filters, .ws-chip-remove') !== null
+}
 
 function readDraft(criteria: URLSearchParams) {
   return {
@@ -79,9 +85,9 @@ function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; 
 
 type Draft = ReturnType<typeof readDraft>
 
-function DateFields({ draft, error, errorId, onChange, onKey, onBlur }: {
-  draft: Draft; error: boolean; errorId: string; onChange: (field: DateField, value: string) => void
-  onKey: (event: KeyboardEvent<HTMLInputElement>) => void; onBlur: (event: FocusEvent<HTMLInputElement>) => void
+function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: {
+  draft: Draft; resets: number; error: boolean; errorId: string; onChange: (field: DateField, value: string) => void
+  onKey: (event: KeyboardEvent<HTMLInputElement>) => void; onBlur: (event: FocusEvent<HTMLElement>) => void
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -89,12 +95,9 @@ function DateFields({ draft, error, errorId, onChange, onKey, onBlur }: {
     <fieldset className="samples-date-fields">
       <legend className="sr-only">{t.dateRange}</legend>
       {(['from', 'to'] as const).map((field: DateField) => (
-        <label key={field} className="samples-filter-field">
-          <span>{t[field]}</span>
-          <input className="ws-field" type="date" name={field} value={draft[field]}
-            aria-invalid={error} aria-describedby={error ? errorId : undefined}
-            onChange={(event) => onChange(field, event.currentTarget.value)} onKeyDown={onKey} onBlur={onBlur} />
-        </label>
+        <DateField key={`${field}-${resets}`} className="samples-filter-field" label={t[field]} name={field} value={draft[field]}
+          calendarLabel={t.openCalendar} aria-invalid={error} aria-describedby={error ? errorId : undefined}
+          onChange={(value) => onChange(field, value)} onKeyDown={onKey} onBlur={onBlur} />
       ))}
       {error && <p id={errorId} role="alert" className="samples-date-error">{t.invalidDates}</p>}
     </fieldset>
@@ -132,11 +135,13 @@ export function SampleFilters({ criteria, options, onChange }: {
   const [revision, setRevision] = useState(key)
   const [draft, setDraft] = useState(() => readDraft(criteria))
   const [dateError, setDateError] = useState(false)
+  const [resets, setResets] = useState(0)
   const [provinceCleared, setProvinceCleared] = useState(false)
   const region = criteria.get('region') ?? ''
   const province = criteria.get('province') ?? ''
   const locations = options.status === 'ready' ? options.locations : emptyLocations
-  const varieties = options.status === 'ready' ? options.subTypes : emptyVarieties
+  const subTypes = options.status === 'ready' ? options.subTypes : emptyVarieties
+  const varieties = useMemo(() => [...subTypes].sort((a, b) => a.localeCompare(b, locale, { sensitivity: 'base' })), [subTypes, locale])
   const regions = useMemo(() => [...new Set(locations.map((location) => location.region).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, locale)), [locations, locale])
   const provinces = useMemo(() => [...new Set(locations
@@ -149,6 +154,7 @@ export function SampleFilters({ criteria, options, onChange }: {
       setDraft(readDraft(criteria))
       setDateError(false)
       setProvinceCleared(false)
+      setResets(resets + 1)
     }
   }
   useLayoutEffect(() => {
@@ -229,8 +235,9 @@ export function SampleFilters({ criteria, options, onChange }: {
     commit({ search: draft.search, from, to })
   }
 
-  function leaveDates(event: FocusEvent<HTMLInputElement>) {
+  function leaveDates(event: FocusEvent<HTMLElement>) {
     const group = event.currentTarget.closest('fieldset')
+    if (movesToReset(event.relatedTarget)) return
     if (group && !group.contains(event.relatedTarget)) finishDates(group.querySelector('input:invalid') !== null)
   }
 
@@ -262,7 +269,7 @@ export function SampleFilters({ criteria, options, onChange }: {
               onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
               onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
           </label>
-          <DateFields draft={draft} error={dateError} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
+          <DateFields draft={draft} resets={resets} error={dateError} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
             onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
         </div>
         <div className="samples-filter-row samples-filter-selects">

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { formatDateTime } from '../../shared/i18n/date'
 import { appCopy, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
@@ -8,7 +9,7 @@ import { PublicHeatmap } from './PublicHeatmap'
 import { PublicRateTable } from './PublicRateTable'
 import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
-import { fill, formatCount, formatDateTime, formatPercent, publicCopy } from './publicCopy'
+import { fill, formatCount, formatPercent, publicCopy } from './publicCopy'
 import { getConfiguredSnapshotUrl, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
 import './chartTokens.css'
 import './PublicDashboard.css'
@@ -32,7 +33,7 @@ function DataTime({ result }: { result: PublicSnapshotResult }) {
   return (
     <span className="public-meta">
       <span className="ws-status" data-tone={stale ? 'in_progress' : 'completed'}><i aria-hidden="true" />{stale ? t.statusStale : t.statusCurrent}</span>
-      <span>{through === null ? t.periodNotPublished + ' · ' + t.generatedAt : t.dataThrough}: <time dateTime={iso}>{formatDateTime(locale, iso)}</time></span>
+      <span>{through === null ? t.periodNotPublished + ' · ' + t.generatedAt : t.dataThrough}: <time dateTime={iso}>{formatDateTime(iso)}</time></span>
     </span>
   )
 }
@@ -42,7 +43,7 @@ function Notices({ result }: { result: PublicSnapshotResult }) {
   const t = publicCopy[locale]
   return (
     <output className="public-notices">
-      {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fill(t.staleNote, { time: formatDateTime(locale, result.snapshot.expires_at) })}</p>}
+      {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fill(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
       {result.source === 'cache' && <p className="public-notice" data-tone="info">{t.cachedNote}</p>}
       <p className="public-notice">{t.privacyNote}</p>
       {isFullySuppressed(result.snapshot.sections) && <p className="public-notice" data-tone="warning">{t.allSuppressed}</p>}

@@ -69,7 +69,7 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
     'Commodity', 'Region', 'Province', 'District', 'Collection date', 'Received at', 'Notes',
   ])
   expect(definitions().slice(4)).toEqual([
-    'Rice', 'Central', 'Bangkok', 'Not specified', 'Not specified', '2026-05-01T00:00:00Z', 'Not specified',
+    'Rice', 'Central', 'Bangkok', 'Not specified', 'Not specified', '01/05/2026', 'Not specified',
   ])
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
   expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
@@ -155,7 +155,7 @@ it('renders the detail in Thai', async () => {
     'ชนิดสินค้า', 'ภูมิภาค', 'จังหวัด', 'อำเภอหรือเขต', 'วันที่เก็บตัวอย่าง', 'เวลารับตัวอย่าง', 'หมายเหตุ',
   ])
   expect(definitions().slice(4)).toEqual([
-    'Rice', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '2026-05-01T00:00:00Z', 'ไม่ระบุ',
+    'Rice', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '01/05/2026', 'ไม่ระบุ',
   ])
   const table = within(screen.getByRole('table', { name: 'ผลตรวจสารพิษจากเชื้อรา' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['สารพิษ', 'ความเข้มข้น', 'หน่วย', 'อัปเดตเมื่อ'])

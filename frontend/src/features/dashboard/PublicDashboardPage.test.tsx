@@ -60,7 +60,7 @@ it('renders the published snapshot in overview-then-detail order with data time,
   render(page())
   await screen.findByText('Samples reported')
   expect(screen.getByText('Current')).toBeVisible()
-  expect(screen.getByText(/Data through/)).toHaveTextContent('Data through: Nov 25, 2026, 1:30 AM')
+  expect(screen.getByText(/Data through/)).toHaveTextContent('Data through: 25/11/2026 01:30')
   expect(screen.getByText(/Groups with fewer than 5 samples/)).toBeVisible()
   expect(screen.queryByText(/expired on/)).toBeNull()
   expect(screen.getByText('Samples reported').nextElementSibling).toHaveTextContent('42')
@@ -108,7 +108,7 @@ it('marks an expired snapshot as stale and says which version is shown', async (
   render(page())
   await screen.findByText('Samples reported')
   expect(screen.getByText('Stale')).toHaveAttribute('data-tone', 'in_progress')
-  expect(screen.getByText(/expired on Nov 26, 2026, 1:00 PM/)).toBeVisible()
+  expect(screen.getByText(/expired on 26\/11\/2026 13:00/)).toBeVisible()
 })
 
 it('never shows zero for an all-withheld snapshot and says the period is unpublished', async () => {

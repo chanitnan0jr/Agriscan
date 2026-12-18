@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/i18n/date'
 import type { Locale } from '../../shared/i18n/locale'
 import { sampleFilterFields, type sampleFoodTypes, type SampleSort, type sampleStatuses } from './sampleCriteria'
 
@@ -27,7 +28,7 @@ const en = {
   exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'A spreadsheet with a header row. Best for smaller selections.',
   exportMenuHint: 'Uses the current filters.', exportSelected: 'Selected sample',
   search: 'Search by sample ID, commodity, or province', searchChip: 'Search', region: 'Region', province: 'Province',
-  commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Start date', to: 'End date', variety: 'Variety',
+  commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Start date', openCalendar: 'Open calendar', to: 'End date', variety: 'Variety',
   allRegions: 'All regions', allProvinces: 'All provinces', allVarieties: 'All varieties', allFood: 'All food / feed',
   sort: 'Sort by',
   updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
@@ -83,7 +84,7 @@ export const sampleCopy = {
     exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'ไฟล์สเปรดชีตพร้อมหัวตาราง เหมาะกับข้อมูลจำนวนไม่มาก',
     exportMenuHint: 'ใช้ตัวกรองปัจจุบัน', exportSelected: 'ตัวอย่างที่เลือก',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', searchChip: 'คำค้น', region: 'ภูมิภาค', province: 'จังหวัด',
-    commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
+    commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', openCalendar: 'เปิดปฏิทิน', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
     allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
     sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
@@ -138,6 +139,7 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
     let value = raw
     if (field === 'status') value = statuses[raw] ?? raw
     if (field === 'food_feed_type') value = foods[raw] ?? raw
+    if (field === 'from' || field === 'to') value = formatDate(raw)
     chips.push({ field, label: t[filterLabels[field]], value })
   }
   return chips

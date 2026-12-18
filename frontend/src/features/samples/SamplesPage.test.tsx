@@ -65,7 +65,7 @@ it('shows counts and moves between pages while preserving the filters and exact 
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
     'Sample ID', 'Region', 'Province', 'District', 'Food / Feed', 'Collection date', 'Received at', 'Status', 'Risk', 'Actions',
   ])
-  expect(table.getByText('May 2, 2026')).toHaveAttribute('datetime', '2026-05-02T08:30:00Z')
+  expect(table.getByText('02/05/2026')).toHaveAttribute('datetime', '2026-05-02T08:30:00Z')
   expect(screen.getByText('Not specified')).toBeVisible()
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok')
   await userEvent.click(screen.getByRole('link', { name: 'Next page' }))
@@ -148,7 +148,7 @@ it('does not request data for invalid URLs and supports retry when an API call i
     .mockResolvedValueOnce(Response.json({ data: [{ ...sample, collection_date: '2026-05-01' }], total: 1, page: 1, page_size: 25, status_counts }))
   await userEvent.click(screen.getByRole('link', { name: 'Completed' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-  expect(await screen.findByText('May 1, 2026')).toBeVisible()
+  expect(await screen.findByText('01/05/2026')).toBeVisible()
 })
 
 it('keeps a valid empty deep link instead of navigating or treating page as a filter', async () => {
@@ -405,9 +405,8 @@ it('renders region, district, food or feed badge, UTC dates, and the toxin indic
   expect(row.getAllByRole('cell').map((cell) => cell.textContent).slice(0, 4)).toEqual(['Southern', 'Phuket', 'Mueang', 'Animal feedCassava'])
   expect(row.getByText('Animal feed')).toHaveAttribute('data-tone', 'neutral')
   expect(row.getByText('Animal feed')).toHaveClass('ws-badge')
-  expect(row.getAllByText('Aug 30, 2026')).toHaveLength(2)
-  expect(row.getByText('Aug 30, 2026', { selector: 'time[datetime="2026-08-30"]' })).toBeVisible()
-  expect(row.getByText('Aug 30, 2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
+  expect(row.getByText('30/08/2026', { selector: 'time[datetime="2026-08-30"]' })).toBeVisible()
+  expect(row.getByText('31/08/2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
   const wheat = within(screen.getByRole('row', { name: /X-2/ }))
   expect(wheat.getByText('Food')).toHaveAttribute('data-tone', 'neutral')
   const corn = within(screen.getByRole('row', { name: /X-3/ }))
@@ -431,7 +430,8 @@ it('formats dates, badges, risk and the toolbar count in Thai', async () => {
   listOf(full)
   open('/samples', 'own_samples', false, false, 'th')
   const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
-  expect(row.getAllByText('30 ส.ค. 2569')).toHaveLength(2)
+  expect(row.getByText('30/08/2026', { selector: 'time[datetime="2026-08-30"]' })).toBeVisible()
+  expect(row.getByText('31/08/2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
   expect(row.getByText('อาหารสัตว์')).toHaveAttribute('data-tone', 'neutral')
   expect(row.getByText('พบสารพิษ')).toHaveAttribute('data-tone', 'positive')
   expect(screen.getByText('แสดง 1 จาก 1 ตัวอย่าง')).toBeVisible()

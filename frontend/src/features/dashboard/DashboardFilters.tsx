@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Calendar as CalendarIcon, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
+import { formatDate } from '../../shared/i18n/date'
+import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
@@ -63,18 +65,16 @@ function DateFilter({ draft, applied, onChange }: {
 }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  const value = applied.from || applied.to ? (applied.from || '…') + ' – ' + (applied.to || '…') : t.reset
+  const value = applied.from || applied.to ? (applied.from ? formatDate(applied.from) : '…') + ' – ' + (applied.to ? formatDate(applied.to) : '…') : t.reset
   return (
     <Disclosure label={t.dateRange} className="dash-date" icon={<>
       <CalendarIcon aria-hidden="true" className="size-4" />{value}<span aria-hidden="true" className="ws-chevron" />
     </>}>
       <div className="dash-date-popover">
-        <label>{t.from}
-          <input type="date" name="from" value={draft.from} className="ws-field" onChange={(event) => onChange({ from: event.currentTarget.value })} />
-        </label>
-        <label>{t.to}
-          <input type="date" name="to" value={draft.to} className="ws-field" onChange={(event) => onChange({ to: event.currentTarget.value })} />
-        </label>
+        <DateField className="dash-date-field" label={t.from} name="from" value={draft.from} calendarLabel={t.openCalendar}
+          onChange={(from) => onChange({ from })} />
+        <DateField className="dash-date-field" label={t.to} name="to" value={draft.to} calendarLabel={t.openCalendar}
+          onChange={(to) => onChange({ to })} />
       </div>
     </Disclosure>
   )

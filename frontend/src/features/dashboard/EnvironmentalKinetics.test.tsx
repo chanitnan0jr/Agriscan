@@ -16,7 +16,7 @@ it('renders the legacy weather chart with the API range, zero observations and m
   expect(screen.getByText('Bangkok')).toBeVisible()
   // Fresh readings never show the cached badge.
   expect(screen.queryByText('Cached weather')).not.toBeInTheDocument()
-  expect(screen.getByText('2026-05-01 – 2026-05-02')).toBeVisible()
+  expect(screen.getByText('01/05/2026 – 02/05/2026')).toBeVisible()
   expect(screen.getByText('Precipitation (mm/h)').nextElementSibling).toHaveTextContent('0 mm/h')
   expect(screen.getByText('Soil temperature (°C)').nextElementSibling).toHaveTextContent('—')
   expect(screen.getByText('Total rainfall equivalent · 0 mm')).toBeVisible()
@@ -51,7 +51,7 @@ it('truncates readings to two decimal places and spans three daily points to the
     },
   }} /></LocaleProvider>)
   expect(screen.getByText('Air temperature (°C)').nextElementSibling).toHaveTextContent('32.05 °C')
-  expect(screen.getByText('2026-05-01 – 2026-05-03')).toBeVisible()
+  expect(screen.getByText('01/05/2026 – 03/05/2026')).toBeVisible()
   expect(container.querySelector('.recharts-line-curve')).toBeInTheDocument()
 })
 

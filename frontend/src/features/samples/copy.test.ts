@@ -10,11 +10,11 @@ it('keeps every Samples label available in both languages', () => {
   }
 })
 
-it('localizes enum filters while keeping free-form text and dates unchanged', () => {
+it('localizes enum filters while keeping free-form text and dates as dd/mm/yyyy', () => {
   const criteria = new URLSearchParams('search=in_analysis&food_feed_type=feed&status=in_analysis&from=2026-03-02&page=2')
   expect(sampleFilterChips(criteria, 'th').map(({ field, value }) => [field, value])).toEqual([
     ['search', 'in_analysis'], ['food_feed_type', foodCopy.th.feed],
-    ['status', sampleCopy.th.statInQueue], ['from', '2026-03-02'],
+    ['status', sampleCopy.th.statInQueue], ['from', '02/03/2026'],
   ])
   expect(sampleFilterChips(new URLSearchParams(), 'en')).toEqual([])
 })

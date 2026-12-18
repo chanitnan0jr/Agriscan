@@ -86,7 +86,3 @@ export function formatPercent(locale: Locale, value: number | null): string | nu
 export function formatDecimal(locale: Locale, value: number | null): string | null {
   return value === null ? null : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
 }
-
-export function formatDateTime(locale: Locale, iso: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(iso))
-}

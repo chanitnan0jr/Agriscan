@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatDate } from '../../shared/i18n/date'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import type { WeatherResponse } from './dashboardApi'
@@ -83,7 +84,7 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
   const format = (value: number | null, unit: string) => value === null ? '—' : number.format(value) + ' ' + unit
-  const first = data.points[0]?.date
+  const dates = data.points.map((point) => formatDate(point.date))
   const tick = { fontSize: 11, fill: 'var(--color-muted)' }
   return (
     <>
@@ -99,11 +100,11 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data.points} accessibilityLayer margin={{ top: 10, right: 18, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={chartVar('grid')} />
-            <XAxis dataKey="date" tick={tick} tickLine={false} axisLine={false} />
+            <XAxis dataKey="date" tickFormatter={formatDate} tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="temp" width={42} unit="°" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="humidity" orientation="right" width={44} unit="%" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="rain" hide />
-            <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--ws-border)', background: 'var(--color-surface)', color: 'var(--color-body)' }} />
+            <Tooltip labelFormatter={formatDate} contentStyle={{ borderRadius: 8, border: '1px solid var(--ws-border)', background: 'var(--color-surface)', color: 'var(--color-body)' }} />
             {metricConfig.map(({ key, axis, stroke, dash, weight }) => (
               <Line key={key} yAxisId={axis} type="monotone" dataKey={key} name={t[key]} stroke={stroke}
                 strokeWidth={weight} strokeDasharray={dash} dot={false} isAnimationActive={false} />
@@ -112,7 +113,7 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
         </ResponsiveContainer>
       </div>
       <div className="dash-section-head text-muted">
-        <span>{first && <>{first} – {data.points.at(-1)?.date}</>}</span>
+        <span>{dates.length > 0 && `${dates[0]} – ${dates.at(-1)}`}</span>
         <span className="font-semibold text-body">{t.rainfallTotal} · {format(data.summary.precipitation_total_mm, 'mm')}</span>
       </div>
     </>

@@ -1,3 +1,4 @@
+import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import type { PublicSnapshot } from './snapshotApi'
@@ -36,7 +37,7 @@ export function PublicWeather({ weather }: { weather: Weather }) {
           <tbody>
             {points.map((point) => (
               <tr key={point.date}>
-                <th scope="row">{point.date}</th>
+                <th scope="row">{formatDate(point.date)}</th>
                 <td>{value(point.temperature_c)}</td><td>{value(point.relative_humidity_pct)}</td>
                 <td>{value(point.precipitation_mm_hour)}</td><td>{value(point.soil_temperature_c)}</td>
               </tr>

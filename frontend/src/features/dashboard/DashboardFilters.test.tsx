@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
@@ -46,8 +46,8 @@ it('rejects an inverted date range until it is corrected and shows the applied r
   const dates = screen.getByLabelText('Date range')
   expect(dates).toHaveTextContent('All time')
   await user.click(dates)
-  await user.type(screen.getByLabelText('Collected from'), '2026-05-31')
-  await user.type(screen.getByLabelText('Collected through'), '2026-05-01')
+  await user.type(screen.getByLabelText('Collected from'), '31/05/2026')
+  await user.type(screen.getByLabelText('Collected through'), '01/05/2026')
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
   expect(onApply).not.toHaveBeenCalled()
@@ -58,9 +58,9 @@ it('rejects an inverted date range until it is corrected and shows the applied r
 })
 
 it.each([
-  [{ from: '2026-05-02' }, '2026-05-02 – …'],
-  [{ to: '2026-05-31' }, '… – 2026-05-31'],
-  [{ from: '2026-05-31', to: '2026-05-31' }, '2026-05-31 – 2026-05-31'],
+  [{ from: '2026-05-02' }, '02/05/2026 – …'],
+  [{ to: '2026-05-31' }, '… – 31/05/2026'],
+  [{ from: '2026-05-31', to: '2026-05-31' }, '31/05/2026 – 31/05/2026'],
 ])('shows the applied date range %j on the trigger', (range, text) => {
   open({ ...empty, ...range })
   expect(screen.getByLabelText('Date range')).toHaveTextContent(text)
@@ -74,7 +74,7 @@ it('derives quarter shortcuts from the API date range and clears only the dates 
   expect(quarter).toHaveValue('2026 Q1')
   expect(within(quarter).getAllByRole('option').map((item) => item.textContent)).toEqual(['Quarter', '2026 Q1', '2026 Q2', '2025 Q4'])
   await userEvent.selectOptions(quarter, '2025 Q4')
-  expect(screen.getByLabelText('Collected from')).toHaveValue('2025-10-01')
+  expect(screen.getByLabelText('Collected from')).toHaveValue('01/10/2025')
   await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
   await userEvent.selectOptions(quarter, '')
@@ -87,4 +87,17 @@ it('keeps direct criteria available while choices are loading', () => {
   expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Central')
   expect(screen.queryByRole('combobox', { name: 'Quarter' })).not.toBeInTheDocument()
   expect(screen.getByLabelText('Date range')).toHaveTextContent('All time')
+})
+
+it('shows both date fields as dd/mm/yyyy with a calendar button and applies a picked date as ISO', async () => {
+  const { onApply } = open({ ...empty, from: '2026-05-02' })
+  await userEvent.click(screen.getByLabelText('Date range'))
+  const from = screen.getByLabelText('Collected from')
+  expect(from).toHaveValue('02/05/2026')
+  expect(from).toHaveAttribute('placeholder', 'dd/mm/yyyy')
+  expect(screen.getAllByRole('button', { name: 'Open calendar' })).toHaveLength(2)
+  fireEvent.change(document.querySelector<HTMLInputElement>('input[type="date"]:not([value=""])') as HTMLInputElement, { target: { value: '2026-05-09' } })
+  expect(from).toHaveValue('09/05/2026')
+  await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+  expect(onApply).toHaveBeenCalledExactlyOnceWith('from=2026-05-09')
 })

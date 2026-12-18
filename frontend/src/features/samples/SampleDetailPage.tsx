@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
+import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
@@ -45,7 +46,7 @@ function ResultRow({ result }: { result: ToxinResult }) {
       </td>
       <td className="text-muted">{result.unit}</td>
       <td className="text-muted tabular-nums">
-        <time dateTime={result.updated_at}>{result.updated_at}</time>
+        <time dateTime={result.updated_at}>{formatDateTime(result.updated_at)}</time>
       </td>
     </tr>
   )
@@ -84,12 +85,16 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
   )
 }
 
+function day(iso: string | null) {
+  return iso ? <time dateTime={iso}>{formatDate(iso)}</time> : null
+}
+
 function KeyInfo({ detail }: { detail: SampleDetail }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   const fields = [
     [t.commodity, detail.sub_type], [t.region, detail.region], [t.province, detail.province],
-    [t.district, detail.district], [t.collected, detail.collection_date], [t.received, detail.received_at],
+    [t.district, detail.district], [t.collected, day(detail.collection_date)], [t.received, day(detail.received_at)],
   ] as const
 
   return (

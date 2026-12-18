@@ -20,7 +20,7 @@ it('shows the summary and daily readings; missing readings are withheld, zero st
   expect(screen.getByText('Location: Central Region')).toBeVisible()
   expect(screen.getByText('Precipitation (mm/h)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('0')
   expect(screen.getByText('Soil temperature (°C)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Withheld')
-  expect(screen.getByRole('row', { name: /2026-11-23/ })).toHaveTextContent('2026-11-23' + '29.1' + '—Withheld' + '0.2' + '26.8')
+  expect(screen.getByRole('row', { name: /23\/11\/2026/ })).toHaveTextContent('23/11/2026' + '29.1' + '—Withheld' + '0.2' + '26.8')
   expect(screen.queryByText('Cached weather')).toBeNull()
 })
 

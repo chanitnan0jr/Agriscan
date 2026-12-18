@@ -3,7 +3,8 @@
 .dash-filters .ws-control { max-width: 100%; }
 .dash-filters select.ws-control { max-width: 11rem; }
 .dash-date-popover { display: grid; gap: 0.5rem; }
-.dash-date-popover label { display: grid; gap: 0.25rem; font-size: 0.8125rem; color: var(--color-muted); }
+.dash-date > .ws-popover { inset-inline: 0 auto; }
+.dash-date-field { display: grid; gap: 0.25rem; font-size: 0.8125rem; color: var(--color-muted); }
 .dash-date-popover .ws-field { color: var(--color-body); }
 @media (width < 1024px) {
   .dash-filters select.ws-control, .dash-filters .ws-disclosure, .dash-filters .ws-disclosure > summary { max-width: none; width: 100%; }
