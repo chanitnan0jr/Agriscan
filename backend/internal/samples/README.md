@@ -38,7 +38,7 @@ flowchart LR
 - `search` ค้นหาข้อความใน `sample_id`, `sub_type` และ `province` โดยไม่แยกตัวพิมพ์เล็กใหญ่ และมอง `\`, `%`, `_` เป็นอักขระตามตัว
 - ตัวกรองแบบตรงค่ารองรับ `region`, `province`, `sub_type`, `food_feed_type` (`food` หรือ `feed`) และ `status` (`pending`, `in_progress`, `completed` หรือ `flagged`)
 - `from` และ `to` กรอง `collection_date` แบบรวมวันขอบเขต รับ `YYYY-MM-DD` และระบุด้านใดด้านหนึ่งได้ เมื่อระบุช่วงเวลา Sample ที่ `collection_date` เป็น `null` จะไม่อยู่ในผลลัพธ์
-- `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc` และ `sample_id_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` วางค่า `null` ไว้ท้ายรายการ
+- `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc`, `sample_id_desc` และ `region`, `province`, `district`, `food_feed_type`, `status` แต่ละตัวต่อท้ายด้วย `_asc` หรือ `_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` และ `food_feed_type` วางค่า `null` ไว้ท้ายรายการ
 - ค่า pagination (รวม `page` ที่ทำให้ offset ล้น `math.MaxInt`), วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
 
 ผลลัพธ์มี `data`, `total`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`

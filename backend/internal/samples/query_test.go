@@ -77,6 +77,35 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 		}
 	})
 
+	t.Run("column sorts validate and map to exact ORDER BY clauses", func(t *testing.T) {
+		t.Parallel()
+		want := map[string]string{
+			"region_asc":          "s.region ASC, s.id ASC",
+			"region_desc":         "s.region DESC, s.id DESC",
+			"province_asc":        "s.province ASC, s.id ASC",
+			"province_desc":       "s.province DESC, s.id DESC",
+			"district_asc":        "s.district ASC, s.id ASC",
+			"district_desc":       "s.district DESC, s.id DESC",
+			"food_feed_type_asc":  "s.food_feed_type ASC NULLS LAST, s.id ASC",
+			"food_feed_type_desc": "s.food_feed_type DESC NULLS LAST, s.id DESC",
+			"status_asc":          "s.status ASC, s.id ASC",
+			"status_desc":         "s.status DESC, s.id DESC",
+		}
+		for key, clause := range want {
+			f := QueryFilter{Sort: key}
+			if err := f.NormalizeAndValidate(); err != nil {
+				t.Errorf("sort %q should validate: %v", key, err)
+			}
+			if got := OrderBySQL(key); got != clause {
+				t.Errorf("OrderBySQL(%q) = %q, want %q", key, got, clause)
+			}
+		}
+		bad := QueryFilter{Sort: "region_sideways"}
+		if err := bad.NormalizeAndValidate(); !errors.Is(err, ErrValidation) {
+			t.Fatalf("unknown sort err = %v, want ErrValidation", err)
+		}
+	})
+
 	t.Run("OrderBySQL and BuildWhere compile scoped parameterized SQL", func(t *testing.T) {
 		t.Parallel()
 		for sortKey, wantExpr := range sortClauses {

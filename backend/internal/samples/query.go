@@ -19,6 +19,16 @@ var (
 		"collection_date_asc":  "s.collection_date ASC NULLS LAST, s.id ASC",
 		"sample_id_asc":        "s.sample_id ASC",
 		"sample_id_desc":       "s.sample_id DESC",
+		"region_asc":           "s.region ASC, s.id ASC",
+		"region_desc":          "s.region DESC, s.id DESC",
+		"province_asc":         "s.province ASC, s.id ASC",
+		"province_desc":        "s.province DESC, s.id DESC",
+		"district_asc":         "s.district ASC, s.id ASC",
+		"district_desc":        "s.district DESC, s.id DESC",
+		"food_feed_type_asc":   "s.food_feed_type ASC NULLS LAST, s.id ASC",
+		"food_feed_type_desc":  "s.food_feed_type DESC NULLS LAST, s.id DESC",
+		"status_asc":           "s.status ASC, s.id ASC",
+		"status_desc":          "s.status DESC, s.id DESC",
 	}
 
 	likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

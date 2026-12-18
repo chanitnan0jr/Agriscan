@@ -156,6 +156,57 @@ func TestPGStoreIntegration(t *testing.T) {
 		}
 	}
 
+	// 4b. Column sorts (region/province/district/food_feed_type/status) with ties, NULLs and id tie-break.
+	nsCol := fmt.Sprintf("IT-SMC-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, nsCol+"%")
+	})
+	colRows := []struct{ region, province, district, fft, status string }{
+		{"R2", "P1", "D2", "food", "pending"},
+		{"R1", "P2", "D1", "", "flagged"},
+		{"R2", "P1", "D1", "feed", "completed"},
+		{"R1", "P2", "D2", "feed", "pending"},
+		{"R3", "P3", "D1", "", "completed"},
+	}
+	userColID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Column Sorter', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-col@lab.th"))
+	for i, r := range colRows {
+		var fft any
+		if r.fft != "" {
+			fft = r.fft
+		}
+		_ = mustID(`
+			INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, status, recorded_by_id, updated_by_id)
+			VALUES ($1, $2, 'Rice', $3, $4, $5, $6, $7, $7) RETURNING id`,
+			fmt.Sprintf("%s-N%d", nsCol, i+1), fft, r.region, r.province, r.district, r.status, userColID)
+	}
+	for _, tc := range []struct {
+		sort string
+		want []int
+	}{
+		{"region_asc", []int{2, 4, 1, 3, 5}},
+		{"region_desc", []int{5, 3, 1, 4, 2}},
+		{"province_asc", []int{1, 3, 2, 4, 5}},
+		{"province_desc", []int{5, 4, 2, 3, 1}},
+		{"district_asc", []int{2, 3, 5, 1, 4}},
+		{"district_desc", []int{4, 1, 5, 3, 2}},
+		{"food_feed_type_asc", []int{3, 4, 1, 2, 5}},
+		{"food_feed_type_desc", []int{1, 4, 3, 5, 2}},
+		{"status_asc", []int{3, 5, 2, 1, 4}},
+		{"status_desc", []int{4, 1, 2, 5, 3}},
+	} {
+		rows, _, err := store.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: nsCol, Sort: tc.sort}, Page: 1, PageSize: 10,
+		})
+		if err != nil || len(rows) != len(tc.want) {
+			t.Fatalf("sort=%q rows=%d err=%v", tc.sort, len(rows), err)
+		}
+		for i, n := range tc.want {
+			if want := fmt.Sprintf("%s-N%d", nsCol, n); rows[i].SampleID != want {
+				t.Errorf("sort=%q pos %d = %s, want %s", tc.sort, i, rows[i].SampleID, want)
+			}
+		}
+	}
+
 	// 5. Pagination OFFSET multiplication ((Page-1)*PageSize = 2).
 	page2Rows, page2Total, err := store.List(ctx, ListFilter{
 		QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: ns, Sort: "sample_id_asc"}, Page: 2, PageSize: 2,
