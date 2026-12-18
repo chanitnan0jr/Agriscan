@@ -4,8 +4,13 @@ export const samplePageSizes = ['25', '50', '100'] as const
 export const sampleFoodTypes = ['food', 'feed'] as const
 export const sampleSortColumns = {
   id: ['sample_id_asc', 'sample_id_desc'],
+  region: ['region_asc', 'region_desc'],
+  province: ['province_asc', 'province_desc'],
+  district: ['district_asc', 'district_desc'],
+  foodFeed: ['food_feed_type_asc', 'food_feed_type_desc'],
   collected: ['collection_date_asc', 'collection_date_desc'],
   received: ['received_at_asc', 'received_at_desc'],
+  status: ['status_asc', 'status_desc'],
 } as const
 export type SampleSortColumn = keyof typeof sampleSortColumns
 export type SampleSort = (typeof sampleSortColumns)[SampleSortColumn][number]

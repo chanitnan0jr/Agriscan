@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportSamples, getSample, listSampleLocations, listSamples, saveSampleFile } from './samplesApi'
 
 const row = {
-  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central',
+  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: null, received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
@@ -28,6 +28,8 @@ describe('Samples API', () => {
     null, { ...page, data: 1 }, { ...page, data: [null] },
     ...Object.keys(row).map((key) => Object.assign({}, page, { data: [Object.assign({}, row, { [key]: false })] })),
     { ...page, data: [{ ...row, tested_toxin_count: -1 }] },
+    { ...page, data: [{ ...row, food_feed_type: 'drink' }] }, { ...page, data: [{ ...row, district: null }] },
+    { ...page, data: [{ ...row, district: undefined }] },
     { ...page, page: 0 }, { ...page, page: -1 }, { ...page, total: -1 }, { ...page, total: 0.1 },
     { ...page, total: '1' }, { ...page, page_size: '25' }, { ...page, page_size: 0 }, { ...page, page_size: 101 },
   ])('rejects invalid list bodies', async (body) => {

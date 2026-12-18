@@ -9,7 +9,6 @@ const en = {
   statInQueue: 'In analysis', onThisPage: 'Status counts are for this page.', allSamples: 'All samples',
   dateRange: 'Date range', filters: 'Filters', searchPlaceholder: 'Search samples…', clear: 'Clear filters',
   customize: 'Customize view', columnSearch: 'Search columns', resetColumns: 'Restore defaults', columns: 'Show in table', noColumns: 'No columns match your search.',
-  scrollTable: 'Scroll sideways to see more columns.',
   perPage: 'Rows per page', rangeOf: 'of', actions: 'Actions', viewDetails: 'View details', close: 'Close',
   export: 'Export', exporting: 'Exporting…', exportFailed: 'Could not export the samples.',
   exportTitle: 'Export samples', exportOptions: 'Export options', importData: 'Import Data',
@@ -44,6 +43,8 @@ const en = {
   notes: 'Notes', results: 'Mycotoxin results', toxin: 'Toxin', value: 'Concentration', unit: 'Unit',
   updated: 'Updated', noResults: 'No test results have been recorded.', unspecified: 'Not specified',
   detected: 'Positive', notDetected: 'Negative',
+  foodFeed: 'Food / Feed', risk: 'Risk', samplesUnit: 'samples',
+  riskPositive: 'Positive', riskNotDetected: 'Not detected', riskNoResults: 'No results',
 }
 
 type SampleCopy = { [Key in keyof typeof en]: string }
@@ -58,7 +59,6 @@ export const sampleCopy = {
     statInQueue: 'กำลังดำเนินการ', onThisPage: 'จำนวนตามสถานะนับเฉพาะหน้านี้', allSamples: 'ตัวอย่างทั้งหมด',
     dateRange: 'ช่วงวันที่', filters: 'ตัวกรอง', searchPlaceholder: 'ค้นหาตัวอย่าง…', clear: 'ล้างตัวกรอง',
     customize: 'ปรับมุมมอง', columnSearch: 'ค้นหาคอลัมน์', resetColumns: 'คืนค่าเริ่มต้น', columns: 'แสดงในตาราง', noColumns: 'ไม่พบคอลัมน์ที่ตรงกับคำค้น',
-    scrollTable: 'เลื่อนตารางด้านข้างเพื่อดูคอลัมน์เพิ่มเติม',
     perPage: 'จำนวนแถวต่อหน้า', rangeOf: 'จาก', actions: 'การทำงาน', viewDetails: 'ดูรายละเอียด', close: 'ปิด',
     export: 'ส่งออก', exporting: 'กำลังส่งออก…', exportFailed: 'ส่งออกข้อมูลตัวอย่างไม่สำเร็จ',
     exportTitle: 'ส่งออกตัวอย่าง', exportOptions: 'ตัวเลือกการส่งออก', importData: 'นำเข้าข้อมูล',
@@ -93,6 +93,8 @@ export const sampleCopy = {
     notes: 'หมายเหตุ', results: 'ผลตรวจสารพิษจากเชื้อรา', toxin: 'สารพิษ', value: 'ความเข้มข้น', unit: 'หน่วย',
     updated: 'อัปเดตเมื่อ', noResults: 'ยังไม่มีผลตรวจที่บันทึกไว้', unspecified: 'ไม่ระบุ',
     detected: 'ผลบวก', notDetected: 'ผลลบ',
+    foodFeed: 'อาหาร / อาหารสัตว์', risk: 'ความเสี่ยง', samplesUnit: 'ตัวอย่าง',
+    riskPositive: 'พบสารพิษ', riskNotDetected: 'ไม่พบ', riskNoResults: 'ยังไม่มีผล',
   },
 } satisfies Record<Locale, SampleCopy>
 
@@ -134,10 +136,20 @@ export const sortCopy = {
     received_at_desc: 'Newest received first', received_at_asc: 'Oldest received first',
     collection_date_desc: 'Newest collection first', collection_date_asc: 'Oldest collection first',
     sample_id_asc: 'Sample ID A–Z', sample_id_desc: 'Sample ID Z–A',
+    region_asc: 'Region A–Z', region_desc: 'Region Z–A',
+    province_asc: 'Province A–Z', province_desc: 'Province Z–A',
+    district_asc: 'District A–Z', district_desc: 'District Z–A',
+    food_feed_type_asc: 'Feed, then food', food_feed_type_desc: 'Food, then feed',
+    status_asc: 'Status A–Z', status_desc: 'Status Z–A',
   },
   th: {
     received_at_desc: 'เวลารับล่าสุดก่อน', received_at_asc: 'เวลารับเก่าสุดก่อน',
     collection_date_desc: 'วันที่เก็บล่าสุดก่อน', collection_date_asc: 'วันที่เก็บเก่าสุดก่อน',
     sample_id_asc: 'รหัสตัวอย่าง A–Z', sample_id_desc: 'รหัสตัวอย่าง Z–A',
+    region_asc: 'ภูมิภาค ก–ฮ', region_desc: 'ภูมิภาค ฮ–ก',
+    province_asc: 'จังหวัด ก–ฮ', province_desc: 'จังหวัด ฮ–ก',
+    district_asc: 'อำเภอ ก–ฮ', district_desc: 'อำเภอ ฮ–ก',
+    food_feed_type_asc: 'อาหารสัตว์ก่อนอาหาร', food_feed_type_desc: 'อาหารก่อนอาหารสัตว์',
+    status_asc: 'สถานะ ก–ฮ', status_desc: 'สถานะ ฮ–ก',
   },
 } satisfies Record<Locale, Record<SampleSort, string>>

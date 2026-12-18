@@ -135,7 +135,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   vi.stubGlobal('IntersectionObserver', FakeObserver)
 
   const sampleRow = {
-    sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak',
+    sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
     received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, mycotoxin_results: [],
   }

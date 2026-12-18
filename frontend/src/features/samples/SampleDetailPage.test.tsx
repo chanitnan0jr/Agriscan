@@ -7,7 +7,7 @@ import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleDetailPage from './SampleDetailPage'
 
 const detail = {
-  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '',
+  sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
   collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   received_at: '2026-05-01T00:00:00Z', additional_info: null, screening_result: 'positive',
 }

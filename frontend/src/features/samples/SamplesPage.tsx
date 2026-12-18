@@ -2,7 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
-import { sampleCopy, sortCopy, statusCopy } from './copy'
+import type { Locale } from '../../shared/i18n/locale'
+import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
 import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { SampleError } from './SampleError'
@@ -18,14 +19,31 @@ const emptyCriteria = new URLSearchParams()
 
 const tableColumns = [
   { label: 'id', sortable: true },
-  { label: 'status', sortable: false },
-  { label: 'commodity', sortable: false },
-  { label: 'province', sortable: false },
+  { label: 'region', sortable: true },
+  { label: 'province', sortable: true },
+  { label: 'district', sortable: true },
+  { label: 'foodFeed', sortable: true },
   { label: 'collected', sortable: true },
   { label: 'received', sortable: true },
+  { label: 'status', sortable: true },
+  { label: 'risk', sortable: false },
   { label: 'tested', sortable: false },
   { label: 'positive', sortable: false },
 ] as const
+
+const defaultHiddenColumns: readonly string[] = ['tested', 'positive']
+
+const riskLabels = { positive: 'riskPositive', zero: 'riskNotDetected', pending: 'riskNoResults' } as const
+
+function riskTone(row: SampleSummary): keyof typeof riskLabels {
+  if (row.positive_toxin_count > 0) return 'positive'
+  return row.tested_toxin_count > 0 ? 'zero' : 'pending'
+}
+
+const dateFormats: Record<Locale, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }),
+  th: new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeZone: 'UTC' }),
+}
 
 const sortArrows = {
   ascending: 'M12 19V5m-5 5 5-5 5 5',
@@ -73,11 +91,12 @@ const columnPreferences = 'agriscan.samples.hidden-columns'
 
 function readHiddenColumns(): ReadonlySet<string> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(columnPreferences) ?? '[]')
-    return new Set(Array.isArray(saved) ? saved.filter((value) => typeof value === 'string') : [])
+    const saved: unknown = JSON.parse(localStorage.getItem(columnPreferences) ?? 'null')
+    if (Array.isArray(saved)) return new Set(saved.filter((value) => typeof value === 'string'))
   } catch {
-    return new Set()
+    // Unreadable preferences fall back to the defaults.
   }
+  return new Set(defaultHiddenColumns)
 }
 
 function SummaryStrip({ stats }: { stats: PageStats | null }) {
@@ -148,7 +167,7 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
           </label>
         ))}
       </fieldset>
-      <button type="button" className="mt-3 cursor-pointer text-xs font-semibold text-brand hover:underline" onClick={() => onChange(new Set())}>{t.resetColumns}</button>
+      <button type="button" className="mt-3 cursor-pointer text-xs font-semibold text-brand hover:underline" onClick={() => onChange(new Set(defaultHiddenColumns))}>{t.resetColumns}</button>
     </Disclosure>
   )
 }
@@ -159,12 +178,22 @@ function SampleRow({ row, criteria, updating, columns }: {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   const detail = sampleDetailUrl(row.sample_id, criteria)
+  const tone = riskTone(row)
+  const dates = dateFormats[locale]
   const values: Record<ColumnId, ReactNode> = {
     id: row.sample_id,
-    commodity: row.sub_type,
+    region: row.region,
     province: row.province,
-    collected: row.collection_date ?? t.unspecified,
-    received: <time dateTime={row.received_at}>{row.received_at.slice(0, 10)}</time>,
+    district: row.district.trim() === '' ? '—' : row.district,
+    foodFeed: (
+      <span className="samples-food-feed">
+        {row.food_feed_type && <span className="ws-badge" data-tone="neutral">{foodCopy[locale][row.food_feed_type]}</span>}
+        {row.sub_type}
+      </span>
+    ),
+    collected: row.collection_date === null ? t.unspecified : <time dateTime={row.collection_date}>{dates.format(new Date(row.collection_date))}</time>,
+    received: <time dateTime={row.received_at}>{dates.format(new Date(row.received_at))}</time>,
+    risk: <span className="ws-badge" data-tone={tone}>{t[riskLabels[tone]]}</span>,
     status: <span className="ws-status" data-tone={row.status}><i aria-hidden="true" />{statusCopy[locale][row.status]}</span>,
     tested: row.tested_toxin_count,
     positive: <span className={row.positive_toxin_count > 0 ? 'font-semibold text-danger' : undefined}>{row.positive_toxin_count}</span>,
@@ -173,7 +202,14 @@ function SampleRow({ row, criteria, updating, columns }: {
   return (
     <tr>
       {columns.map(({ label }) => label === 'id'
-        ? <th key={label} scope="row">{updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}</th>
+        ? (
+          <th key={label} scope="row">
+            <span className="samples-id">
+              <i className="ws-dot" data-tone={tone} aria-hidden="true" />
+              {updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}
+            </span>
+          </th>
+        )
         : <td key={label}>{values[label]}</td>)}
       <td className="samples-actions-cell">
         {!updating && (
@@ -251,7 +287,7 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
     <div className="ws-table-frame">
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
       <section className="ws-table-scroll" aria-label={t.title} aria-busy={updating} tabIndex={0}>
-        <table className="ws-table">
+        <table className="ws-table samples-table">
           <caption className="sr-only">{t.title}</caption>
           <thead>
             <tr>
@@ -268,6 +304,35 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
       </section>
       <SamplesPagination criteria={criteria} page={page} pages={pages} pageSize={pageSize} total={total}
         shown={rows.length} updating={updating} onSize={onSize} />
+    </div>
+  )
+}
+
+function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain, canExport, canImport }: {
+  criteria: URLSearchParams | null; count: { shown: number; total: number } | null; hidden: ReadonlySet<string>
+  onColumns: (next: ReadonlySet<string>) => void; token: string; signInAgain: () => void; canExport: boolean; canImport: boolean
+}) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  const query = criteria ? criteria.toString() : ''
+  return (
+    <div className="samples-toolbar">
+      <p className="samples-count">{count ? `${t.showing} ${count.shown} ${t.rangeOf} ${count.total} ${t.samplesUnit}` : null}</p>
+      <div className="samples-toolbar-actions">
+        <CustomizeColumns hidden={hidden} onChange={onColumns} />
+        {canExport && criteria && (
+          <Disclosure label={t.export} className="samples-export-menu">
+            <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} formats={['csv', 'xlsx']} />
+            <p className="samples-export-hint">{t.exportMenuHint}</p>
+            <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">{t.exportOptions}</Link>
+          </Disclosure>
+        )}
+        {canImport && (
+          <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="ws-control ws-primary">
+            {t.importData}
+          </Link>
+        )}
+      </div>
     </div>
   )
 }
@@ -329,6 +394,7 @@ export default function SamplesPage() {
   })
 
   const stats = criteria && result.isSuccess && !result.isPlaceholderData ? summarizePage(result.data.data, result.data.total) : null
+  const count = criteria && result.isSuccess ? { shown: result.data.data.length, total: result.data.total } : null
   const filtered = criteria !== null && sampleFilterFields.some((field) => criteria.has(field))
 
   let body: ReactNode
@@ -361,24 +427,9 @@ export default function SamplesPage() {
   return (
     <section className="ws-page">
       <PageHeading
-        className="samples-list-heading"
         title={t.title}
         meta={<span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>}
         description={t.subtitle}
-        actions={<>
-          {(canCreate || canUpdate) && (
-            <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="ws-control ws-primary">
-              {t.importData}
-            </Link>
-          )}
-          {canExport && criteria && (
-            <Disclosure label={t.export} className="samples-export-menu">
-              <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} formats={['csv', 'xlsx']} />
-              <p className="samples-export-hint">{t.exportMenuHint}</p>
-              <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">{t.exportOptions}</Link>
-            </Disclosure>
-          )}
-        </>}
       />
       <SummaryStrip stats={stats} />
       <SampleFilters
@@ -390,9 +441,9 @@ export default function SamplesPage() {
       />
       <div className="samples-results-bar">
         <StatusTabs criteria={criteria ?? emptyCriteria} />
-        <p className="samples-scroll-hint">{t.scrollTable}</p>
-        <CustomizeColumns hidden={hiddenColumns} onChange={customizeColumns} />
       </div>
+      <SamplesToolbar criteria={criteria} count={count} hidden={hiddenColumns} onColumns={customizeColumns} token={token}
+        signInAgain={signInAgain} canExport={canExport} canImport={canCreate || canUpdate} />
       {body}
     </section>
   )

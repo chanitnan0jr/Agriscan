@@ -1,5 +1,5 @@
 import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
-import { isSampleStatus, type sampleStatuses } from './sampleCriteria'
+import { isSampleStatus, sampleFoodTypes, type sampleStatuses } from './sampleCriteria'
 
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -15,6 +15,8 @@ function isSummary(value: unknown): value is SampleSummary {
     && typeof value['sub_type'] === 'string'
     && typeof value['province'] === 'string'
     && typeof value['region'] === 'string'
+    && typeof value['district'] === 'string'
+    && (value['food_feed_type'] === null || sampleFoodTypes.some((type) => type === value['food_feed_type']))
     && isNullableText(value['collection_date'])
     && typeof value['received_at'] === 'string'
     && isSampleStatus(value['status'])
@@ -29,6 +31,8 @@ export type SampleSummary = {
   sub_type: string
   province: string
   region: string
+  district: string
+  food_feed_type: (typeof sampleFoodTypes)[number] | null
   collection_date: string | null
   received_at: string
   status: SampleStatus
@@ -53,7 +57,6 @@ type ToxinResult = {
 }
 
 export type SampleDetail = SampleSummary & {
-  district: string
   screening_result: string | null
   additional_info: string | null
   mycotoxin_results: ToxinResult[]
@@ -62,8 +65,7 @@ export type SampleDetail = SampleSummary & {
 function isDetail(value: unknown): value is SampleDetail {
   if (!isRecord(value)) return false
   const results = value['mycotoxin_results']
-  return typeof value['district'] === 'string'
-    && isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
+  return isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
     && Array.isArray(results) && results.every(isToxin) && isSummary(value)
 }
 

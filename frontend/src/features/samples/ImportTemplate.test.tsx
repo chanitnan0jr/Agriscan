@@ -40,7 +40,7 @@ it('offers standard CSV and Excel downloads, with no prefill for the create mode
 })
 
 it('loads the previous server-filtered page on demand and exports only chosen result columns', async () => {
-  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', collection_date: null,
+  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
     received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
   vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
   vi.mocked(listTemplateColumns).mockResolvedValue(['screening_result', 'AFB1', 'DON'])
@@ -141,7 +141,7 @@ it('keeps the loading state until every prefill source is ready', async () => {
 
 it('refetches the prefill list when the list page filter changes', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', collection_date: null,
+  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
     received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
   vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25 })
   vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])

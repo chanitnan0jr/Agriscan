@@ -14,6 +14,13 @@ describe('sample URLs', () => {
     expect(parseSampleCriteria(new URLSearchParams('to=2026-05-01'))?.toString()).toBe('to=2026-05-01')
   })
 
+  it.each([
+    'region_asc', 'region_desc', 'province_asc', 'province_desc', 'district_asc', 'district_desc',
+    'food_feed_type_asc', 'food_feed_type_desc', 'status_asc', 'status_desc',
+  ])('accepts the %s sort', (sort) => {
+    expect(parseSampleCriteria(new URLSearchParams({ sort }))?.get('sort')).toBe(sort)
+  })
+
   it('ignores obsolete page-size parameters, even when invalid or duplicated', () => {
     expect(parseSampleCriteria(new URLSearchParams('page=2&page_size=-1&page_size=10'))?.toString()).toBe('page=2')
   })
