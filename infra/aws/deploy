@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd /opt/agriscan
+exec 9>/run/agriscan-release.lock
+flock -w 120 9
+# shellcheck source=/dev/null
+source /etc/agriscan/release.conf
+[[ ${1:-} =~ ^sha256:[a-f0-9]{64}$ ]]
+mountpoint -q /srv/agriscan-db
+: "${SITE_URL:?}" "${BACKUP_BUCKET:?}" "${REGISTRY_URL:?}" "${SNAPSHOT_BUCKET:?}"
+export AWS_REGION
+unset API_IMAGE
+work=$(mktemp -d "$PWD/.release.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+aws ssm get-parameter --name "/${STACK_NAME:?}/production-env" --with-decryption \
+  --query Parameter.Value --output text > "$work/env"
+printf '\nAPI_IMAGE=%s@%s\nAWS_REGION=%s\nSNAPSHOT_BUCKET=%s\n' "$REGISTRY_URL" "$1" "$AWS_REGION" "$SNAPSHOT_BUCKET" >> "$work/env"
+compose=(docker compose --env-file "$work/env" -f docker-compose.ec2.yml)
+"${compose[@]}" config --quiet
+export DOCKER_CONFIG="$work/docker"
+mkdir "$DOCKER_CONFIG"
+aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
+docker pull "$REGISTRY_URL@$1"
+"${compose[@]}" up -d --no-recreate --wait --wait-timeout 120 db
+
+# Pass a single credential to each one-off container without putting it in argv.
+db_client() {
+  local role=$1 password
+  password=$(sed -n "s/^${role^^}_PASSWORD=//p" "$work/env")
+  [[ "$password" =~ ^[a-fA-F0-9]{32,128}$ ]] || { echo "Invalid $role password format" >&2; return 1; }
+  DATABASE_URL="postgres://agriscan_$role:$password@db:5432/agriscan?sslmode=disable" \
+    "${compose[@]}" run --rm --no-deps -T -e DATABASE_URL --entrypoint sh api -ec "$2"
+}
+
+# Protect the same two tags selected by the ECR lifecycle policy.
+protect_image() {
+  local tag=$1 digest=$2 repo=${REGISTRY_URL#*/} manifest
+  manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageDigest=$digest" \
+    --query 'images[0].imageManifest' --output text)
+  [[ "$manifest" == '{'* ]]
+  if ! aws ecr put-image --repository-name "$repo" --image-tag "$tag" --image-manifest "$manifest" \
+      --image-digest "$digest" >/dev/null; then
+    # An identical digest already under this tag is a successful retry.
+    [[ $(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$tag" \
+        --query 'images[0].imageId.imageDigest' --output text) == "$digest" ]]
+  fi
+}
+
+# shellcheck disable=SC2016
+psql_cmd='exec psql -d "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1'
+db_client backup "$psql_cmd" > "$work/db.dump" <<'SQL'
+SELECT pg_advisory_lock(26116001) \g /dev/null
+\! pg_dump -Fc --no-owner --dbname="$DATABASE_URL"
+\if :SHELL_ERROR
+  SELECT 1/0;
+\endif
+SQL
+db_client backup 'pg_restore --list' < "$work/db.dump" >/dev/null
+key="pre-migration/$(date -u +%Y%m%dT%H%M%SZ)-$1.dump"
+aws s3 cp "$work/db.dump" "s3://$BACKUP_BUCKET/$key" --only-show-errors
+# shellcheck disable=SC2016
+db_client migrator 'GOOSE_DRIVER=postgres GOOSE_DBSTRING="$DATABASE_URL" goose -dir /app/db/migrations up'
+db_client migrator "$psql_cmd" < db-grants.sql
+version=$(db_client migrator "$psql_cmd" <<< 'SELECT MAX(version_id) FROM goose_db_version WHERE is_applied')
+[[ "$version" =~ ^[0-9]+$ ]]
+printf 'SCHEMA_VERSION=%s\n' "$version" >> "$work/env"
+
+start_api() {
+  docker compose --env-file "$1" -f docker-compose.ec2.yml up -d --no-deps --wait --wait-timeout 120 api || return 1
+  curl -fsS --max-time 15 --retry 3 --retry-all-errors "$SITE_URL/health" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'
+}
+
+if [[ -s .env.ec2 ]]; then
+  old=$(sed -n 's/^API_IMAGE=.*@\(sha256:[a-f0-9]*\)$/\1/p' .env.ec2)
+  [[ "$old" =~ ^sha256:[a-f0-9]{64}$ ]]
+  if [[ "$old" != "$1" ]]; then
+    protect_image keep-previous "$old"
+  fi
+fi
+protect_image keep-live "$1"
+if ! start_api "$work/env"; then
+  if [[ -s .env.ec2 ]] && grep -Fxq "SCHEMA_VERSION=$version" .env.ec2; then
+    start_api .env.ec2 || { echo 'Rollback failed, manual recovery required' >&2; exit 1; }
+    protect_image keep-live "$old"
+    echo 'Previous API restored' >&2
+  else
+    echo 'No compatible release recorded, manual recovery required' >&2
+  fi
+  exit 1
+fi
+mv "$work/env" .env.ec2
