@@ -66,8 +66,8 @@ flowchart LR
 
 ## 4. Docker Runtime & Migrations
 
-- **Builder** ใช้ `golang:1.26.11-bookworm` และ `CGO_ENABLED=0` เพื่อสร้างไบนารี `/usr/local/bin/agriscan`
-- **Runtime** ใช้ `debian:bookworm-slim` พร้อม `postgresql-client-16` และเก็บ SQL migrations ที่ `/app/db/migrations` บริการ API รันด้วย UID `10001` ภายใต้ `no-new-privileges:true`, `cap_drop: [ALL]`, `read_only: true`, พื้นที่ชั่วคราว `/tmp:rw,noexec,nosuid,size=64m` และ `GOMEMLIMIT=400MiB` (ภายใน `mem_limit: 512m`) [Dockerfile](../../Dockerfile) · [Compose](../../../docker-compose.yml)
+- **Builder** ใช้ `golang:1.26.12-bookworm` และ `CGO_ENABLED=0` เพื่อสร้างไบนารี `/usr/local/bin/agriscan`
+- **Runtime** ใช้ `debian:bookworm-slim` พร้อม `postgresql-client-16` และ `goose` สำหรับ migration โดยเก็บ SQL migrations ที่ `/app/db/migrations` บริการ API รันด้วย UID `10001` ภายใต้ `no-new-privileges:true`, `cap_drop: [ALL]`, `read_only: true`, พื้นที่ชั่วคราว `/tmp:rw,noexec,nosuid,size=64m` และ `GOMEMLIMIT=400MiB` (ภายใน `mem_limit: 512m`) [Dockerfile](../../Dockerfile) · [Compose](../../../docker-compose.yml)
 - **Image Footprint & Load Cap Benchmark:** Image `agriscan-rework-api:latest` มีขนาด `53.7 MB` content / `231 MB` disk (เทียบกับ `253 MB` / `1.05 GB` ของ Django V2) และผ่านการทดสอบโหลดแบบจำกัด `1.0` vCPU / `512 MiB` no-swap ที่ **567.1 RPS** (`p95 3.9 ms`, `OOMKilled=false`) ดูรายละเอียดใน [`docker-compose.bench.yml`](../../../docker-compose.bench.yml) และ [`BENCHMARK.md`](../../../BENCHMARK.md)
 - **Local ports** กำหนด `DB_PORT=5436`, `API_PORT=8082` และ `FRONTEND_PORT=5173` ใน `.env` ที่ root ของ repo ให้ `DATABASE_URL` บน host ชี้พอร์ต `5436` ส่วน API ใน Compose ฟังพอร์ต `8080` ภายใน container [ตัวอย่างตัวแปร](../../../.env.example)
 
@@ -84,7 +84,7 @@ GOOSE_DRIVER=postgres GOOSE_DBSTRING="$DATABASE_URL" goose -dir db/migrations up
 
 ## 5. การทดสอบและการตรวจสอบ
 
-รันจาก `backend/` ด้วย Go `1.26.11` เทส CLI และ HTTP healthcheck เปิดพอร์ต loopback ชั่วคราว
+รันจาก `backend/` ด้วย Go `1.26.12` เทส CLI และ HTTP healthcheck เปิดพอร์ต loopback ชั่วคราว
 
 ```bash
 go test -race -count=1 -coverprofile=/tmp/agriscan-cmd-coverage.out ./cmd/agriscan
