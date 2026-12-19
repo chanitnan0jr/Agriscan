@@ -118,9 +118,9 @@ func TestPGStoreIntegration(t *testing.T) {
 		want   []string
 	}{
 		{"search", QueryFilter{Search: sidB}, []string{sidB}},
-		{"region", QueryFilter{Search: ns, Region: "Northeast"}, []string{sidC}},
-		{"province", QueryFilter{Search: ns, Province: "Bangkok"}, []string{sidA}},
-		{"sub_type", QueryFilter{Search: ns, SubType: "Maize"}, []string{sidB}},
+		{"region", QueryFilter{Search: ns, Region: []string{"Northeast"}}, []string{sidC}},
+		{"province", QueryFilter{Search: ns, Province: []string{"Bangkok"}}, []string{sidA}},
+		{"sub_type", QueryFilter{Search: ns, SubType: []string{"Maize"}}, []string{sidB}},
 		{"food_feed_type", QueryFilter{Search: ns, FoodFeedType: "food"}, []string{sidA}},
 		{"status", QueryFilter{Search: ns, Status: "flagged"}, []string{sidC}},
 		{"from excludes May 10 and NULL", QueryFilter{Search: ns, From: &fromMay15}, []string{sidA}},
@@ -131,6 +131,37 @@ func TestPGStoreIntegration(t *testing.T) {
 		rows, total, _, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 10})
 		if err != nil || int(total) != len(tc.want) || len(rows) != len(tc.want) || rows[0].SampleID != tc.want[0] {
 			t.Errorf("%s: got total=%d rows=%+v err=%v, want %v", tc.name, total, rows, err, tc.want)
+		}
+	}
+
+	// 3b. Repeated values are OR within a field, AND across fields, and always AND with own_samples scope.
+	lab := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+	for _, tc := range []struct {
+		name   string
+		scope  rbac.ScopeFilter
+		filter QueryFilter
+		want   []string
+	}{
+		{"region OR", lab, QueryFilter{Region: []string{"Central", "Northeast"}}, []string{sidA, sidC}},
+		{"province OR", lab, QueryFilter{Province: []string{"Chiang Mai", "Khon Kaen", "Nowhere"}}, []string{sidB, sidC}},
+		{"sub_type OR", lab, QueryFilter{SubType: []string{"Rice", "Maize"}}, []string{sidA, sidB}},
+		{"dedupe and blanks", lab, QueryFilter{Region: []string{" Central ", "Central", ""}}, []string{sidA}},
+		{"mixed fields AND", lab, QueryFilter{Region: []string{"Central", "North"}, SubType: []string{"Maize", "Sorghum"}}, []string{sidB}},
+		{"mixed fields AND empty", lab, QueryFilter{Region: []string{"Central"}, Province: []string{"Khon Kaen"}}, nil},
+		{"own scope never leaks", rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples},
+			QueryFilter{Region: []string{"Central", "North", "Northeast"}}, []string{sidA}},
+		{"own scope other user", rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples},
+			QueryFilter{Province: []string{"Bangkok", "Chiang Mai"}}, []string{sidB}},
+	} {
+		qf := tc.filter
+		qf.Scope, qf.Search, qf.Sort = tc.scope, ns, "sample_id_asc"
+		rows, total, _, err := store.List(ctx, ListFilter{QueryFilter: qf, Page: 1, PageSize: 10})
+		got := make([]string, 0, len(rows))
+		for _, r := range rows {
+			got = append(got, r.SampleID)
+		}
+		if err != nil || int(total) != len(tc.want) || !slices.Equal(got, tc.want) && (len(got) != 0 || len(tc.want) != 0) {
+			t.Errorf("%s: got total=%d rows=%v err=%v, want %v", tc.name, total, got, err, tc.want)
 		}
 	}
 

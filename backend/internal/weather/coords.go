@@ -54,6 +54,16 @@ type Data struct {
 	Location Location     `json:"location"`
 	Summary  Summary      `json:"summary"`
 	Points   []DailyPoint `json:"points"`
+	Window   Window       `json:"window"`
+}
+
+// Window describes the date range actually used for the weather query.
+// Capped is true when the requested start was earlier than MaxDays before End and was cut.
+type Window struct {
+	Start   string `json:"start"`
+	End     string `json:"end"`
+	MaxDays int    `json:"max_days"`
+	Capped  bool   `json:"capped"`
 }
 
 // Response is the envelope returned by GET /api/v1/dashboard/weather.
@@ -194,11 +204,10 @@ func truncateDay(t time.Time) time.Time {
 }
 
 // ResolveWindow computes the [start, end] UTC dates clamped to at most maxDays.
-func ResolveWindow(from, to, maxCollectionDate *time.Time, now time.Time, maxDays int) (time.Time, time.Time) {
+func ResolveWindow(from, to, maxCollectionDate *time.Time, now time.Time, maxDays int) (start, end time.Time, capped bool) {
 	if maxDays <= 0 {
 		maxDays = 30
 	}
-	var end time.Time
 	switch {
 	case to != nil:
 		end = truncateDay(*to)
@@ -209,17 +218,17 @@ func ResolveWindow(from, to, maxCollectionDate *time.Time, now time.Time, maxDay
 	}
 
 	minStart := end.AddDate(0, 0, -(maxDays - 1))
-	start := minStart
+	start = minStart
 	if from != nil {
 		start = truncateDay(*from)
 	}
 	if start.Before(minStart) {
-		start = minStart
+		start, capped = minStart, true
 	}
 	if start.After(end) {
 		start = end
 	}
-	return start, end
+	return start, end, capped
 }
 
 // CacheKey builds a deterministic SHA-256 hex digest for NASA POWER hourly request parameters.

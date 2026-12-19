@@ -46,7 +46,7 @@ func TestServiceList(t *testing.T) {
 				}
 				return []SampleSummary{wantRow}, 1, wantCounts, nil
 			},
-		})
+		}, 20)
 
 		res, err := svc.List(ctx, ListFilter{Page: 0, PageSize: 0})
 		if err != nil || res.Page != 1 || res.PageSize != 25 || res.Data == nil || len(res.Data) != 0 {
@@ -81,7 +81,7 @@ func TestServiceList(t *testing.T) {
 				t.Fatalf("unexpected offset boundary filter: %+v", f)
 			}
 			return nil, 0, StatusCounts{}, nil
-		}})
+		}}, 20)
 		if _, err := svc.List(ctx, ListFilter{Page: math.MaxInt/100 + 2, PageSize: 500}); !errors.Is(err, ErrValidation) || called != 0 {
 			t.Fatalf("overflow should fail before store: error=%v calls=%d", err, called)
 		}
@@ -92,7 +92,7 @@ func TestServiceList(t *testing.T) {
 
 	t.Run("rejects invalid filter enums and date range", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(&stubStore{})
+		svc := NewService(&stubStore{}, 20)
 		from := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
@@ -118,7 +118,7 @@ func TestServiceList(t *testing.T) {
 			listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
 				return nil, 0, StatusCounts{}, dbErr
 			},
-		})
+		}, 20)
 		if _, err := svc.List(ctx, ListFilter{}); !errors.Is(err, dbErr) {
 			t.Fatalf("expected dbErr, got %v", err)
 		}
@@ -138,7 +138,7 @@ func TestServiceGetBySampleID(t *testing.T) {
 				gotID = sid
 				return SampleDetail{}, ErrNotFound
 			},
-		})
+		}, 20)
 		if _, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "   "); !errors.Is(err, ErrValidation) {
 			t.Fatalf("expected ErrValidation for blank id")
 		}
@@ -163,7 +163,7 @@ func TestServiceGetBySampleID(t *testing.T) {
 					}, nil
 				}
 			},
-		})
+		}, 20)
 
 		for _, tc := range []struct {
 			name  string
@@ -201,7 +201,7 @@ func TestServiceListFilterOptions(t *testing.T) {
 		}
 		return FilterOptions{Locations: []SampleLocation{want}, SubTypes: []string{"Maize", "Rice"}}, nil
 	}}
-	service := NewService(store)
+	service := NewService(store, 20)
 	options, err := service.ListFilterOptions(t.Context(), scope)
 	if err != nil || len(options.Locations) != 1 || options.Locations[0] != want || len(options.SubTypes) != 2 || options.SubTypes[1] != "Rice" {
 		t.Fatalf("options = %+v, err = %v", options, err)
@@ -216,5 +216,23 @@ func TestServiceListFilterOptions(t *testing.T) {
 	}
 	if _, err := service.ListFilterOptions(t.Context(), scope); !errors.Is(err, ErrScopeForbidden) {
 		t.Fatalf("err = %v, want ErrScopeForbidden", err)
+	}
+}
+
+func TestServiceListRejectsTooManyFilterValues(t *testing.T) {
+	t.Parallel()
+	called := 0
+	svc := NewService(&stubStore{listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+		called++
+		return nil, 0, StatusCounts{}, nil
+	}}, 2)
+	over := ListFilter{QueryFilter: QueryFilter{Province: []string{"A", "B", "C"}}}
+	if _, err := svc.List(t.Context(), over); !errors.Is(err, ErrValidation) || called != 0 ||
+		err.Error() != "invalid query parameter: province accepts at most 2 values" {
+		t.Fatalf("over limit: err=%v calls=%d", err, called)
+	}
+	ok := ListFilter{QueryFilter: QueryFilter{Province: []string{"A", "B", "A"}}}
+	if _, err := svc.List(t.Context(), ok); err != nil || called != 1 {
+		t.Fatalf("at limit: err=%v calls=%d", err, called)
 	}
 }

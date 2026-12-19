@@ -108,8 +108,8 @@ func TestBuildSectionsInternalAndEmpty(t *testing.T) {
 		t.Fatalf("unexpected toxins: %+v", sec.Toxins)
 	}
 	if len(sec.Heatmap.Cells) != 3 || len(sec.Heatmap.Regions) != 2 || len(sec.Heatmap.Commodities) != 2 ||
-		sec.Heatmap.Cells[0].Region != "Central" || sec.Heatmap.Cells[0].SampleCount != 2 || sec.Heatmap.Cells[0].PositivePct != 50.0 ||
-		sec.Heatmap.Cells[1].Region != "North" || sec.Heatmap.Cells[1].Commodity != "Corn" || sec.Heatmap.Cells[1].PositivePct != 100.0 {
+		sec.Heatmap.Cells[0].Region != "Central" || sec.Heatmap.Cells[0].SampleCount != 2 || sec.Heatmap.Cells[0].PositiveCount != 1 || sec.Heatmap.Cells[0].PositivePct != 50.0 ||
+		sec.Heatmap.Cells[1].Region != "North" || sec.Heatmap.Cells[1].Commodity != "Corn" || sec.Heatmap.Cells[1].PositiveCount != 2 || sec.Heatmap.Cells[1].PositivePct != 100.0 {
 		t.Fatalf("unexpected heatmap: %+v", sec.Heatmap)
 	}
 	if sec.CoContamination.ToxinsPerSample["1"] != 1 ||

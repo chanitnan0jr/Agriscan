@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | `format` *(บังคับ)* | `csv` \| `xlsx` | รูปแบบไฟล์ส่งออก (ถ้าเว้นว่างหรือผิดรูปคืน `400 VALIDATION_ERROR`; โหมด `xlsx` จำกัด `10,000` แถวเพื่อคุม RAM ใน container) |
 | `sample_ids` *(ตัวเลือก)* | repeated หรือ comma-separated (สูงสุด `1000`) | ส่งออกเฉพาะรหัสที่ระบุ หาก `Researcher` (`own_samples`) ระบุรหัสนอกขอบเขตหรือไม่มีเจ้าของคืน `403 SCOPE_FORBIDDEN` |
-| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort` | ชุดเดียวกับ `GET /api/v1/samples` | Escape `\`, `%`, `_` ใน `ILIKE`; `from <= to`; whitelist 6 sort modes |
+| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to`, `sort` | ชุดเดียวกับ `GET /api/v1/samples` | `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`, สูงสุด `SAMPLES_MAX_FILTER_VALUES` ค่า, default `20`) และบันทึกใน `audit_logs.metadata.filters` เป็น array; Escape `\`, `%`, `_` ใน `ILIKE`; `from <= to`; whitelist 6 sort modes |
 
 ---
 

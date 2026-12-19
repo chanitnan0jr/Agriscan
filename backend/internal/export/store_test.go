@@ -164,9 +164,9 @@ func TestPGStoreIntegration(t *testing.T) {
 		QueryFilter: samples.QueryFilter{
 			Scope:        rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples},
 			Search:       ns,
-			Region:       "North",
-			Province:     "Chiang Mai",
-			SubType:      "Maize",
+			Region:       []string{"North"},
+			Province:     []string{"Chiang Mai"},
+			SubType:      []string{"Maize"},
 			FoodFeedType: "feed",
 			Status:       "pending",
 			From:         &fromDate,
@@ -181,6 +181,25 @@ func TestPGStoreIntegration(t *testing.T) {
 	}
 	if adminFiltered[0].Meta[14] != strings.ToLower(ns+"-b@lab.th") {
 		t.Fatalf("expected email fallback for blank user name, got %q", adminFiltered[0].Meta[14])
+	}
+
+	// Repeated filter values: OR within a field, AND across fields, own_samples never widened.
+	for _, tc := range []struct {
+		name   string
+		filter samples.QueryFilter
+		want   []string
+	}{
+		{"region OR", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, Region: []string{"Central", "Northeast"}, Sort: "sample_id_asc"}, []string{sidA, sidUnowned}},
+		{"province and sub_type AND", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, Province: []string{"Bangkok", "Chiang Mai"}, SubType: []string{"Maize", "Sorghum"}}, []string{sidB}},
+		{"own A not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Region: []string{"Central", "North", "Northeast"}}, []string{sidA}},
+	} {
+		var got []string
+		if err := store.StreamSamples(ctx, Filter{QueryFilter: tc.filter}, func([]string) error { return nil }, func(r Row) error {
+			got = append(got, r.Meta[0])
+			return nil
+		}); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v err=%v, want %v", tc.name, got, err, tc.want)
+		}
 	}
 
 	// Exporting a sample with zero mycotoxins produces empty toxin header and 1 row with 0 results.
@@ -261,7 +280,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		RowCount:     1,
 		ToxinColumns: 5,
 		Aborted:      true,
-		Filters:      AuditFilters{QueryFilter: samples.QueryFilter{Province: "Bangkok"}, SampleIDsCount: 1, From: "2026-05-01"},
+		Filters:      AuditFilters{QueryFilter: samples.QueryFilter{Province: []string{"Bangkok"}}, SampleIDsCount: 1, From: "2026-05-01"},
 	}); err != nil {
 		t.Fatalf("WriteAuditLog: %v", err)
 	}
@@ -275,7 +294,7 @@ func TestPGStoreIntegration(t *testing.T) {
 			(metadata->>'row_count')::int,
 			(metadata->>'toxin_columns')::int,
 			COALESCE((metadata->>'aborted')::boolean, FALSE),
-			metadata->'filters'->>'province',
+			metadata->'filters'->'province'->>0,
 			metadata->'filters'->>'from'
 		FROM audit_logs
 		WHERE actor_id = $1 AND action = 'sample.export_records' AND resource_type = 'sample'

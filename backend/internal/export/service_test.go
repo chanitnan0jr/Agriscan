@@ -414,3 +414,21 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 		t.Fatalf("expected 2 audit_logs rows for resAID, got %d err=%v", auditCount, err)
 	}
 }
+
+func TestServiceRejectsTooManyFilterValues(t *testing.T) {
+	t.Parallel()
+	called := 0
+	store := &stubStore{streamFn: func(context.Context, Filter, func([]string) error, func(Row) error) error {
+		called++
+		return nil
+	}}
+	svc := NewService(store, Config{MaxFilterValues: 2})
+	f := Filter{QueryFilter: samples.QueryFilter{
+		Scope:    rbac.ScopeFilter{ActorID: 1, Scope: rbac.ScopeOwnSamples},
+		Province: []string{"A", "B", "C"},
+	}}
+	err := svc.Export(t.Context(), FormatCSV, f, nil)
+	if !errors.Is(err, samples.ErrValidation) || err.Error() != "invalid query parameter: province accepts at most 2 values" || called != 0 {
+		t.Fatalf("over limit: err=%v calls=%d", err, called)
+	}
+}

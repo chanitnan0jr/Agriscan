@@ -8,17 +8,21 @@ import (
 
 // Service orchestrates RBAC scope validation, filter option loading, and analytical aggregation.
 type Service struct {
-	store Store
+	store           Store
+	maxFilterValues int
 }
 
-// NewService constructs a dashboard Service backed by store.
-func NewService(store Store) *Service {
-	return &Service{store: store}
+// NewService constructs a dashboard Service backed by store, capping repeated filter values per field at maxFilterValues.
+func NewService(store Store, maxFilterValues int) *Service {
+	return &Service{store: store, maxFilterValues: maxFilterValues}
 }
 
 // GetDashboard validates f, queries scoped filter options and matching sample rows, and builds the v2 payload.
 func (s *Service) GetDashboard(ctx context.Context, f samples.QueryFilter) (Response, error) {
 	if err := f.NormalizeAndValidate(); err != nil {
+		return Response{}, err
+	}
+	if err := samples.ValidateFilterLimits(f, s.maxFilterValues); err != nil {
 		return Response{}, err
 	}
 

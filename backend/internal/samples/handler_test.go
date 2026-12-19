@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +56,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		},
 	}
 
-	h := NewHandler(NewService(store))
+	h := NewHandler(NewService(store, 20))
 	mux := http.NewServeMux()
 	h.Register(mux)
 
@@ -90,6 +92,10 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			"/api/v1/samples?from=2026/05/01",
 			"/api/v1/samples?to=bad-date",
 			"/api/v1/samples?status=bogus",
+			"/api/v1/samples?region=bad%FF",
+			overLimitQuery("/api/v1/samples?page=1", "region"),
+			overLimitQuery("/api/v1/samples?page=1", "province"),
+			overLimitQuery("/api/v1/samples?page=1", "sub_type"),
 		}
 		for _, target := range badQueries {
 			assertSampleProblem(t, do(target, &researcher), http.StatusBadRequest, "VALIDATION_ERROR")
@@ -115,11 +121,30 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			t.Fatalf("unexpected list response: %+v err=%v", out, err)
 		}
 		if lastFilter.Scope.ActorID != 10 || lastFilter.Scope.Scope != rbac.ScopeOwnSamples ||
-			lastFilter.Search != "LAB" || lastFilter.Region != "Central" || lastFilter.Province != "Bangkok" ||
-			lastFilter.SubType != "Rice" || lastFilter.FoodFeedType != "food" || lastFilter.Status != "completed" ||
+			lastFilter.Search != "LAB" || !slices.Equal(lastFilter.Region, []string{"Central"}) || !slices.Equal(lastFilter.Province, []string{"Bangkok"}) ||
+			!slices.Equal(lastFilter.SubType, []string{"Rice"}) || lastFilter.FoodFeedType != "food" || lastFilter.Status != "completed" ||
 			lastFilter.Sort != "sample_id_asc" || lastFilter.From == nil || !lastFilter.From.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) ||
 			lastFilter.To == nil || !lastFilter.To.Equal(time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)) {
 			t.Fatalf("query params did not wire cleanly to ListFilter: %+v", lastFilter)
+		}
+	})
+
+	t.Run("repeated filter values reach the service deduplicated and capped at the injected limit", func(t *testing.T) {
+		rec := do("/api/v1/samples?region=Central&region=%20North%20&region=Central&province=Bangkok&sub_type=Rice&sub_type=Maize", &researcher)
+		if rec.Code != http.StatusOK || !slices.Equal(lastFilter.Region, []string{"Central", "North"}) ||
+			!slices.Equal(lastFilter.Province, []string{"Bangkok"}) || !slices.Equal(lastFilter.SubType, []string{"Rice", "Maize"}) ||
+			lastFilter.Scope.Scope != rbac.ScopeOwnSamples || lastFilter.Scope.ActorID != 10 {
+			t.Fatalf("multi-value forwarding: code=%d filter=%+v", rec.Code, lastFilter)
+		}
+		strict := http.NewServeMux()
+		NewHandler(NewService(store, 2)).Register(strict)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/samples?region=a&region=b&region=c", nil)
+		req = req.WithContext(rbac.WithIdentity(req.Context(), researcher))
+		over := httptest.NewRecorder()
+		strict.ServeHTTP(over, req)
+		assertSampleProblem(t, over, http.StatusBadRequest, "VALIDATION_ERROR")
+		if !strings.Contains(over.Body.String(), "region accepts at most 2 values") {
+			t.Fatalf("limit not injected: %s", over.Body.String())
 		}
 	})
 
@@ -181,7 +206,7 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 			return FilterOptions{}, errors.New("database unavailable")
 		}
 	}}
-	NewHandler(NewService(store)).Register(mux)
+	NewHandler(NewService(store, 20)).Register(mux)
 	for _, tc := range []struct {
 		id     int64
 		role   rbac.Role
@@ -207,4 +232,14 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 			t.Fatalf("unexpected options response %d %s", w.Code, w.Body.String())
 		}
 	}
+}
+
+// overLimitQuery returns base with 21 distinct repeated values for key (one more than the test limit of 20).
+func overLimitQuery(base, key string) string {
+	var b strings.Builder
+	b.WriteString(base)
+	for i := 0; i <= 20; i++ {
+		fmt.Fprintf(&b, "&%s=v%d", key, i)
+	}
+	return b.String()
 }

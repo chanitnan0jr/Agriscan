@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +69,10 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export?format=csv&from=2026-99-99",
 		"/api/v1/samples/export?format=csv&to=bad",
 		"/api/v1/samples/export?format=csv&from=2026-05-20&to=2026-05-01",
+		"/api/v1/samples/export?format=csv&region=%FF",
+		overLimitQuery("/api/v1/samples/export?format=csv", "region"),
+		overLimitQuery("/api/v1/samples/export?format=csv", "province"),
+		overLimitQuery("/api/v1/samples/export?format=csv", "sub_type"),
 	} {
 		rec := httptest.NewRecorder()
 		withIdentity(researcher, baseMux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
@@ -75,6 +80,12 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 			prob.Code != "VALIDATION_ERROR" || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s got (%d, %+v)", target, rec.Code, prob)
 		}
+	}
+
+	recLimit := httptest.NewRecorder()
+	withIdentity(researcher, baseMux).ServeHTTP(recLimit, httptest.NewRequest(http.MethodGet, overLimitQuery("/api/v1/samples/export?format=csv", "region"), nil))
+	if json.Unmarshal(recLimit.Body.Bytes(), &prob) != nil || prob.Detail != "invalid query parameter: region accepts at most 20 values" {
+		t.Fatalf("limit detail = %+v", prob)
 	}
 
 	// 3. Domain error -> HTTP problem mappings (403 SCOPE_FORBIDDEN, 404 NO_RECORDS_TO_EXPORT, 429 + Retry-After, logged 503).
@@ -126,7 +137,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 	recCSV := httptest.NewRecorder()
 	withIdentity(researcher, okMux).ServeHTTP(recCSV, httptest.NewRequest(
 		http.MethodGet,
-		"/api/v1/samples/export?format=csv&sample_ids=S1,S2&sample_ids=S3&region=Central&from=2026-05-01&to=2026-05-31",
+		"/api/v1/samples/export?format=csv&sample_ids=S1,S2&sample_ids=S3&region=Central&region=%20North&region=Central&from=2026-05-01&to=2026-05-31",
 		nil,
 	))
 	if recCSV.Code != http.StatusOK || recCSV.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
@@ -134,7 +145,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		recCSV.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(recCSV.Body.Bytes(), utf8BOM) {
 		t.Fatalf("unexpected CSV response: code=%d headers=%v", recCSV.Code, recCSV.Header())
 	}
-	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || capturedFilter.Region != "Central" || capturedFilter.From == nil || capturedFilter.To == nil {
+	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || !slices.Equal(capturedFilter.Region, []string{"Central", "North"}) || capturedFilter.From == nil || capturedFilter.To == nil {
 		t.Fatalf("capturedFilter mismatch: %+v", capturedFilter)
 	}
 
@@ -200,4 +211,14 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		!strings.Contains(logBuf.String(), "export stream aborted") || strings.Contains(logBuf.String(), "http_panic_recovered") {
 		t.Fatalf("mid-stream abort mismatch: panic=%v body=%q log=%q", gotPanic, recAbort.Body.String(), logBuf.String())
 	}
+}
+
+// overLimitQuery returns base with 21 distinct repeated values for key (one more than the test limit of 20).
+func overLimitQuery(base, key string) string {
+	var b strings.Builder
+	b.WriteString(base)
+	for i := 0; i <= 20; i++ {
+		fmt.Fprintf(&b, "&%s=v%d", key, i)
+	}
+	return b.String()
 }

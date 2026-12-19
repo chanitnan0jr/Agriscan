@@ -11,12 +11,13 @@ import (
 
 // Service implements scoped sample listing and detail business logic.
 type Service struct {
-	store Store
+	store           Store
+	maxFilterValues int
 }
 
-// NewService constructs a samples Service backed by store.
-func NewService(store Store) *Service {
-	return &Service{store: store}
+// NewService constructs a samples Service backed by store, capping repeated filter values per field at maxFilterValues.
+func NewService(store Store, maxFilterValues int) *Service {
+	return &Service{store: store, maxFilterValues: maxFilterValues}
 }
 
 // List normalizes pagination, validates query filters, and fetches scoped samples.
@@ -31,6 +32,9 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 	}
 
 	if err := f.NormalizeAndValidate(); err != nil {
+		return ListResult{}, err
+	}
+	if err := ValidateFilterLimits(f.QueryFilter, s.maxFilterValues); err != nil {
 		return ListResult{}, err
 	}
 

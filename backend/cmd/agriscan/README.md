@@ -34,6 +34,8 @@
 | `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
 | `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
+| `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศต่อคำขอ (จำนวนเต็ม `1`–`366`) ค่าผิดทำให้เริ่มระบบไม่ได้ ส่งเข้า `weather.Config{MaxWindow}` และคืนใน `data.window.max_days` |
+| `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`NewService`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` |
 
 ---
 

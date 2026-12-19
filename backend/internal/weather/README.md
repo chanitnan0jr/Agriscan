@@ -35,7 +35,12 @@ flowchart TD
 ### Query Parameters
 
 - ใช้ตัวกรองชุดเดียวกับ [`GET /api/v1/dashboard`](../dashboard/README.md) ผ่าน `samples.ParseQueryFilter`
-- หากระบุ `province` ที่อยู่ในตาราง 77 จังหวัดไทยจะใช้พิกัดจังหวัดนั้น หากไม่ได้ระบุจะใช้จังหวัดที่มีจำนวนตัวอย่างสูงสุดในขอบเขตที่กรอง (`topProvince`) และ fallback เป็น `Thailand` centroid
+- `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`, สูงสุด `SAMPLES_MAX_FILTER_VALUES` ค่า) และ `ResolveScopeStats` ใช้ `= ANY($n::text[])`
+- หากระบุ `province` เดียวที่อยู่ในตาราง 77 จังหวัดไทยจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ได้ระบุจะใช้จังหวัดที่มีจำนวนตัวอย่างสูงสุดในขอบเขตที่กรอง (`topProvince`) และ fallback เป็น `Thailand` centroid
+
+### Window (`data.window`)
+
+`data.window = { start, end, max_days, capped }` (`start`/`end` เป็น `YYYY-MM-DD` ของช่วงที่ใช้จริง) `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`, ค่าผิดทำให้ API ไม่เริ่มทำงาน) ฉีดผ่าน `weather.Config{MaxWindow}` ใน `cmd/agriscan/main.go` `capped = true` เมื่อ `from` ที่ขออยู่ก่อน `end - (max_days - 1)` แล้วถูกตัด ค่านี้คำนวณใหม่ทุกคำขอ ไม่ถูกเก็บใน cache
 
 ---
 
