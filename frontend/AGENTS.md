@@ -8,7 +8,7 @@
 
 ```text
 frontend/
-├── public/                         # ไฟล์ที่ต้องมี URL คงที่ เช่น favicon.svg, robots.txt
+├── public/                         # ไฟล์ที่ต้องมี URL คงที่ เช่น favicon.ico (ตรามหาวิทยาลัย 16/32/48px), robots.txt
 └── src/
     ├── main.tsx                    # mount React (explicit #root guard) และโหลด global CSS
     ├── App.tsx                     # ประกอบ Providers, Layout และ routes

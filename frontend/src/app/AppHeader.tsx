@@ -203,7 +203,7 @@ export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSi
           className="flex shrink-0 items-center gap-2.5"
         >
           <img src={emblem} alt="" width={500} height={500} className="h-8 w-auto sm:h-[38px]" />
-          <span className={workspace ? 'flex items-center gap-2.5 leading-tight' : 'flex flex-col leading-tight'}>
+          <span className={workspace ? 'flex items-center gap-2.5 leading-tight max-[359px]:hidden' : 'flex flex-col leading-tight max-[359px]:hidden'}>
             <span className="text-lg font-bold tracking-tight text-brand">CoE-GFS</span>
             <span className={workspace ? 'hidden border-l border-current/15 pl-2.5 text-sm font-medium lg:block' : 'hidden text-[11px] font-semibold text-muted sm:block'}>{t.university}</span>
           </span>
