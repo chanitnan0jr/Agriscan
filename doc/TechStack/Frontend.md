@@ -51,7 +51,8 @@ frontend/src/
 │   ├── auth/            # AuthProvider (memory-only + can(action)), SignInDialog, auth.ts
 │   ├── homepage/        # US-HOME-01..02 (หน้าแรก TH/EN, Hero, Highlights, Stories, PartnerNetwork)
 │   ├── samples/         # US-IMP-01..03 (Preview -> Overwrite/Skip -> Commit), US-EXP-01..02 (Table + Export)
-│   └── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
+│   ├── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
+│   └── dev-accounts/    # ตัวสลับบัญชี dev (เฉพาะ import.meta.env.DEV ไม่อยู่ใน production bundle)
 └── shared/
     ├── api/             # client.ts (typed fetch wrapper + RFC 9457 ApiError + isRecord)
     ├── assets/          # สินทรัพย์ภาพร่วมหลายชั้น (เช่น thammasat-emblem.webp)

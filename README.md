@@ -64,15 +64,18 @@
    curl -i http://127.0.0.1:${API_PORT:-8082}/health
    ```
 
-5. *(ทางเลือก)* รัน Frontend dev server แบบแยก:
+5. *(ทางเลือก)* รัน Frontend dev server (HMR และตัวสลับบัญชี dev) แทน container `frontend` ที่ใช้พอร์ต `5173` อยู่:
 
    ```bash
+   docker compose stop frontend
    cd frontend && bun install --frozen-lockfile && bun run dev
    ```
 
+   กลับไปใช้ production build ด้วย `docker compose start frontend` หลังหยุด dev server
+
 #### บัญชีและข้อมูลจำลองสำหรับ dev
 
-หลังรัน migration แล้ว ให้รัน [seed-dev.sh](./scripts/seed-dev.sh) เพื่อเพิ่มข้อมูลใน PostgreSQL ของ Docker Compose บนเครื่อง
+ตั้ง `VITE_DEV_ACCOUNTS=true` ใน `.env` ก่อน (ค่าเริ่มต้นใน `.env.example` คือ `false`) แล้วหลังรัน migration ให้รัน [seed-dev.sh](./scripts/seed-dev.sh) เพื่อเพิ่มข้อมูลใน PostgreSQL ของ Docker Compose บนเครื่อง
 
 ```bash
 ./scripts/seed-dev.sh
@@ -86,7 +89,7 @@
 
 บัญชีใหม่ที่สคริปต์สร้างใช้รหัสผ่าน `AgriScan-dev-only-2026!` สำหรับทดสอบบนเครื่อง เปิด `DEV-MOCK-A-026+QA` เพื่อดูผล `0.00001`, `0` และ `<LOD` ในตัวอย่างเดียว สคริปต์ทำงานใน transaction และข้ามบัญชีหรือตัวอย่างที่มีรหัสเดิมเมื่อรันซ้ำ
 
-บน dev server (`bun run dev`) จะมีปุ่ม `DEV` ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมล/รหัสผ่าน (ตัวสลับนี้จะไม่ถูก build ลง production)
+เมื่อ `VITE_DEV_ACCOUNTS=true` บน dev server (`bun run dev`) จะมีปุ่ม `View as …` (ภาษาไทยเป็น `มุมมอง: …`) ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมลหรือรหัสผ่าน ตัวสลับนี้อยู่ในโมดูล [`features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) และไม่ถูก build ลง production จึงไม่ขึ้นใน container `frontend`
 
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
 - **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)

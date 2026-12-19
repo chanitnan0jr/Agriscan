@@ -18,6 +18,7 @@ frontend/
     │   ├── auth/                   # Auth UI/flow เช่น SignInDialog.tsx (+ .test.tsx)
     │   ├── homepage/               # HomePage, sections, copy.ts, partners.ts, storyData.ts, assets/
     │   ├── dashboard/              # Internal & Public Snapshot dashboard (เมื่อพัฒนา)
+    │   ├── dev-accounts/           # ตัวสลับบัญชี dev (DevAccountSwitcher) แสดงเฉพาะ import.meta.env.DEV
     │   └── samples/                # Sample list, import two-phase, export (เมื่อพัฒนา)
     └── shared/
         ├── assets/                 # โลโก้/ภาพที่ใช้ร่วมหลายชั้น (เช่น thammasat-emblem.webp)

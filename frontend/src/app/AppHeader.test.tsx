@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -84,13 +84,15 @@ describe('AppHeader (editorial)', () => {
 
     const themeBtn = screen.getByRole('button', { name: 'Toggle color theme' })
     expect(themeBtn).toHaveAttribute('aria-pressed', 'false')
-    expect(themeBtn.firstElementChild).toHaveAttribute('data-icon', 'moon')
+    expect(themeBtn.firstElementChild).toHaveAttribute('data-icon', 'sun')
+    expect(themeBtn).toHaveClass('rounded-full')
+    expect(themeBtn).not.toHaveClass('border', 'bg-canvas')
     await user.click(themeBtn)
     expect(onToggleDark).toHaveBeenCalledTimes(1)
 
     const signInBtn = screen.getByRole('button', { name: 'Sign in' })
     expect(signInBtn).not.toBeDisabled()
-    expect(signInBtn).toHaveClass('rounded-full')
+    expect(signInBtn).toHaveClass('ws-pill')
     expect(signInBtn).toHaveAttribute('aria-busy', 'false')
     await user.click(signInBtn)
     expect(onOpenSignIn).toHaveBeenCalledTimes(1)
@@ -107,12 +109,12 @@ describe('AppHeader (editorial)', () => {
     expect(onOpenSignIn).not.toHaveBeenCalled()
   })
 
-  it('toggles mobile drawer, closes on mobile/brand link click, and displays signed-in user + sun icon', async () => {
+  it('toggles mobile drawer, closes on mobile/brand link click, and displays the profile avatar + moon icon in dark mode', async () => {
     const user = userEvent.setup()
     renderHeader({ dark: true, session: signedInSession })
 
-    expect(screen.getByRole('button', { name: 'Toggle color theme' }).firstElementChild).toHaveAttribute('data-icon', 'sun')
-    expect(screen.getByRole('button', { name: 'Dr. Nida' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Toggle color theme' }).firstElementChild).toHaveAttribute('data-icon', 'moon')
+    expect(screen.getByRole('button', { name: 'Dr. Nida — Researcher' })).toHaveTextContent('D')
 
     const menuBtn = screen.getByRole('button', { name: 'Toggle menu' })
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false')
@@ -184,7 +186,9 @@ describe('AppHeader (workspace)', () => {
     expect(banner.firstElementChild).toHaveClass('min-h-15')
     expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('gap-2.5')
     expect(within(banner).getByText('Thammasat University')).toHaveClass('border-l')
-    expect(screen.getByRole('button', { name: 'Lab Admin Administrator' })).toHaveClass('rounded-md')
+    const avatar = screen.getByRole('button', { name: 'Lab Admin — Administrator' })
+    expect(avatar).toHaveClass('size-9', 'rounded-full', 'bg-success/12', 'text-success')
+    expect(avatar).toHaveTextContent(/^L$/)
   })
 
   it('marks the Workspace root as current on the home page and adds no page crumb', () => {
@@ -193,7 +197,7 @@ describe('AppHeader (workspace)', () => {
     expect(nav.getAllByRole('link')).toHaveLength(1)
     expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
     expect(nav.queryByText(/\//)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Dr. Nida Researcher' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dr. Nida — Researcher' })).toBeVisible()
   })
 
   it('shows only the Workspace root on routes outside the catalog', () => {
@@ -220,16 +224,62 @@ describe('AppHeader (workspace)', () => {
   })
 })
 
-describe('AppHeader (dev role switcher)', () => {
-  it('omits the switcher outside the dev server', () => {
+describe('AppHeader (profile avatar)', () => {
+  const named = (name: string): AuthSession => ({ ...signedInSession, user: { ...signedInSession.user, name } })
+
+  it.each([
+    ['  élan', 'É'],
+    ['  ', '?'],
+    ['', '?'],
+    ['😀 smile', '😀'],
+  ])('shows the initial of %j as %j', (name, initial) => {
+    renderHeader({ session: named(name) })
+    const avatar = screen.getByRole('button', { name: /— Researcher$/ })
+    expect(avatar).toHaveTextContent(initial)
+    expect(avatar.textContent).toBe(initial)
+  })
+
+  it('opens the sign-in dialog from the avatar in both variants and blocks it while initializing', async () => {
+    const user = userEvent.setup()
+    const first = renderHeader({ variant: 'workspace', session: signedInSession })
+    await user.click(screen.getByRole('button', { name: 'Dr. Nida — Researcher' }))
+    expect(first.onOpenSignIn).toHaveBeenCalledTimes(1)
+    cleanup()
+    const second = renderHeader({ session: signedInSession, initializing: true })
+    const avatar = screen.getByRole('button', { name: 'Dr. Nida — Researcher' })
+    expect(avatar).toBeDisabled()
+    expect(avatar).toHaveAttribute('aria-busy', 'true')
+    await user.click(avatar)
+    expect(second.onOpenSignIn).not.toHaveBeenCalled()
+  })
+
+  it('uses the same pill sign-in button in the workspace variant when signed out', () => {
+    renderHeader({ variant: 'workspace' })
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveClass('ws-pill')
+  })
+})
+
+describe('AppHeader (dev account switcher)', () => {
+  it('omits the switcher outside the dev server even when the flag is set', () => {
     vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DEV_ACCOUNTS', 'true')
     renderHeader()
     expect(screen.queryByLabelText('Switch developer account')).not.toBeInTheDocument()
   })
 
-  it('shows the switcher on the dev server', () => {
+  it.each([undefined, '', 'false', '1', 'TRUE'])('omits the switcher on the dev server when VITE_DEV_ACCOUNTS is %o', (flag) => {
     vi.stubEnv('DEV', true)
+    vi.stubEnv('VITE_DEV_ACCOUNTS', flag)
     renderHeader()
-    expect(screen.getByLabelText('Switch developer account')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Switch developer account')).not.toBeInTheDocument()
+  })
+
+  it('shows the switcher on the dev server when VITE_DEV_ACCOUNTS=true', () => {
+    vi.stubEnv('DEV', true)
+    vi.stubEnv('VITE_DEV_ACCOUNTS', 'true')
+    renderHeader()
+    const trigger = screen.getByLabelText('Switch developer account')
+    expect(trigger).toHaveClass('ws-pill')
+    expect(trigger).not.toHaveTextContent('DEV')
   })
 })

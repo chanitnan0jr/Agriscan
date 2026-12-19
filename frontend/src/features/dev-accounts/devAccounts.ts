@@ -4,7 +4,7 @@ export const devAccounts = [
   {
     id: 'admin',
     email: 'dev-admin@agriscan.invalid',
-    label: { en: 'Administrator', th: 'ผู้ดูแลระบบ' },
+    label: { en: 'Admin', th: 'ผู้ดูแลระบบ' },
     note: { en: 'Sees all 30 samples', th: 'เห็นตัวอย่างทั้งหมด 30 รายการ' },
   },
   {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '../features/auth/auth'
-import { DevRoleSwitcher } from '../features/auth/DevRoleSwitcher'
+import { useAuth, type AuthSession } from '../features/auth/auth'
+import { DevAccountSwitcher } from '../features/dev-accounts/DevAccountSwitcher'
 import emblem from '../shared/assets/thammasat-emblem.webp'
 import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
 import { LanguageSwitch } from '../shared/ui/LanguageSwitch'
@@ -145,7 +145,7 @@ function EditorialNav({ messages, items, active, homeSectionPrefix, onClose }: {
 }
 
 function ThemeIcon({ dark }: { dark: boolean }) {
-  if (dark) {
+  if (!dark) {
     return (
       <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-icon="sun">
         <circle cx="12" cy="12" r="4" />
@@ -160,9 +160,33 @@ function ThemeIcon({ dark }: { dark: boolean }) {
   )
 }
 
+function ProfileButton({ session, initializing, messages, onOpen }: {
+  session: AuthSession | null
+  initializing: boolean
+  messages: AppMessages
+  onOpen: () => void
+}) {
+  const busy = { disabled: initializing, 'aria-busy': initializing, onClick: onOpen } as const
+  if (!session) {
+    return <button type="button" {...busy} className="ws-pill">{messages.signIn}</button>
+  }
+  const { name, role } = session.user
+  const roleLabel = role === 'administrator' ? messages.administrator : messages.researcher
+  return (
+    <button
+      type="button"
+      {...busy}
+      aria-label={`${name} — ${roleLabel}`}
+      className="grid size-9 cursor-pointer place-items-center rounded-full bg-success/12 text-sm font-semibold text-success disabled:cursor-wait disabled:opacity-60"
+    >
+      {Array.from(name.trim())[0]?.toUpperCase() ?? '?'}
+    </button>
+  )
+}
+
 export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSignIn, homeSectionPrefix = '' }: AppHeaderProps) {
   const { locale } = useLocale()
-  const { session, initializing } = useAuth()
+  const { session, initializing, login, logout } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const t = appCopy[locale]
   const closeMobile = () => setMobileOpen(false)
@@ -187,7 +211,7 @@ export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSi
 
         {workspace ? <WorkspaceBreadcrumb {...navProps} /> : <EditorialNav {...navProps} items={items} />}
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-2">
           <div className="hidden sm:block">
             <LanguageSwitch />
           </div>
@@ -196,20 +220,12 @@ export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSi
             aria-label={t.theme}
             aria-pressed={dark}
             onClick={onToggleDark}
-            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-brand/20 bg-canvas text-brand transition-colors hover:bg-brand/10"
+            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-body transition-colors hover:bg-brand/8"
           >
             <ThemeIcon dark={dark} />
           </button>
-          {import.meta.env.DEV && <DevRoleSwitcher />}
-          <button
-            type="button"
-            disabled={initializing}
-            aria-busy={initializing}
-            onClick={onOpenSignIn}
-            className={workspace ? 'cursor-pointer rounded-md border border-transparent px-2 py-2 text-xs font-semibold hover:bg-brand/8 disabled:cursor-wait disabled:opacity-60' : 'cursor-pointer rounded-full border border-brand px-2.5 py-2 text-xs font-bold text-brand hover:bg-brand/10 disabled:cursor-wait disabled:opacity-60 sm:px-4'}
-          >
-            {session ? <>{session.user.name}{workspace && <> <span className="sr-only font-normal text-muted lg:not-sr-only lg:ml-2 lg:border-l lg:border-brand/15 lg:pl-2">{session.user.role === 'administrator' ? t.administrator : t.researcher}</span></>}</> : t.signIn}
-          </button>
+          {import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNTS === 'true' && <DevAccountSwitcher currentEmail={session?.user.email ?? null} login={login} logout={logout} />}
+          <ProfileButton session={session} initializing={initializing} messages={t} onOpen={onOpenSignIn} />
           <button
             type="button"
             aria-label={t.menu}

@@ -45,7 +45,8 @@ description: Workspace design system for every AgriScan frontend page — shell 
 | ต้องการ | ใช้ |
 |---|---|
 | ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
-| เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
+| ปุ่มทรง pill บน header | `.ws-pill` (สูง 2.25rem ขอบมน) ใช้กับ `Sign in` และ `View as …` ส่วน trigger ของ `<Disclosure>` ส่งผ่าน `triggerClassName="ws-pill"` |
+| เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon? triggerClassName?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
 | สถานะในตาราง | `<span className="ws-status" data-tone="…"><i aria-hidden />label</span>` |
 | ป้ายผลหรือค่า | `.ws-badge[data-tone]`, จุดใช้ `.ws-dot[data-tone]` |
 | กำลังโหลด | ไอคอน `.ws-spinner` + `<output>` |

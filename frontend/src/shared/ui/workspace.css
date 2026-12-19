@@ -113,6 +113,9 @@
 .ws-page .ws-field:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .ws-control { display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.35rem 0.65rem; border: 1px solid var(--ws-border); border-radius: 6px; background: var(--color-surface); color: var(--color-body); font-size: 0.8125rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .ws-control:hover { background: var(--color-canvas); }
+.ws-pill { display: inline-flex; height: 2.25rem; min-height: 0; align-items: center; justify-content: center; gap: 0.5rem; padding: 0 0.875rem; border: 1px solid var(--ws-border); border-radius: 9999px; background: var(--color-surface); color: var(--color-body); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ws-pill:hover { background: var(--color-canvas); }
+.ws-pill:disabled { cursor: wait; opacity: 0.6; }
 .ws-control:disabled { cursor: wait; opacity: 0.6; }
 .ws-disclosure { position: relative; }
 .ws-disclosure summary { list-style: none; }

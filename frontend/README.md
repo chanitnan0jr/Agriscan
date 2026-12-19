@@ -14,9 +14,11 @@ flowchart LR
     APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, auth.ts)"]
     APP --> HOME["src/features/homepage/ (HomePage, Hero, Highlights, Stories, PartnerNetwork)"]
     APP --> SAMPLES["src/features/samples/ (SamplesBoundary, SamplesPage, SampleDetailPage, Filters)"]
+    APP --> DEVACC["src/features/dev-accounts/ (DevAccountSwitcher, devAccounts — dev only)"]
     AUTH --> SHARED["src/shared/ (api/client, i18n, ui, assets)"]
     HOME --> SHARED
     SAMPLES --> SHARED
+    DEVACC --> SHARED
     APP --> SHARED
 ```
 
@@ -26,6 +28,7 @@ flowchart LR
 | **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (Strict Mode safe refresh + `forgetSession` + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
 | **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples` และ `/samples/detail` ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
+| **Dev Accounts (dev only)** | [`src/features/dev-accounts/README.md`](./src/features/dev-accounts/README.md) | `DevAccountSwitcher` pill `View as …` สลับ Guest/Admin/Researcher A/B ผ่าน props `currentEmail`/`login`/`logout` จาก `AppHeader` แสดงเฉพาะ `import.meta.env.DEV` ร่วมกับ `VITE_DEV_ACCOUNTS=true` ใน `.env` ที่ root และไม่หลุดลง `dist/` |
 | **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และ `thammasat-emblem.webp` |
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
@@ -61,7 +64,7 @@ bun install --frozen-lockfile
 | `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts)) |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint 159 กฎรวม `perf` และ `jsx-a11y` (`0 errors, 0 warnings`) |
-| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`30/30` ไฟล์, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
+| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`73/73` ไฟล์, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
 | `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย [`stryker.config.mjs`](./stryker.config.mjs) (gate `>= 90%`, ปิด TS checker เพราะ TS 7 native ไม่มี JS API `parseConfigFileTextToJson` โดยแยกตรวจผ่าน `typecheck`) |
 | `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build static assets ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |
