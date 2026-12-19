@@ -8,7 +8,7 @@ const RegionalRiskMap = lazy(() => import('./RegionalRiskMap'))
 
 export function DashboardGeography({ regional, province, query, token, scope }: {
   regional: DashboardSections['regional']
-  province: string
+  province: readonly string[]
   query: string
   token: string
   scope: DashboardScope
@@ -18,7 +18,7 @@ export function DashboardGeography({ regional, province, query, token, scope }: 
   const t = dashboardCopy[locale]
   return (
     <div className="dash-geo">
-      <Suspense fallback={<section aria-label={t.atlas} className="ws-surface min-h-[30rem]" />}>
+      <Suspense fallback={<section aria-label={t.atlas} className="db-card min-h-[30rem]" />}>
         <RegionalRiskMap rows={regional.provinces} province={province} query={query} scope={scope} token={token}
           byCount={byCount} onModeChange={setByCount} />
       </Suspense>

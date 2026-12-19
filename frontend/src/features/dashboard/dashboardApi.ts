@@ -22,7 +22,7 @@ const dashboard = z.object({
     }),
     regional: z.object({
       provinces: z.array(breakdown.extend({
-        region: z.string(), province: z.string(), dominant_toxin: z.string(), dominant_commodity: z.string(),
+        region: z.string(), province: z.string(), dominant_toxin: z.string().nullable(), dominant_commodity: z.string(),
       })),
       regions: z.array(breakdown.extend({ region: z.string() })),
     }),
@@ -34,7 +34,7 @@ const dashboard = z.object({
     }),
     heatmap: z.object({
       regions: names, commodities: names,
-      cells: z.array(z.object({ region: z.string(), commodity: z.string(), sample_count: count, positive_pct: percent })),
+      cells: z.array(z.object({ region: z.string(), commodity: z.string(), sample_count: count, positive_count: count, positive_pct: percent })),
     }),
     co_contamination: z.object({
       summary: z.object({
@@ -64,6 +64,7 @@ export const weatherSchema = z.discriminatedUnion('status', [
     status: z.enum(['fresh', 'stale']),
     data: z.object({
       location: z.object({ label: z.string() }),
+      window: z.object({ start: date, end: date, max_days: z.int().positive(), capped: z.boolean() }).optional(),
       summary: readings.extend({ precipitation_total_mm: z.number().nullable() }),
       points: z.array(readings.extend({ date })),
     }),

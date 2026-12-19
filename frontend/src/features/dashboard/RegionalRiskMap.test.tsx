@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Browser, Map as LeafletMap } from 'leaflet'
 import { MemoryRouter, useLocation } from 'react-router'
@@ -22,9 +22,9 @@ function RouteState() {
   return <p data-testid="search">{useLocation().search}</p>
 }
 
-type Options = { byCount?: boolean; province?: string; query?: string; data?: typeof rows }
+type Options = { byCount?: boolean; province?: string[]; query?: string; data?: typeof rows }
 
-function jsx({ byCount = false, province = 'Ayutthaya', query = 'region=Central', data = rows }: Options, onModeChange: () => void) {
+function jsx({ byCount = false, province = ['Ayutthaya'], query = 'region=Central', data = rows }: Options, onModeChange: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return <LocaleProvider><QueryClientProvider client={client}><MemoryRouter>
     <RegionalRiskMap rows={data} byCount={byCount} onModeChange={onModeChange} province={province} query={query}
@@ -53,25 +53,27 @@ it('renders local province geometry, styled from current detection rates, and na
   const overlay = view.container.querySelector('.leaflet-overlay-pane')
   expect(overlay?.querySelectorAll('path')).toHaveLength(77)
   const selected = overlay?.querySelector('path[stroke-width="2.5"]')
-  expect(selected).toHaveAttribute('fill', 'var(--dashboard-chart-rate-1)')
+  expect(selected).toHaveAttribute('fill', 'var(--dashboard-chart-risk-none)')
   expect(selected).toHaveAttribute('stroke', 'var(--dashboard-chart-selected)')
   expect(overlay?.querySelector('path[stroke="var(--dashboard-chart-outline)"]')).toBeInTheDocument()
-  expect(overlay?.querySelectorAll('path[fill="var(--dashboard-chart-rate-3)"]')).toHaveLength(1)
-  expect(overlay?.querySelectorAll('path[fill="var(--dashboard-chart-rate-2)"]')).toHaveLength(1)
+  expect(overlay?.querySelectorAll('path[fill="var(--dashboard-chart-risk-high)"]')).toHaveLength(1)
+  expect(overlay?.querySelectorAll('path[fill="var(--dashboard-chart-risk-medium)"]')).toHaveLength(1)
   expect(overlay?.querySelectorAll('path[fill="var(--dashboard-chart-nodata)"]')).toHaveLength(72)
-  const chiangMai = overlay?.querySelector('path[fill="var(--dashboard-chart-rate-4)"]')
+  const chiangMai = overlay?.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')
   if (!chiangMai) throw new Error('expected Chiang Mai boundary')
   fireEvent.mouseOver(chiangMai)
-  expect(view.container.querySelector('.leaflet-tooltip')).toHaveTextContent('Chiang Mai · 100%')
+  expect(view.container.querySelector('.leaflet-tooltip')).toHaveTextContent('Chiang Mai · 100% · 10/10')
   fireEvent.click(chiangMai)
-  expect(screen.getByTestId('search')).toHaveTextContent('?province=Chiang+Mai')
+  expect(screen.getByTestId('search')).toHaveTextContent('?region=Central&province=Chiang+Mai')
   expect(screen.getByRole('link', { name: 'OpenStreetMap contributors' })).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
 
-  // Rate legend lists the four bands and their labels.
-  expect(screen.getByText('0–25%')).toBeVisible()
-  expect(screen.getByText('25–50%')).toBeVisible()
-  expect(screen.getByText('50–75%')).toBeVisible()
-  expect(screen.getByText('75–100%')).toBeVisible()
+  // The legend lists every risk level, none first, in order, with matching dots.
+  const legend = within(screen.getByText('Risk severity').parentElement as HTMLElement)
+  expect(legend.getAllByText(/^(None|Low|Medium|High|Critical)$/).map((item) => item.textContent)).toEqual(['None', 'Low', 'Medium', 'High', 'Critical'])
+  expect(view.container.querySelectorAll('.db-legend i[data-level]')).toHaveLength(5)
+  expect(screen.getByText('Surveillance Metadata')).toBeVisible()
+  expect(screen.getByText('Color mapped to % detection rate per province')).toHaveClass('db-sub-strong')
+  expect(screen.getByRole('heading', { name: 'Regional Risk Atlas' })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   view.close()
 })
@@ -80,13 +82,13 @@ it('uses count intensity and switches to an environmental layer for the active p
   const data = { location: { label: 'Ayutthaya' }, summary: { temperature_c: 29.36, relative_humidity_pct: null,
     precipitation_mm_hour: 0, precipitation_total_mm: 0, soil_temperature_c: 27.5 }, points: [] }
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'fresh', data }))
-  const view = open({ byCount: true, province: 'Ayutthaya', query: 'province=Ayutthaya' })
+  const view = open({ byCount: true, province: ['Ayutthaya'], query: 'province=Ayutthaya' })
   expect(view.container.querySelector('path[stroke-width="2.5"]')).toHaveAttribute('fill', 'var(--dashboard-chart-heat-0)')
   expect(view.container.querySelector('path[fill="var(--dashboard-chart-count-5)"]')).toBeInTheDocument()
   expect(view.container.querySelector('path[fill="var(--dashboard-chart-count-3)"]')).toBeInTheDocument()
   expect(view.container.querySelector('path[fill="var(--dashboard-chart-count-2)"]')).toBeInTheDocument()
   // The count legend lists all five intensity swatches.
-  expect(Array.from(view.container.querySelectorAll('.dash-legend i[data-count]')).map((item) => item.getAttribute('data-count'))).toEqual(['1', '2', '3', '4', '5'])
+  expect(Array.from(view.container.querySelectorAll('.db-legend i[data-count]')).map((item) => item.getAttribute('data-count'))).toEqual(['1', '2', '3', '4', '5'])
   const selector = screen.getByRole('combobox', { name: 'Map layer' })
   expect(selector).toHaveValue('count')
   await userEvent.selectOptions(selector, 'temperature_c')
@@ -111,7 +113,7 @@ it('keeps map fullscreen and zoom controls functional in supported browsers', as
     disconnect = disconnect
   })
   const view = open()
-  const section = screen.getByRole('region', { name: 'Regional Detection Atlas' })
+  const section = screen.getByRole('region', { name: 'Regional Risk Atlas' }).closest<HTMLElement>('[data-map-shell]') as HTMLElement
   let current: HTMLElement | null = null
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => current })
   const setFullscreen = (element: HTMLElement | null) => {
@@ -196,18 +198,18 @@ it('maps Thai province spellings to the same shape', () => {
   const view = open({ data: [
     makeRow('กรุงเทพมหานคร', 5, 50), makeRow('พระนครศรีอยุธยา', 10, 100), makeRow('เชียงใหม่', 3, 30),
   ] })
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-3)"]')).toBeInTheDocument()
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-4)"]')).toBeInTheDocument()
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-2)"]')).toBeInTheDocument()
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-high)"]')).toBeInTheDocument()
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')).toBeInTheDocument()
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-medium)"]')).toBeInTheDocument()
   view.close()
 })
 
 it('maps the Thai short name and the bare English name of Bangkok', () => {
   const short = open({ data: [makeRow('กรุงเทพฯ', 2, 25)] })
-  expect(short.container.querySelector('path[fill="var(--dashboard-chart-rate-2)"]')).toBeInTheDocument()
+  expect(short.container.querySelector('path[fill="var(--dashboard-chart-risk-medium)"]')).toBeInTheDocument()
   short.close()
   const bare = open({ data: [makeRow('Bangkok', 10, 75)] })
-  expect(bare.container.querySelector('path[fill="var(--dashboard-chart-rate-4)"]')).toBeInTheDocument()
+  expect(bare.container.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')).toBeInTheDocument()
   bare.close()
 })
 
@@ -230,12 +232,73 @@ it('switches from rate to count and reports the mode change', async () => {
 })
 
 it('restyles provinces when rows change and reselects when the active province changes', () => {
-  const view = open({ data: [makeRow('Chiang Mai', 10, 100)], province: 'Ayutthaya' })
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-4)"]')).toBeInTheDocument()
-  view.rerenderMap({ data: [makeRow('Chiang Mai', 5, 50)], province: 'Ayutthaya' })
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-3)"]')).toBeInTheDocument()
-  expect(view.container.querySelector('path[fill="var(--dashboard-chart-rate-4)"]')).not.toBeInTheDocument()
-  view.rerenderMap({ data: [makeRow('Chiang Mai', 5, 50)], province: 'Chiang Mai' })
-  expect(view.container.querySelector('path[stroke-width="2.5"][fill="var(--dashboard-chart-rate-3)"]')).toBeInTheDocument()
+  const view = open({ data: [makeRow('Chiang Mai', 10, 100)], province: ['Ayutthaya'] })
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')).toBeInTheDocument()
+  view.rerenderMap({ data: [makeRow('Chiang Mai', 5, 50)], province: ['Ayutthaya'] })
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-high)"]')).toBeInTheDocument()
+  expect(view.container.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')).not.toBeInTheDocument()
+  view.rerenderMap({ data: [makeRow('Chiang Mai', 5, 50)], province: ['Chiang Mai'] })
+  expect(view.container.querySelector('path[stroke-width="2.5"][fill="var(--dashboard-chart-risk-high)"]')).toBeInTheDocument()
+  view.close()
+})
+
+it('fills provinces by the shared four-level scale at the 25, 50 and 75 boundaries', () => {
+  const view = open({ province: [], data: [
+    makeRow('Bangkok', 0, 24.9), makeRow('Chiang Mai', 0, 25), makeRow('Chiang Rai', 0, 49.9),
+    makeRow('Khon Kaen', 0, 50), makeRow('Ayutthaya', 0, 74.9), makeRow('Phuket', 0, 75),
+  ] })
+  const count = (level: string) => view.container.querySelectorAll(`path[fill="var(--dashboard-chart-risk-${level})"]`).length
+  expect([count('low'), count('medium'), count('high'), count('critical')]).toEqual([1, 2, 2, 1])
+  view.close()
+})
+
+it('fills exactly 0% in the none grey and 0.1% as low', () => {
+  const view = open({ province: [], data: [makeRow('Bangkok', 0, 0), makeRow('Chiang Mai', 1, 0.1)] })
+  const count = (level: string) => view.container.querySelectorAll(`path[fill="var(--dashboard-chart-risk-${level})"]`).length
+  expect([count('none'), count('low')]).toEqual([1, 1])
+  view.close()
+})
+
+it('outlines every selected province and toggles a clicked one while keeping Region', () => {
+  const view = open({ province: ['Chiang Mai', 'Chiang Rai'], query: 'region=Central&province=Chiang+Mai&province=Chiang+Rai' })
+  expect(view.container.querySelectorAll('path[stroke-width="2.5"]')).toHaveLength(2)
+  const selected = view.container.querySelector('path[stroke-width="2.5"][fill="var(--dashboard-chart-risk-critical)"]')
+  if (!selected) throw new Error('expected Chiang Mai boundary')
+  fireEvent.click(selected)
+  expect(screen.getByTestId('search')).toHaveTextContent('?region=Central&province=Chiang+Rai')
+  view.close()
+})
+
+it('shows the layer picker as a pill and describes the count and weather layers', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'fresh', data: null }))
+  const view = open()
+  expect(screen.getByRole('combobox', { name: 'Map layer' }).closest('.db-map-pill')).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Map layer' }), 'count')
+  expect(view.onModeChange).toHaveBeenCalledWith(true)
+  view.rerenderMap({ byCount: true })
+  expect(screen.getByText('Color mapped to positive sample count per province')).toBeVisible()
+  expect(screen.getByText('Positive samples', { selector: '.db-legend-title' })).toBeVisible()
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Map layer' }), 'soil_temperature_c')
+  expect(screen.getByText('Soil temperature (°C)', { selector: '.db-sub-strong' })).toBeVisible()
+  view.close()
+})
+
+it('fades and dashes provinces under 5 samples and adds n<5 to their tooltip, but not at exactly 5', () => {
+  const sized = (province: string, sample_count: number) => ({ ...makeRow(province, 1, 25), sample_count })
+  const view = open({ province: [], data: [sized('Chiang Mai', 4), sized('Chiang Rai', 5)] })
+  const paths = Array.from(view.container.querySelectorAll('.leaflet-overlay-pane path'))
+  const small = paths.filter((path) => path.getAttribute('stroke-dasharray') === '3 3')
+  expect(small).toHaveLength(1)
+  expect(small[0]).toHaveAttribute('fill-opacity', '0.4')
+  const solid = paths.filter((path) => path.getAttribute('fill') === 'var(--dashboard-chart-risk-medium)' && path !== small[0])
+  expect(solid).toHaveLength(1)
+  expect(solid[0]).toHaveAttribute('fill-opacity', '0.72')
+  expect(solid[0]).not.toHaveAttribute('stroke-dasharray')
+  fireEvent.mouseOver(small[0] as Element)
+  const tip = () => Array.from(view.container.querySelectorAll('.leaflet-tooltip')).map((item) => item.textContent)
+  expect(tip()).toEqual(['Chiang Mai · 25% · 1/4 · n<5'])
+  fireEvent.mouseOut(small[0] as Element)
+  fireEvent.mouseOver(solid[0] as Element)
+  expect(tip()).toEqual(['Chiang Rai · 25% · 1/5'])
   view.close()
 })

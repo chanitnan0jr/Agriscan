@@ -48,6 +48,6 @@ it('reuses the scoped weather cache that is also available to the atlas', async 
   render(<LocaleProvider><QueryClientProvider client={client}>
     <WeatherPanel query="province=Bangkok" scope="own_samples" token="test" />
   </QueryClientProvider></LocaleProvider>)
-  expect(await screen.findByText('Total rainfall equivalent · 19 mm')).toBeVisible()
+  expect(await screen.findByText('Total rainfall equivalent: 19 mm')).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })

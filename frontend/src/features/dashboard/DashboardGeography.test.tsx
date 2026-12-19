@@ -12,9 +12,9 @@ vi.mock('./RegionalRiskMap', () => ({ default: ({ onModeChange }: { onModeChange
 
 it('shares the legacy atlas layer with the province ranking', async () => {
   render(<MemoryRouter><LocaleProvider>
-    <DashboardGeography regional={fixture.sections.regional} query="" province="" token="token" scope="own_samples" />
+    <DashboardGeography regional={fixture.sections.regional} query="" province={[]} token="token" scope="own_samples" />
   </LocaleProvider></MemoryRouter>)
-  const ranking = within(screen.getByRole('region', { name: 'Province ranking' }))
+  const ranking = within(screen.getByRole('region', { name: 'Regional Risk Ranking' }))
   expect(ranking.getAllByRole('link')[0]).toHaveTextContent('Chiang Mai')
   await userEvent.click(await screen.findByRole('button', { name: 'Positive-count layer' }))
   expect(ranking.getAllByRole('link')[0]).toHaveTextContent('Bangkok')

@@ -1,17 +1,19 @@
-import { lazy, Suspense, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { Database, FlaskConical, Loader2, MapPin, Microscope, Percent, Wheat, type LucideIcon } from 'lucide-react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
+import { formatDateTime } from '../../shared/i18n/date'
 import { PageHeading } from '../../shared/ui/PageHeading'
-import { StatStrip } from '../../shared/ui/StatStrip'
 import { useAuth } from '../auth/auth'
 import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import { DASHBOARD_ACTION, getDashboard, type DashboardScope, type DashboardSections } from './dashboardApi'
 import { parseDashboardCriteria } from './dashboardCriteria'
+import { DashboardCard } from './DashboardCard'
 import { DashboardFilters } from './DashboardFilters'
 import { DashboardGeography } from './DashboardGeography'
+import { highestRiskCommodity } from './riskSummary'
 import PublicHealthSummary from './PublicHealthSummary'
 import './chartTokens.css'
 import './Dashboard.css'
@@ -19,6 +21,7 @@ import './Dashboard.css'
 const DashboardAnalytics = lazy(() => import('./DashboardAnalytics').then((module) => ({ default: module.DashboardAnalytics })))
 const WeatherPanel = lazy(() => import('./WeatherPanel').then((module) => ({ default: module.WeatherPanel })))
 
+type IconType = LucideIcon
 type DashboardProps = { onOpenSignIn: () => void; sampleExportPath: string | undefined }
 type WorkspaceProps = {
   token: string
@@ -61,7 +64,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const [search, setSearch] = useSearchParams()
-  const { criteria, query, valid } = parseDashboardCriteria(search)
+  const { criteria, query, valid } = useMemo(() => parseDashboardCriteria(search), [search])
   const result = useQuery({
     queryKey: ['dashboard', scope, query],
     queryFn: ({ signal }) => getDashboard(query, scope, token, signal),
@@ -72,26 +75,29 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
   const sections = accessRejected ? undefined : result.data
   const displayed = result.isPlaceholderData ? undefined : sections
   const exportLink = valid && sampleExportPath && (
-    <Link to={{ pathname: sampleExportPath, search: query }} className="ws-control">{t.exportSamples}</Link>
+    <Link to={{ pathname: sampleExportPath, search: query }} className="ws-control db-pill">{t.exportSamples}</Link>
   )
 
   return (
-    <section className="ws-page ws-stack">
-      <PageHeading title={t.title} description={t.subtitle} actions={exportLink || undefined}
-        meta={<span className="ws-section-note">{scope === 'lab_all_samples' ? t.lab : t.own}</span>} />
-      <DashboardKpis sections={valid ? displayed : undefined} />
+    <section className="ws-page db-page">
       <DashboardFilters criteria={criteria} options={sections?.filter_options} onApply={setSearch} />
       {!valid && <p role="alert" className="ws-surface ws-surface-body text-danger">{t.invalidDates}</p>}
       {valid && (result.isPending || result.isPlaceholderData) && <DashboardLoading />}
       {valid && result.isError && <DashboardError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />}
-      {displayed && valid && <DashboardContent sections={displayed} province={criteria.province} query={query} scope={scope} token={token} />}
+      {displayed && valid && <DashboardContent sections={displayed} province={criteria.province} query={query} scope={scope} token={token}
+        exportLink={exportLink || undefined} />}
+      <footer className="db-footer">
+        {[t.footer.replace('{n}', new Intl.NumberFormat(locale).format(valid && displayed ? displayed.kpis.total_samples : 0)),
+          ...(result.dataUpdatedAt > 0 ? [t.footerUpdated.replace('{x}', formatDateTime(new Date(result.dataUpdatedAt).toISOString()))] : [])].join(' · ')}
+      </footer>
     </section>
   )
 }
 
-function DashboardContent({ sections, province, query, scope, token }: {
+function DashboardContent({ sections, province, query, scope, token, exportLink }: {
   sections: DashboardSections
-  province: string
+  exportLink: ReactNode
+  province: readonly string[]
   query: string
   scope: DashboardScope
   token: string
@@ -102,6 +108,7 @@ function DashboardContent({ sections, province, query, scope, token }: {
   if (sections.kpis.total_samples === 0) return (
     <>
       <output className="ws-surface ws-surface-body block text-center text-muted">{t.empty}</output>
+      <DashboardKpis sections={sections} scope={scope} exportLink={exportLink} />
       {weather}
     </>
   )
@@ -109,6 +116,7 @@ function DashboardContent({ sections, province, query, scope, token }: {
   return (
     <>
       <PublicHealthSummary sections={sections} />
+      <DashboardKpis sections={sections} scope={scope} exportLink={exportLink} />
       {weather}
       <DashboardGeography regional={sections.regional} province={province} query={query} scope={scope} token={token} />
       <Suspense fallback={<DashboardLoading />}><DashboardAnalytics sections={sections} /></Suspense>
@@ -116,28 +124,42 @@ function DashboardContent({ sections, province, query, scope, token }: {
   )
 }
 
-function topCommodity(commodities: DashboardSections['commodities']) {
-  return commodities.distribution.reduce<(typeof commodities.distribution)[number] | undefined>(
-    (best, entry) => best && best.sample_count >= entry.sample_count ? best : entry, undefined,
-  )?.commodity
-}
-
-function DashboardKpis({ sections }: { sections: DashboardSections | undefined }) {
+function DashboardKpis({ sections, scope, exportLink }: { sections: DashboardSections; scope: DashboardScope; exportLink: ReactNode }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
-  const kpis = sections?.kpis
+  const { kpis } = sections
+  const riskiest = highestRiskCommodity(sections.commodities.distribution)
+  const tiles: readonly [IconType, string, string, string][] = [
+    [Database, t.total_samples, number.format(kpis.total_samples), t.kpiCaption_total],
+    [FlaskConical, t.positive_samples, number.format(kpis.positive_samples), t.kpiCaption_positive],
+    [Percent, t.positive_pct, number.format(kpis.positive_pct) + '%', t.kpiCaption_rate],
+    [MapPin, t.provinces_covered, number.format(kpis.provinces_covered), t.kpiCaption_provinces],
+    [Wheat, t.highestRisk, riskiest?.commodity ?? '—', riskiest
+      ? t.kpiCaption_commodity.replace('{pct}', number.format(riskiest.positive_pct)).replace('{n}', number.format(riskiest.sample_count))
+      : t.notEnoughSamples],
+    [Microscope, t.active_toxins_detected, number.format(kpis.active_toxins_detected), t.kpiCaption_toxins],
+  ]
   return (
-    <section aria-label={t.kpiSummary}>
-      <StatStrip stats={[
-        { label: t.total_samples, value: kpis && number.format(kpis.total_samples) },
-        { label: t.positive_samples, value: kpis && number.format(kpis.positive_samples) },
-        { label: t.positive_pct, value: kpis && number.format(kpis.positive_pct) + '%' },
-        { label: t.provinces_covered, value: kpis && number.format(kpis.provinces_covered) },
-        { label: t.topCommodity, value: sections && topCommodity(sections.commodities) },
-        { label: t.active_toxins_detected, value: kpis && number.format(kpis.active_toxins_detected) },
-      ]} />
-    </section>
+    <DashboardCard title={t.kpiSummary} subtitle={t.kpiSubtitle} flush actions={<>
+      <dl className="db-meta">
+        <div><dt>{t.dataRefresh}</dt><dd>{t.live}</dd></div>
+        <div><dt>{t.reportingScope}</dt><dd data-brand>{scope === 'lab_all_samples' ? t.scopeValue : t.own}</dd></div>
+      </dl>
+      {exportLink}
+    </>}>
+      <div className="db-kpis">
+        {tiles.map(([Icon, label, value, caption]) => (
+          <div key={label} className="db-kpi">
+            <div className="db-kpi-row">
+              <span className="db-kpi-label"><span className="db-chip"><Icon aria-hidden="true" className="size-4" /></span>{label}</span>
+              <b className="db-kpi-value">{value}</b>
+            </div>
+            <p className="db-kpi-caption">{caption}</p>
+          </div>
+        ))}
+      </div>
+    </DashboardCard>
   )
 }
 

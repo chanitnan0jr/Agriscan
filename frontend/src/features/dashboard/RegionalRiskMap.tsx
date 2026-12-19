@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { FeatureCollection, MultiPolygon } from 'geojson'
 import { geoJSON, latLngBounds, type GeoJSON as GeoJSONLayer, type Map as LeafletMap, type PathOptions } from 'leaflet'
 import { MapContainer, TileLayer, useMap } from 'react-leaflet'
-import { LocateFixed, Maximize2, Minus, Plus } from 'lucide-react'
-import { chartVar, countLevel, countLevels, rateLevel, rateLevels } from './chartColors'
+import { ChevronDown, Layers, LocateFixed, Maximize2, Minus, Plus } from 'lucide-react'
+import { chartVar, countLevel, countLevels } from './chartColors'
+import { DashboardCard } from './DashboardCard'
+import { isSmallGroup, riskLevel, riskLevels } from './riskSummary'
 import { useNavigate } from 'react-router'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import shapes from './assets/thailand-provinces.json'
@@ -42,7 +44,7 @@ const geoData: FeatureCollection<MultiPolygon, ProvinceMetadata> = {
 
 type MapProps = {
   rows: readonly Province[]
-  province: string
+  province: readonly string[]
   query: string
   scope: DashboardScope
   token: string
@@ -55,7 +57,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
   const t = dashboardCopy[locale]
   const [weatherMode, setWeatherMode] = useState<Metric>()
   const mode = weatherMode ?? (byCount ? 'count' : 'rate')
-  const shell = useRef<HTMLElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
   const map = useRef<LeafletMap>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [fullscreenError, setFullscreenError] = useState(false)
@@ -81,50 +83,58 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
     }
   }
 
+  const subtitle = <>
+    {t.atlasMeta} <span aria-hidden="true" className="db-sub-sep">•</span>{' '}
+    <b className="db-sub-strong">{weatherMode ? t[weatherMode] : mode === 'count' ? t.atlasCount : t.atlasRate}</b>
+  </>
+  const fullscreenButton = (
+    <button type="button" className="ws-control db-icon-btn" aria-label={fullscreen ? t.close : t.fullScreen} onClick={() => { void toggleFullscreen() }}>
+      <Maximize2 aria-hidden="true" className="size-4" />
+    </button>
+  )
+
   return (
-    <section ref={shell} data-map-shell="" className="ws-surface relative isolate" aria-labelledby="dashboard-map-title">
-      <header className="ws-surface-body dash-section-head">
-        <div>
-          <h2 id="dashboard-map-title" className="ws-section-title">{t.atlas}</h2>
-          <p className="ws-section-note">{t.mapDescription}</p>
+    <div ref={shell} data-map-shell="" className="dash-atlas">
+      <DashboardCard title={t.atlas} subtitle={subtitle} actions={fullscreenButton}>
+        {fullscreenError && <p role="alert" className="mb-4 text-danger">{t.fullscreenUnavailable}</p>}
+        <div className="dash-atlas-body">
+          <section className="dash-map" aria-label={t.map}>
+            <MapContainer ref={map} bounds={thailandBounds} zoomSnap={0.25} minZoom={3} maxZoom={10}
+              className="absolute inset-0 h-full w-full" zoomControl={false} scrollWheelZoom={false} zoomAnimation={false}>
+              <TileLayer url={osmTiles} attribution={osmAttribution} referrerPolicy="strict-origin-when-cross-origin" noWrap />
+              <ProvinceLayer rows={rows} mode={mode} province={province} query={query} maxCount={maxCount} />
+              <MapResize />
+            </MapContainer>
+            <MapZoomButtons map={map} />
+            <div className="dash-map-select">
+              <div className="db-map-pill">
+                <Layers aria-hidden="true" className="size-4" />
+                <select aria-label={t.mapMode} value={mode} onChange={(event) => changeMode(event.currentTarget.value)}>
+                  <option value="rate">{t.rate}</option>
+                  <option value="count">{t.positive_samples}</option>
+                  {metrics.map((metric) => <option key={metric} value={metric}>{t[metric]}</option>)}
+                </select>
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </div>
+              {weatherMode && <MapWeather metric={weatherMode} query={query} token={token} scope={scope} />}
+            </div>
+          </section>
+          <Legend byCount={byCount} maxCount={maxCount} />
         </div>
-        <button type="button" className="ws-control dash-collapse" aria-label={fullscreen ? t.close : t.fullScreen} onClick={() => { void toggleFullscreen() }}>
-          <Maximize2 aria-hidden="true" className="size-4" />
-        </button>
-      </header>
-      {fullscreenError && <p role="alert" className="ws-surface-body text-danger">{t.fullscreenUnavailable}</p>}
-      <div className="ws-surface-body flex min-h-0 flex-1 flex-col gap-4">
-        <section className="dash-map" aria-label={t.map}>
-          <MapContainer ref={map} bounds={thailandBounds} zoomSnap={0.25} minZoom={3} maxZoom={10}
-            className="absolute inset-0 h-full w-full" zoomControl={false} scrollWheelZoom={false} zoomAnimation={false}>
-            <TileLayer url={osmTiles} attribution={osmAttribution} referrerPolicy="strict-origin-when-cross-origin" noWrap />
-            <ProvinceLayer rows={rows} mode={mode} province={province} query={query} maxCount={maxCount} />
-            <MapResize />
-          </MapContainer>
-          <MapZoomButtons map={map} />
-          <div className="dash-map-select">
-            <select aria-label={t.mapMode} value={mode} className="ws-control" onChange={(event) => changeMode(event.currentTarget.value)}>
-              <option value="rate">{t.rate}</option>
-              <option value="count">{t.positive_samples}</option>
-              {metrics.map((metric) => <option key={metric} value={metric}>{t[metric]}</option>)}
-            </select>
-            {weatherMode && <MapWeather metric={weatherMode} query={query} token={token} scope={scope} />}
-          </div>
-        </section>
-        <Legend byCount={byCount} maxCount={maxCount} />
-      </div>
-    </section>
+      </DashboardCard>
+    </div>
   )
 }
 
 function ProvinceLayer({ rows, mode, province, query, maxCount }: {
   rows: readonly Province[]
   mode: Mode
-  province: string
+  province: readonly string[]
   query: string
   maxCount: number
 }) {
   const { locale } = useLocale()
+  const t = dashboardCopy[locale]
   const navigate = useNavigate()
   const map = useMap()
   const ref = useRef<GeoJSONLayer<ProvinceMetadata, MultiPolygon>>(null)
@@ -137,26 +147,27 @@ function ProvinceLayer({ rows, mode, province, query, maxCount }: {
         const { name, key } = feature.properties
         const row = data.get(key)
         const caption = document.createElement('span')
-        caption.textContent = row ? row.province + ' · ' + number.format(row.positive_pct) + '%' : name
+        caption.textContent = row ? tooltipText(row, number, t.smallGroupHint) : name
         path.bindTooltip(caption, { sticky: true })
         if (row) path.on('click', () => { void navigate(dashboardProvinceQuery(query, row.province)) })
       },
     }).addTo(map)
     ref.current = layer
     return () => { layer.remove() }
-  }, [data, query, locale, navigate, map])
+  }, [data, query, locale, navigate, map, t.smallGroupHint])
 
   useEffect(() => {
-    const selectedKey = provinceKey(province)
+    const selectedKeys = new Set(province.map(provinceKey))
     ref.current?.setStyle((feature): PathOptions => {
       const key = feature?.properties.key
       const row = data.get(key)
-      const selected = key === selectedKey
+      const selected = key !== undefined && selectedKeys.has(key)
       return {
         color: chartVar(selected ? 'selected' : 'outline'),
         weight: selected ? 2.5 : 0.7,
         fillColor: mapFill(row, mode, selected, maxCount),
-        fillOpacity: row ? 0.72 : 0.24,
+        fillOpacity: row ? (isSmallGroup(row.sample_count) ? 0.4 : 0.72) : 0.24,
+        dashArray: row && isSmallGroup(row.sample_count) ? '3 3' : '',
       }
     })
   }, [data, mode, province, query, maxCount, locale, navigate, map])
@@ -164,11 +175,16 @@ function ProvinceLayer({ rows, mode, province, query, maxCount }: {
   return null
 }
 
+function tooltipText(row: Province, number: Intl.NumberFormat, hint: string) {
+  const text = `${row.province} · ${number.format(row.positive_pct)}% · ${number.format(row.positive_count)}/${number.format(row.sample_count)}`
+  return isSmallGroup(row.sample_count) ? `${text} · ${hint}` : text
+}
+
 function mapFill(row: Province | undefined, mode: Mode, selected: boolean, maxCount: number) {
   if (selected && mode !== 'count' && mode !== 'rate') return chartVar('humidity')
   if (!row) return chartVar('nodata')
   if (mode === 'count') return row.positive_count === 0 ? chartVar('heat-0') : chartVar('count-' + countLevel(row.positive_count, maxCount))
-  return chartVar('rate-' + rateLevel(row.positive_pct))
+  return chartVar('risk-' + riskLevel(row.positive_pct))
 }
 
 function MapResize() {
@@ -209,15 +225,15 @@ function MapWeather({ metric, query, token, scope }: { metric: Metric; query: st
 function Legend({ byCount, maxCount }: { byCount: boolean; maxCount: number }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  return <div className="dash-legend">
-    <span className="font-semibold text-body">{byCount ? t.positive_samples : t.rate}</span>
+  return <div className="db-legend">
+    <span className="db-legend-title">{byCount ? t.positive_samples : t.riskSeverity}</span>
     {byCount ? (
       <span>
         0{countLevels.map((level) => <i key={level} className="dash-swatch" data-count={level} />)}
         {new Intl.NumberFormat(locale).format(maxCount)}
       </span>
-    ) : rateLevels.map((level) => <span key={level}>
-      <i className="dash-swatch" data-rate={level} />{(level - 1) * 25}–{level * 25}%
+    ) : riskLevels.map((level) => <span key={level}>
+      <i className="db-dot" data-level={level} />{t[`levelName_${level}`]}
     </span>)}
   </div>
 }

@@ -1,74 +1,67 @@
 import { useLocale } from '../../shared/i18n/locale'
 import type { DashboardSections } from './dashboardApi'
 import { dashboardCopy } from './copy'
-import { rateLevel } from './chartColors'
+import { DashboardCard } from './DashboardCard'
+import { riskDrivers, riskLevel } from './riskSummary'
 
 type Commodity = DashboardSections['commodities']['distribution'][number]
+const maxCommodities = 4
+const maxRegions = 5
 
 export default function PublicHealthSummary({ sections }: { sections: DashboardSections }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
-  const { kpis, regional, commodities } = sections
-  const detectionSignals = [
-    [t.positive_samples, number.format(kpis.positive_samples)],
-    [t.positive_pct, number.format(kpis.positive_pct) + '%'],
-    [t.active_toxins_detected, number.format(kpis.active_toxins_detected)],
-  ]
-  const affectedCommodities = commodities.distribution
+  const affectedCommodities = sections.commodities.distribution
     .toSorted((a, b) => b.positive_pct - a.positive_pct || b.positive_count - a.positive_count)
-    .slice(0, 3)
+    .slice(0, maxCommodities)
 
   return (
-    <section aria-label={t.healthSummary} className="ws-surface">
-      <header className="ws-surface-body dash-section-head">
-        <div>
-          <h2 className="ws-section-title">{t.healthSummary}</h2>
-          <p className="ws-section-note">{t.healthSubtitle}</p>
+    <DashboardCard title={t.healthSummary} subtitle={t.healthSubtitle}
+      actions={<span className="db-badge"><i aria-hidden="true" />{t.localSummary}</span>}>
+      <div className="db-triple">
+        <div className="db-col">
+          <h3 className="db-col-title">{t.riskDrivers}</h3>
+          <ul className="db-drivers">
+            {riskDrivers(sections, t, number.format).map((sentence) => <li key={sentence}>{sentence}</li>)}
+          </ul>
         </div>
-        <span className="ws-badge" data-tone="neutral">{t.localSummary}</span>
-      </header>
-      <div className="ws-surface-body dash-triple">
-        <div className="grid content-start gap-3">
-          <h3 className="dash-h3">{t.detectionSignals}</h3>
-          <dl className="grid gap-2">
-            {detectionSignals.map(([label, value]) => (
-              <div key={label} className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">{label}</dt>
-                <dd className="font-semibold tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+        <div className="db-col">
+          <h3 className="db-col-title">{t.affectedCommodities}</h3>
+          <div className="db-commodities">
+            {affectedCommodities.map((row, rank) => <CommodityBar key={row.commodity} row={row} rank={rank + 1} number={number} />)}
+          </div>
         </div>
-        <div className="grid content-start gap-3">
-          <h3 className="dash-h3">{t.affectedCommodities}</h3>
-          {affectedCommodities.map((row) => <CommodityBar key={row.commodity} row={row} number={number} />)}
-        </div>
-        <div className="grid content-start gap-3">
-          <h3 className="dash-h3">{t.regionTotals}</h3>
-          <dl className="grid gap-2">
-            {regional.regions.slice(0, 5).map((region) => (
-              <div key={region.region} className="flex items-baseline justify-between gap-3">
-                <dt>{region.region}</dt>
-                <dd className="font-semibold tabular-nums">{number.format(region.positive_count)} / {number.format(region.sample_count)}</dd>
-              </div>
-            ))}
-          </dl>
+        <div className="db-col">
+          <h3 className="db-col-title">{t.regionTotals}</h3>
+          <ul className="db-regions">
+            {sections.regional.regions.slice(0, maxRegions).map((region) => {
+              const level = riskLevel(region.positive_pct)
+              return (
+                <li key={region.region}>
+                  <span className="db-region-name">{region.region}</span>
+                  <span className="db-region-meta">
+                    <span className="db-level" data-level={level}>{t[`level_${level}`]}</span>
+                    <span className="tabular-nums">{number.format(region.positive_count)} / {number.format(region.sample_count)}</span>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       </div>
-    </section>
+    </DashboardCard>
   )
 }
 
-function CommodityBar({ row, number }: { row: Commodity; number: Intl.NumberFormat }) {
-  const rate = row.positive_pct
+function CommodityBar({ row, rank, number }: { row: Commodity; rank: number; number: Intl.NumberFormat }) {
   return (
-    <div className="grid gap-1">
-      <div className="flex items-baseline justify-between gap-3">
+    <div>
+      <div className="db-bar-label">
         <span>{row.commodity}</span>
-        <span className="font-semibold tabular-nums">{number.format(rate)}%</span>
+        <b>{number.format(row.positive_pct)}%</b>
       </div>
-      <div className="dash-bar"><i data-rate={rateLevel(rate)} style={{ width: rate + '%' }} /></div>
+      <div className="db-bar"><i data-rank={rank} style={{ width: row.positive_pct + '%' }} /></div>
     </div>
   )
 }

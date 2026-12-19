@@ -68,3 +68,25 @@ it.each(['fresh', 'stale'])('preserves the %s NASA series and passes query cance
   controller.abort()
   expect(signal?.aborted).toBe(true)
 })
+
+it('parses the optional weather window and rejects a malformed one', async () => {
+  const point = { temperature_c: 30.25, relative_humidity_pct: 82.8, precipitation_mm_hour: 0, soil_temperature_c: null }
+  const body = (window: unknown) => ({
+    status: 'fresh', data: { location: { label: 'Bangkok' }, summary: { ...point, precipitation_total_mm: 0 }, points: [], window },
+  })
+  const window = { start: '2026-04-02', end: '2026-05-01', max_days: 30, capped: true }
+  const request = vi.spyOn(globalThis, 'fetch')
+  request.mockResolvedValueOnce(Response.json(body(window)))
+  expect(await getWeather('', 't', new AbortController().signal)).toEqual(body(window))
+  request.mockResolvedValueOnce(Response.json(body(undefined)))
+  expect(await getWeather('', 't', new AbortController().signal)).not.toHaveProperty('data.window')
+  request.mockResolvedValueOnce(Response.json(body({ ...window, max_days: 0 })))
+  await expect(getWeather('', 't', new AbortController().signal)).rejects.toThrow()
+})
+
+it('accepts a null dominant toxin on provinces', async () => {
+  const provinces = fixture.sections.regional.provinces.map((row) => ({ ...row, dominant_toxin: null }))
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...fixture, sections: { ...fixture.sections, regional: { ...fixture.sections.regional, provinces } } }))
+  const sections = await getDashboard('', 'own_samples', 't', new AbortController().signal)
+  expect(sections.regional.provinces.map((row) => row.dominant_toxin)).toEqual([null, null])
+})
