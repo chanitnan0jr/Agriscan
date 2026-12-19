@@ -25,6 +25,37 @@
 - **—** หมายถึงปฏิเสธ ทุกคำขอภายในต้องผ่านการตรวจสิทธิ์และขอบเขตที่ฝั่งเซิร์ฟเวอร์ คำขอจาก Guest ไปยังงานภายในได้ `401` ผู้ที่เข้าสู่ระบบแล้วแต่ขาดสิทธิ์ได้ `403` ทางลัดบนหน้าแรกแสดงตามสิทธิ์เดียวกัน
 - Dashboard ทั้งภายในและสาธารณะไม่มีตัวชี้วัดที่อิงเกณฑ์ EU ในรุ่นแรก (Q5)
 
+<a id="enforcement"></a>
+
+## จุดบังคับใช้สิทธิ์ในโค้ด (ตรวจเทียบ commit `8929e77`)
+
+ตาราง Role × Action × Scope มีแหล่งจริงที่เดียวคือ `policy` ใน [`rbac/policy.go`](../../backend/internal/rbac/policy.go) ตรงกับตารางด้านบนทุกช่อง (**IMPLEMENTED/TESTED**) ข้อสังเกต: Administrator ได้ `sample:import_create` ขอบเขต `own_samples` (สร้างในชื่อตน) ส่วน Action อื่นของงานภายในเป็น `lab_all_samples` `Guest` ไม่ได้รับ Action ภายในใด ๆ
+
+### ฝั่งเซิร์ฟเวอร์ (บังคับจริง)
+
+| Action | Route | ชั้นตรวจสิทธิ์ | ชั้นกรองข้อมูลตาม Scope |
+|---|---|---|---|
+| `sample:view_list_detail` | `GET /api/v1/samples`, `/samples/{sample_id}`, `/sample-details`, `/sample-filter-options` | `rbac.Require(ActionSampleViewList)` ใน [`samples/handler.go`](../../backend/internal/samples/handler.go) (Guest `401 MISSING_TOKEN`, ขาดสิทธิ์ `403 INSUFFICIENT_PERMISSION`) | List/filter-options: `samples.BuildWhere` เติม `s.recorded_by_id = $actor` เมื่อ `own_samples` ([`samples/query.go`](../../backend/internal/samples/query.go), `samples/store.go` `ListFilterOptions`) · Detail: `ScopeFilter.CanAccessOwner` ใน `Service.GetBySampleID` → `403 SCOPE_FORBIDDEN` (รหัสของคนอื่นไม่ใช่ `404`) |
+| `sample:export_records` | `GET /api/v1/samples/export` | `rbac.Require(ActionSampleExportRecords)` ใน [`export/handler.go`](../../backend/internal/export/handler.go) | `BuildWhere` ใน `StreamSamples` + `checkOwnSampleScope` ปฏิเสธทั้งคำขอ (`403 SCOPE_FORBIDDEN`) หากรหัสที่ขอมีของคนอื่น ([`export/store.go`](../../backend/internal/export/store.go)) · `audit_logs` เก็บ `data_scope` |
+| `dashboard:view_internal` | `GET /api/v1/dashboard`, `/dashboard/weather` | `rbac.Require(ActionDashboardInternal)` ใน [`dashboard/handler.go`](../../backend/internal/dashboard/handler.go), [`weather/handler.go`](../../backend/internal/weather/handler.go) | `BuildWhere` ทั้ง `LoadSamples`, `LoadFilterOptions` ([`dashboard/store.go`](../../backend/internal/dashboard/store.go)) และ `ResolveScopeStats` ([`weather/store.go`](../../backend/internal/weather/store.go)) ตัวกรอง `region/province/sub_type` AND กับ scope เสมอ |
+| `sample:import_create` | `GET`/`POST /import-templates` (`mode=create`), `POST /imports/preview`, `POST /imports` (`mode=create`) | `Service.requireModeScope` ใน [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (ไม่ใช้ `rbac.Require`; Guest `401`, ขาดสิทธิ์ `403`) | แถวใหม่บันทึก `recorded_by_id = actor` · เขียนทับรหัสซ้ำที่ยืนยันแล้วต้องผ่านชั้น `import_results` ด้านล่าง |
+| `sample:import_results` | โหมด `update` ของ `/import-templates`, `/imports/preview`, `/imports`; `POST /import-templates` (พร้อม `view_list_detail`); และการ overwrite ใน `create` | `requireModeScope` (+ `BuildPrefilledTemplate` ตรวจ view และ update ต่อรหัส → `403 INSUFFICIENT_PERMISSION`) | Preview: `scope.CanAccessOwner` ต่อแถว (`SCOPE_FORBIDDEN` ใน `failed_rows`) · Commit: `lockSampleForMutation` ล็อกแถวแล้วตรวจ `CanAccessOwner` ใน `OverwriteSampleRow`/`UpdateResultsRow` ([`ingestion/store.go`](../../backend/internal/ingestion/store.go)) |
+| `homepage:view_public`, `dashboard:view_public` | ไม่มี route ใน Go | ปรากฏใน `policy` และใน `permissions[]` ของ `/auth/me` เท่านั้น | Public Dashboard เป็นไฟล์ snapshot ที่ฝั่ง backend ยังเป็น **PLANNED** ([`internal/snapshot`](../../backend/internal/snapshot/README.md)) จึงยังไม่มีการบังคับ/ปกปิดกลุ่ม `< 5` ฝั่งเซิร์ฟเวอร์ |
+
+กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `users.token_version` (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`
+
+ความไม่สอดคล้องเล็กน้อยที่พบ (ไม่ใช่ช่องโหว่สิทธิ์): Dashboard/Weather ตอบ scope ผิดด้วย `code: FORBIDDEN` ขณะโมดูลอื่นใช้ `SCOPE_FORBIDDEN` และ `GET /import-templates` ไม่มี rate limit
+
+### ฝั่ง Frontend (การแสดงผลเท่านั้น ไม่ใช่การบังคับสิทธิ์)
+
+| จุด | พฤติกรรม | ที่มา |
+|---|---|---|
+| `can(action)` | ค้นใน `permissions[]` ที่ได้จาก `/auth/login`, `/auth/refresh` | [`features/auth/AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`auth.ts`](../../frontend/src/features/auth/auth.ts) |
+| เมนูและทางลัด | แสดงตาม `actions` ของแต่ละเมนู (`sample:view_list_detail`, `sample:import_create`/`import_results`, `sample:export_records`) | [`app/shell.ts`](../../frontend/src/app/shell.ts) |
+| Route guard | `/samples`, `/samples/export`, `/samples/import` ผ่าน `SamplesBoundary` (ไม่ผ่านแสดงข้อความ/ปุ่มเข้าสู่ระบบ); `/dashboard` เลือกหน้าภายในเมื่อ `can('dashboard:view_internal')` ไม่เช่นนั้นแสดง Public Dashboard | [`SamplesBoundary.tsx`](../../frontend/src/features/samples/SamplesBoundary.tsx), [`app/AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx) |
+
+การซ่อนเมนู/หน้าเป็นเพียง UX หากแก้ฝั่งเบราว์เซอร์ คำขอยังถูกปฏิเสธโดยชั้นเซิร์ฟเวอร์ข้างต้นเสมอ
+
 ## Action และ Role ที่เลื่อนไปหลังรุ่นแรก
 
 | รายการ | เหตุผล | ข้อเสนอเมื่อเปิดใช้ |

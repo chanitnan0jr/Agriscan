@@ -6,6 +6,10 @@
 
 ---
 
+> **Wiring (`cmd/agriscan/main.go`):** สถานะ IMPLEMENTED/TESTED `samples.NewService(store Store, maxFilterValues int)` รับค่าจาก env `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `samples.DefaultMaxFilterValues = 20`, ช่วง `1`–`1000`) และ `samples.NewHandler(svc)` ลงทะเบียน 4 เส้นทางด้วย `Register(mux)` (`/samples`, `/samples/{sample_id}`, `/sample-details`, `/sample-filter-options`) เกินจำนวนค่าต่อฟิลด์คืน `400 VALIDATION_ERROR` ผ่าน `ValidateFilterLimits`
+
+---
+
 ## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |

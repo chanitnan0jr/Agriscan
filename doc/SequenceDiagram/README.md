@@ -2,16 +2,26 @@
 
 แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, Sync Commit, `token_version`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
 
+> **สถานะเทียบกับโค้ด (ตรวจที่ `8929e77`):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` จริงใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพออกแบบเดิม ไม่ได้ regenerate และมี **ส่วน PLANNED** (On-Demand Backup `+5m`, Public Snapshot publisher, CloudFront/S3) ปะปนอยู่ ให้ถือ Mermaid เป็นภาพของระบบที่มีจริง และใช้ SVG เป็นภาพเป้าหมาย
+>
+> | Sequence | สถานะ | Mermaid |
+> |---|---|---|
+> | 1 Import | Preview/Commit IMPLEMENTED · Backup `+5m` PLANNED | §2.1 |
+> | 2 Export | IMPLEMENTED | §3.1 |
+> | 3 Dashboard + Weather | IMPLEMENTED | §4.1 |
+> | 4 Public Snapshot | PLANNED (มีแค่ [README](../../backend/internal/snapshot/README.md)) | §5.1 |
+> | 5 Auth | IMPLEMENTED (ไม่มี legacy PBKDF2) | §6.1-6.3 |
+
 ---
 
 ## 1. สิ่งที่ลดความซับซ้อนจาก Platform เดิม (Legacy → Rewrite MVP)
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **3 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (Sync Commit + ตรวจ `own/lab` + คืน `failed_rows[]` + ปลุก On-Demand DB Backup `+5m`) |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **3 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (Sync Commit + ตรวจ `own/lab` + คืน `failed_rows[]` + ปลุก On-Demand DB Backup `+5m` **PLANNED: ยังไม่มีโค้ดเรียก**) |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
-| **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | ใช้ SQL aggregation ชุดเดียวกับภายในเปิด `enforcePrivacy=true` (suppression ≥ 5 ห้าม fallback), ใช้เฉพาะแคช NASA, อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
+| **Public Snapshot (PLANNED)** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | ใช้ SQL aggregation ชุดเดียวกับภายในเปิด `enforcePrivacy=true` (suppression ≥ 5 ห้าม fallback), ใช้เฉพาะแคช NASA, อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
 | **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **6 Auth Endpoints + `users.token_version`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` โดยไม่ต้องมีตาราง `refresh_tokens` |
 
 ---
@@ -22,6 +32,55 @@
 
 ![ลำดับการนำเข้า Sample แบบ Stateless Preview + Sync Commit และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
 
+> **STALE บางส่วน:** `seq-import-backup.svg` ส่วน timer `+5m`/`pg_dump`/S3 เป็น PLANNED (ไม่มี `internal/backup`) ส่วน Preview/Commit ตรงกับโค้ด
+
+### 2.1 Mermaid: Preview → Commit (IMPLEMENTED)
+
+ที่มา: [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) · [`service.go`](../../backend/internal/ingestion/service.go) `Preview`/`Commit` · [`token.go`](../../backend/internal/ingestion/token.go) · [`store.go`](../../backend/internal/ingestion/store.go)
+
+```mermaid
+sequenceDiagram
+  actor U as Researcher or Admin
+  participant H as ingestion Handler
+  participant S as ingestion Service
+  participant DB as PostgreSQL
+  U->>H: POST /api/v1/imports/preview multipart file and mode
+  H->>H: rate limit 2 rps, one upload at a time, MaxBytesReader 20 MiB plus 2 MiB
+  H->>S: Preview with actor, mode, file
+  S->>S: requireModeScope via rbac.Resolve
+  alt role lacks import action
+    S-->>H: ErrInsufficientPermission
+    H-->>U: 403 INSUFFICIENT_PERMISSION
+  else file too large or bad format
+    S-->>H: ErrFileTooLarge or ErrInvalidFileFormat
+    H-->>U: 413 FILE_TOO_LARGE or 422 INVALID_FILE_FORMAT
+  else ok
+    S->>DB: batch lookup of duplicate and unmatched sample_ids
+    S->>S: sign preview_token HMAC with uid, mode, file sha256, duplicate set sha256, exp 15m
+    S-->>H: PreviewResponse
+    H-->>U: 200 duplicates, failed_rows, preview_token create mode only
+  end
+  U->>H: POST /api/v1/imports same file, preview_token, confirmed_duplicate_ids
+  H->>S: Commit
+  S->>S: preflight scan of whole file before first write
+  alt create mode and token invalid, expired or file changed
+    S-->>H: ErrPreviewInvalid
+    H-->>U: 422 PREVIEW_INVALID
+  else create mode
+    loop each row
+      S->>DB: row transaction samples, mycotoxin_results, audit_logs
+      Note over S,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
+    end
+    H-->>U: 200 created, updated, skipped, failed_rows
+  else update mode
+    loop each row
+      S->>DB: lock sample, check CanAccessOwner, update provided columns, audit_logs
+    end
+    H-->>U: 200 updated, unmatched_sample_ids, failed_rows
+  end
+  Note over S,DB: PLANNED: schedule backup in 5 minutes after success. No code exists for this step
+```
+
 ---
 
 ## 3. Sequence 2: Server-Side Streaming Export (Bulk & Filter)
@@ -29,6 +88,49 @@
 รองรับ [US-EXP-01..02](../UserStory/Export.md) · มติ Q1, Q3, Q4
 
 ![ลำดับการส่งออกข้อมูล Sample แบบ Streaming พร้อมตรวจสิทธิ์และ AuditLog](./seq-export.svg)
+
+### 3.1 Mermaid: Export streaming (IMPLEMENTED)
+
+ที่มา: [`export/handler.go`](../../backend/internal/export/handler.go) `export` · [`service.go`](../../backend/internal/export/service.go) `Export` · [`store.go`](../../backend/internal/export/store.go) `StreamSamples`/`WriteAuditLog` · [`writer.go`](../../backend/internal/export/writer.go)
+
+```mermaid
+sequenceDiagram
+  actor U as Researcher or Admin
+  participant H as export Handler
+  participant S as export Service
+  participant ST as export PGStore
+  U->>H: GET /api/v1/samples/export?format=csv or xlsx with filters
+  H->>H: NoStore, rate limit 2 rps, rbac.Require sample:export_records
+  alt Guest
+    H-->>U: 401 MISSING_TOKEN
+  else no permission
+    H-->>U: 403 INSUFFICIENT_PERMISSION
+  end
+  H->>H: parse filters with own_samples scope, repeated region province sub_type
+  H->>S: Export
+  alt invalid filter or too many values
+    S-->>H: ErrValidation
+    H-->>U: 400 VALIDATION_ERROR
+  else more than 2 concurrent exports
+    S-->>H: ErrTooManyExports
+    H-->>U: 429 RATE_LIMIT_EXCEEDED with Retry-After
+  else ok
+    S->>ST: StreamSamples in one transaction
+    ST->>ST: preflight, selected ids outside scope gives ErrScopeForbidden
+    alt scope or empty result before first byte
+      ST-->>H: ErrScopeForbidden or ErrNoRecordsToExport
+      H-->>U: 403 SCOPE_FORBIDDEN or 404 NO_RECORDS_TO_EXPORT
+    else rows found
+      loop each row
+        ST-->>S: Row with exact NUMERIC text
+        S-->>U: CSV with BOM or XLSX stream, below LOD cells written as text LOD
+      end
+      S->>ST: WriteAuditLog sample.export_records with filters, row_count, aborted=false
+      H-->>U: stream complete
+    end
+  end
+  Note over S,U: failure after bytes sent writes audit aborted=true then panics ErrAbortHandler to cut the connection. XLSX over 10000 rows is rejected
+```
 
 ---
 
@@ -38,6 +140,44 @@
 
 ![ลำดับการโหลด Dashboard ภายในแบบแยกสาย KPI กับสภาพอากาศ NASA POWER](./seq-dashboard-weather.svg)
 
+### 4.1 Mermaid: Dashboard + Weather (IMPLEMENTED)
+
+เป็น 2 request อิสระที่ frontend ยิงขนานกัน ([`dashboardApi.ts`](../../frontend/src/features/dashboard/dashboardApi.ts) `weatherQueryOptions`) ที่มา: [`dashboard/service.go`](../../backend/internal/dashboard/service.go) · [`weather/service.go`](../../backend/internal/weather/service.go) `GetWeather` · [`weather/client.go`](../../backend/internal/weather/client.go)
+
+```mermaid
+sequenceDiagram
+  actor U as Researcher or Admin
+  participant D as dashboard Service
+  participant W as weather Service
+  participant DB as PostgreSQL
+  participant N as NASA POWER
+  par KPI request
+    U->>D: GET /api/v1/dashboard with filters
+    D->>D: rbac dashboard:view_internal, validate filter and value limit
+    D->>DB: load filter options and scoped sample rows
+    D-->>U: 200 schema_version 2 sections
+  and Weather request
+    U->>W: GET /api/v1/dashboard/weather with same filters
+    W->>DB: ResolveScopeStats gives top province and max collection date
+    W->>W: ResolveWindow capped by WEATHER_MAX_WINDOW_DAYS
+    W->>DB: GetCache by location and window key
+    alt cache present and not expired TTL 6h
+      W-->>U: 200 status fresh
+    else miss or expired
+      W->>N: FetchHourly T2M RH2M PRECTOTCORR TS timeout 8s
+      alt upstream ok
+        W->>DB: UpsertCache expires in 6h
+        W-->>U: 200 status fresh with data.window
+      else upstream failed and expired cache exists
+        W-->>U: 200 status stale
+      else upstream failed and no cache
+        W-->>U: 200 status unavailable and data null
+      end
+    end
+  end
+  Note over D,W: Guest gets 401 MISSING_TOKEN, invalid or oversize filter gets 400 VALIDATION_ERROR, DB failure gets 503 SERVICE_UNAVAILABLE
+```
+
 ---
 
 ## 5. Sequence 4: Public Dashboard Snapshot v2 & Guest Delivery
@@ -46,12 +186,133 @@
 
 ![ลำดับการเผยแพร่ Public Snapshot v2 และการเปิดดูจาก CloudFront/S3 โดยตรง](./seq-public-snapshot.svg)
 
+### 5.1 สถานะจริง: PLANNED
+
+- **ไม่มีโค้ดผู้ผลิต snapshot:** `backend/internal/snapshot` มีเฉพาะ [README](../../backend/internal/snapshot/README.md) ไม่มีคำสั่ง `agriscan snapshot publish` ใน [`main.go`](../../backend/cmd/agriscan/main.go) `run()` และไม่มีการ upload S3
+- **ฝั่งผู้บริโภคมีแล้ว (IMPLEMENTED ใน frontend):** [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) อ่าน `manifest.json` จาก `VITE_SNAPSHOT_URL`, ตรวจ schema ด้วย Zod, ใช้ Cache API `agriscan-public-snapshot-v2` และคำนวณ `fresh`/`stale` จาก `expires_at`
+
+```mermaid
+sequenceDiagram
+  participant P as snapshot publisher PLANNED
+  participant S3 as Snapshot S3 PLANNED
+  participant CF as Snapshot CloudFront PLANNED
+  actor G as Guest browser
+  P-->>S3: PLANNED write versions id json first
+  P-->>S3: PLANNED write manifest json last
+  G->>CF: GET manifest.json from VITE_SNAPSHOT_URL
+  alt manifest and version file valid
+    CF-->>G: manifest then version json, Zod and sha256 check in browser
+  else fetch fails
+    G->>G: use Cache API copy and mark stale
+  end
+```
+
 ---
 
 ## 6. Sequence 5: Auth, `token_version` Refresh & Permission UI
 
-บัญชีรหัสผ่านเดิมใช้ email และ Django PBKDF2-SHA256 ในการยืนยันครั้งแรกแล้วอัปเกรดเป็น Argon2id บัญชี Google-only ใช้ OIDC ทั้งสองช่องทางตรวจ `is_active` ก่อนเปิดสิทธิ์ [US-HOME-01..02](../UserStory/Homepage.md) · [แผนย้ายบัญชี](../DatabaseERD/README.md#account-migration)
+ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` และ `token_version` ก่อนเปิดสิทธิ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
 
 ![ลำดับการเข้าสู่ระบบ การตรวจ token_version และส่งรายการ Action Permission ให้ Frontend](./seq-auth-rbac.svg)
 
-> รายการ API ทั้ง 15 Operations, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)
+> **STALE:** `seq-auth-rbac.svg` อาจยังแสดงขั้นตอนอัปเกรด PBKDF2 → Argon2id ซึ่งไม่มีในโค้ด ไม่ได้ regenerate ใช้ Mermaid ด้านล่าง
+
+ที่มา: [`auth/handler.go`](../../backend/internal/auth/handler.go) · [`service.go`](../../backend/internal/auth/service.go) · [`token.go`](../../backend/internal/auth/token.go) · [`google.go`](../../backend/internal/auth/google.go) · [`store.go`](../../backend/internal/auth/store.go)
+
+### 6.1 Login (IMPLEMENTED)
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant H as auth Handler
+  participant S as auth Service
+  participant DB as PostgreSQL
+  U->>H: POST /api/v1/auth/login email and password
+  H->>H: rate limit 1 rps burst 5, body max 16 KiB, unknown fields rejected
+  alt malformed body
+    H-->>U: 400 VALIDATION_ERROR
+  else
+    H->>S: Login
+    S->>DB: GetUserByEmail case insensitive
+    alt user missing, inactive or no password hash
+      S->>S: verify against dummy Argon2id hash for equal latency
+      H-->>U: 401 INVALID_CREDENTIALS
+    else wrong password
+      H-->>U: 401 INVALID_CREDENTIALS
+    else ok
+      S->>S: issue access 15m and refresh 7d HMAC tokens with token_version
+      H-->>U: 200 access_token, user, permissions, Set-Cookie ag_refresh httpOnly
+    end
+  end
+```
+
+### 6.2 Authenticated call, Refresh และ Logout (IMPLEMENTED)
+
+```mermaid
+sequenceDiagram
+  actor U as Browser
+  participant M as auth Middleware
+  participant H as auth Handler
+  participant S as auth Service
+  participant DB as PostgreSQL
+  U->>M: any API call with Bearer access token
+  M->>S: AuthenticateToken
+  S->>DB: GetUserByID
+  alt signature, type or exp bad, user inactive, or token_version differs
+    M-->>U: 401 INVALID_TOKEN
+  else ok
+    M->>M: attach Identity to context, rbac.Require resolves DataScope per route
+  end
+  U->>H: POST /api/v1/auth/refresh with ag_refresh cookie
+  alt no cookie
+    H-->>U: 401 MISSING_TOKEN
+  else token invalid or token_version mismatch
+    H-->>U: 401 INVALID_TOKEN and clear cookie
+  else ok
+    H-->>U: 200 new access token and new refresh cookie, same token_version
+  end
+  U->>H: POST /api/v1/auth/logout
+  H->>S: Logout
+  S->>DB: UPDATE users SET token_version = token_version + 1 WHERE id AND token_version = current
+  H-->>U: 204 and clear cookie, all tokens of that generation become invalid
+```
+
+### 6.3 Google OIDC invite-only (IMPLEMENTED เมื่อตั้ง `GOOGLE_*`)
+
+```mermaid
+sequenceDiagram
+  actor U as Browser
+  participant H as auth Handler
+  participant S as auth Service
+  participant G as Google
+  participant DB as PostgreSQL
+  U->>H: GET /api/v1/auth/google/start?redirect_to
+  alt GOOGLE_* not configured
+    H-->>U: 503 SERVICE_UNAVAILABLE
+  else
+    H-->>U: 302 to Google and Set-Cookie ag_oauth_state signed state and sanitized redirect, 10m
+  end
+  U->>G: authorize openid email profile
+  G-->>U: 302 callback with code and state
+  U->>H: GET /api/v1/auth/google/callback
+  H->>S: FinishGoogleOAuth
+  alt state cookie bad or state mismatch
+    H-->>U: 400 VALIDATION_ERROR
+  else
+    S->>G: POST token endpoint then GET userinfo, timeout 8s
+    alt exchange failed or email not verified
+      H-->>U: 401 INVALID_CREDENTIALS
+    else
+      S->>DB: ResolveGoogleUser by provider_user_id, or by email for gmail and Workspace domains
+      alt no invited user
+        H-->>U: 403 ACCOUNT_NOT_INVITED
+      else user inactive
+        H-->>U: 403 ACCOUNT_NOT_INVITED
+      else ok
+        H-->>U: 302 to sanitized relative path and Set-Cookie ag_refresh
+      end
+    end
+  end
+```
+
+> รายการ API ทั้ง 18 route, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)

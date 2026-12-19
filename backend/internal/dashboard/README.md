@@ -6,6 +6,10 @@
 
 ---
 
+> **Wiring (`cmd/agriscan/main.go`):** สถานะ IMPLEMENTED/TESTED `dashboard.NewService(store Store, maxFilterValues int)` ใช้ค่า `SAMPLES_MAX_FILTER_VALUES` ร่วมกับ samples และ `Handler.Register(mux, limiter)` ลงทะเบียน `GET /api/v1/dashboard` (`dashboard:view_internal`) เพียงเส้นทางเดียว ส่วน `GET /api/v1/dashboard/weather` เป็นของ [`weather`](../weather/README.md)
+
+---
+
 ## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |

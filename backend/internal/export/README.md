@@ -2,7 +2,11 @@
 
 โมดูลส่งออกข้อมูล Sample และผลตรวจสารพิษล่าสุด (`GET /api/v1/samples/export`) รองรับทั้ง **Bulk Export** และ **Filter Export** เป็นไฟล์ **CSV (UTF-8 BOM)** และ **XLSX** โดยบังคับสิทธิ์ `sample:export_records` ฝั่งเซิร์ฟเวอร์, รักษาความแม่นยำทศนิยมฐาน 10 (`0.00001`), แสดงค่าต่ำกว่า LOD เป็น `"<LOD"`, ตัดคอลัมน์ EU Risk Level (Q5) และบันทึก `audit_logs`
 
-> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#L30) · [Export User Stories](../../../doc/UserStory/Export.md) · [Permission Matrix](../../../doc/PermissionMatrix/README.md#matrix) · [`toxins.go`](../samples/toxins.go)
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [Export User Stories](../../../doc/UserStory/Export.md) · [Permission Matrix](../../../doc/PermissionMatrix/README.md#matrix) · [`toxins.go`](../samples/toxins.go)
+
+---
+
+> **Wiring (`cmd/agriscan/main.go`):** สถานะ IMPLEMENTED/TESTED `export.NewService(store Store, cfg export.Config)` โดย `Config{MaxSampleIDs (1000), MaxXLSXRows (10000), MaxConcurrentExports (2), MaxFilterValues}` ค่าศูนย์ใช้ค่าเริ่มต้น และ `main.go` ส่ง `MaxFilterValues` จาก env `SAMPLES_MAX_FILTER_VALUES`
 
 ---
 

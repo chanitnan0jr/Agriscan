@@ -2,6 +2,8 @@
 
 เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — ตัด OpenAPI YAML แบบเขียนมือออกเพื่อไม่ให้เอกสารเพี้ยนจากโค้ด และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
 
+**สถานะเอกสาร:** ตรวจเทียบกับโค้ดที่ `backend/cmd/agriscan/main.go` และ `backend/internal/*/handler.go` ณ commit `8929e77` สถานะที่ใช้: **IMPLEMENTED** (มี route และทดสอบในโค้ด) · **PLANNED** (ยังไม่มีโค้ด/route) ไม่มี OpenAPI YAML เขียนมือโดยตั้งใจ ให้ถือโค้ดและ DTO struct ใน `internal/*` เป็นแหล่งจริง
+
 ---
 
 ## 1. กติกามาตรฐานของ API
@@ -10,40 +12,62 @@
 - **Naming:** **`snake_case` 100%** ทุก JSON field และ query parameter (ไม่มี `camelCase` ปนเหมือนระบบเดิม)
 - **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
-- **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง
-- **Errors (RFC 9457):** `application/problem+json` → `{ type, title, status, code, detail, request_id, errors? }` พร้อม header `X-Request-ID`
+- **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
+- **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (struct `platform.Problem` ไม่มีฟิลด์ `errors[]` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
+- **Middleware chain (นอก → ใน):** `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` (เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` ครอบทุก route รวม `/health`) → `auth.Middleware` → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) `auth.Middleware` ไม่มี `Authorization` = Guest ผ่านต่อ, มี header แต่ผิดรูปแบบหรือ token ใช้ไม่ได้ = `401 INVALID_TOKEN` ทันทีแม้เป็น route สาธารณะ
+- **Server timeouts:** `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB` (`main.go` `runServe`)
+- **Cookie `ag_refresh`:** `httpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` ตาม env `COOKIE_SECURE`, อายุ 7 วัน · Access Token อายุ 15 นาที (`expires_in = 900`) ([`auth/token.go`](../../backend/internal/auth/token.go))
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (15 Operations)
+## 2. รายการ Endpoints ฉบับ MVP (18 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 6 · Samples 4 (`/samples`, `/samples/{sample_id}`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่า 18 ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
-| **Health** | `GET /health` | Public (`X-Origin-Verify`) | `pgxpool.Ping()` → `200 { status: "ok" }` หรือ `503` |
-| **Auth** | `POST /api/v1/auth/login` | Public (`rate limit`) | `{ email, password }` → `200 { access_token, expires_in, user, permissions[] }` + `Set-Cookie: ag_refresh` |
-| **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only) | Google OIDC redirect → ตรวจบัญชีใน `users` → ตั้ง cookie `ag_refresh` → redirect กลับหน้าเดิม (`redirect_to`) |
-| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` → `200 { access_token, user, permissions[] }` |
+| **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
+| **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` |
+| **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
+| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
 | **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
-| **Auth** | `GET /api/v1/auth/me` | Authenticated | `200 { user, permissions: [{ action, data_scope }] }` สำหรับ FE `can(action)` |
-| **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search`, `region`, `province`, `sub_type` (ทั้งสามซ้ำได้ ดูกติกา Multi-value Filter ด้านล่าง), `food_feed_type`, `status`, `from`, `to`, `sort` → `{ data, total, status_counts: { pending, in_progress, completed, flagged }, page, page_size }` โดย `status_counts` นับจากชุดข้อมูลเดียวกับ `total` (scope + ทุก filter รวม `status`) ครบทั้งสี่คีย์และเป็น `0` เมื่อไม่มี รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม |
+| **Auth** | `GET /api/v1/auth/me` | Authenticated (ไม่ผ่าน `rbac.Require` ตรวจ identity ใน handler, ไม่มี rate limit) | `200 { user, permissions: [{ action, data_scope }] }` (ไม่มี `access_token`) สำหรับ FE `can(action)` · Guest `401 MISSING_TOKEN` |
+| **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search` (ILIKE บน `sample_id`/`sub_type`/`province`), `region`, `province`, `sub_type` (ทั้งสามซ้ำได้ ดูกติกา Multi-value Filter ด้านล่าง), `food_feed_type` (`food\|feed`), `status` (`pending\|in_progress\|completed\|flagged\|in_analysis`), `from`, `to` (`YYYY-MM-DD` กรองที่ `collection_date`), `sort` (ดูรายการค่าด้านล่าง) → `{ data, total, status_counts: { pending, in_progress, completed, flagged }, page, page_size }` โดย `status_counts` นับจากชุดข้อมูลเดียวกับ `total` (scope + ทุก filter รวม `status`) ครบทั้งสี่คีย์และเป็น `0` เมื่อไม่มี รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม แต่ละแถวใน `data[]` คือ `SampleSummary` (`id, sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, status, screening_result, collected_by, recorded_by_id, recorded_by_name, updated_by_id, received_at, updated_at, tested_toxin_count, positive_toxin_count`) ค่าที่ไม่รองรับของ enum/`sort`/วันที่/`from > to` → `400 VALIDATION_ERROR` |
 | **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `{ locations[], sub_types[] }` โดย `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง และ `sub_types[]` เป็นค่า `sub_type` ที่ไม่ซ้ำ ตัดช่องว่างหัวท้ายและไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) จากข้อมูลใน scope เดียวกัน ตอบ `[]` ทั้งสองฟิลด์เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
-| **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample + `mycotoxin_results[]` ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403` ถ้านอกขอบเขต, `404` ถ้าไม่พบ) |
-| **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) | Query: `format=csv\|xlsx`, `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม และ filter params เดียวกับ `GET /samples` → Stream CSV (UTF-8 BOM) / XLSX แสดง `"<LOD"` + เขียน `audit_logs` (`404` เมื่อได้ 0 แถว) |
-| **Import** | `GET /api/v1/import-templates` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ |
+| **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample (`SampleSummary` + `additional_info`, `created_at`, `mycotoxin_results[]`) ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403 SCOPE_FORBIDDEN` ถ้านอกขอบเขต — ตรวจหลังโหลดแถวจึงรหัสของคนอื่นได้ `403` ไม่ใช่ `404`, `404 RESOURCE_NOT_FOUND` ถ้าไม่พบ) |
+| **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) + rate limit | Query: `format=csv\|xlsx` (ผิด/ขาด → `400`), `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม (คั่น `,`, ไม่ซ้ำ ≤ 1000 รหัส) และ filter params เดียวกับ `GET /samples` (รวม `sort`) → Stream `text/csv; charset=utf-8` (UTF-8 BOM) หรือ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` พร้อม `Content-Disposition: attachment; filename="samples_export_<UTC yyyymmddThhmmssZ>.<csv\|xlsx>"` แสดง `"<LOD"` + เขียน `audit_logs` · `404 NO_RECORDS_TO_EXPORT` เมื่อได้ 0 แถว · `403 SCOPE_FORBIDDEN` เมื่อขอรหัสนอก `own_samples` · XLSX เกิน 10,000 แถว → `400 VALIDATION_ERROR` (ให้ใช้ CSV หรือกรองเพิ่ม) · export พร้อมกันเกิน 2 งาน → `429 RATE_LIMIT_EXCEEDED` + `Retry-After: 1` |
+| **Import** | `GET /api/v1/import-templates` | ต้องเข้าสู่ระบบ (Guest `401 MISSING_TOKEN`) + `sample:import_create` หรือ `sample:import_results` ตามโหมด (ตรวจใน service ไม่ใช้ `rbac.Require`, ไม่มี rate limit) | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ ชื่อไฟล์ `agriscan-<mode>-template.<ext>` (หัวคอลัมน์เท่านั้น ไม่มีแถวข้อมูล) · mode/format ผิด `400` |
 | **Import** | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | คืน `{ columns: string[] }` จาก catalog สำหรับแม่แบบ Update ที่เลือกคอลัมน์เอง |
-| **Import** | `POST /api/v1/import-templates` | `sample:view_list_detail` และ `sample:import_results` สำหรับ Sample ทุกตัวที่ขอ | JSON `{ sample_ids: string[], columns: string[] }` รับรหัสไม่ซ้ำสูงสุด 100 รายการและคอลัมน์ผลตรวจที่เลือก → XLSX โหมด Update ที่เติม `sample_id` เป็นข้อความ พร้อมคอลัมน์ที่ขอ |
-| **Import** | `POST /api/v1/imports/preview` | Action ของโหมด | `multipart/form-data` รับ `mode`, `file` ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[] }` และ `preview_token` สำหรับ `create` |
-| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | บันทึกรายแถวจาก `mode`, `file` และฟิลด์การยืนยันด้านล่าง คืน `200 { created_count, overwritten_count, updated_count, skipped_count, unmatched_sample_ids[], failed_rows[] }` ตั้งเวลาสำรองเมื่อมีแถวที่เขียนสำเร็จ |
-| **Dashboard** | `GET /api/v1/dashboard` | `dashboard:view_internal` (`own`/`lab`) | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → ยอดสรุป `Positive > 0` (ไม่มีเกณฑ์ EU), Map, Toxins, Co-contamination และ `filter_options` เสมอแม้ได้ 0 แถว |
-| **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
+| **Import** | `POST /api/v1/import-templates` | ต้องเข้าสู่ระบบ + `sample:view_list_detail` และ `sample:import_results` สำหรับ Sample ทุกตัวที่ขอ (rate limit) | JSON `{ sample_ids: string[], columns: string[] }` (body ≤ 64 KiB, `DisallowUnknownFields`) รับรหัสไม่ซ้ำสูงสุด 100 รายการและคอลัมน์ผลตรวจที่เลือก → XLSX `agriscan-update-samples.xlsx` โหมด Update ที่เติม `sample_id` เป็นข้อความ พร้อมคอลัมน์ที่ขอ · รหัสไม่พบหรือนอกขอบเขตรหัสใดรหัสหนึ่ง → `403 INSUFFICIENT_PERMISSION` ทั้งคำขอ |
+| **Import** | `POST /api/v1/imports/preview` | Action ของโหมด (ตรวจใน service) + rate limit | `multipart/form-data` รับ `mode`, `file` (`.csv`/`.xlsx`) ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[], preview_token? }` (`preview_token` มีเฉพาะ `create`, อายุ 15 นาที) |
+| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | บันทึกรายแถวจาก `mode`, `file` และฟิลด์การยืนยันด้านล่าง คืน `200 { created_count, overwritten_count, updated_count, skipped_count, unmatched_sample_ids[], failed_rows[] }` · การตั้งเวลาสำรองฐานข้อมูลหลัง Import เป็น **PLANNED** (ยังไม่มีโค้ดใน `ingestion`/`main.go`, ดู [`internal/backup`](../../backend/internal/backup/README.md)) |
+| **Dashboard** | `GET /api/v1/dashboard` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` (เซิร์ฟเวอร์รับ `search`, `food_feed_type`, `status`, `sort` ตาม `QueryFilter` เดียวกันด้วย แต่ UI ไม่ใช้) → ยอดสรุป `Positive > 0` (ไม่มีเกณฑ์ EU), Map, Toxins, Co-contamination และ `filter_options` เสมอแม้ได้ 0 แถว |
+| **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` หรือวันเก็บล่าสุดในชุดที่กรอง หรือวันนี้ UTC) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
 
-ขีดจำกัดอัปโหลด 20 MB ใช้กับเนื้อหาของ multipart field `file` ให้กำหนดเพดานขนาดคำขอรวมแยกเพื่อเผื่อ token และรายการรหัสที่ใช้ยืนยัน
+ขีดจำกัดอัปโหลด 20 MB (`DefaultMaxFileBytes`) ใช้กับเนื้อหาของ multipart field `file` ส่วนเพดานคำขอรวมคือ `MaxFileBytes + 2 MiB` (`MaxBytesReader` ใน `ingestion/handler.go`) เกินแล้วได้ `413 FILE_TOO_LARGE` ส่วน multipart ที่อ่านไม่ได้หรือไม่มี field `file` ได้ `400 VALIDATION_ERROR` นามสกุลที่ไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง หรือขาดหัวคอลัมน์บังคับได้ `422 INVALID_FILE_FORMAT`
+
+<a id="rate-limits"></a>
+
+### 2.1 Rate limit ต่อ IP (token bucket, `golang.org/x/time/rate`)
+
+| กลุ่ม route | rps | burst | แหล่ง |
+|---|---|---|---|
+| `POST /auth/login` | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
+| `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
+| `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
+| `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
+| `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
+| ไม่มี rate limit | — | — | `GET /health`, `GET /auth/me`, `GET /import-templates`, `GET /samples*`, `GET /sample-*` |
+
+เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 1 งาน (`MaxConcurrentUploads` ค่าเริ่มต้น) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
+
+**ค่า `sort` ของ `GET /samples` และ Export** (`samples/query.go` `sortClauses`): ว่าง (= `received_at_desc`), `received_at_{asc,desc}`, `collection_date_{asc,desc}` (NULL ท้ายสุด), `sample_id_{asc,desc}`, `region_{asc,desc}`, `province_{asc,desc}`, `district_{asc,desc}`, `food_feed_type_{asc,desc}`, `status_{asc,desc}` ค่าอื่นได้ `400 VALIDATION_ERROR`
 
 ไฟล์ที่มีจำนวนแถวหรือช่องข้อมูลมากจนรายงานข้อผิดพลาดอาจเกินขีดจำกัดจะได้ `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนข้อมูล เมื่อเซิร์ฟเวอร์กำลังประมวลผลเต็มจำนวนงานพร้อมกัน คำขอจะได้ `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After`
 
 Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อรหัส ใช้ URL encoding กับค่าทุกตัวเพื่อรักษา comma, `+`, `/` และภาษาไทย การส่งรูปแบบนี้ร่วมกับ `sample_ids` หรือส่งรหัสว่าง ข้อความที่ไม่ใช่ UTF-8 หรือ URL encoding ผิดจะได้ `400 VALIDATION_ERROR` ขอบเขตข้อมูลและจำนวนรหัสสูงสุดใช้กติกา Go Export เดิม
 
-**Multi-value Filter:** `region`, `province` และ `sub_type` ซ้ำได้ เช่น `?region=Central&region=Northern` (Samples, Export, Dashboard และ Weather) ค่าภายในฟิลด์เดียวกันเป็น OR, ต่างฟิลด์เป็น AND และต้อง AND กับ scope `own_samples` เสมอ แต่ละค่าถูกตัดช่องว่าง, ตัดค่าว่าง และตัดค่าซ้ำโดยคงลำดับที่พบก่อน ค่าเดียวทำงานเหมือนเดิม จำนวนค่าไม่ซ้ำต่อฟิลด์ไม่เกิน env `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`) หากเกินหรือไม่ใช่ UTF-8 จะได้ `400 VALIDATION_ERROR` (`application/problem+json`) ใน `audit_logs.metadata.filters` ของ Export ฟิลด์เหล่านี้บันทึกเป็น array ของสตริง
+**Multi-value Filter:** `region`, `province` และ `sub_type` ซ้ำได้ เช่น `?region=Central&region=Northern` (Samples, Export, Dashboard และ Weather) ค่าภายในฟิลด์เดียวกันเป็น OR, ต่างฟิลด์เป็น AND และต้อง AND กับ scope `own_samples` เสมอ แต่ละค่าถูกตัดช่องว่าง, ตัดค่าว่าง และตัดค่าซ้ำโดยคงลำดับที่พบก่อน ค่าเดียวทำงานเหมือนเดิม จำนวนค่าไม่ซ้ำต่อฟิลด์ไม่เกิน env `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`, ช่วงที่ตั้งได้ `1`–`1000` มิฉะนั้นเซิร์ฟเวอร์ไม่เริ่ม) หากเกินหรือไม่ใช่ UTF-8 จะได้ `400 VALIDATION_ERROR` (`application/problem+json`) ใน `audit_logs.metadata.filters` ของ Export ฟิลด์เหล่านี้บันทึกเป็น array ของสตริง
 
 ในตาราง `own` และ `lab` ย่อจากค่า `data_scope` บน API คือ `own_samples` และ `lab_all_samples` ตามลำดับ
 
@@ -64,9 +88,15 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 
 ### 3.1 Internal Dashboard & Public Snapshot (`schema_version: 2`, ตัด EU Threshold & LLM ออกตาม Q5)
 
-- **Internal (`GET /api/v1/dashboard`):** `{ schema_version: 2, data_scope, sections }`
-- **Public Manifest (`<SNAPSHOT_URL>/manifest.json`):** `{ schema_version: 2, snapshot_id, generated_at, expires_at, snapshot_url, checksum_sha256 }`
-- **Public Snapshot (`<SNAPSHOT_URL>/versions/<id>.json`):** `{ schema_version: 2, snapshot_id, generated_at, data_through, expires_at, sections, weather }`
+| ส่วน | สถานะ | หลักฐาน |
+|---|---|---|
+| Internal `GET /api/v1/dashboard` | **IMPLEMENTED** | [`dashboard/handler.go`](../../backend/internal/dashboard/handler.go), [`aggregator.go`](../../backend/internal/dashboard/aggregator.go) (`SchemaVersion = 2`) |
+| Public Snapshot v2 (manifest + `versions/<id>.json`) และการปกปิดกลุ่ม `< 5` | **PLANNED ฝั่ง backend** | [`internal/snapshot`](../../backend/internal/snapshot/README.md) มีแต่ README ไม่มี `.go` และไม่มี route/`Register` ใน `main.go` · ฝั่ง Frontend มีตัวอ่านและตรวจ schema แล้ว ([`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts), อ่านจาก `VITE_SNAPSHOT_URL`) ซึ่งไม่ใช่ API ของ Go |
+| การปกปิดกลุ่ม `< 5` ใน Internal Dashboard | ไม่มี | Internal ไม่ปกปิด ฟิลด์ `suppressed_count` มีใน DTO แต่ไม่ถูกกำหนดค่าในโค้ด จึงเป็น `0` เสมอ (UNVERIFIED ว่าจะใช้ต่อหรือไม่) |
+
+- **Internal (`GET /api/v1/dashboard`):** `{ schema_version: 2, data_scope, sections }` โดย `data_scope` เป็น `own_samples` หรือ `lab_all_samples`
+- **Public Manifest (PLANNED) (`<SNAPSHOT_URL>/manifest.json`):** `{ schema_version: 2, snapshot_id, generated_at, expires_at, snapshot_url, checksum_sha256 }`
+- **Public Snapshot (PLANNED, `<SNAPSHOT_URL>/versions/<id>.json`):** `{ schema_version: 2, snapshot_id, generated_at, data_through, expires_at, sections, weather }`
 - **โครงสร้าง `sections` ที่ใช้ร่วมกัน:**
   - `filter_options`: `{ commodities[], regions[], provinces[], date_range: { from, to } | null }`
   - `kpis`: `{ total_samples, positive_samples, positive_pct, provinces_covered, active_toxins_detected }`
@@ -74,7 +104,8 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
   - `commodities`: `{ distribution: [{ commodity, sample_count, positive_count, positive_pct }], suppressed_count }`
   - `toxins`: `{ distribution: [{ toxin_code, label, tested_count, positive_count, positive_pct }] }`
   - `heatmap`: `{ cells: [{ region, commodity, sample_count, positive_pct }], regions[], commodities[] }` ใน Internal Dashboard (`GET /api/v1/dashboard`) แต่ละ cell มี `positive_count` (int, จำนวน Sample ที่มีสารพิษ `> 0` อย่างน้อยหนึ่งตัว) เพิ่มจาก aggregate เดียวกับ `sample_count`; Public Snapshot v2 ไม่เปลี่ยน
-  - `co_contamination`: `{ summary: { avg_toxins_per_sample, pct_two_plus, pct_three_plus, most_common_pair }, toxins_per_sample, intersections[], network: { nodes[], links[] } }`
+  - `co_contamination`: `{ summary: { avg_toxins_per_sample, pct_two_plus, pct_three_plus, most_common_pair }, toxins_per_sample (map จำนวนสารต่อ Sample → จำนวน Sample), intersections: [{ toxins[], sample_count, pct }], network: { nodes: [{ id, label, frequency }], links: [{ source, target, value }] } }
+  - ตัวเลขสัดส่วน (`positive_pct`, `pct*`) เป็น JSON number (float) ตามโครงสร้าง `dashboard.Response`; `filter_options.date_range` เป็น `null` เมื่อไม่มีวันเก็บตัวอย่างในขอบเขต`
 
 <a id="dashboard-counts"></a>
 
@@ -82,7 +113,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 
 <a id="public-privacy"></a>
 
-**Public Snapshot v2** สร้าง JSON หลังปกปิดกลุ่มที่มีน้อยกว่า 5 Sample และกลุ่มเพิ่มเติมที่จำเป็นเพื่อป้องกันการคำนวณย้อนจากยอดรวม ตรวจจำนวน Sample ในแต่ละกลุ่ม รวมถึงจำนวนบวกและส่วนที่เหลือ หากกลุ่มมี 8 Sample และมีผลบวกเพียง 2 ให้ปกปิดจำนวนบวก ร้อยละ และค่าที่ใช้คำนวณย้อนกลับได้ ใช้ผลหลังปกปิดกับ KPI, `filter_options`, ป้ายและแกนกราฟ, ตัวเลขย่อย, co-contamination และสถานที่ในข้อมูลอากาศด้วย ตัวเลขที่ต้องปกปิดใช้ `null` หรือเว้นรายการจากอาร์เรย์ ส่วนศูนย์ใช้กับยอดที่เปิดเผยได้จริง
+**Public Snapshot v2 (PLANNED — กติกาด้านล่างเป็นสัญญาเป้าหมาย ยังไม่มีโค้ดบังคับใช้)** สร้าง JSON หลังปกปิดกลุ่มที่มีน้อยกว่า 5 Sample และกลุ่มเพิ่มเติมที่จำเป็นเพื่อป้องกันการคำนวณย้อนจากยอดรวม ตรวจจำนวน Sample ในแต่ละกลุ่ม รวมถึงจำนวนบวกและส่วนที่เหลือ หากกลุ่มมี 8 Sample และมีผลบวกเพียง 2 ให้ปกปิดจำนวนบวก ร้อยละ และค่าที่ใช้คำนวณย้อนกลับได้ ใช้ผลหลังปกปิดกับ KPI, `filter_options`, ป้ายและแกนกราฟ, ตัวเลขย่อย, co-contamination และสถานที่ในข้อมูลอากาศด้วย ตัวเลขที่ต้องปกปิดใช้ `null` หรือเว้นรายการจากอาร์เรย์ ส่วนศูนย์ใช้กับยอดที่เปิดเผยได้จริง
 
 ตัวอย่าง `sections` และ `weather` ที่ Guest ได้เมื่อมีเพียง 4 Sample ใน Bangkok จังหวัดเดียว ไม่มีพื้นที่หรือวันที่ที่เผยแพร่ได้ ในกรณีนี้ `data_through` ของ snapshot เป็น `null`
 
@@ -105,17 +136,25 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 
 ### 3.2 Error Catalog (`application/problem+json`)
 
-| HTTP | `code` | ความหมาย |
+| HTTP | `code` | ความหมาย / ที่มาในโค้ด |
 |---|---|---|
-| `400` / `422` | `VALIDATION_ERROR`, `INVALID_FILE_FORMAT` | พารามิเตอร์ผิดรูปแบบ, ไฟล์ไม่ใช่ CSV/XLSX, หรือขาดคอลัมน์บังคับ |
-| `401` | `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS` | `Guest` เรียก API ภายใน, Token หมดอายุ หรือถูกเพิกถอน (`token_version` ไม่ตรง) |
-| `403` | `INSUFFICIENT_PERMISSION`, `SCOPE_FORBIDDEN`, `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | ขาด Action ที่ต้องใช้, ขอข้อมูลนอกขอบเขต `own_samples`, บัญชีไม่ได้รับเชิญ/ถูกปิด, หรือไม่ผ่าน `X-Origin-Verify` |
-| `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` หรือตัวกรอง Export ได้ 0 แถว |
-| `413` | `FILE_TOO_LARGE` | ไฟล์ คำขออัปโหลด หรือขนาดรายงานข้อผิดพลาดที่ประมาณไว้เกินขีดจำกัด |
+| `400` | `VALIDATION_ERROR` | พารามิเตอร์/JSON/multipart ผิดรูปแบบ, enum/`sort`/วันที่ผิด, ค่า filter เกิน `SAMPLES_MAX_FILTER_VALUES`, XLSX Export เกิน 10,000 แถว, OAuth state ผิด · ใช้เป็น `code` ระดับแถวใน `failed_rows` ด้วย (เช่น ความยาวเกิน) |
+| `401` | `MISSING_TOKEN` | Guest เรียก route ที่ต้องมีสิทธิ์ (`rbac.Require`/service) หรือ refresh ไม่มี cookie |
+| `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุหรือ `token_version` ไม่ตรง |
+| `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ผ่าน |
+| `403` | `INSUFFICIENT_PERMISSION` | เข้าสู่ระบบแล้วแต่ไม่มี Action (`rbac.Require` หรือโหมด Import ที่ไม่มีสิทธิ์) รวม `POST /import-templates` ที่มีรหัสนอกขอบเขตหรือไม่พบ |
+| `403` | `SCOPE_FORBIDDEN` | Sample detail/Export/filter-options นอกขอบเขต `own_samples` (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
+| `403` | `FORBIDDEN` | **ใช้เฉพาะ `GET /dashboard` และ `/dashboard/weather`** เมื่อ scope ใช้ไม่ได้ (ชื่อ code ต่างจาก `SCOPE_FORBIDDEN` ในโมดูลอื่น — ความไม่สอดคล้องในโค้ด `dashboard/handler.go`, `weather/handler.go`) |
+| `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
+| `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · ตัวกรอง Export ได้ 0 แถว |
+| `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
+| `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `region`, `province`) |
 | `422` | `PREVIEW_INVALID` | หลักฐานยืนยัน `create` ใช้กับคำขอนี้ไม่ได้ ให้ Preview ไฟล์เดิมหรือไฟล์ที่แก้แล้วอีกครั้ง |
-| `429` | `RATE_LIMIT_EXCEEDED` | เกิน rate limit (แนบ `Retry-After`) |
-| `500` | `INTERNAL_ERROR` | ข้อผิดพลาดที่ไม่คาดคิดภายในเซิร์ฟเวอร์ (เช่น panic recovery หรือ Google account resolution error) |
-| `503` | `SERVICE_UNAVAILABLE` | PostgreSQL ชั่วคราวไม่พร้อม หรือ Google OIDC ยังไม่ถูกตั้งค่า |
+| `429` | `RATE_LIMIT_EXCEEDED` | เกิน rate limit ต่อ IP หรือจำนวนงาน Import/Export พร้อมกัน (แนบ `Retry-After`) |
+| `500` | `INTERNAL_ERROR` | panic recovery หรือ Google account resolution error (ใน `failed_rows` ใช้กับความล้มเหลวตอนบันทึกแถว) |
+| `503` | `SERVICE_UNAVAILABLE` | PostgreSQL ไม่พร้อม, ไม่ได้ตั้งค่า Google OIDC, เพิกถอน session ใน DB ไม่ได้ (logout) หรือข้อผิดพลาดภายในที่ไม่ได้จัดประเภท |
+
+**`code` ระดับแถวใน `failed_rows[]`** (Preview/Commit, ตอบ `200`): `MISSING_REQUIRED_FIELD`, `INVALID_ENUM`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `RESERVED_SAMPLE_ID`, `DUPLICATE_IN_FILE`, `NO_UPDATABLE_FIELDS`, `VALIDATION_ERROR`, `SCOPE_FORBIDDEN`, `DUPLICATE_REQUIRES_CONFIRMATION`, `INTERNAL_ERROR` (`ingestion/parser.go`, `ingestion/service.go`)
 
 ดูรายละเอียดการอิมพลีเมนต์รายโมดูลได้ที่: [`platform`](../../backend/internal/platform/README.md) · [`rbac`](../../backend/internal/rbac/README.md) · [`auth`](../../backend/internal/auth/README.md) · [`samples`](../../backend/internal/samples/README.md) · [`ingestion`](../../backend/internal/ingestion/README.md) · [`export`](../../backend/internal/export/README.md)
 
@@ -141,21 +180,24 @@ LAB-2026-001,8
 
 | หัวตารางมาตรฐาน | โหมด `create` | โหมด `update` | Export | กติกาและค่าที่รองรับ |
 |---|---|---|---|---|
-| `sample_id` | **บังคับ** | **บังคับ** | **มี** | ห้ามขึ้นต้นด้วย `TEST-`, คงอักขระตรงต้นฉบับทุกตัว |
+| `sample_id` | **บังคับ** | **บังคับ** | **มี** | ห้ามขึ้นต้นด้วย `TEST-` (ไม่แยกตัวพิมพ์), ≤ 64 ตัวอักษร, ไม่ซ้ำในไฟล์ (`DUPLICATE_IN_FILE`), คงอักขระตรงต้นฉบับทุกตัว |
 | `food_feed_type` | ตัวเลือก | — | **มี** | `food` \| `feed` |
 | `sub_type` | **บังคับ** | — | **มี** | ชนิดสินค้า (เช่น `Rice`, `Maize`) |
-| `region`, `province` | **บังคับ** | — | **มี** | ผู้กรอกระบุทั้งภูมิภาคและจังหวัด เช่น `Central`, `Bangkok` หากขาดค่าใดให้รายงานแถวนั้น |
+| `region`, `province` | **บังคับ** | — | **มี** | ผู้กรอกระบุทั้งภูมิภาคและจังหวัด เช่น `Central`, `Bangkok` หากขาดค่าใดให้รายงานแถวนั้น (`sub_type`/`region`/`province` ≤ 100 ตัวอักษร, `district` ≤ 100) |
 | `district` | ตัวเลือก | — | **มี** | อำเภอ/เขต |
 | `collection_date` | ตัวเลือก | — | **มี** | `YYYY-MM-DD` · ว่าง = `NULL` และ Export เป็นช่องว่าง `""` (ห้าม `"null"`) |
 | `purpose`, `sample_type`, `processing_type` | ตัวเลือก | — | **มี** | `research\|customer` · `field\|market\|storage\|export` · `raw\|dried\|milled\|processed\|fermented` |
 | `collected_by`, `additional_info` | ตัวเลือก | — | **มี** | รองรับภาษาไทย, `,` และ `"` (RFC 4180 escaping) |
 | `screening_result` | ตัวเลือก | ตัวเลือก | **มี** | `positive` \| `negative` (ค่าอื่น เช่น `Maybe` ปฏิเสธเป็นแถวผิด) |
-| **คอลัมน์สารพิษ (41 สารใน `toxins.go`)** เช่น `AFB1`, `DON`, `FB1`, `ZEA`, `OTA`, `T-2`, … | ตัวเลือก | ตัวเลือก | **มีทุกสารที่มีผลในชุด** | หน่วย `ug/kg` รับค่าทศนิยม finite ที่ `>= 0` ตามความละเอียดของไฟล์และขอบเขต PostgreSQL `NUMERIC` ช่องว่างในคอลัมน์ที่มีอยู่, `LOD`, `<LOD`, `ND`, `BDL`, `<x` บันทึกเป็น `0` พร้อม `is_below_lod=true` และส่งออกเป็น `"<LOD"` ค่าเลข `0` จริงคง flag เป็น `false` |
-| `status` | ระบบกำหนด | ระบบอัปเดตตามผลตรวจ | **มี** | คง `flagged` เมื่อได้รับผลเพิ่มเติม |
+| **คอลัมน์สารพิษ (Catalog 41 รายการใน `toxins.go` = 40 สารที่ใช้ในแม่แบบ + `UNKNOWN`)** เช่น `AFB1`, `DON`, `FB1`, `ZEA`, `OTA`, `T-2`, … | ตัวเลือก | ตัวเลือก | **มีเฉพาะสารที่มีผลอย่างน้อยหนึ่งแถวในชุดที่ส่งออก** (เรียงตามลำดับ Catalog, `UNKNOWN` อยู่ท้าย) | หน่วย `ug/kg` รับค่าทศนิยม finite ที่ `>= 0` ตามความละเอียดของไฟล์และขอบเขต PostgreSQL `NUMERIC` ช่องว่างในคอลัมน์ที่มีอยู่, `LOD`, `<LOD`, `ND`, `BDL`, `<x` บันทึกเป็น `0` พร้อม `is_below_lod=true` และส่งออกเป็น `"<LOD"` ค่าเลข `0` จริงคง flag เป็น `false` |
+| `status` | ระบบกำหนด | ระบบอัปเดตตามผลตรวจ | **มี** | คง `flagged` เมื่อได้รับผลเพิ่มเติม · หัวคอลัมน์ที่ไม่รู้จัก (รวม `status`, `recorded_by`, `received_at`) ถูกละเว้นตอน Import |
 | `recorded_by`, `received_at` | ระบบกำหนดตอนลงทะเบียน | คงเจ้าของและเวลารับเดิม | **มี** | ทั้งสองช่องอ่านอย่างเดียวในไฟล์ ผู้แก้ผลล่าสุดอยู่ใน `updated_by_id` ของฐานข้อมูล |
 
 ตัวอ่านแปลงค่าจากข้อความทศนิยมที่ไฟล์เก็บโดยตรง รายงานค่าที่เกินช่วงที่เก็บได้ใน `failed_rows` CSV ส่งเลขทศนิยมเต็ม ส่วน XLSX ใช้ cell ตัวเลขเมื่ออ่านกลับได้ค่าเดิมภายในความละเอียดของ Excel หากเกินให้ใช้ cell ข้อความทศนิยม เช่น `0.00001` ต้องกลับมาเป็นค่าเดียวกันและยังนับ Positive เมื่อไฟล์ `update` ไม่มีหัวคอลัมน์ `DON` ให้คงผล `DON` เดิม
 
 - **2-Row LC-MS/MS Header (`US-IMP-02`):** รองรับทั้งหัวตารางแถวเดียวและ 2 แถวจากเครื่องแล็บ (`Final Conc.`) โดยเทียบกับ aliases ใน `toxins.go`
-- **CSV Encoding:** UTF-8 พร้อม BOM (`\xEF\xBB\xBF`) เพื่อให้เปิดภาษาไทยใน Microsoft Excel ไม่เพี้ยน
+- **CSV Encoding:** UTF-8 พร้อม BOM (`\xEF\xBB\xBF`) เพื่อให้เปิดภาษาไทยใน Microsoft Excel ไม่เพี้ยน ตัวอ่าน Import ตัด BOM ก่อนอ่าน
+- **คอลัมน์ Export (ตามลำดับ):** `sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result, status, recorded_by, received_at` แล้วตามด้วยคอลัมน์สารพิษ (`export/writer.go` `metadataColumns`) XLSX ใช้ชีต `Sheet1` และเขียนแบบ stream
+- **หัวคอลัมน์ Import:** จับคู่แบบไม่สนตัวพิมพ์/ช่องว่าง/ขีด มี alias เช่น `sample`/`sample_code`, `commodity`→`sub_type`, `date_of_collection`→`collection_date`, `result`→`screening_result` คอลัมน์ที่ไม่รู้จักถูกละเว้น แถวว่างทั้งแถวถูกข้าม Import อ่านชีตแรกของ XLSX เท่านั้น จำกัดขนาด unzip 50 MiB (XML 32 MiB)
+- **ขีดจำกัด Export:** ≤ 1000 รหัสต่อคำขอ, XLSX ≤ 10,000 แถว, CSV ไม่จำกัดแถว (stream)
 - **Failed Rows Download (`US-IMP-03`):** `failed_rows[]` มี `row_number`, `sample_id`, `code`, `import_error`, `raw_row` เฉพาะแถวจากไฟล์ที่ผู้ใช้ส่ง หน้า Import ใช้ข้อมูลนี้ทำ CSV เพื่อให้ผู้ใช้หาตำแหน่งที่ต้องแก้ในไฟล์ต้นฉบับ ส่วนรหัสไม่พบและยอดข้ามแสดงใน UI ตามฟิลด์ที่ API มี

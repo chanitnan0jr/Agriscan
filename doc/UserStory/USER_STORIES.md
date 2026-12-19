@@ -100,6 +100,50 @@
 | Dashboard | `US-DASH-03` | จำลองเกณฑ์ความปลอดภัยสารพิษบน Dashboard (What-If Threshold Simulation) | `Administrator` (และ Role ที่ได้รับ `dashboard:simulate_threshold`) | `[เลื่อนไปหลังรุ่นแรก]` (Q7) | [Dashboard.md](./Dashboard.md#us-dash-03) |
 | Dashboard | `US-DASH-04` | ดูข้อมูลสรุปบน Public Dashboard โดยปกป้องข้อมูลส่วนบุคคลและรายตัวอย่าง | `Guest` | **MVP** · `[ทีมยืนยัน]` + `[พบในระบบเดิม]` | [Dashboard.md](./Dashboard.md#us-dash-04) |
 
+<a id="implementation-status"></a>
+
+### 3.1 สถานะการพัฒนาตามโค้ด (Implementation Status)
+
+สถานะตรวจจากโค้ด ณ HEAD `8929e77` (เส้นทาง backend ใน `backend/internal/*/handler.go`, เส้นทาง frontend ใน [`AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx)) ไม่ได้เปลี่ยนความต้องการหรือมติ Q1–Q7 ค่าสถานะ: `IMPLEMENTED` มีโค้ดและเทสต์คู่ครบทั้งสองฝั่งที่ Story ต้องใช้, `IN_PROGRESS` ทำแล้วบางส่วน, `PLANNED` ยังไม่มีโค้ด, `DEFERRED` ทีมเลื่อนออกนอก MVP (ไม่มีโค้ดโดยตั้งใจ) ยังไม่ได้รันชุดทดสอบในการตรวจครั้งนี้
+
+| Story | สถานะ | หลักฐาน (โค้ด) | หมายเหตุ |
+|---|---|---|---|
+| `US-HOME-01` | `IMPLEMENTED` | route `/` → [`HomePage`](../../frontend/src/features/homepage/HomePage.tsx); สลับ TH/EN ใน [`shared/i18n`](../../frontend/src/shared/i18n/LocaleProvider.tsx) | ไม่ใช้ API; ปุ่มไป `/dashboard` |
+| `US-HOME-02` | `IMPLEMENTED` | [`auth/handler.go`](../../backend/internal/auth/handler.go) (`login`, `refresh`, `logout`, `me`, `google/start`, `google/callback`); [`SignInDialog.tsx`](../../frontend/src/features/auth/SignInDialog.tsx); ทางลัดกรองสิทธิ์ใน [`shell.ts`](../../frontend/src/app/shell.ts) `navItems` | Google เป็น invite-only (`ACCOUNT_NOT_INVITED`) [Workflow](../BusinessWorkflow/README.md#sign-in) |
+| `US-HOME-03` | `DEFERRED` | ไม่มี route/action `homepage:edit` ใน [`rbac/policy.go`](../../backend/internal/rbac/policy.go) | Q6 |
+| `US-IMP-01` | `IMPLEMENTED` | [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) (`import-templates`, `imports/preview`, `imports`); route `/samples/import` → [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx) | โหมด `create`, Preview + `preview_token` |
+| `US-IMP-02` | `IMPLEMENTED` | โหมด `update` ใน [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`updateRow`); แม่แบบเติมรหัส `POST /api/v1/import-templates` | ข้อเสนอปฏิเสธค่าติดลบ: โค้ดรายงาน `INVALID_TOXIN_VALUE` ([`decimal.go`](../../backend/internal/ingestion/decimal.go)) |
+| `US-IMP-03` | `IMPLEMENTED` | ถามเขียนทับ/ข้ามใน `ImportPage.tsx` (`PolicyOption`); `failed_rows` + ดาวน์โหลด CSV ใน [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx) / [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts) | ปุ่มดาวน์โหลดรายงานมีในโค้ดแล้ว แม้ข้อกำหนดยังติดป้าย `[ข้อเสนอรอยืนยัน]` |
+| `US-EXP-01` | `IMPLEMENTED` | `GET /api/v1/samples/export` ([`export/handler.go`](../../backend/internal/export/handler.go)); route `/samples/export` → [`SampleExportPage.tsx`](../../frontend/src/features/samples/SampleExportPage.tsx) | Bulk และ Filter, CSV/XLSX [Workflow](../BusinessWorkflow/README.md#export) |
+| `US-EXP-02` | `IMPLEMENTED` (MVP) / `PLANNED` (`Custom Role`) | `rbac.Require(ActionSampleExportRecords)`; `writeAudit` → `audit_logs` ([`export/service.go`](../../backend/internal/export/service.go)); `SamplesBoundary action=sample:export_records` | Audit Log ฝั่งเซิร์ฟเวอร์มีแล้ว; Custom Role ยังไม่มีโค้ด |
+| `US-DASH-01` | `IMPLEMENTED` | `GET /api/v1/dashboard`, `GET /api/v1/dashboard/weather`; route `/dashboard` → [`DashboardPage.tsx`](../../frontend/src/features/dashboard/DashboardPage.tsx) เมื่อมี `dashboard:view_internal` | Weather มี cache `fresh/stale/unavailable` และ `data.window` |
+| `US-DASH-02` | `IMPLEMENTED` | ตัวกรองหลายค่า `region`/`province`/`sub_type` ([`dashboardCriteria.ts`](../../frontend/src/features/dashboard/dashboardCriteria.ts), `samples.ParseQueryFilter`) | คงแถบตัวกรองเมื่อได้ 0 รายการ |
+| `US-DASH-03` | `DEFERRED` | ไม่มี action `dashboard:simulate_threshold` | Q5, Q7 |
+| `US-DASH-04` | `IN_PROGRESS` | ฝั่งอ่าน: [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts), [`PublicDashboardPage.tsx`](../../frontend/src/features/dashboard/PublicDashboardPage.tsx) (Guest ที่ `/dashboard`) | ฝั่งเผยแพร่ยัง `PLANNED`: [`internal/snapshot`](../../backend/internal/snapshot/README.md) มีแต่ README ไม่มีโค้ด Go และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` (UNVERIFIED ว่ามี snapshot จริงให้อ่านใน production) |
+
+<a id="traceability"></a>
+
+### 3.2 Requirement Traceability Matrix
+
+Story → Use Case → API → Backend → Frontend route → Tests (ชื่อไฟล์เทสต์คู่ของไฟล์ต้นทางตามกติกา 1:1 ทั้งหมดมีอยู่ใน repo)
+
+| Story | Use Case | API endpoint | Backend module | Frontend route | Tests |
+|---|---|---|---|---|---|
+| `US-HOME-01` | `UC-HOME-01` | — | — | `/` | `features/homepage/*.test.tsx`, `app/AppRoutes.test.tsx` |
+| `US-HOME-02` | `UC-HOME-02` | `POST /api/v1/auth/login` · `POST /api/v1/auth/refresh` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` · `GET /api/v1/auth/google/start` · `GET /api/v1/auth/google/callback` | `internal/auth`, `internal/rbac` | `/` (dialog) | `auth/*_test.go`, `features/auth/*.test.tsx` |
+| `US-HOME-03` | `UC-HOME-03` | — (ไม่มี) | — | — | — |
+| `US-IMP-01` | `UC-IMP-01` | `GET/POST /api/v1/import-templates` · `POST /api/v1/imports/preview` · `POST /api/v1/imports` | `internal/ingestion` | `/samples/import` | `ingestion/*_test.go`, `ImportPage.test.tsx`, `ImportTemplate.test.tsx` |
+| `US-IMP-02` | `UC-IMP-02` | เหมือน `US-IMP-01` (`mode=update`) | `internal/ingestion` | `/samples/import` | `ingestion/service_test.go`, `store_test.go`, `importApi.test.ts` |
+| `US-IMP-03` | `UC-IMP-03` | `POST /api/v1/imports/preview` · `POST /api/v1/imports` (`failed_rows`, `duplicate_policy`) | `internal/ingestion` | `/samples/import` | `ImportReport.test.tsx`, `importDownload.test.ts` |
+| `US-EXP-01` | `UC-EXP-01` | `GET /api/v1/samples/export` | `internal/export` | `/samples/export`, `/samples/detail` (ทางลัด) | `export/*_test.go`, `SampleExportPage.test.tsx`, `SampleExportButton.test.tsx` |
+| `US-EXP-02` | `UC-EXP-02` | `GET /api/v1/samples/export` (403/audit) | `internal/export`, `internal/rbac` | `/samples/export` (`SamplesBoundary`) | `export/handler_test.go`, `rbac/policy_test.go`, `SamplesBoundary.test.tsx` |
+| `US-DASH-01` | `UC-DASH-01` | `GET /api/v1/dashboard` · `GET /api/v1/dashboard/weather` | `internal/dashboard`, `internal/weather` | `/dashboard` | `dashboard/*_test.go`, `weather/*_test.go`, `DashboardPage.test.tsx` |
+| `US-DASH-02` | `UC-DASH-02` | เหมือน `US-DASH-01` (query ซ้ำ `region`/`province`/`sub_type`) | `internal/dashboard`, `internal/weather`, `internal/samples` (`ParseQueryFilter`) | `/dashboard` | `dashboardCriteria.test.ts`, `DashboardFilters.test.tsx`, `samples/query_test.go` |
+| `US-DASH-03` | `UC-DASH-03` | — | — | — | — |
+| `US-DASH-04` | `UC-DASH-04` | ไม่มี API ของ Go: อ่าน `manifest.json` และ `versions/<id>.json` จาก URL ใน `VITE_SNAPSHOT_URL` | `internal/snapshot` (`PLANNED`) | `/dashboard` (Guest) | `snapshotApi.test.ts`, `PublicDashboardPage.test.tsx`, `riskSummary.test.ts` |
+
+หมายเหตุ: `GET /api/v1/samples` · `GET /api/v1/samples/{sample_id}` · `GET /api/v1/sample-details` · `GET /api/v1/sample-filter-options` ที่ `internal/samples` รองรับ `/samples` และ `/samples/detail` ใช้เป็นฐานสิทธิ์ `sample:view_list_detail` ของหลาย Story (ไม่มี Story เฉพาะ) แผนภาพขั้นตอนอยู่ที่ [Business Workflow](../BusinessWorkflow/README.md)
+
 ---
 
 ## 4. สรุปช่องว่างของระบบเดิมและความต่างระหว่างเอกสาร โค้ด และเทสต์

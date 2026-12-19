@@ -6,6 +6,10 @@
 
 ---
 
+> **Wiring (`cmd/agriscan/main.go`):** สถานะ IMPLEMENTED/TESTED `weather.NewService(store, client, weather.Config{CacheTTL, MaxWindow, MaxFilterValues, Now})` โดย `main.go` ส่ง `MaxWindow` จาก `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`) และ `MaxFilterValues` จาก `SAMPLES_MAX_FILTER_VALUES` ส่วน `weather.NewHTTPClient(NASA_POWER_BASE_URL, 0)` สร้าง client
+
+---
+
 ## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |

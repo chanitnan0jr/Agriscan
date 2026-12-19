@@ -1,7 +1,8 @@
 # User Stories: Dashboard (`US-DASH-*`)
 
 > **เอกสารหลัก**: [USER_STORIES.md](./USER_STORIES.md)  
-> **สถานะเอกสาร**: ฉบับปรับปรุงตามข้อสรุป Q1–Q7 (22 พฤศจิกายน 2026) — อ้างอิงหลักฐานจากการอ่านโค้ดและไฟล์เทสต์ใน repository โดยยังไม่ได้รันชุดทดสอบจริง
+> **สถานะเอกสาร**: ฉบับปรับปรุงตามข้อสรุป Q1–Q7 (22 พฤศจิกายน 2026) — อ้างอิงหลักฐานจากการอ่านโค้ดและไฟล์เทสต์ใน repository โดยยังไม่ได้รันชุดทดสอบจริง  
+> **สถานะการพัฒนา (ตามโค้ด ณ `8929e77`)**: `US-DASH-01` `IMPLEMENTED` · `US-DASH-02` `IMPLEMENTED` · `US-DASH-03` `DEFERRED` · `US-DASH-04` `IN_PROGRESS` (ฝั่งอ่านใน frontend พร้อม ฝั่งเผยแพร่ Snapshot ใน backend ยัง `PLANNED`) · หลักฐานและ Traceability ใน [USER_STORIES.md §3.1–3.2](./USER_STORIES.md#implementation-status)
 
 ---
 

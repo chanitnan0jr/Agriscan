@@ -5,13 +5,43 @@
 
 ---
 
+## 0. สถานะจริงเทียบกับ Tech Stack ที่เลือก (ตรวจจาก `frontend/package.json` และโค้ด ณ `8929e77`)
+
+ตารางหัวข้อ 1–4 คือการตัดสินใจของทีม ส่วนนี้บันทึกจุดที่โค้ดปัจจุบันต่างออกไป (ไม่ได้เปลี่ยนมติ)
+
+| หัวข้อ | ที่ระบุในเอกสาร | ที่พบในโค้ด | สถานะ |
+|---|---|---|---|
+| UI primitives | shadcn/ui (`Dialog`, `Tabs`, `Sonner` ฯลฯ) | ไม่มี shadcn/radix/sonner ใน `package.json`; ใช้ `<dialog>` เอง กับ primitive ใน `src/shared/ui/` (`ActionLink`, `DateField`, `Disclosure`, `LanguageSwitch`, `PageHeading`, `StatStrip`) และ `lucide-react` | UNVERIFIED เจตนา: ยังไม่ได้นำ shadcn เข้ามา |
+| Thailand Map | SVG GeoJSON ไม่พึ่ง tile server | `leaflet` + `react-leaflet` ขอบเขตจังหวัดในเครื่อง ส่วนแผนที่ฐานโหลดจาก `tile.openstreetmap.org` (CSP อนุญาตใน `Caddyfile`) | ต่างจากเอกสาร |
+| Charts | Recharts | `recharts ^2.15.4` และ `d3-force` (กราฟเครือข่าย co-contamination) | ตรงและมีเพิ่ม |
+| Data fetching | TanStack Query v5 + fetch wrapper | `@tanstack/react-query ^5.83.0`, `shared/api/client.ts` | ตรง |
+| Zod | ตรวจ Snapshot | `zod ^4.6.7` ใช้ใน `snapshotApi.ts` และ `dashboardApi.ts` | ตรง |
+| Routing | React Router v7 library mode | `react-router ^7.18.4` ตาราง route ใน `app/AppRoutes.tsx` (lazy) | ตรง |
+| Tests | `bun test` | Vitest `^5.1.1` (`bun run test` = `vitest run --coverage`) + StrykerJS | ต่างจากหัวข้อ 1 |
+| Test files | — | 76 ไฟล์ `*.test.ts(x)` ใน `src/` | นับจาก `find` |
+
+### Routes ที่มีจริง (`src/app/AppRoutes.tsx`)
+
+| Route | หน้า | สิทธิ์ | สถานะ |
+|---|---|---|---|
+| `/` | `HomePage` | public | `IMPLEMENTED` |
+| `/dashboard` | `DashboardPage` (มี `dashboard:view_internal`) หรือ `PublicDashboardPage` | public / internal | `IMPLEMENTED` (Public: ฝั่งอ่าน; ตัวเผยแพร่ Snapshot ยัง `PLANNED`) |
+| `/samples`, `/samples/detail` | `SamplesPage`, `SampleDetailPage` | `sample:view_list_detail` | `IMPLEMENTED` |
+| `/samples/import` | `ImportPage` | `import` (`sample:import_create` หรือ `sample:import_results`) | `IMPLEMENTED` |
+| `/samples/export` | `SampleExportPage` | `sample:export_records` | `IMPLEMENTED` |
+| `*` | `NotFoundPage` | — | `IMPLEMENTED` |
+
+ตัวสลับบัญชี dev (`features/dev-accounts`) แสดงเมื่อ `import.meta.env.DEV` และ `VITE_DEV_ACCOUNTS=true` เท่านั้น ไม่อยู่ใน production bundle [Workflow งานหลัก](../BusinessWorkflow/README.md)
+
+---
+
 ## 1. Core Stack ที่ยืนยัน (`[ทีมยืนยัน]`)
 
 | ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
 |---|---|---|
 | **UI Library** | **React 19** | ต่อยอดจากฐานความรู้ของทีมในระบบเดิม (อัปเกรดจาก React 18) |
 | **Language** | **TypeScript (strict mode)** | คุม type safety ตลอด API DTO, ตัวกรอง และพจนานุกรมภาษา TH/EN |
-| **Runtime & Package Manager** | **Bun** (`bun install`, `bun run`, `bun test`) | ติดตั้งแพ็กเกจเร็ว ใช้ lockfile เดียว (`bun.lock`) และรัน script/test ได้ไว |
+| **Runtime & Package Manager** | **Bun** (`bun install`, `bun run`; ทดสอบด้วย Vitest ดู §0) | ติดตั้งแพ็กเกจเร็ว ใช้ lockfile เดียว (`bun.lock`) และรัน script/test ได้ไว |
 | **Bundler & Dev Server** | **Vite** (รันผ่าน `bunx --bun vite`) | ใช้ Vite สำหรับ React HMR, `@tailwindcss/vite`, code-splitting กราฟ/แผนที่ และสร้าง static build (`dist/`) |
 | **Styling** | **Tailwind CSS v4** (`@tailwindcss/vite`) | CSS-first configuration ไม่ต้องมี `postcss.config.js` / `autoprefixer` |
 

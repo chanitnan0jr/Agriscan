@@ -24,7 +24,7 @@
 ```mermaid
 flowchart LR
     APP["App.tsx (LocaleProvider -> AuthProvider)"] --> LAY["AppLayout (headerHidden)"]
-    LAY --> HDR["AppHeader (NAV_LINKS, MobileNav, Auth btn)"]
+    LAY --> HDR["AppHeader (navItems, MobileNav, Auth btn)"]
     LAY --> MAIN["main#main-content (children)"]
     LAY --> FTR["AppFooter (FOOTER_COLUMNS)"]
     LAY --> DLG["SignInDialog (dialog ref)"]

@@ -62,7 +62,8 @@ flowchart LR
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **สถานะงาน MVP ที่รอพัฒนา** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 17 เส้นทาง `/api/v1` (auth 6, samples 4, import/templates 4, export 1, dashboard 1, weather 1)
+- **สถานะ PLANNED (ไม่ได้ wire ใน `main.go`)** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
 
 ---
 
