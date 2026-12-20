@@ -49,3 +49,11 @@ it('uses the supplied visible trigger icon, keeps internal clicks open and remov
   listen.mockRestore()
   unlisten.mockRestore()
 })
+
+it('appends triggerClassName to the summary class', () => {
+  render(<Disclosure label="Pill" triggerClassName="ws-pill"><span>Body</span></Disclosure>)
+  const trigger = screen.getByLabelText('Pill')
+  expect(trigger).toHaveClass('ws-control', 'ws-pill')
+  render(<Disclosure label="Plain"><span>Body</span></Disclosure>)
+  expect(screen.getByLabelText('Plain').className).toBe('ws-control')
+})

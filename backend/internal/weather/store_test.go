@@ -80,10 +80,30 @@ func TestPGStoreIntegration(t *testing.T) {
 	// 3. Empty match returns ("", nil, nil).
 	topProv, maxDate, err = store.ResolveScopeStats(ctx, samples.QueryFilter{
 		Scope:  rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples},
-		Region: "South",
+		Region: []string{"South"},
 	})
 	if err != nil || topProv != "" || maxDate != nil {
 		t.Fatalf("ResolveScopeStats empty = (%q, %v, %v), want ('', nil, nil)", topProv, maxDate, err)
+	}
+
+	// 3b. Repeated filter values: OR within a field, and own_samples scope is never widened by them.
+	adminScope := rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeLabAllSamples}
+	for _, tc := range []struct {
+		name     string
+		filter   samples.QueryFilter
+		wantProv string
+		wantMax  string
+	}{
+		{"province OR", samples.QueryFilter{Scope: adminScope, Search: ns, Province: []string{"Bangkok", "Chiang Mai"}}, "Chiang Mai", "2026-03-20"},
+		{"region OR", samples.QueryFilter{Scope: adminScope, Search: ns, Region: []string{"Central", "North"}}, "Chiang Mai", "2026-03-20"},
+		{"single of two", samples.QueryFilter{Scope: adminScope, Search: ns, Province: []string{"Bangkok", "Nowhere"}}, "Bangkok", "2026-03-20"},
+		{"own scope not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Province: []string{"Bangkok", "Chiang Mai"}}, "Chiang Mai", "2026-03-15"},
+		{"own scope other owner only", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples}, Region: []string{"North", "Central"}}, "Bangkok", "2026-03-20"},
+	} {
+		prov, maxD, err := store.ResolveScopeStats(ctx, tc.filter)
+		if err != nil || prov != tc.wantProv || maxD == nil || maxD.Format(time.DateOnly) != tc.wantMax {
+			t.Errorf("%s: got (%q, %v, %v), want (%q, %s)", tc.name, prov, maxD, err, tc.wantProv, tc.wantMax)
+		}
 	}
 
 	// 4. Cache miss -> Upsert -> Cache hit -> Conflict update.

@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/auth'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { LocaleContext } from '../../shared/i18n/locale'
 import DashboardPage from './DashboardPage'
 import fixture from './__fixtures__/response.json'
 
@@ -81,9 +82,9 @@ it('applies filter changes once, retains choices on an empty result, and exports
   const user = userEvent.setup()
   open('/dashboard', lab, '/samples/export')
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
-  await screen.findByRole('heading', { name: 'Province ranking' })
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
   await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
-  expect(screen.getAllByText('All lab samples')).not.toHaveLength(0)
+  expect(screen.getByText('Reporting scope').nextElementSibling).toHaveTextContent('Regional/National')
   for (const [label, value] of [
     ['Total samples', '4'], ['Positive samples', '2'], ['Detection rate', '50%'],
     ['Provinces covered', '2'], ['Toxins detected', '2'],
@@ -94,36 +95,40 @@ it('applies filter changes once, retains choices on an empty result, and exports
   await screen.findByRole('heading', { name: 'Analytics & Trends' }, { timeout: 4500 })
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export')
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
   expect(screen.getByTestId('route')).toBeEmptyDOMElement()
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
   expect(screen.getByTestId('route')).toHaveTextContent('?region=Northern')
+  expect(screen.queryByRole('button', { name: 'Apply filters' })).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
-  expect(screen.queryByRole('heading', { name: 'Province ranking' })).not.toBeInTheDocument()
-  expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export?region=Northern')
+  expect(screen.queryByRole('heading', { name: 'Regional Risk Ranking' })).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   await vi.waitFor(() => expect(finish).toBeDefined())
   await act(async () => finish?.(Response.json(changed)))
   expect(await screen.findByText('No samples match these filters.')).toBeVisible()
-  expect(screen.getByRole('combobox', { name: 'Region' })).toHaveValue('Northern')
-  expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Northern', hidden: true })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export?region=Northern')
+  expect(screen.getByRole('region', { name: 'KPI Summary' })).toBeVisible()
   await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
   expect(request.mock.calls.filter(([path]) => String(path).includes('?')).map(([path]) => path)).toEqual([
     '/api/v1/dashboard?region=Northern', '/api/v1/dashboard/weather?region=Northern',
   ])
   await user.click(screen.getByRole('link', { name: 'Clear filters' }))
   expect(screen.getByTestId('route')).toBeEmptyDOMElement()
-  expect(await screen.findByRole('heading', { name: 'Province ranking' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Regional Risk Ranking' })).toBeVisible()
 })
 
 it('keeps filters available for an invalid URL without requesting private data', () => {
   const request = vi.spyOn(globalThis, 'fetch')
   open('/dashboard?from=broken', auth, '/samples/export')
-  expect(screen.getByText('My samples')).toBeVisible()
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
   expect(screen.getByRole('form', { name: 'Dashboard Filters' })).toBeVisible()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
+  expect(screen.getAllByText(/samples in view/)).toHaveLength(1)
+  expect(screen.getByText(/samples in view/)).toHaveTextContent(/· 0 samples in view$/)
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -138,7 +143,7 @@ it('shows separable HTTP errors and retries a failing aggregate without losing n
   expect(request).toHaveBeenCalledOnce()
   expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   await userEvent.click(within(message).getByRole('button', { name: 'Retry' }))
-  expect(await screen.findByRole('heading', { name: 'Province ranking' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Regional Risk Ranking' })).toBeVisible()
   expect(request).toHaveBeenNthCalledWith(2, '/api/v1/dashboard?sub_type=Rice', expect.any(Object))
 })
 
@@ -172,18 +177,66 @@ it('does not reuse an in-flight dashboard across users', async () => {
   await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
   const b = sessionWith([viewPermission], { user: { ...auth.session?.user, id: 8 }, accessToken: 'user-b' })
   view.rerender(tree('/dashboard', { ...auth, session: b }, view.signIn))
-  expect(await screen.findByRole('heading', { name: 'Province ranking' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Regional Risk Ranking' })).toBeVisible()
   expect(signals[0]?.aborted).toBe(true)
 })
 
-it('shows an unavailable top commodity when an aggregate has no commodity breakdown', async () => {
+function serve(commodities: { commodity: string; sample_count: number; positive_count: number; positive_pct: number }[]) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
     if (String(path).includes('/weather')) return weatherUnavailable()
-    return Response.json({ ...fixture, sections: { ...fixture.sections, commodities: { distribution: [] } } })
+    return Response.json({ ...fixture, sections: { ...fixture.sections, commodities: { distribution: commodities } } })
   })
+}
+
+it.each([
+  ['has no commodity breakdown', []],
+  ['only has groups under 5 samples', [{ commodity: 'Rice', sample_count: 4, positive_count: 4, positive_pct: 100 }]],
+])('shows a dash and "Not enough samples" when the aggregate %s', async (_name, commodities) => {
+  serve(commodities)
   open()
   const kpis = within(await screen.findByRole('region', { name: 'KPI Summary' }))
-  expect(kpis.getByText('Top commodity').nextElementSibling).toHaveTextContent('—')
+  expect(kpis.getByText('Highest-risk commodity').nextElementSibling).toHaveTextContent('—')
+  expect(kpis.getByText('Not enough samples')).toBeVisible()
+  expect(kpis.queryByText('Top commodity')).not.toBeInTheDocument()
+})
+
+it('shows the highest-risk commodity among groups of at least 5 samples with its rate and size', async () => {
+  serve([
+    { commodity: 'Tiny', sample_count: 4, positive_count: 4, positive_pct: 100 },
+    { commodity: 'Rice', sample_count: 25, positive_count: 7, positive_pct: 28 },
+    { commodity: 'Maize', sample_count: 40, positive_count: 8, positive_pct: 20 },
+  ])
+  open()
+  const kpis = within(await screen.findByRole('region', { name: 'KPI Summary' }))
+  const tile = kpis.getByText('Highest-risk commodity').closest('.db-kpi') as HTMLElement
+  expect(tile).toHaveTextContent('Rice')
+  expect(within(tile).getByText('28% of 25 samples')).toBeVisible()
+})
+
+it('ticks several regions into repeated URL params and requests them as repeated params', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (String(path).includes('/weather')) return weatherUnavailable()
+    return Response.json(fixture)
+  })
+  const user = userEvent.setup()
+  open('/dashboard?region=Central&province=Nan', auth, '/samples/export')
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+  expect(screen.getByTestId('route')).toHaveTextContent('?region=Central&region=Northern&province=Nan')
+  expect(screen.getByLabelText('Filter by Region')).toHaveTextContent('Region2')
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith('/api/v1/dashboard?region=Central&region=Northern&province=Nan', expect.any(Object)))
+  await user.click(await screen.findByRole('button', { name: 'Remove Nan' }))
+  expect(screen.getByTestId('route')).toHaveTextContent(/^\?region=Central&region=Northern$/)
+})
+
+it('shows when the data was last updated as dd/mm/yyyy HH:mm in Bangkok time', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 19, 3, 4))
+  serve([])
+  open()
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('AgriScan Pro mycotoxin surveillance dashboard · 4 samples in view · Last updated 19/12/2026 10:04')
+  expect(screen.queryByText(/from API/)).not.toBeInTheDocument()
 })
 
 it.each([
@@ -200,19 +253,42 @@ it.each([
   })
   const user = userEvent.setup()
   open()
-  await screen.findByRole('heading', { name: 'Public Health Summary' })
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Northern')
-  await user.click(screen.getByRole('button', { name: 'Apply filters' }))
-  await screen.findByRole('heading', { name: 'Public Health Summary' })
+  await screen.findByRole('heading', { name: 'Public Health Risk Summary' })
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+  await screen.findByRole('heading', { name: 'Public Health Risk Summary' })
   vi.spyOn(Date, 'now').mockReturnValue(now + 60_000)
   denied = true
   await user.click(screen.getByRole('link', { name: 'Clear filters' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   if (status === 503) {
-    expect(screen.getByRole('heading', { name: 'Public Health Summary' })).toBeVisible()
-    expect(screen.getByRole('option', { name: 'Central' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Public Health Risk Summary' })).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
   } else {
-    expect(screen.queryByRole('heading', { name: 'Public Health Summary' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: 'Central' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Public Health Risk Summary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Central', hidden: true })).not.toBeInTheDocument()
   }
+})
+
+it('renders the page in legacy order with no heading strip, one footer line, own-scope wording and Thai copy', async () => {
+  serve([{ commodity: 'Rice', sample_count: 25, positive_count: 7, positive_pct: 28 }])
+  render(<MemoryRouter><LocaleContext value={{ locale: 'th', setLocale: () => undefined }}><AuthContext value={auth}>
+    <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+  </AuthContext></LocaleContext></MemoryRouter>)
+  const summary = await screen.findByRole('region', { name: 'สรุปความเสี่ยงด้านสาธารณสุข' })
+  const kpis = screen.getByRole('region', { name: 'สรุปตัวชี้วัด' })
+  const filters = screen.getByRole('form', { name: 'ตัวกรองแดชบอร์ด' })
+  expect(filters.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(summary.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  expect(within(kpis).getByText('ขอบเขตรายงาน').nextElementSibling).toHaveTextContent('ตัวอย่างของฉัน')
+  for (const label of ['ตัวอย่างทั้งหมด', 'ตัวอย่างที่ตรวจพบ', 'อัตราการตรวจพบ', 'จังหวัดที่ครอบคลุม', 'สินค้าเสี่ยงสูงสุด', 'ชนิดสารที่ตรวจพบ']) {
+    expect(within(kpis).getByText(label)).toBeVisible()
+  }
+  expect(within(kpis).getByText('Rice')).toBeVisible()
+  expect(within(kpis).getByText('28% จาก 25 ตัวอย่าง')).toBeVisible()
+  const footer = screen.getAllByText(/อัปเดตล่าสุด/)
+  expect(footer).toHaveLength(1)
+  expect(footer[0]).toHaveTextContent(/AgriScan Pro · 4 ตัวอย่างในมุมมอง · อัปเดตล่าสุด \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
+  expect(footer[0]?.tagName).toBe('FOOTER')
 })

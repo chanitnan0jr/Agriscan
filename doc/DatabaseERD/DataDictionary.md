@@ -1,0 +1,161 @@
+# Data Dictionary (AgriScan Pro รุ่น Rewrite MVP)
+
+พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 6 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
+
+คำย่อ: **W** = ผู้เขียน (module ที่ INSERT/UPDATE) · **R** = ผู้อ่าน · ความหมายที่ยืนยันจากโค้ดไม่ได้ระบุ `NEEDS CONFIRMATION`
+
+---
+
+## 1. กติกาโดเมนและจุดที่บังคับ (Rule Enforcement Map)
+
+| กติกา | บังคับที่ DB | บังคับที่โค้ด |
+|---|---|---|
+| ความเข้มข้นเก็บเป็นทศนิยมแม่นยำ ไม่ผ่าน `float64` | `mycotoxin_results.value NUMERIC` (ไม่กำหนด scale) | ส่งค่าเป็น string แล้ว cast `$3::numeric[]` ใน [`ingestion/store.go`](../../backend/internal/ingestion/store.go) (`upsertResultsAndAudit`); parse ด้วย [`ingestion/decimal.go`](../../backend/internal/ingestion/decimal.go) `ParseToxinCell` |
+| ค่าต้องไม่ติดลบและจำกัด | `CHECK (value >= 0 AND value < 'Infinity'::numeric)` | `ErrInvalidToxinValue` ใน `ingestion/decimal.go` |
+| `is_below_lod = TRUE` ต้องมี `value = 0` | `chk_below_lod_zero CHECK (NOT is_below_lod OR value = 0)` | ช่องว่าง/`LOD`/`<LOD`/`ND`/`BDL`/`<x` → `0, true`; เลข `0` ตรง ๆ → `0, false` ใน `ParseToxinCell` |
+| Positive = `concentration_ug_kg > 0 AND is_below_lod = FALSE` (DB ใช้คอลัมน์ `value`) | partial index `WHERE value > 0`; `chk_below_lod_zero` ทำให้ `value > 0` หมายถึง `is_below_lod = FALSE` เสมอ | Dashboard ใช้ `FILTER (WHERE mr.value > 0 AND NOT mr.is_below_lod)` ใน [`dashboard/store.go`](../../backend/internal/dashboard/store.go) |
+| ห้าม `sample_id` ขึ้นต้น `TEST-` (ไม่สนตัวพิมพ์) | `CHECK (sample_id !~* '^TEST-')` บน `samples` | parser คืน `RESERVED_SAMPLE_ID` ที่ [`ingestion/parser.go`](../../backend/internal/ingestion/parser.go) (`strings.HasPrefix(strings.ToUpper(...), "TEST-")`) |
+| `collection_date` ไม่เติมอัตโนมัติ | คอลัมน์ `DATE NULL` ไม่มี default | parser ส่ง `*time.Time` เฉพาะเมื่อเซลล์มีค่า (`assignOptionalDate`) ไม่ใช้วันที่นำเข้าหรือรหัสตัวอย่าง |
+| ขอบเขต `own_samples` (`recorded_by_id = actor.UserID`) | ไม่มี RLS; มีเพียง index `idx_samples_owner_*` | `BuildWhere` ใน [`samples/query.go`](../../backend/internal/samples/query.go) ใช้ร่วมกับ list/export/dashboard/weather; import ตรวจ `scope.CanAccessOwner` ใน `lockSampleForMutation` ([`ingestion/store.go`](../../backend/internal/ingestion/store.go)); นโยบาย Role × Action ใน `internal/rbac` |
+| Export แสดง `<LOD` สำหรับ `is_below_lod = TRUE` | — | `BelowLODText` ใน [`export/writer.go`](../../backend/internal/export/writer.go) |
+| Session revoke ทันที | `users.token_version INT NOT NULL DEFAULT 1` | `IncrementTokenVersion` ใน [`auth/store.go`](../../backend/internal/auth/store.go) (`WHERE id = $1 AND token_version = $2`) |
+| Role ที่เก็บใน DB | `CHECK (role IN ('administrator','researcher'))` — ไม่มี `guest` | `guest` เป็น role ของผู้ไม่ล็อกอินใน Go policy (`internal/rbac`) ไม่ถูกเก็บเป็นแถวใน `users` |
+| 41 ชนิดสารพิษ | **ไม่บังคับที่ DB** (`toxin_code VARCHAR(16)` ไม่มี CHECK) | catalog ใน [`samples/toxins.go`](../../backend/internal/samples/toxins.go) |
+| `unit` ใช้ `ug_kg` เสมอ | `CHECK (unit IN ('ug_kg','ng_g','ppb'))` | ingestion ฝัง `'ug_kg'` ตายตัว; ไม่มีโค้ดเขียน `ng_g`/`ppb` ที่ตรวจพบ |
+| Status ของ Sample | `CHECK (status IN ('pending','in_progress','completed','flagged'))` | `computeStatus` ใน `ingestion/store.go` ตั้งได้เพียง `pending`→`completed` และคง `flagged` ไว้; ไม่พบโค้ดที่ตั้ง `in_progress` หรือ `flagged` (`NEEDS CONFIRMATION` ว่าตั้งใจสำรองไว้หรือยังไม่ทำ) |
+
+---
+
+## 2. `users`
+
+บัญชีผู้ใช้แบบ invite-only (ล็อกอิน email/password Argon2id หรือ Google) · PK `id BIGSERIAL` · Unique index `uq_users_email_ci ON (LOWER(email))`
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | รหัสผู้ใช้ (`actor.UserID`) | seed | auth, ingestion, export, samples (JOIN) |
+| `email` | VARCHAR(255) | NO | — | unique `LOWER(email)` | อีเมลล็อกอิน เทียบแบบไม่สนตัวพิมพ์ | seed ([`scripts/seed-dev.sql`](../../scripts/seed-dev.sql)) | `auth` (`GetUserByEmail`, `ResolveGoogleUser`) |
+| `name` | VARCHAR(255) | NO | — | — | ชื่อแสดงผล (ยังใช้เป็นชื่อเจ้าของใน samples/export ผ่าน JOIN) | seed | auth, samples, export |
+| `password_hash` | TEXT | YES | — | — | Argon2id (`$argon2id$v=19$m=65536,t=3,p=4$...`); `NULL` = Google-only; ไม่มี PBKDF2 | seed | auth |
+| `role` | VARCHAR(32) | NO | `'researcher'` | CHECK `administrator`/`researcher` | บทบาทที่ map ไปยัง Role × Action × Data Scope | seed | auth → rbac |
+| `token_version` | INT | NO | `1` | — | รุ่นของ refresh session; เพิ่มทีละ 1 เมื่อ logout/revoke เพื่อทำให้คุกกี้เดิมใช้ไม่ได้ | `auth.IncrementTokenVersion` | auth |
+| `is_active` | BOOLEAN | NO | `TRUE` | — | `FALSE` = ปิดบัญชี (Google login คืน `ErrAccountInactive`) | seed | auth |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้าง | DB default | — |
+| `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาแก้ล่าสุด (อัปเดตเมื่อ bump `token_version`) | auth | — |
+
+หมายเหตุ: ไม่พบ endpoint หรือ module ที่ INSERT `users` ใน `backend/` — การสร้างผู้ใช้ในโค้ดที่ตรวจพบมีเพียง seed dev; กระบวนการ invite/provision production = `NEEDS CONFIRMATION`
+
+---
+
+## 3. `user_auth_providers`
+
+ผูกบัญชีผู้ใช้กับ Google OIDC · PK `id` · FK `user_id → users(id) ON DELETE CASCADE` · `uq_provider_external_id UNIQUE (provider, provider_user_id)` · `uq_user_provider UNIQUE (user_id, provider)`
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
+| `user_id` | BIGINT | NO | — | FK users CASCADE | เจ้าของการผูก | `auth.ResolveGoogleUser` | auth |
+| `provider` | VARCHAR(32) | NO | — | CHECK `= 'google'` | ผู้ให้บริการ (ปัจจุบันมีเฉพาะ `google`) | auth | auth |
+| `provider_user_id` | VARCHAR(255) | NO | — | unique คู่กับ `provider` | Google subject (`sub`) ที่ยืนยันแล้ว | auth | auth (lookup) |
+| `email` | VARCHAR(255) | NO | `''` | — | อีเมลจาก Google ณ การล็อกอินล่าสุด | auth (`ON CONFLICT ... DO UPDATE`) | — |
+| `last_used_at` | TIMESTAMPTZ | YES | — | — | เวลาล็อกอินด้วย provider ล่าสุด | auth | — |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | — | DB | — |
+
+โค้ด upsert อัปเดตแถวเดิมเฉพาะเมื่อ `provider_user_id` ตรงกัน (กัน link ซ้ำคนละ Google account) — [`auth/store.go`](../../backend/internal/auth/store.go) `ResolveGoogleUser`
+
+---
+
+## 4. `samples`
+
+ตัวอย่างหนึ่งแถวต่อหนึ่ง `sample_id` · PK `id` · `sample_id UNIQUE` · FK `recorded_by_id`, `updated_by_id → users(id) ON DELETE SET NULL`
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | รหัสภายใน (FK ของ `mycotoxin_results.sample_id`) | DB | ทุก module |
+| `sample_id` | VARCHAR(64) | NO | — | UNIQUE; CHECK `!~* '^TEST-'` | รหัสตัวอย่างจากแล็บ คงตรงต้นฉบับทุกอักขระ | ingestion (`CreateSampleRow`; ไม่แก้ตอน overwrite) | samples, export, dashboard |
+| `food_feed_type` | VARCHAR(10) | YES | — | CHECK `food`/`feed` | อาหาร/อาหารสัตว์ | ingestion | samples, export |
+| `sub_type` | VARCHAR(100) | NO | — | — | ชนิดสินค้า (รวม `vegetation_variety` เดิม) | ingestion | samples, dashboard, export, filter |
+| `region` | VARCHAR(100) | NO | — | — | ภูมิภาค | ingestion | samples, dashboard, export |
+| `province` | VARCHAR(100) | NO | — | — | จังหวัด (ใช้ map พิกัดสภาพอากาศ) | ingestion | samples, dashboard, weather |
+| `district` | VARCHAR(100) | NO | `''` | — | อำเภอ | ingestion | samples, export |
+| `collection_date` | DATE | YES | — | — | วันที่เก็บตัวอย่าง; **ไม่เติมอัตโนมัติ** | ingestion | samples, dashboard, weather |
+| `purpose` | VARCHAR(50) | YES | — | CHECK `research`/`customer` | วัตถุประสงค์ | ingestion | samples, export |
+| `sample_type` | VARCHAR(20) | YES | — | CHECK `field`/`market`/`storage`/`export` | แหล่งที่มา | ingestion | samples, export |
+| `processing_type` | VARCHAR(20) | YES | — | CHECK `raw`/`dried`/`milled`/`processed`/`fermented` | การแปรรูป | ingestion | samples, export |
+| `status` | VARCHAR(20) | NO | `'pending'` | CHECK `pending`/`in_progress`/`completed`/`flagged` | สถานะ; import ตั้งเป็น `completed` เมื่อมีผลสารพิษหรือ `screening_result`; คง `flagged` เดิม | ingestion (`computeStatus`) | samples (นับ KPI รายสถานะ) |
+| `screening_result` | VARCHAR(10) | YES | — | CHECK `positive`/`negative` | ผลคัดกรองที่ผู้ใช้ระบุ (ไม่ใช่ค่าคำนวณจาก `mycotoxin_results`) | ingestion (`COALESCE` ตอน update results) | samples, export |
+| `collected_by` | VARCHAR(255) | YES | — | — | ผู้เก็บตัวอย่าง (ข้อความอิสระ) | ingestion | samples, export |
+| `additional_info` | TEXT | YES | — | — | หมายเหตุเพิ่มเติม (parser จำกัด 4096 อักขระ) | ingestion | samples, export |
+| `recorded_by_id` | BIGINT | YES | — | FK users SET NULL | **เจ้าของตัวอย่าง** ใช้กำหนดขอบเขต `own_samples`; ตั้งตอนสร้าง และคงเดิมตอน overwrite/update results | ingestion (`CreateSampleRow` = actor) | `samples.BuildWhere`, export, dashboard, weather |
+| `updated_by_id` | BIGINT | YES | — | FK users SET NULL | ผู้แก้ล่าสุด | ingestion | — (ไม่พบผู้อ่านใน store ที่ตรวจ) |
+| `received_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลารับตัวอย่างเดิม; import ไม่แก้ทับ; ใช้เรียง list | DB default | samples (sort), export |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้างแถว | DB | — |
+| `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | แก้ล่าสุด (ตั้งใน SQL ทุก UPDATE; ไม่มี trigger) | ingestion | samples |
+
+Indexes: `idx_samples_owner_date (recorded_by_id, collection_date DESC NULLS LAST)` · `idx_samples_owner_province (recorded_by_id, province)` · `idx_samples_region_province_date (region, province, collection_date)` · `idx_samples_sub_type` · `idx_samples_status` · `idx_samples_owner_received (recorded_by_id, received_at DESC, id DESC)` และ `idx_samples_received_desc (received_at DESC, id DESC)` (สองตัวหลังมาจาก `00002`)
+
+---
+
+## 5. `mycotoxin_results`
+
+ผลสารพิษหนึ่งแถวต่อ (ตัวอย่าง, สารพิษ) · PK `id` · FK `sample_id → samples(id) ON DELETE CASCADE` · `uq_sample_toxin UNIQUE (sample_id, toxin_code)` · `chk_below_lod_zero`
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
+| `sample_id` | BIGINT | NO | — | FK samples CASCADE | อ้าง `samples.id` (ไม่ใช่ `samples.sample_id` ข้อความ) | ingestion | samples, export, dashboard |
+| `toxin_code` | VARCHAR(16) | NO | — | unique คู่กับ `sample_id` | รหัสสารพิษจาก catalog 41 ชนิด | ingestion (`ON CONFLICT (sample_id, toxin_code) DO UPDATE`) | samples, export, dashboard (`UPPER(BTRIM())`) |
+| `value` | NUMERIC | NO | — | CHECK `>= 0 AND < 'Infinity'` | ความเข้มข้นหน่วย µg/kg (`concentration_ug_kg` ในภาษาโดเมน) เก็บทศนิยมแม่นยำ เช่น `0.00001` ไม่ผ่าน `float64` | ingestion | samples, export, dashboard |
+| `is_below_lod` | BOOLEAN | NO | `FALSE` | `chk_below_lod_zero` | `TRUE` = ต่ำกว่า LOD (`value = 0`) ส่งออกเป็น `<LOD`; `FALSE` + `0` = เลขศูนย์ที่กรอกจริง | ingestion | export, dashboard |
+| `unit` | VARCHAR(10) | NO | `'ug_kg'` | CHECK `ug_kg`/`ng_g`/`ppb` | หน่วย (โค้ดเขียนเฉพาะ `ug_kg` ผ่าน INSERT ที่ฝังค่าไว้) | ingestion | — |
+| `notes` | TEXT | NO | `''` | — | หมายเหตุ; ไม่พบโค้ดที่เขียนหรืออ่าน (`NEEDS CONFIRMATION` ว่าสำรองไว้) | — | — |
+| `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | แก้ล่าสุด (ตั้งตอน upsert conflict) | ingestion | — |
+
+Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHERE value > 0` · `idx_results_positive_toxin (toxin_code, sample_id) WHERE value > 0` — รองรับ KPI Positive Samples และ co-contamination
+
+ไม่มีคอลัมน์ `risk_level` หรือเกณฑ์ EU (ตัดออกจาก MVP)
+
+---
+
+## 6. `external_weather_cache`
+
+แคชผลตอบ NASA POWER · PK `id` · `uq_weather_source_key UNIQUE (source, cache_key)` · ไม่มี FK
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
+| `source` | VARCHAR(32) | NO | `'NASA_POWER'` | unique คู่กับ `cache_key` | แหล่งข้อมูล (โค้ดส่ง `sourceNASAPower`) | weather | weather |
+| `cache_key` | VARCHAR(255) | NO | — | unique คู่กับ `source` | SHA-256 ของ `community=AG\|lat\|lon\|params=T2M,RH2M,PRECTOTCORR,TS\|start\|end` ใน [`weather/coords.go`](../../backend/internal/weather/coords.go) `CacheKey` | weather | weather |
+| `payload` | JSONB | NO | — | — | ข้อมูลอากาศที่ผ่านการแปลงแล้ว | weather (`UpsertCache`, `ON CONFLICT DO UPDATE`) | weather (`GetCache`) |
+| `fetched_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาดึงล่าสุด | weather | — |
+| `expires_at` | TIMESTAMPTZ | NO | — | — | หมดอายุ = เวลาปัจจุบัน + `cacheTTL` (ค่าเริ่มต้น 6 ชั่วโมง `defaultCacheTTL` ใน `weather/service.go`) | weather | weather |
+
+แถวหมดอายุไม่ถูกลบ — service ใช้เป็น stale fallback (`status = "stale"`) เมื่อ upstream ล้มเหลว ไม่พบงาน cleanup/retention ในโค้ด · Index `idx_weather_cache_source_expires (source, expires_at)` (ไม่พบ query ที่ใช้ index นี้ใน store ปัจจุบัน; `NEEDS CONFIRMATION`)
+
+---
+
+## 7. `audit_logs`
+
+บันทึกเหตุการณ์ import และ export · PK `id` · FK `actor_id → users(id) ON DELETE SET NULL`
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
+| `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ | ingestion, export | ไม่พบ reader ในแอป |
+| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion) และ `sample.export_records` (export) | ingestion, export | — |
+| `resource_type` | VARCHAR(64) | NO | — | — | ค่า `'sample'` ที่โค้ดเขียนทุกครั้ง | ingestion, export | — |
+| `resource_id` | VARCHAR(128) | NO | `''` | — | import = `sample_id` ของแถว; export = `''` | ingestion, export | — |
+| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)) | ingestion, export | — |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
+
+- import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน
+- export เขียนหลังสตรีมเสร็จด้วย context แยก timeout 3 วินาที (`defaultAuditTimeout`); ถ้าสตรีมถูกยกเลิกหลังส่งไบต์แล้วจะบันทึก `aborted: true`; ความล้มเหลวของ audit ตอนปกติคืน `ErrAuditLog`
+- Index: `idx_audit_logs_created (created_at DESC)` · `idx_audit_logs_actor_action (actor_id, action, created_at DESC)`
+- ไม่มี API อ่าน audit log ในโค้ดที่ตรวจ (ตารางเป็น write-only ในแอป); นโยบาย retention = `NEEDS CONFIRMATION`
+
+---
+
+## 8. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
+
+- ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
+- ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) ยังเป็น **PLANNED** (มีเฉพาะ README)
+- ไม่มีตาราง `roles`/`toxin_catalog`/`import_sessions` (ตั้งใจ ดู [README §2](./README.md))

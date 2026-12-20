@@ -1,7 +1,8 @@
 # User Stories: Export Sample (`US-EXP-*`)
 
 > **เอกสารหลัก**: [USER_STORIES.md](./USER_STORIES.md)  
-> **สถานะเอกสาร**: ฉบับปรับปรุงตามข้อสรุป Q1–Q7 (22 พฤศจิกายน 2026) — อ้างอิงหลักฐานจากการอ่านโค้ดและไฟล์เทสต์ใน repository โดยยังไม่ได้รันชุดทดสอบจริง
+> **สถานะเอกสาร**: ฉบับปรับปรุงตามข้อสรุป Q1–Q7 (22 พฤศจิกายน 2026) — อ้างอิงหลักฐานจากการอ่านโค้ดและไฟล์เทสต์ใน repository โดยยังไม่ได้รันชุดทดสอบจริง  
+> **สถานะการพัฒนา (ตามโค้ด ณ `8929e77`)**: `US-EXP-01` `IMPLEMENTED` · `US-EXP-02` `IMPLEMENTED` (MVP; `Custom Role` ยัง `PLANNED`) · หลักฐานและ Traceability ใน [USER_STORIES.md §3.1–3.2](./USER_STORIES.md#implementation-status)
 
 ---
 

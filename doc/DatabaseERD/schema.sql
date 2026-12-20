@@ -1,4 +1,14 @@
 -- =============================================================================
+-- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
+-- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql
+-- This file is the byte-for-byte concatenation of both goose files (each with its own
+-- "+goose Up/Down" markers), in order. Run migrations with:
+--   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
+-- Docs: doc/DatabaseERD/README.md · doc/DatabaseERD/DataDictionary.md
+-- =============================================================================
+
+-- ##### 00001_initial_schema.sql #####
+-- =============================================================================
 -- AgriScan Pro (Rewrite MVP) — Lean PostgreSQL 16 Schema (goose migration)
 -- Reference: MigrateDoc/DatabaseERD/README.md · MigrateDoc/TechStack/Database.md
 -- Scope: 6 Domain Tables (pruned from 26 legacy Django tables)
@@ -13,7 +23,7 @@ CREATE TABLE users (
     id            BIGSERIAL    PRIMARY KEY,
     email         VARCHAR(255) NOT NULL,
     name          VARCHAR(255) NOT NULL,
-    password_hash TEXT         NULL, -- Argon2id for new passwords, Django PBKDF2-SHA256 during migration, NULL for external login
+    password_hash TEXT         NULL, -- Argon2id for email/password login, NULL for Google-only accounts
     role          VARCHAR(32)  NOT NULL DEFAULT 'researcher' CHECK (role IN ('administrator', 'researcher')),
     token_version INT          NOT NULL DEFAULT 1, -- increment on logout/revocation to invalidate refresh cookies
     is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
@@ -122,3 +132,14 @@ DROP TABLE IF EXISTS mycotoxin_results;
 DROP TABLE IF EXISTS samples;
 DROP TABLE IF EXISTS user_auth_providers;
 DROP TABLE IF EXISTS users;
+
+
+-- ##### 00002_samples_received_at_indexes.sql #####
+-- +goose Up
+CREATE INDEX idx_samples_owner_received ON samples (recorded_by_id, received_at DESC, id DESC);
+CREATE INDEX idx_samples_received_desc ON samples (received_at DESC, id DESC);
+
+-- +goose Down
+DROP INDEX IF EXISTS idx_samples_received_desc;
+DROP INDEX IF EXISTS idx_samples_owner_received;
+

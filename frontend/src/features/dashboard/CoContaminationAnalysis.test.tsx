@@ -11,63 +11,82 @@ function LocaleSwitcher() {
   return <button type="button" onClick={() => setLocale(locale === 'en' ? 'th' : 'en')}>switch</button>
 }
 
-it('shows server combination percentages and collapses the distribution with the network', async () => {
-  const { container } = render(<LocaleProvider><CoContaminationAnalysis data={fixture.sections.co_contamination} /></LocaleProvider>)
-  expect(screen.getByText('Average toxins per positive sample').nextElementSibling).toHaveTextContent('1.5')
-  expect(screen.getByText('Two or more toxins').nextElementSibling).toHaveTextContent('50%')
-  expect(screen.getByText('Three or more toxins').nextElementSibling).toHaveTextContent('0%')
+const data = fixture.sections.co_contamination
+const rows = [
+  { toxins: ['ZEA'], sample_count: 5, pct: 8 },
+  { toxins: ['AFB1'], sample_count: 3, pct: 4 },
+  { toxins: ['AFB1', 'DON'], sample_count: 2, pct: 2 },
+]
 
-  const table = within(screen.getByRole('table', { name: 'Detected combinations' }))
-  const row = within(table.getByRole('row', { name: 'AFB1 + DON 1 50%' }))
-  expect(row.getByRole('rowheader')).toHaveTextContent('AFB1 + DON')
-  expect(row.getByRole('cell', { name: '50%' })).toBeVisible()
-  expect(container.querySelector('svg[aria-label="Co-occurrence network"]')).toBeInTheDocument()
-  expect(screen.getByText('Most common pair · AFB1 + DON')).toBeVisible()
-
-  // The network pair opens a two-column layout on large screens.
-  const grid = screen.getByText('Co-occurrence network').closest('div')
-  expect(grid?.className).toBe('grid min-w-0 gap-5 lg:grid-cols-2')
-
-  // The chevron rotates when collapsed and restores when reopened.
-  const toggle = screen.getByRole('button', { name: 'Co-contamination' })
-  expect(toggle.querySelector('svg')?.getAttribute('class')).toContain('size-4 shrink-0')
-  expect(toggle.querySelector('svg')?.getAttribute('class')).not.toContain('rotate-180')
-  await userEvent.click(toggle)
-  expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  expect(toggle.querySelector('svg')?.getAttribute('class')).toContain('rotate-180')
-  expect(screen.queryByRole('img', { name: 'Co-occurrence network' })).not.toBeInTheDocument()
-  await userEvent.click(toggle)
-  expect(screen.getByRole('img', { name: 'Co-occurrence network' })).toBeVisible()
+it('shows the three headline stats with the average to one decimal', () => {
+  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, summary: { ...data.summary, avg_toxins_per_sample: 2, pct_two_plus: 77.4, pct_three_plus: 59.7 } }} /></LocaleProvider>)
+  expect(screen.getByText('Avg toxins per positive sample').nextElementSibling).toHaveTextContent('2.0')
+  expect(screen.getByText('Samples with 2+ toxins').nextElementSibling).toHaveTextContent('77.4%')
+  expect(screen.getByText('Samples with 3+ toxins').nextElementSibling).toHaveTextContent('59.7%')
+  expect(screen.getAllByRole('term').map((term) => term.parentElement?.lastElementChild?.tagName)).toEqual(['DD', 'DD', 'DD'])
 })
 
-it('localizes an empty most-common pair in Thai', async () => {
-  const data = fixture.sections.co_contamination
-  render(<LocaleProvider>
-    <LocaleSwitcher />
-    <CoContaminationAnalysis data={{ ...data, summary: { ...data.summary, most_common_pair: 'None' }, intersections: [] }} />
-  </LocaleProvider>)
-  expect(screen.getByText('Most common pair · None')).toBeVisible()
-  expect(screen.queryByRole('table', { name: 'Detected combinations' })).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'switch' }))
-  expect(screen.getByText('คู่ที่พบร่วมบ่อยที่สุด · ไม่มี')).toBeVisible()
+it('lists rank cards in order with the share, combination and a bar relative to the top share', () => {
+  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, intersections: rows }} /></LocaleProvider>)
+  const list = within(screen.getByRole('list'))
+  const cards = list.getAllByRole('listitem')
+  expect(cards).toHaveLength(3)
+  expect(cards.map((card) => card.querySelector('.db-tag')?.textContent)).toEqual(['Rank #1', 'Rank #2', 'Rank #3'])
+  expect(cards.map((card) => card.querySelector('b')?.textContent)).toEqual(['8%', '4%', '2%'])
+  expect(cards.map((card) => card.querySelector('.db-rank-combo')?.firstChild?.textContent)).toEqual(['ZEA', 'AFB1', 'AFB1 + DON'])
+  expect(cards.map((card) => card.querySelector<HTMLElement>('.db-bar > i')?.style.width)).toEqual(['100%', '50%', '25%'])
+  // The sample count stays available as a tooltip and to screen readers.
+  expect(cards[0]).toHaveAttribute('title', '5 samples')
+  expect(cards[2]).toHaveTextContent('AFB1 + DON (2 samples)')
+  expect(screen.getByRole('heading', { name: 'Common Co-occurrences' })).toBeVisible()
+  expect(screen.getByText(/ordered by prevalence/)).toBeVisible()
 })
 
-it('shows the network empty state without a second chart column when no pairs co-occur', () => {
-  const data = fixture.sections.co_contamination
-  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, network: { nodes: [], links: [] } }} /></LocaleProvider>)
-  expect(screen.getByText('No data in this section.')).toBeVisible()
-  expect(screen.getByRole('region', { name: 'Toxins per positive sample' })).toBeVisible()
-  const grid = screen.getByText('Co-occurrence network').closest('div')
-  expect(grid?.className).toBe('grid min-w-0 gap-5')
-})
-
-it('caps the intersection table at ten combinations', () => {
-  const data = fixture.sections.co_contamination
-  const intersections = Array.from({ length: 12 }, (_, index) => ({
-    toxins: ['AFB1', 'T' + index], sample_count: 1, pct: 5,
-  }))
+it('caps the rank cards at ten combinations', () => {
+  const intersections = Array.from({ length: 12 }, (_, index) => ({ toxins: ['AFB1', 'T' + index], sample_count: 1, pct: 5 }))
   render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, intersections }} /></LocaleProvider>)
-  const table = screen.getByRole('table', { name: 'Detected combinations' })
-  expect(within(table).getAllByRole('row')).toHaveLength(11)
-  expect(within(table).getAllByRole('rowheader')).toHaveLength(10)
+  expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(10)
+})
+
+it('keeps every bar empty when no combination has a share', () => {
+  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, intersections: [{ toxins: ['AFB1'], sample_count: 0, pct: 0 }] }} /></LocaleProvider>)
+  expect(screen.getByRole('listitem').querySelector<HTMLElement>('.db-bar > i')?.style.width).toBe('0%')
+})
+
+it('shows an empty note instead of cards when there are no combinations', () => {
+  render(<LocaleProvider><CoContaminationAnalysis data={{ ...data, intersections: [] }} /></LocaleProvider>)
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  expect(screen.getByText('No data in this section.')).toBeVisible()
+})
+
+it('places the network and burden panels side by side with info hints and no legacy threshold wording', () => {
+  const { container } = render(<LocaleProvider><CoContaminationAnalysis data={data} /></LocaleProvider>)
+  const panels = container.querySelector('.db-panels')
+  expect(panels?.children).toHaveLength(2)
+  expect(screen.getByRole('heading', { name: 'Network Strength Analysis' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Burden Distribution (Toxins per Sample)' })).toBeVisible()
+  expect(screen.getByRole('img', { name: 'Co-occurrence network' }).closest('.db-panel')).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Toxins per positive sample' }).closest('.db-panel')).toHaveClass('db-panel-pad')
+  expect(screen.getByRole('button', { name: /^Chart description: Shows which toxins/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: /^Chart description: How many different toxins/ })).toBeVisible()
+  expect(screen.queryByText(/threshold/i)).not.toBeInTheDocument()
+  // Legacy had no sub-toggle: the section is a plain region.
+  expect(screen.queryByRole('button', { name: 'Co-contamination' })).not.toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Co-contamination' })).toBeVisible()
+})
+
+it('keeps the network panel at full height with a muted empty message and localizes it', async () => {
+  const { container } = render(<LocaleProvider>
+    <LocaleSwitcher />
+    <CoContaminationAnalysis data={{ ...data, network: { nodes: [], links: [] } }} />
+  </LocaleProvider>)
+  const panel = container.querySelector('.db-panel')
+  expect(panel).toContainElement(screen.getByText('No co-occurrence detected'))
+  expect(container.querySelectorAll('.db-panels > div')).toHaveLength(2)
+  expect(screen.getByRole('region', { name: 'Toxins per positive sample' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'switch' }))
+  expect(screen.getByText('ไม่พบสารที่ตรวจพบร่วมกัน')).toBeVisible()
+  expect(screen.getByText('ชุดสารที่พบร่วมกันบ่อย')).toBeVisible()
+  expect(screen.getByText('อันดับ 1')).toBeVisible()
+  expect(screen.getByText('ตัวอย่างที่พบสาร 2 ชนิดขึ้นไป')).toBeVisible()
 })

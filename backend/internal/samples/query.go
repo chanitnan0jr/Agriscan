@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
@@ -31,16 +33,22 @@ var (
 		"status_desc":          "s.status DESC, s.id DESC",
 	}
 
+	multiValueKeys = [...]string{"region", "province", "sub_type"}
+
 	likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 )
+
+// DefaultMaxFilterValues is the per-field cap on repeated region/province/sub_type values
+// applied when the injected limit is not positive.
+const DefaultMaxFilterValues = 20
 
 // QueryFilter holds shared filter, date-range, and sort criteria for sample queries and exports.
 type QueryFilter struct {
 	Scope        rbac.ScopeFilter `json:"-"`
 	Search       string           `json:"search,omitempty"`
-	Region       string           `json:"region,omitempty"`
-	Province     string           `json:"province,omitempty"`
-	SubType      string           `json:"sub_type,omitempty"`
+	Region       []string         `json:"region,omitempty"`
+	Province     []string         `json:"province,omitempty"`
+	SubType      []string         `json:"sub_type,omitempty"`
 	FoodFeedType string           `json:"food_feed_type,omitempty"`
 	Status       string           `json:"status,omitempty"`
 	From         *time.Time       `json:"-"`
@@ -49,7 +57,17 @@ type QueryFilter struct {
 }
 
 // ParseQueryFilter extracts shared sample filter parameters and YYYY-MM-DD bounds from q.
+// region, province and sub_type may repeat; each is trimmed, deduplicated (first-seen order),
+// stripped of blanks and UTF-8 validated. The per-field count limit is a business rule: see ValidateFilterLimits.
 func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
+	var multi [len(multiValueKeys)][]string
+	for i, key := range multiValueKeys {
+		vals, err := parseMultiValue(q[key], key)
+		if err != nil {
+			return QueryFilter{}, err
+		}
+		multi[i] = vals
+	}
 	from, err := parseOptionalDate(q, "from")
 	if err != nil {
 		return QueryFilter{}, err
@@ -61,15 +79,51 @@ func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 	return QueryFilter{
 		Scope:        sf,
 		Search:       q.Get("search"),
-		Region:       q.Get("region"),
-		Province:     q.Get("province"),
-		SubType:      q.Get("sub_type"),
+		Region:       multi[0],
+		Province:     multi[1],
+		SubType:      multi[2],
 		FoodFeedType: q.Get("food_feed_type"),
 		Status:       q.Get("status"),
 		From:         from,
 		To:           to,
 		Sort:         q.Get("sort"),
 	}, nil
+}
+
+func parseMultiValue(raw []string, key string) ([]string, error) {
+	for _, v := range raw {
+		if !utf8.ValidString(v) {
+			return nil, fmt.Errorf("%w: %s must be valid UTF-8", ErrValidation, key)
+		}
+	}
+	return normalizeValues(raw), nil
+}
+
+// ValidateFilterLimits rejects filters whose region, province or sub_type carry more than maxValues
+// distinct values (DefaultMaxFilterValues when maxValues <= 0).
+func ValidateFilterLimits(f QueryFilter, maxValues int) error {
+	if maxValues <= 0 {
+		maxValues = DefaultMaxFilterValues
+	}
+	for i, vals := range [...][]string{f.Region, f.Province, f.SubType} {
+		if n := len(normalizeValues(vals)); n > maxValues {
+			return fmt.Errorf("%w: %s accepts at most %d values", ErrValidation, multiValueKeys[i], maxValues)
+		}
+	}
+	return nil
+}
+
+// normalizeValues trims, drops blanks and deduplicates while keeping first-seen order; empty results are nil.
+func normalizeValues(in []string) []string {
+	var out []string
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || slices.Contains(out, v) {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 func parseOptionalDate(q url.Values, key string) (*time.Time, error) {
@@ -87,9 +141,9 @@ func parseOptionalDate(q url.Values, key string) (*time.Time, error) {
 // NormalizeAndValidate trims string filter fields and enforces enum, sort, and date-range rules.
 func (f *QueryFilter) NormalizeAndValidate() error {
 	f.Search = strings.TrimSpace(f.Search)
-	f.Region = strings.TrimSpace(f.Region)
-	f.Province = strings.TrimSpace(f.Province)
-	f.SubType = strings.TrimSpace(f.SubType)
+	f.Region = normalizeValues(f.Region)
+	f.Province = normalizeValues(f.Province)
+	f.SubType = normalizeValues(f.SubType)
 	f.FoodFeedType = strings.TrimSpace(f.FoodFeedType)
 	f.Status = strings.TrimSpace(f.Status)
 	f.Sort = strings.TrimSpace(f.Sort)
@@ -148,16 +202,22 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 		clauses = append(clauses, fmt.Sprintf(`(s.sample_id ILIKE $%d ESCAPE '\' OR s.sub_type ILIKE $%d ESCAPE '\' OR s.province ILIKE $%d ESCAPE '\')`, pos, pos, pos))
 	}
 
-	for _, flt := range [][2]string{
-		{"s.region", f.Region},
-		{"s.province", f.Province},
-		{"s.sub_type", f.SubType},
-		{"s.food_feed_type", f.FoodFeedType},
+	for _, flt := range [...]struct {
+		col  string
+		vals []string
+	}{
+		{"s.region", normalizeValues(f.Region)},
+		{"s.province", normalizeValues(f.Province)},
+		{"s.sub_type", normalizeValues(f.SubType)},
 	} {
-		if v := strings.TrimSpace(flt[1]); v != "" {
-			args = append(args, v)
-			clauses = append(clauses, fmt.Sprintf("%s = $%d", flt[0], len(args)))
+		if len(flt.vals) > 0 {
+			args = append(args, flt.vals)
+			clauses = append(clauses, fmt.Sprintf("%s = ANY($%d::text[])", flt.col, len(args)))
 		}
+	}
+	if v := strings.TrimSpace(f.FoodFeedType); v != "" {
+		args = append(args, v)
+		clauses = append(clauses, fmt.Sprintf("s.food_feed_type = $%d", len(args)))
 	}
 	if f.Status == "in_analysis" {
 		clauses = append(clauses, "s.status IN ('pending', 'in_progress')")

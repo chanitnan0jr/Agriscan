@@ -65,7 +65,7 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, samples.ErrValidation):
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, ErrScopeForbidden):
 		platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "one or more requested samples are outside your data scope")

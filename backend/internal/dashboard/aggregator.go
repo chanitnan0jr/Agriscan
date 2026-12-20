@@ -126,10 +126,12 @@ type ToxinsSection struct {
 
 // HeatmapCell represents a single (region, commodity) contamination cell.
 type HeatmapCell struct {
-	Region      string  `json:"region"`
-	Commodity   string  `json:"commodity"`
-	SampleCount int     `json:"sample_count"`
-	PositivePct float64 `json:"positive_pct"`
+	Region      string `json:"region"`
+	Commodity   string `json:"commodity"`
+	SampleCount int    `json:"sample_count"`
+	// PositiveCount is the exact number of samples in the cell with at least one positive toxin.
+	PositiveCount int     `json:"positive_count"`
+	PositivePct   float64 `json:"positive_pct"`
 }
 
 // HeatmapSection holds the region × commodity contamination matrix.
@@ -426,10 +428,11 @@ func buildHeatmap(rows []SampleRow) HeatmapSection {
 
 	for k, cc := range cellMap {
 		cells = append(cells, HeatmapCell{
-			Region:      k.region,
-			Commodity:   k.commodity,
-			SampleCount: cc.samples,
-			PositivePct: pct1(cc.positive, cc.samples),
+			Region:        k.region,
+			Commodity:     k.commodity,
+			SampleCount:   cc.samples,
+			PositiveCount: cc.positive,
+			PositivePct:   pct1(cc.positive, cc.samples),
 		})
 		regSet[k.region] = struct{}{}
 		commSet[k.commodity] = struct{}{}

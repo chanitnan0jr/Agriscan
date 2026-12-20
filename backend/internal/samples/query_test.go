@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,14 +48,14 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 		t.Parallel()
 		day := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
 		f := QueryFilter{
-			Search: " q ", Region: " r ", Province: " p ", SubType: " s ",
+			Search: " q ", Region: []string{" r ", "r", " "}, Province: []string{" p "}, SubType: []string{" s "},
 			FoodFeedType: " food ", Status: " flagged ", Sort: " sample_id_desc ",
 			From: &day, To: &day,
 		}
 		if err := f.NormalizeAndValidate(); err != nil {
 			t.Fatalf("valid boundary NormalizeAndValidate failed: %v", err)
 		}
-		if f.Search != "q" || f.Region != "r" || f.Province != "p" || f.SubType != "s" ||
+		if f.Search != "q" || !slices.Equal(f.Region, []string{"r"}) || !slices.Equal(f.Province, []string{"p"}) || !slices.Equal(f.SubType, []string{"s"}) ||
 			f.FoodFeedType != "food" || f.Status != "flagged" || f.Sort != "sample_id_desc" {
 			t.Fatalf("fields not trimmed: %+v", f)
 		}
@@ -131,9 +132,9 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 		where, args, ok := BuildWhere(QueryFilter{
 			Scope:        sf,
 			Search:       `a%b_c\d`,
-			Region:       "Central",
-			Province:     "Bangkok",
-			SubType:      "Rice",
+			Region:       []string{"Central"},
+			Province:     []string{"Bangkok"},
+			SubType:      []string{"Rice"},
 			FoodFeedType: "food",
 			Status:       "completed",
 			From:         &from,
@@ -161,5 +162,86 @@ func TestInAnalysisFilter(t *testing.T) {
 	where, args, ok := BuildWhere(filter, nil)
 	if !ok || where != "s.recorded_by_id = $1 AND s.status IN ('pending', 'in_progress')" || !slices.Equal(args, []any{int64(7)}) {
 		t.Fatalf("analysis where=%q args=%v authorized=%v", where, args, ok)
+	}
+}
+
+func TestParseQueryFilterMultiValue(t *testing.T) {
+	t.Parallel()
+	sf := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}
+
+	q := url.Values{
+		"region":   {" Central ", "Northern", "", "  ", "Central", "Northern "},
+		"province": {"Bangkok", "Bangkok"},
+		"sub_type": {"", " "},
+	}
+	got, err := ParseQueryFilter(q, sf)
+	if err != nil || !slices.Equal(got.Region, []string{"Central", "Northern"}) ||
+		!slices.Equal(got.Province, []string{"Bangkok"}) || got.SubType != nil {
+		t.Fatalf("dedupe/trim/blank-drop got %+v err=%v", got, err)
+	}
+
+	for _, key := range []string{"region", "province", "sub_type"} {
+		_, err := ParseQueryFilter(url.Values{key: {"ok", "bad\xff"}}, sf)
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), key+" must be valid UTF-8") {
+			t.Errorf("%s invalid UTF-8 got %v", key, err)
+		}
+	}
+	// Parsing itself applies no count limit.
+	if got, err := ParseQueryFilter(url.Values{"region": {"A", "B", "C", "D"}}, sf); err != nil || len(got.Region) != 4 {
+		t.Fatalf("parse must not limit counts: %+v %v", got, err)
+	}
+}
+
+func TestValidateFilterLimits(t *testing.T) {
+	t.Parallel()
+	many := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = "v" + strconv.Itoa(i)
+		}
+		return out
+	}
+	// Duplicates and blanks never count toward the limit.
+	if err := ValidateFilterLimits(QueryFilter{Region: []string{"A", "B", "A", "", "C"}}, 3); err != nil {
+		t.Fatalf("3 distinct values at limit 3 must pass, got %v", err)
+	}
+	for _, key := range []string{"region", "province", "sub_type"} {
+		f := QueryFilter{}
+		switch key {
+		case "region":
+			f.Region = many(4)
+		case "province":
+			f.Province = many(4)
+		default:
+			f.SubType = many(4)
+		}
+		err := ValidateFilterLimits(f, 3)
+		if !errors.Is(err, ErrValidation) || err.Error() != "invalid query parameter: "+key+" accepts at most 3 values" {
+			t.Errorf("%s over limit got %v", key, err)
+		}
+	}
+	// Non-positive limit falls back to DefaultMaxFilterValues.
+	if err := ValidateFilterLimits(QueryFilter{Region: many(DefaultMaxFilterValues)}, 0); err != nil {
+		t.Fatalf("default-limit boundary: %v", err)
+	}
+	if err := ValidateFilterLimits(QueryFilter{Region: many(DefaultMaxFilterValues + 1)}, -1); !errors.Is(err, ErrValidation) {
+		t.Fatalf("default limit exceeded must fail, got %v", err)
+	}
+}
+
+func TestBuildWhereMultiValue(t *testing.T) {
+	t.Parallel()
+	sf := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}
+	where, args, ok := BuildWhere(QueryFilter{
+		Scope:    sf,
+		Region:   []string{" Central ", "Northern", "Central", ""},
+		SubType:  []string{"Rice"},
+		Province: nil,
+	}, nil)
+	want := "s.recorded_by_id = $1 AND s.region = ANY($2::text[]) AND s.sub_type = ANY($3::text[])"
+	if !ok || where != want || len(args) != 3 || args[0] != int64(7) ||
+		!slices.Equal(args[1].([]string), []string{"Central", "Northern"}) ||
+		!slices.Equal(args[2].([]string), []string{"Rice"}) {
+		t.Fatalf("BuildWhere multi where=%q args=%#v ok=%v", where, args, ok)
 	}
 }

@@ -24,6 +24,11 @@ fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(dirname -- "$script_dir")
 
+if ! grep -qx 'VITE_DEV_ACCOUNTS=true' "$repo_dir/.env" 2>/dev/null; then
+  printf 'Dev accounts are off. Set VITE_DEV_ACCOUNTS=true in %s first.\n' "$repo_dir/.env" >&2
+  exit 1
+fi
+
 docker compose --project-directory "$repo_dir" -f "$repo_dir/docker-compose.yml" exec -T db \
   sh -ec 'exec psql -X -w -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < "$script_dir/seed-dev.sql"

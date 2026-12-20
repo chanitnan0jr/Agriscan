@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **6 ตารางหลัก** (22 พฤศจิกายน 2026)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **6 ตารางหลัก** (22 พฤศจิกายน 2026; ตรวจกับ migration `00001`–`00002` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -10,24 +10,24 @@
 | ชั้นงาน | เทคโนโลยี | สถานะ | เหตุผล |
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
-| **Go Driver & Pool** | **`pgx/v5`** (`pgxpool` + `pgx.CollectRows` + `pgx.CopyFrom`) | `[ค่าตั้งต้นที่เสนอ]` | Driver native ที่เร็วที่สุดใน Go เขียน SQL ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** | `[ค่าตั้งต้นที่เสนอ]` | คุม migration ด้วยไฟล์ SQL ที่ตรวจสอบและ rollback ได้ชัดเจน ([schema.sql](../DatabaseERD/schema.sql)) |
-| **Test Parity** | **PostgreSQL 16 จริงใน CI (`testcontainers-go`)** | `[ค่าตั้งต้นที่เสนอ]` | แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite แต่ production เป็น PostgreSQL |
+| **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00002` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสองไฟล์ |
+| **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
 
 ## 2. กลุ่มตารางหลักของ MVP (6 Domain Tables)
 
-อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 6 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md)):
+อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 6 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md); คำอธิบายรายคอลัมน์ ผู้เขียน/ผู้อ่านอยู่ใน [DataDictionary.md](../DatabaseERD/DataDictionary.md)):
 
 | ตาราง | คอลัมน์สำคัญ / Constraint | บทบาทและสิ่งที่ปรับปรุงจากระบบเดิม |
 |---|---|---|
 | `users` | `id`, `email` (`LOWER(email)` unique), `name`, `password_hash`, `role`, `token_version`, `is_active`, timestamps | ล็อกอินด้วย email ระบบใหม่ใช้ Greenfield **Argon2id** และ Google-only ใช้ `NULL` (ไม่มี migration จาก Django PBKDF2) กำหนดสิทธิ์ด้วย `role` คู่กับ Go Policy Map |
 | `user_auth_providers` | `id`, `user_id FK`, `provider` (`google`), `provider_user_id`, `email`, `last_used_at`, `UNIQUE (provider, provider_user_id)` | ผูกบัญชี Google OIDC แบบ invite-only |
-| `samples` | `id BIGSERIAL PK`, `sample_id VARCHAR(64) UNIQUE CHECK (sample_id !~* '^TEST-')`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date DATE NULL`, `purpose`, `sample_type`, `processing_type`, `status`, `screening_result`, `collected_by`, `additional_info`, `recorded_by_id FK`, `updated_by_id FK`, timestamps | ยุบ `vegetation_variety` รวมเข้า `sub_type` เดียว, ตัด `sequence_number` และ `process_logs`, คง `collection_date NULL` ไม่สร้างวันที่ปลอม |
+| `samples` | `id BIGSERIAL PK`, `sample_id VARCHAR(64) UNIQUE CHECK (sample_id !~* '^TEST-')`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date DATE NULL`, `purpose`, `sample_type`, `processing_type`, `status`, `screening_result`, `collected_by`, `additional_info`, `recorded_by_id FK`, `updated_by_id FK`, `received_at`, timestamps | ยุบ `vegetation_variety` รวมเข้า `sub_type` เดียว, ตัด `sequence_number` และ `process_logs`, คง `collection_date NULL` ไม่สร้างวันที่ปลอม |
 | `mycotoxin_results` | `sample_id FK`, `toxin_code`, `value NUMERIC NOT NULL`, `is_below_lod`, `unit`, `notes`, `updated_at`, `UNIQUE (sample_id, toxin_code)` | รับค่า finite ที่ไม่ติดลบโดยไม่บังคับ scale รักษา `0.00001` ตลอด Import → Export และใช้ flag บอก `<LOD` ซึ่งมีค่าเป็นศูนย์ [ข้อจำกัด SQL](../DatabaseERD/schema.sql) |
 | `external_weather_cache` | `id`, `source`, `cache_key`, `payload JSONB`, `fetched_at`, `expires_at`, `UNIQUE (source, cache_key)` | แคชข้อมูล NASA POWER (`T2M`, `RH2M`, `PRECTOTCORR`, `TS`) คงแถวหมดอายุไว้ทำ stale fallback (`ON CONFLICT DO UPDATE`) |
-| `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite และ Export (`US-EXP-02`) |
+| `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite, Update Results และ Export (`US-EXP-02`) — ตารางเป็น write-only ในแอป ไม่พบ API อ่าน |
 
 ---
 
@@ -56,9 +56,15 @@ CREATE INDEX idx_results_positive_toxin
 -- 4. Weather Cache & Audit Lookup
 CREATE INDEX idx_weather_cache_source_expires ON external_weather_cache (source, expires_at);
 CREATE INDEX idx_audit_logs_created ON audit_logs (created_at DESC);
+CREATE INDEX idx_audit_logs_actor_action ON audit_logs (actor_id, action, created_at DESC);
+
+-- 5. อื่น ๆ ใน 00001: idx_samples_status ON samples (status) และ uq_users_email_ci ON users (LOWER(email))
+--    idx_samples_owner_received / idx_samples_received_desc มาจาก 00002
 ```
 
 ### การนับ KPI ตามขอบเขตและตัวกรอง
+
+> ตัวอย่างนี้เป็นภาพประกอบแบบย่อ ไม่ใช่ SQL จริง: โค้ดจริงสร้าง `WHERE` ด้วย `samples.BuildWhere` ([`samples/query.go`](../../backend/internal/samples/query.go)) ตัวกรอง `region`/`province`/`sub_type` เป็น `= ANY($n::text[])` (OR ในฟิลด์เดียว AND ข้ามฟิลด์) และนับ Positive ด้วย `value > 0 AND NOT is_below_lod` (เทียบเท่า `value > 0` เพราะ `chk_below_lod_zero`)
 
 ตัวอย่าง query ของ Dashboard ภายใน รับ `$1` เป็น scope ที่เซิร์ฟเวอร์ตรวจจาก Action แล้ว `$2` เป็นรหัสผู้ใช้ ส่วน `$3` ถึง `$7` คือตัวกรอง region, province, sub_type, from และ to ตามลำดับ ค่า `NULL` หมายถึงผู้ใช้เว้นตัวกรองนั้น
 
@@ -95,3 +101,16 @@ FROM counts;
 3. **Sample เก่าที่ `recorded_by IS NULL`:** ให้ `Administrator` กำหนดเจ้าของก่อนย้าย หรือคงให้เห็นได้เฉพาะ `Administrator` ([USER_STORIES.md#follow-ups](../UserStory/USER_STORIES.md#follow-ups))
 4. **ความสะอาดของผลสารพิษ:** ตรวจแถวที่มีค่า `< 0` จาก CSV เดิมก่อนนำเข้า `CHECK (value >= 0)` และตรวจ `is_below_lod` ให้ตรงกับ `chk_below_lod_zero`
 5. **คง `sample_id` ตรงต้นฉบับทุกอักขระ** เพื่อรักษา End-to-End Traceability (`US-EXP-01`)
+
+---
+
+## 5. PostgreSQL ใน Docker Compose (อ่านจาก `docker-compose.yml`)
+
+| หัวข้อ | ค่า | ที่มา |
+|---|---|---|
+| Image | `postgres:16-alpine` | service `db` |
+| Port บน host | `127.0.0.1:${DB_PORT:-5432}:5432` (โปรเจกต์นี้ตั้ง `DB_PORT=5436` ใน `.env`) | `docker-compose.yml`, [AGENTS.md](../../AGENTS.md) |
+| Hardening | `no-new-privileges`, `cap_drop: ALL` + เพิ่มเฉพาะ `CHOWN`/`DAC_OVERRIDE`/`FOWNER`/`SETGID`/`SETUID`, `mem_limit: 512m` | `docker-compose.yml` (หมายเหตุ: service `db` ไม่ได้ `read_only` และไม่ได้รันเป็น uid 10001 ตามที่ AGENTS.md ระบุ — ต้องการ `NEEDS CONFIRMATION` ว่ายอมรับข้อยกเว้นสำหรับ image ของ Postgres) |
+| Credentials | `POSTGRES_DB/USER/PASSWORD` ค่าเริ่มต้น `agriscan` | `docker-compose.yml` |
+| Healthcheck | `pg_isready` ทุก 5 วินาที `retries: 10`; `api` รอ `service_healthy` | `docker-compose.yml` |
+| Migration | ไม่รันอัตโนมัติ — ต้องรัน `goose ... up` เอง (image `api` คัดลอก `db/migrations` ไปยัง `/app/db/migrations` แต่ไม่มีโค้ดเรียก goose) | [`backend/Dockerfile`](../../backend/Dockerfile) |

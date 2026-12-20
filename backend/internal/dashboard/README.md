@@ -6,6 +6,10 @@
 
 ---
 
+> **Wiring (`cmd/agriscan/main.go`):** สถานะ IMPLEMENTED/TESTED `dashboard.NewService(store Store, maxFilterValues int)` ใช้ค่า `SAMPLES_MAX_FILTER_VALUES` ร่วมกับ samples และ `Handler.Register(mux, limiter)` ลงทะเบียน `GET /api/v1/dashboard` (`dashboard:view_internal`) เพียงเส้นทางเดียว ส่วน `GET /api/v1/dashboard/weather` เป็นของ [`weather`](../weather/README.md)
+
+---
+
 ## 1. โครงสร้างไฟล์ (1:1 Test Pairing)
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
@@ -34,7 +38,7 @@ flowchart LR
 
 | พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
 |---|---|---|
-| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum) |
+| `search`, `region`, `province`, `sub_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum); `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`) จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (default `20`, เกินได้ `400`) |
 
 ---
 
@@ -44,6 +48,7 @@ flowchart LR
 - **Filter Options Isolation:** `LoadFilterOptions` ดึงตัวเลือกทั้งหมดภายใน `DataScope` ของผู้ใช้แยกจากแถวที่ถูกกรอง เพื่อให้แถบตัวกรองบน UI ยังใช้งานได้แม้ผลกรองเป็น `0` แถว
 - **Zero-Alloc Struct Keys & Lightweight Accumulators ([`aggregator.go`](./aggregator.go)):**
   - ใช้ value struct `countPair` (`add(bool)`) และ `provinceAccumulator` แทนโครงสร้างที่มี map ว่างไม่ได้ใช้งาน
+  - `sections.heatmap.cells[]` คืน `{ region, commodity, sample_count, positive_count, positive_pct }` โดย `positive_count` เป็นจำนวนเต็มแม่นยำจาก `countPair` เดียวกับ `positive_pct` (เฉพาะ Internal Dashboard)
   - ใช้ comparable struct keys (`heatmapKey`, `toxinPair`) แทนการต่อ string + `strings.Cut`
   - แยก `buildCoContamination()` เป็น `buildIntersections()` (เก็บ precomputed key คู่ไว้ใน item เพื่อตัด `O(N log N)` `strings.Join` ใน sort comparator), `buildCoOccurrenceNetwork()`, `sortedKeys()` และ hoist `coContamBucketKeys` เป็น package-level
 

@@ -69,12 +69,34 @@ func resolvePort(raw string) (int, error) {
 	return portNum, nil
 }
 
+// resolveBoundedInt parses an optional integer env value, returning def when raw is blank
+// and an error naming the variable when it is not an integer within [lo, hi].
+func resolveBoundedInt(name, raw string, def, lo, hi int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("invalid %s %q: must be an integer between %d and %d", name, trimmed, lo, hi)
+	}
+	return n, nil
+}
+
 func runServe(ctx context.Context) error {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
 	}
 	portNum, err := resolvePort(os.Getenv("PORT"))
+	if err != nil {
+		return err
+	}
+	weatherWindow, err := resolveBoundedInt("WEATHER_MAX_WINDOW_DAYS", os.Getenv("WEATHER_MAX_WINDOW_DAYS"), 30, 1, 366)
+	if err != nil {
+		return err
+	}
+	maxFilterValues, err := resolveBoundedInt("SAMPLES_MAX_FILTER_VALUES", os.Getenv("SAMPLES_MAX_FILTER_VALUES"), samples.DefaultMaxFilterValues, 1, 1000)
 	if err != nil {
 		return err
 	}
@@ -102,11 +124,11 @@ func runServe(ctx context.Context) error {
 			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
 			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
 		})), secureCookies),
-		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool))),
+		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
 		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{})),
-		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{})),
-		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool))),
-		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{})),
+		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
+		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
+		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{MaxWindow: weatherWindow, MaxFilterValues: maxFilterValues})),
 	}
 
 	srv := &http.Server{

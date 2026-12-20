@@ -28,20 +28,20 @@ func TestServiceGetDashboard(t *testing.T) {
 	t.Parallel()
 
 	// 1. Validation error (invalid food_feed_type).
-	svc := NewService(stubDashboardStore{})
+	svc := NewService(stubDashboardStore{}, 20)
 	if _, err := svc.GetDashboard(t.Context(), samples.QueryFilter{FoodFeedType: "bad"}); !errors.Is(err, samples.ErrValidation) {
 		t.Fatalf("expected ErrValidation, got %v", err)
 	}
 
 	// 2. LoadFilterOptions error propagation.
-	svc = NewService(stubDashboardStore{filterErr: samples.ErrScopeForbidden})
+	svc = NewService(stubDashboardStore{filterErr: samples.ErrScopeForbidden}, 20)
 	if _, err := svc.GetDashboard(t.Context(), samples.QueryFilter{}); !errors.Is(err, samples.ErrScopeForbidden) {
 		t.Fatalf("expected ErrScopeForbidden from LoadFilterOptions, got %v", err)
 	}
 
 	// 3. LoadSamples error propagation.
 	dbErr := errors.New("query failed")
-	svc = NewService(stubDashboardStore{rowsErr: dbErr})
+	svc = NewService(stubDashboardStore{rowsErr: dbErr}, 20)
 	if _, err := svc.GetDashboard(t.Context(), samples.QueryFilter{}); !errors.Is(err, dbErr) {
 		t.Fatalf("expected dbErr from LoadSamples, got %v", err)
 	}
@@ -54,12 +54,27 @@ func TestServiceGetDashboard(t *testing.T) {
 			Provinces:   []string{"Chiang Mai"},
 		},
 		rows: nil,
-	})
+	}, 20)
 	resp, err := svc.GetDashboard(t.Context(), samples.QueryFilter{
 		Scope: rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples},
 	})
 	if err != nil || resp.SchemaVersion != SchemaVersion || resp.DataScope != string(rbac.ScopeOwnSamples) ||
 		resp.Sections.KPIs.TotalSamples != 0 || len(resp.Sections.FilterOptions.Commodities) != 1 {
 		t.Fatalf("unexpected dashboard response: (%+v, %v)", resp, err)
+	}
+}
+
+func TestServiceRejectsTooManyFilterValues(t *testing.T) {
+	t.Parallel()
+	f := samples.QueryFilter{
+		Scope:  rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples},
+		Region: []string{"A", "B", "C"},
+	}
+	_, err := NewService(stubDashboardStore{}, 2).GetDashboard(t.Context(), f)
+	if !errors.Is(err, samples.ErrValidation) || err.Error() != "invalid query parameter: region accepts at most 2 values" {
+		t.Fatalf("over limit: %v", err)
+	}
+	if _, err := NewService(stubDashboardStore{}, 3).GetDashboard(t.Context(), f); err != nil {
+		t.Fatalf("at limit: %v", err)
 	}
 }

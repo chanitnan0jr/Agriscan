@@ -3,8 +3,10 @@ package weather
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
@@ -55,6 +57,33 @@ func TestHandlerGetWeather(t *testing.T) {
 		t.Fatalf("from > to status = %d, want 400", rec.Code)
 	}
 
+	// 3b. Over-limit or non-UTF-8 repeated filter values -> 400 VALIDATION_ERROR.
+	for _, target := range []string{
+		overLimitQuery("/api/v1/dashboard/weather?x=1", "region"),
+		overLimitQuery("/api/v1/dashboard/weather?x=1", "province"),
+		overLimitQuery("/api/v1/dashboard/weather?x=1", "sub_type"),
+		"/api/v1/dashboard/weather?sub_type=%FF",
+	} {
+		req = httptest.NewRequest(http.MethodGet, target, nil)
+		req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var prob platform.Problem
+		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code != "VALIDATION_ERROR" {
+			t.Fatalf("%.60s status = %d body=%s, want 400 VALIDATION_ERROR", target, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3c. The domain limit error keeps its exact detail text in the 400 problem.
+	req = httptest.NewRequest(http.MethodGet, overLimitQuery("/api/v1/dashboard/weather?x=1", "region"), nil)
+	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var limitProb platform.Problem
+	if json.Unmarshal(rec.Body.Bytes(), &limitProb) != nil || limitProb.Detail != "invalid query parameter: region accepts at most 20 values" {
+		t.Fatalf("limit detail = %+v", limitProb)
+	}
+
 	// 4. ErrScopeForbidden from store -> 403 FORBIDDEN.
 	muxForbidden := buildMux(&stubWeatherStore{statsErr: samples.ErrScopeForbidden}, validClient)
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/weather", nil)
@@ -84,7 +113,18 @@ func TestHandlerGetWeather(t *testing.T) {
 		t.Fatalf("happy status = %d cc=%q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 	var got Response
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Status != StatusFresh || got.Data == nil || got.Data.Location.Label != "Chiang Mai" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Status != StatusFresh || got.Data == nil || got.Data.Location.Label != "Chiang Mai" ||
+		got.Data.Window.MaxDays != 30 || got.Data.Window.Start == "" || got.Data.Window.End == "" || !strings.Contains(rec.Body.String(), `"window":{"start":`) {
 		t.Fatalf("happy response = %+v, err=%v", got, err)
 	}
+}
+
+// overLimitQuery returns base with 21 distinct repeated values for key (one more than the test limit of 20).
+func overLimitQuery(base, key string) string {
+	var b strings.Builder
+	b.WriteString(base)
+	for i := 0; i <= 20; i++ {
+		fmt.Fprintf(&b, "&%s=v%d", key, i)
+	}
+	return b.String()
 }

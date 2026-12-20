@@ -5,13 +5,43 @@
 
 ---
 
+## 0. สถานะจริงเทียบกับ Tech Stack ที่เลือก (ตรวจจาก `frontend/package.json` และโค้ด ณ `8929e77`)
+
+ตารางหัวข้อ 1–4 คือการตัดสินใจของทีม ส่วนนี้บันทึกจุดที่โค้ดปัจจุบันต่างออกไป (ไม่ได้เปลี่ยนมติ)
+
+| หัวข้อ | ที่ระบุในเอกสาร | ที่พบในโค้ด | สถานะ |
+|---|---|---|---|
+| UI primitives | shadcn/ui (`Dialog`, `Tabs`, `Sonner` ฯลฯ) | ไม่มี shadcn/radix/sonner ใน `package.json`; ใช้ `<dialog>` เอง กับ primitive ใน `src/shared/ui/` (`ActionLink`, `DateField`, `Disclosure`, `LanguageSwitch`, `PageHeading`, `StatStrip`) และ `lucide-react` | UNVERIFIED เจตนา: ยังไม่ได้นำ shadcn เข้ามา |
+| Thailand Map | SVG GeoJSON ไม่พึ่ง tile server | `leaflet` + `react-leaflet` ขอบเขตจังหวัดในเครื่อง ส่วนแผนที่ฐานโหลดจาก `tile.openstreetmap.org` (CSP อนุญาตใน `Caddyfile`) | ต่างจากเอกสาร |
+| Charts | Recharts | `recharts ^2.15.4` และ `d3-force` (กราฟเครือข่าย co-contamination) | ตรงและมีเพิ่ม |
+| Data fetching | TanStack Query v5 + fetch wrapper | `@tanstack/react-query ^5.83.0`, `shared/api/client.ts` | ตรง |
+| Zod | ตรวจ Snapshot | `zod ^4.6.7` ใช้ใน `snapshotApi.ts` และ `dashboardApi.ts` | ตรง |
+| Routing | React Router v7 library mode | `react-router ^7.18.4` ตาราง route ใน `app/AppRoutes.tsx` (lazy) | ตรง |
+| Tests | `bun test` | Vitest `^5.1.1` (`bun run test` = `vitest run --coverage`) + StrykerJS | ต่างจากหัวข้อ 1 |
+| Test files | — | 76 ไฟล์ `*.test.ts(x)` ใน `src/` | นับจาก `find` |
+
+### Routes ที่มีจริง (`src/app/AppRoutes.tsx`)
+
+| Route | หน้า | สิทธิ์ | สถานะ |
+|---|---|---|---|
+| `/` | `HomePage` | public | `IMPLEMENTED` |
+| `/dashboard` | `DashboardPage` (มี `dashboard:view_internal`) หรือ `PublicDashboardPage` | public / internal | `IMPLEMENTED` (Public: ฝั่งอ่าน; ตัวเผยแพร่ Snapshot ยัง `PLANNED`) |
+| `/samples`, `/samples/detail` | `SamplesPage`, `SampleDetailPage` | `sample:view_list_detail` | `IMPLEMENTED` |
+| `/samples/import` | `ImportPage` | `import` (`sample:import_create` หรือ `sample:import_results`) | `IMPLEMENTED` |
+| `/samples/export` | `SampleExportPage` | `sample:export_records` | `IMPLEMENTED` |
+| `*` | `NotFoundPage` | — | `IMPLEMENTED` |
+
+ตัวสลับบัญชี dev (`features/dev-accounts`) แสดงเมื่อ `import.meta.env.DEV` และ `VITE_DEV_ACCOUNTS=true` เท่านั้น ไม่อยู่ใน production bundle [Workflow งานหลัก](../BusinessWorkflow/README.md)
+
+---
+
 ## 1. Core Stack ที่ยืนยัน (`[ทีมยืนยัน]`)
 
 | ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
 |---|---|---|
 | **UI Library** | **React 19** | ต่อยอดจากฐานความรู้ของทีมในระบบเดิม (อัปเกรดจาก React 18) |
 | **Language** | **TypeScript (strict mode)** | คุม type safety ตลอด API DTO, ตัวกรอง และพจนานุกรมภาษา TH/EN |
-| **Runtime & Package Manager** | **Bun** (`bun install`, `bun run`, `bun test`) | ติดตั้งแพ็กเกจเร็ว ใช้ lockfile เดียว (`bun.lock`) และรัน script/test ได้ไว |
+| **Runtime & Package Manager** | **Bun** (`bun install`, `bun run`; ทดสอบด้วย Vitest ดู §0) | ติดตั้งแพ็กเกจเร็ว ใช้ lockfile เดียว (`bun.lock`) และรัน script/test ได้ไว |
 | **Bundler & Dev Server** | **Vite** (รันผ่าน `bunx --bun vite`) | ใช้ Vite สำหรับ React HMR, `@tailwindcss/vite`, code-splitting กราฟ/แผนที่ และสร้าง static build (`dist/`) |
 | **Styling** | **Tailwind CSS v4** (`@tailwindcss/vite`) | CSS-first configuration ไม่ต้องมี `postcss.config.js` / `autoprefixer` |
 
@@ -51,7 +81,8 @@ frontend/src/
 │   ├── auth/            # AuthProvider (memory-only + can(action)), SignInDialog, auth.ts
 │   ├── homepage/        # US-HOME-01..02 (หน้าแรก TH/EN, Hero, Highlights, Stories, PartnerNetwork)
 │   ├── samples/         # US-IMP-01..03 (Preview -> Overwrite/Skip -> Commit), US-EXP-01..02 (Table + Export)
-│   └── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
+│   ├── dashboard/       # US-DASH-01..02 (Internal + Filter + NASA POWER), US-DASH-04 (Public Snapshot)
+│   └── dev-accounts/    # ตัวสลับบัญชี dev (เฉพาะ import.meta.env.DEV ไม่อยู่ใน production bundle)
 └── shared/
     ├── api/             # client.ts (typed fetch wrapper + RFC 9457 ApiError + isRecord)
     ├── assets/          # สินทรัพย์ภาพร่วมหลายชั้น (เช่น thammasat-emblem.webp)
@@ -63,6 +94,8 @@ frontend/src/
 - **Permission-Driven UI (`US-HOME-02`, `US-EXP-02`):** อ่านรายการ `permissions[]` จาก Auth session (`/api/v1/auth/login`, `/api/v1/auth/refresh` หรือ `/api/v1/auth/me`) แล้วใช้ `can(...)` คุมปุ่มและทางลัดทุกจุด (ไม่เดาสิทธิ์จากชื่อ Role)
 - **Routing (`US-HOME-01..02`, `US-DASH-04`):** `/` เปิดสาธารณะ, `/dashboard` โหลด Public Snapshot JSON (Zod + SHA-256) สำหรับ `Guest` และโหลด Internal API สำหรับผู้มีสิทธิ์, `/samples` แจ้งให้เข้าสู่ระบบหรือปฏิเสธสิทธิ์ชัดเจนไม่เด้งกลับ `/` เงียบ ๆ, และคงบริบทหน้าเดิมหลังเข้าสู่ระบบ
 - **Dashboard 0-Result Safety (`US-DASH-02`):** คงแถบตัวกรองไว้เสมอแม้ผลลัพธ์เป็น `0` รายการ
+- **Dashboard Risk-Level Catalog (กติกาเดียว, `features/dashboard/riskSummary.ts`):** แผนที่ Legend อันดับจังหวัด และ pill สรุปใช้ `riskLevel()` เดียวกัน — `none` = 0% พอดี (เทา), `low` < 25, `medium` >= 25, `high` >= 50, `critical` >= 75; `MIN_GROUP_SIZE = 5` (เท่ากับการปกปิดกลุ่ม `sample_count < 5` ของ Public Snapshot) กลุ่มที่เล็กกว่านี้แสดงจางพร้อมป้าย `n<5` และไม่นับใน top-3 hotspot ประโยค "highest detection rate" และ KPI "Highest-risk commodity" (ไม่มีกลุ่มที่ผ่านเกณฑ์ → `—` / "Not enough samples")
+- **Dashboard Multi-select Filters:** `region`, `province`, `sub_type` เป็น query param ซ้ำได้ (OR ในฟิลด์เดียวกัน, AND ข้ามฟิลด์; trim, ตัดค่าว่างและซ้ำ, เรียงลำดับคงที่) การคลิกจังหวัดบนแผนที่สลับค่าใน `province` โดยไม่ล้าง `region`
 - **Import Overwrite/Skip** โหมด `create` เก็บไฟล์เดิม, `preview_token` และรายการ `duplicate_sample_ids` จาก Preview ให้ผู้ใช้เห็นรหัสก่อนเลือก แล้วส่งรายการนั้นเป็น `confirmed_duplicate_ids` พร้อม `duplicate_policy` ตอน Commit หากเปลี่ยนไฟล์ให้ Preview ใหม่ แสดง `DUPLICATE_REQUIRES_CONFIRMATION` ข้างแถวที่เพิ่งชน [สัญญา Import](../APIContract/README.md#import-confirmation)
 - **ผลตรวจและ Snapshot** แสดงผลรายสารจาก decimal string ของ API และใช้ `is_below_lod` แสดง `<LOD` ตัวอ่าน Zod ฝั่ง Guest รองรับ KPI ที่เป็น `null` และอาร์เรย์ว่างเมื่อกลุ่มถูกปกปิด ให้แสดงสถานะปกปิดแทนตัวเลขศูนย์ ตั้ง URL รุ่น v2 พร้อมการปล่อยตัวอ่านรุ่นนี้ [ลำดับการปล่อย](./Infrastructure.md#snapshot-cutover)
 - **Export UX (`US-EXP-01..02`):** ปุ่ม Bulk Export / Filter Export ยิง `GET /api/v1/samples/export` ตรง (ปิดปุ่มหรือแจ้งเตือนเมื่อผลกรองเป็น `0` รายการ)

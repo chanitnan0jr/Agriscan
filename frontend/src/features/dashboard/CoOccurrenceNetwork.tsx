@@ -1,3 +1,4 @@
+import { Link2Off } from 'lucide-react'
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, type SimulationNodeDatum } from 'd3-force'
 import { chartVar } from './chartColors'
 import { useLocale } from '../../shared/i18n/locale'
@@ -12,25 +13,31 @@ export default function CoOccurrenceNetwork({ networkData }: { networkData: Netw
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   if (networkData.links.length === 0) {
-    return <p className="text-sm text-muted">{t.unavailableSection}</p>
+    return (
+      <div className="db-panel-empty">
+        <span className="db-chip"><Link2Off aria-hidden="true" className="size-5" /></span>
+        <p className="font-bold">{t.networkEmpty}</p>
+        <p className="text-xs">{t.networkEmptyNote}</p>
+      </div>
+    )
   }
 
   const nodes = layOutNetwork(networkData)
   const byId = new Map(nodes.map((node) => [node.id, node]))
   return (
-    <svg viewBox="0 0 500 420" role="img" aria-label={t.network} className="h-64 w-full sm:h-72">
+    <svg viewBox="0 0 500 420" role="img" aria-label={t.networkLabel} className="size-full">
       {networkData.links.map(({ source, target, value }) => {
         const a = byId.get(source)
         const b = byId.get(target)
         if (!a || !b) return null
         return <line key={JSON.stringify([source, target])} x1={a.x} x2={b.x} y1={a.y} y2={b.y}
-          stroke="var(--dashboard-chart-axis)" strokeWidth={2 + Math.sqrt(value)}>
+          stroke="var(--dashboard-chart-axis)" strokeOpacity={0.7} strokeWidth={2 + Math.sqrt(value)}>
           <title>{source} · {target} · {value} {t.samplesInline}</title>
         </line>
       })}
       {nodes.map((node, index) => (
         <g key={node.id} transform={`translate(${node.x},${node.y})`}>
-          <circle r={node.radius} fill={chartVar('node-' + (index % nodeColors + 1))} />
+          <circle r={node.radius} fill={chartVar('node-' + (index % nodeColors + 1))} stroke="var(--color-surface)" strokeWidth={2} />
           <text textAnchor="middle" dominantBaseline="central" className="fill-white text-xs font-bold">{node.id}</text>
           <title>{node.label} · {node.frequency} {t.samplesInline}</title>
         </g>

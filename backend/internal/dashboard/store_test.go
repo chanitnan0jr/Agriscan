@@ -122,6 +122,34 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("Admin KPIs = %+v, want 2 total, 1 positive, 50.0%%", secAdmin.KPIs)
 	}
 
+	// 4b. Repeated filter values: OR within a field, AND across fields, own_samples never widened.
+	for _, tc := range []struct {
+		name   string
+		filter samples.QueryFilter
+		want   int
+	}{
+		{"region OR", samples.QueryFilter{Scope: scopeAdmin, Search: ns, Region: []string{"North", "Central"}}, 2},
+		{"region single of two", samples.QueryFilter{Scope: scopeAdmin, Search: ns, Region: []string{"North", "South"}}, 1},
+		{"province and sub_type OR", samples.QueryFilter{Scope: scopeAdmin, Search: ns, Province: []string{"Bangkok", "Chiang Mai"}, SubType: []string{"Rice", "Corn"}}, 2},
+		{"mixed fields AND", samples.QueryFilter{Scope: scopeAdmin, Search: ns, Region: []string{"North", "Central"}, SubType: []string{"Rice"}}, 1},
+		{"mixed fields AND empty", samples.QueryFilter{Scope: scopeAdmin, Search: ns, Region: []string{"North"}, Province: []string{"Bangkok"}}, 0},
+		{"own A not widened", samples.QueryFilter{Scope: scopeA, Region: []string{"North", "Central"}}, 1},
+		{"own B not widened", samples.QueryFilter{Scope: scopeB, Province: []string{"Chiang Mai", "Bangkok"}}, 1},
+		{"own B excludes A region", samples.QueryFilter{Scope: scopeB, Region: []string{"North"}}, 0},
+	} {
+		rows, err := store.LoadSamples(ctx, tc.filter)
+		if err != nil || len(rows) != tc.want {
+			t.Errorf("%s: got %d rows err=%v, want %d", tc.name, len(rows), err, tc.want)
+		}
+	}
+
+	// 4c. Heatmap cells carry the exact positive_count from the same aggregate.
+	cells := secAdmin.Heatmap.Cells
+	if len(cells) != 2 || cells[0].Region != "Central" || cells[0].SampleCount != 1 || cells[0].PositiveCount != 0 ||
+		cells[1].Region != "North" || cells[1].SampleCount != 1 || cells[1].PositiveCount != 1 || cells[1].PositivePct != 100.0 {
+		t.Fatalf("admin heatmap cells = %+v", cells)
+	}
+
 	// 5. Cancelled context errors.
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()

@@ -45,7 +45,8 @@ description: Workspace design system for every AgriScan frontend page — shell 
 | ต้องการ | ใช้ |
 |---|---|
 | ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
-| เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
+| ปุ่มทรง pill บน header | `.ws-pill` (สูง 2.25rem ขอบมน) ใช้กับ `Sign in` และ `View as …` ส่วน trigger ของ `<Disclosure>` ส่งผ่าน `triggerClassName="ws-pill"` |
+| เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon? triggerClassName?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
 | สถานะในตาราง | `<span className="ws-status" data-tone="…"><i aria-hidden />label</span>` |
 | ป้ายผลหรือค่า | `.ws-badge[data-tone]`, จุดใช้ `.ws-dot[data-tone]` |
 | กำลังโหลด | ไอคอน `.ws-spinner` + `<output>` |
@@ -96,6 +97,16 @@ description: Workspace design system for every AgriScan frontend page — shell 
 - คงลำดับข้อมูล ชุด KPI ตัวกรอง และตำแหน่งปุ่มหลักตาม legacy เมื่อเข้ากับสเปกและ Go API
 - แปลงหน้าตาทั้งหมดเป็นภาษาของ workspace ตาม §2–§4
 - ฟีเจอร์ legacy ที่อยู่นอก MVP ห้ามนำมา ได้แก่ เกณฑ์ EU, threshold simulation, LLM summary และป้าย Real-time
+
+## 7.1 Dashboard card language (`features/dashboard`, matches legacy)
+
+หน้า Internal Dashboard ใช้หน้าตาแบบ legacy โดยเจตนา และ**ใช้เฉพาะ `features/dashboard`** หน้าอื่นยังต้องตาม §2–§4 (`ws-*`) ตามเดิม
+
+- ทุก section ใช้ `<DashboardCard title subtitle? actions? flush?>` ([`DashboardCard.tsx`](../../frontend/src/features/dashboard/DashboardCard.tsx)) และ class `.db-*` ใน [`Dashboard.css`](../../frontend/src/features/dashboard/Dashboard.css) (README ของ feature มีรายการเต็ม)
+- การ์ด: พื้นขาว มุมโค้ง 14px, เส้นขอบ `brand` 15%, เงา `--db-card-shadow`, ระยะห่างระหว่างการ์ด 2rem (`.db-page`) และพื้นหน้าครีม `--db-canvas` (dark ใช้ `--color-canvas`)
+- หัวการ์ด: แถบทอง 4px (`.db-accent`) + ชื่อสีแบรนด์ตัวหนา 1.375rem ฟอนต์ `--font-display` (Plus Jakarta Sans self-host ใช้กับชื่อและตัวเลขใหญ่เท่านั้น) + คำอธิบายสี muted + เส้นคั่น
+- ปุ่มและ trigger ของตัวกรองเป็น pill (`.ws-control.db-pill`), ป้ายเป็น `.db-badge`, ระดับความเสี่ยงเป็น `.db-level`
+- สีใหม่ประกาศเป็น CSS variable พร้อมค่า dark ใน `Dashboard.css` ห้ามใช้ hex ใน component
 
 ## 8. Checklist ตรวจ Draft
 

@@ -26,8 +26,11 @@
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
-- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) พร้อม Hardened Caddyfile; migration worktree เปิด Internal Dashboard ที่ `/dashboard` และ Export ที่ `/samples/export` แล้ว
-- **Phase 5 (Planned):** Public Snapshot v2 (`internal/snapshot`), Debounced/Daily S3 Backups (`internal/backup`) และ Public Dashboard และ Import UI
+- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) Internal Dashboard (`/dashboard`, [`src/features/dashboard`](./frontend/src/features/dashboard/README.md)), Export (`/samples/export`), Import (`/samples/import`), ตัวสลับบัญชี dev ([`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md)) พร้อม Hardened Caddyfile คอมโพเนนต์ Public Dashboard มีในโค้ดแต่ยังไม่มี route และยังไม่มี backend snapshot
+- **Phase 5 (PLANNED, ยังไม่มีโค้ด backend):** Public Snapshot v2 (`internal/snapshot`) และ Debounced/Daily S3 Backups (`internal/backup`) ทั้งคู่ไม่ได้ wire ใน `main.go`; การเปิดหน้า Public Dashboard (route + ข้อมูล snapshot) ยังรอ backend
+- **ตัวกรองซ้ำได้ (19 ธ.ค. 2026):** `region`/`province`/`sub_type` ส่งซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`) จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`, `1`–`1000`) และช่วงสภาพอากาศจำกัดด้วย `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, `1`–`366`) ตั้งผ่าน environment ของ API (ดู [`cmd/agriscan`](./backend/cmd/agriscan/README.md#environment-variables))
+
+> เอกสารเพิ่มเติม: [ดัชนีเอกสาร](./doc/README.md) · [Testing & QA](./doc/Testing/README.md) · [Security](./doc/Security/README.md) · [Business Workflow](./doc/BusinessWorkflow/README.md) · [Data Dictionary](./doc/DatabaseERD/DataDictionary.md)
 
 ---
 
@@ -36,7 +39,7 @@
 ### สำหรับผู้ตรวจสเปกและทีม QA (Product & Verification)
 - **ภาพรวมและเงื่อนไขรับงาน (Q1–Q7):** [บันทึกส่งต่อ (Agent Handoff)](./doc/agent.md) · [User Stories (12 Stories)](./doc/UserStory/USER_STORIES.md)
 - **สัญญาข้อมูลและสิทธิ์:** [API Contract & File Spec](./doc/APIContract/README.md) · [Permission Matrix](./doc/PermissionMatrix/README.md)
-- **สถานะ Hardening & Security Gates:** [Code Review & Hardening Ledger](./doc/CODE_REVIEW.md)
+- **สถานะ Hardening & Security Gates:** [Testing & Quality Gates](./doc/Testing/README.md) · [Security](./doc/Security/README.md)
 - **Load & Resource-Cap Benchmark:** [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) · [`scripts/bench/`](./scripts/bench/)
 
 ### สำหรับนักพัฒนา (Golden Path Quick Start)
@@ -66,15 +69,18 @@
    curl -i http://127.0.0.1:${API_PORT:-8082}/health
    ```
 
-5. *(ทางเลือก)* รัน Frontend dev server แบบแยก:
+5. *(ทางเลือก)* รัน Frontend dev server (HMR และตัวสลับบัญชี dev) แทน container `frontend` ที่ใช้พอร์ต `5173` อยู่:
 
    ```bash
+   docker compose stop frontend
    cd frontend && bun install --frozen-lockfile && bun run dev
    ```
 
+   กลับไปใช้ production build ด้วย `docker compose start frontend` หลังหยุด dev server
+
 #### บัญชีและข้อมูลจำลองสำหรับ dev
 
-หลังรัน migration แล้ว ให้รัน [seed-dev.sh](./scripts/seed-dev.sh) เพื่อเพิ่มข้อมูลใน PostgreSQL ของ Docker Compose บนเครื่อง
+ตั้ง `VITE_DEV_ACCOUNTS=true` ใน `.env` ก่อน (ค่าเริ่มต้นใน `.env.example` คือ `false`) แล้วหลังรัน migration ให้รัน [seed-dev.sh](./scripts/seed-dev.sh) เพื่อเพิ่มข้อมูลใน PostgreSQL ของ Docker Compose บนเครื่อง
 
 ```bash
 ./scripts/seed-dev.sh
@@ -88,7 +94,7 @@
 
 บัญชีใหม่ที่สคริปต์สร้างใช้รหัสผ่าน `AgriScan-dev-only-2026!` สำหรับทดสอบบนเครื่อง เปิด `DEV-MOCK-A-026+QA` เพื่อดูผล `0.00001`, `0` และ `<LOD` ในตัวอย่างเดียว สคริปต์ทำงานใน transaction และข้ามบัญชีหรือตัวอย่างที่มีรหัสเดิมเมื่อรันซ้ำ
 
-บน dev server (`bun run dev`) จะมีปุ่ม `DEV` ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมล/รหัสผ่าน (ตัวสลับนี้จะไม่ถูก build ลง production)
+เมื่อ `VITE_DEV_ACCOUNTS=true` บน dev server (`bun run dev`) จะมีปุ่ม `View as …` (ภาษาไทยเป็น `มุมมอง: …`) ที่ header ใช้สลับบัญชี dev ทั้ง 3 บัญชีและ Guest ได้ทันทีโดยไม่ต้องกรอกอีเมลหรือรหัสผ่าน ตัวสลับนี้อยู่ในโมดูล [`features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) และไม่ถูก build ลง production จึงไม่ขึ้นใน container `frontend`
 
 ### สำหรับผู้ร่วมพัฒนาและตรวจสอบสถาปัตยกรรม (Contributors)
 - **กติกาวิศวกรรมของโปรเจกต์:** [Root AGENTS.md](./AGENTS.md) · [Backend AGENTS.md](./backend/AGENTS.md) · [Frontend AGENTS.md](./frontend/AGENTS.md)
@@ -142,6 +148,8 @@ git apply /path/to/fixes.patch
 | [`src/features/auth`](./frontend/src/features/auth/README.md) | Memory-only `AuthProvider` (`forgetSession`, `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC) |
 | [`src/features/homepage`](./frontend/src/features/homepage/README.md) | หน้าแรก TH/EN (`HomePage`, `HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`), `HomePage.css` และสินทรัพย์ `.webp` |
 | [`src/features/samples`](./frontend/src/features/samples/README.md) | รายการ/รายละเอียด Sample (`/samples`, `/samples/detail`), `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
+| [`src/features/dashboard`](./frontend/src/features/dashboard/README.md) | Internal Dashboard `/dashboard` (legacy layout, แผนที่ความเสี่ยง, heatmap, co-contamination, สภาพอากาศ) และคอมโพเนนต์ Public Dashboard (ยังไม่มี route) |
+| [`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) | ตัวสลับบัญชี dev (`VITE_DEV_ACCOUNTS=true`, เฉพาะ dev server) |
 | [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และโลโก้ `.webp` |
 
 ---
@@ -155,6 +163,7 @@ scripts/verify.sh                  # backend + frontend
 scripts/verify.sh backend          # 1:1 pairing, gofmt, go test -race (100.0%), golangci-lint, govulncheck
 scripts/verify.sh frontend         # 1:1 pairing, typecheck, lint, vitest (100.0% per file), build
 scripts/verify.sh backend --full   # + mutation testing (gremlins / Stryker >= 90%)
+# รายละเอียดทุกโหมดและแผนที่เทส: doc/Testing/README.md
 ```
 
 ### Load & Resource-Cap Benchmark (One-Box EC2 `t3.medium`)

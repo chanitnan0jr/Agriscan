@@ -34,6 +34,8 @@
 | `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
 | `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
+| `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศต่อคำขอ (จำนวนเต็ม `1`–`366`) ค่าผิดทำให้เริ่มระบบไม่ได้ ส่งเข้า `weather.Config{MaxWindow}` และคืนใน `data.window.max_days` |
+| `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`NewService`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` |
 
 ---
 
@@ -60,7 +62,8 @@ flowchart LR
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **สถานะงาน MVP ที่รอพัฒนา** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 17 เส้นทาง `/api/v1` (auth 6, samples 4, import/templates 4, export 1, dashboard 1, weather 1)
+- **สถานะ PLANNED (ไม่ได้ wire ใน `main.go`)** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
 
 ---
 

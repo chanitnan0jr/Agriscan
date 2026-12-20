@@ -1,6 +1,5 @@
-import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
 import { useLocale } from '../../shared/i18n/locale'
+import { ChartInfo } from './ChartInfo'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
 import CoOccurrenceNetwork from './CoOccurrenceNetwork'
@@ -9,93 +8,66 @@ import ToxinDistributionChart from './ToxinDistributionChart'
 type CoContamination = DashboardSections['co_contamination']
 
 export default function CoContaminationAnalysis({ data }: { data: CoContamination }) {
-  const [expanded, setExpanded] = useState(true)
-  const { locale } = useLocale()
-  const t = dashboardCopy[locale]
-  return (
-    <section className="ws-surface-body grid gap-5">
-      <h3 className="ws-section-title">
-        <button type="button" aria-controls="co-contamination-content" aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-          className="dash-section-head min-h-11 w-full cursor-pointer text-start">
-          {t.coContamination}
-          <ChevronDown aria-hidden="true" className={'size-4 shrink-0' + (expanded ? '' : ' rotate-180')} />
-        </button>
-      </h3>
-      {expanded && <CoContaminationBody data={data} />}
-    </section>
-  )
-}
-
-function CoContaminationBody({ data }: { data: CoContamination }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
+  const average = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const { summary, intersections, toxins_per_sample, network } = data
   const metrics = [
-    { label: t.average, value: number.format(summary.avg_toxins_per_sample) },
+    { label: t.average, value: average.format(summary.avg_toxins_per_sample) },
     { label: t.two, value: number.format(summary.pct_two_plus) + '%' },
     { label: t.three, value: number.format(summary.pct_three_plus) + '%' },
   ]
 
   return (
-    <div id="co-contamination-content" className="grid min-w-0 gap-5">
-      <dl className="dash-metrics dash-metrics-3">
+    <section className="db-co" aria-label={t.coContamination}>
+      <dl className="db-stats">
         {metrics.map(({ label, value }) => (
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
         ))}
       </dl>
 
-      <section aria-labelledby="dashboard-intersections" className="grid gap-2">
-        <h4 className="dash-h3" id="dashboard-intersections">{t.intersections}</h4>
-        <p className="ws-section-note">{t.pair} · {summary.most_common_pair === 'None' ? t.none : summary.most_common_pair}</p>
-        <IntersectionTable rows={intersections} number={number} />
-      </section>
+      <CommonCoOccurrences rows={intersections} number={number} />
 
-      <div className={'grid min-w-0 gap-5' + (network.links.length > 0 ? ' lg:grid-cols-2' : '')}>
-        <section className="grid min-w-0 content-start gap-2">
-          <h4 className="dash-h3">{t.network}</h4>
-          <CoOccurrenceNetwork networkData={network} />
-        </section>
-        <section className="grid min-w-0 content-start gap-2">
-          <h4 className="dash-h3">{t.toxinCount}</h4>
-          <div className="dash-chart-sm max-w-3xl">
-            <ToxinDistributionChart data={toxins_per_sample} />
-          </div>
-        </section>
+      <div className="db-panels">
+        <div className="db-chart-col">
+          <div className="db-sub-head"><h3 className="db-sub-title">{t.network}</h3><ChartInfo text={t.networkInfo} /></div>
+          <div className="db-panel"><CoOccurrenceNetwork networkData={network} /></div>
+        </div>
+        <div className="db-chart-col">
+          <div className="db-sub-head"><h3 className="db-sub-title">{t.toxinCount}</h3><ChartInfo text={t.burdenInfo} /></div>
+          <div className="db-panel db-panel-pad"><ToxinDistributionChart data={toxins_per_sample} /></div>
+        </div>
       </div>
-    </div>
+    </section>
   )
 }
 
-function IntersectionTable({ rows, number }: {
-  rows: CoContamination['intersections']
-  number: Intl.NumberFormat
-}) {
+function CommonCoOccurrences({ rows, number }: { rows: CoContamination['intersections']; number: Intl.NumberFormat }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  if (rows.length === 0) return null
-
+  const shown = rows.slice(0, 10)
+  const topShare = shown.reduce((max, row) => Math.max(max, row.pct), 0)
   return (
-    <div className="ws-table-frame mt-0 rounded-lg border border-(--ws-border)">
-      <table aria-labelledby="dashboard-intersections" className="ws-table">
-        <thead>
-          <tr>
-            <th scope="col">{t.combination}</th>
-            <th scope="col" className="text-end">{t.samples}</th>
-            <th scope="col" className="text-end">{t.share}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.slice(0, 10).map(({ toxins, sample_count, pct }) => (
-            <tr key={toxins.join('+')}>
-              <th scope="row" className="font-medium">{toxins.join(' + ')}</th>
-              <td className="text-end tabular-nums">{number.format(sample_count)}</td>
-              <td className="text-end font-semibold tabular-nums">{number.format(pct)}%</td>
-            </tr>
+    <section aria-labelledby="dashboard-common" className="db-common">
+      <div>
+        <h3 className="db-sub-title" id="dashboard-common">{t.commonTitle}</h3>
+        <p className="db-sub-note">{t.commonNote}</p>
+      </div>
+      {shown.length === 0 ? <p className="db-empty">{t.unavailableSection}</p> : (
+        <ol className="db-rank-grid">
+          {shown.map(({ toxins, sample_count, pct }, index) => (
+            <li key={toxins.join('+')} className="db-rank-card" title={number.format(sample_count) + ' ' + t.samplesInline}>
+              <div className="db-rank-row">
+                <span className="db-tag db-tag-sm">{t.rank.replace('{x}', number.format(index + 1))}</span>
+                <b>{number.format(pct)}%</b>
+              </div>
+              <p className="db-rank-combo">{toxins.join(' + ')}<span className="sr-only"> ({number.format(sample_count)} {t.samplesInline})</span></p>
+              <div className="db-bar" aria-hidden="true"><i style={{ width: (topShare === 0 ? 0 : 100 * pct / topShare) + '%' }} /></div>
+            </li>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </ol>
+      )}
+    </section>
   )
 }

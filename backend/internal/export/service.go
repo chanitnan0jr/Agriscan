@@ -26,15 +26,18 @@ type Config struct {
 	MaxSampleIDs         int
 	MaxXLSXRows          int
 	MaxConcurrentExports int
+	// MaxFilterValues caps repeated region/province/sub_type values per field (default samples.DefaultMaxFilterValues).
+	MaxFilterValues int
 }
 
 // Service implements scoped streaming CSV/XLSX sample export business logic.
 type Service struct {
-	store        Store
-	now          func() time.Time
-	maxSampleIDs int
-	maxXLSXRows  int
-	slots        chan struct{}
+	store           Store
+	now             func() time.Time
+	maxSampleIDs    int
+	maxXLSXRows     int
+	maxFilterValues int
+	slots           chan struct{}
 }
 
 // NewService constructs an export Service backed by store and cfg.
@@ -44,11 +47,12 @@ func NewService(store Store, cfg Config) *Service {
 		nowFn = time.Now
 	}
 	return &Service{
-		store:        store,
-		now:          nowFn,
-		maxSampleIDs: cmp.Or(max(0, cfg.MaxSampleIDs), defaultMaxSampleIDs),
-		maxXLSXRows:  cmp.Or(max(0, cfg.MaxXLSXRows), defaultMaxXLSXRows),
-		slots:        make(chan struct{}, cmp.Or(max(0, cfg.MaxConcurrentExports), defaultMaxConcurrentExports)),
+		store:           store,
+		now:             nowFn,
+		maxSampleIDs:    cmp.Or(max(0, cfg.MaxSampleIDs), defaultMaxSampleIDs),
+		maxXLSXRows:     cmp.Or(max(0, cfg.MaxXLSXRows), defaultMaxXLSXRows),
+		maxFilterValues: cfg.MaxFilterValues,
+		slots:           make(chan struct{}, cmp.Or(max(0, cfg.MaxConcurrentExports), defaultMaxConcurrentExports)),
 	}
 }
 
@@ -162,6 +166,9 @@ func (s *Service) validateAndNormalize(format Format, f Filter) (Filter, string,
 
 	if err := f.NormalizeAndValidate(); err != nil {
 		return Filter{}, "", fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	if err := samples.ValidateFilterLimits(f.QueryFilter, s.maxFilterValues); err != nil {
+		return Filter{}, "", err
 	}
 
 	if len(f.SampleIDs) > 0 {

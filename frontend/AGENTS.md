@@ -8,7 +8,7 @@
 
 ```text
 frontend/
-├── public/                         # ไฟล์ที่ต้องมี URL คงที่ เช่น favicon.svg, robots.txt
+├── public/                         # ไฟล์ที่ต้องมี URL คงที่ เช่น favicon.ico (ตรามหาวิทยาลัย 16/32/48px), robots.txt
 └── src/
     ├── main.tsx                    # mount React (explicit #root guard) และโหลด global CSS
     ├── App.tsx                     # ประกอบ Providers, Layout และ routes
@@ -18,6 +18,7 @@ frontend/
     │   ├── auth/                   # Auth UI/flow เช่น SignInDialog.tsx (+ .test.tsx)
     │   ├── homepage/               # HomePage, sections, copy.ts, partners.ts, storyData.ts, assets/
     │   ├── dashboard/              # Internal & Public Snapshot dashboard (เมื่อพัฒนา)
+    │   ├── dev-accounts/           # ตัวสลับบัญชี dev (DevAccountSwitcher) แสดงเฉพาะ import.meta.env.DEV
     │   └── samples/                # Sample list, import two-phase, export (เมื่อพัฒนา)
     └── shared/
         ├── assets/                 # โลโก้/ภาพที่ใช้ร่วมหลายชั้น (เช่น thammasat-emblem.webp)

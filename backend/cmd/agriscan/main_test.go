@@ -54,10 +54,10 @@ func TestHealthAndWiring(t *testing.T) {
 	makeHandlers := func() appHandlers {
 		return appHandlers{
 			auth:      auth.NewHandler(auth.NewService(nil, tokens, nil), false),
-			samples:   samples.NewHandler(samples.NewService(stubSamplesStore{})),
+			samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, 20)),
 			ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
 			export:    export.NewHandler(export.NewService(nil, export.Config{})),
-			dashboard: dashboard.NewHandler(dashboard.NewService(nil)),
+			dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
 			weather:   weather.NewHandler(weather.NewService(nil, nil, weather.Config{})),
 		}
 	}
@@ -273,6 +273,20 @@ func TestRunServe(t *testing.T) {
 	}
 
 	t.Setenv("PORT", "")
+	for _, tc := range []struct{ name, value string }{
+		{"WEATHER_MAX_WINDOW_DAYS", "0"},
+		{"WEATHER_MAX_WINDOW_DAYS", "367"},
+		{"WEATHER_MAX_WINDOW_DAYS", "abc"},
+		{"SAMPLES_MAX_FILTER_VALUES", "0"},
+		{"SAMPLES_MAX_FILTER_VALUES", "x"},
+	} {
+		t.Setenv(tc.name, tc.value)
+		if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid "+tc.name) {
+			t.Fatalf("expected invalid %s error for %q, got %v", tc.name, tc.value, err)
+		}
+		t.Setenv(tc.name, "")
+	}
+
 	for _, badSecret := range []string{"", "too-short"} {
 		t.Setenv("JWT_SECRET", badSecret)
 		if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "init token signer") {
@@ -330,5 +344,30 @@ func TestRunServe(t *testing.T) {
 	cancel()
 	if err := <-doneCh; err != nil {
 		t.Fatalf("expected clean graceful shutdown, got %v", err)
+	}
+}
+
+func TestResolveBoundedInt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		raw     string
+		want    int
+		wantErr bool
+	}{
+		{"", 30, false},
+		{"  ", 30, false},
+		{"1", 1, false},
+		{" 366 ", 366, false},
+		{"0", 0, true},
+		{"367", 0, true},
+		{"1.5", 0, true},
+	} {
+		got, err := resolveBoundedInt("X", tc.raw, 30, 1, 366)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("resolveBoundedInt(%q) = (%d, %v), want (%d, wantErr=%v)", tc.raw, got, err, tc.want, tc.wantErr)
+		}
+		if err != nil && !strings.Contains(err.Error(), "invalid X") {
+			t.Errorf("error should name variable: %v", err)
+		}
 	}
 }

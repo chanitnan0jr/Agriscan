@@ -36,8 +36,8 @@
     "heatmap": {
       "regions": ["Central", "Northern"], "commodities": ["Rice", "Maize"],
       "cells": [
-        { "region": "Central", "commodity": "Rice", "sample_count": 3, "positive_pct": 33.3 },
-        { "region": "Northern", "commodity": "Maize", "sample_count": 1, "positive_pct": 100 }
+        { "region": "Central", "commodity": "Rice", "sample_count": 3, "positive_count": 1, "positive_pct": 33.3 },
+        { "region": "Northern", "commodity": "Maize", "sample_count": 1, "positive_count": 1, "positive_pct": 100 }
       ]
     },
     "co_contamination": {

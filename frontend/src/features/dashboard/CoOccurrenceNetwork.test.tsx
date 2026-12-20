@@ -24,12 +24,14 @@ it('lays out real graph nodes and links without mutating the API response', () =
   expect(lines).toHaveLength(1)
   expect(lines[0]).toHaveAttribute('stroke', 'var(--dashboard-chart-axis)')
   expect(lines[0]).toHaveAttribute('stroke-width', '3')
+  expect(lines[0]).toHaveAttribute('stroke-opacity', '0.7')
 
   // Radii grow with frequency (20 + 24 * freq / maxFreq) and cycle six node colours.
   // The isolated ZEA node is dropped from the layout (it is attached to no link).
   const circles = graph.querySelectorAll('circle')
   expect(circles).toHaveLength(3)
   expect(Array.from(circles).map((c) => c.getAttribute('r'))).toEqual(['28', '28', '44'])
+  expect(Array.from(circles).every((c) => c.getAttribute('stroke') === 'var(--color-surface)')).toBe(true)
   expect(Array.from(circles).map((c) => c.getAttribute('fill'))).toEqual([
     'var(--dashboard-chart-node-1)', 'var(--dashboard-chart-node-2)', 'var(--dashboard-chart-node-3)',
   ])
@@ -83,6 +85,7 @@ it('clamps the force layout inside the viewBox at every edge', () => {
 
 it('explains when no connections are available', () => {
   render(<LocaleProvider><CoOccurrenceNetwork networkData={{ nodes: [], links: [] }} /></LocaleProvider>)
-  expect(screen.getByText('No data in this section.')).toBeVisible()
-  expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  expect(screen.getByText('No co-occurrence detected')).toBeVisible()
+  expect(screen.getByText('No sample contains two or more of the selected toxins together.')).toBeVisible()
+  expect(screen.queryByRole('img', { name: 'Co-occurrence network' })).not.toBeInTheDocument()
 })

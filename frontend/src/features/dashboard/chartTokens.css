@@ -16,13 +16,17 @@
   --dashboard-chart-count-4: #2d5f9a;
   --dashboard-chart-count-5: #173a63;
   --dashboard-chart-heat-0: #efeeeb;
-  --dashboard-chart-hot: #c78b1f;
+  --dashboard-chart-intensity-0: #f0e8dc;
+  --dashboard-chart-intensity-1: #ffc72c;
+  --dashboard-chart-intensity-2: #d97706;
+  --dashboard-chart-intensity-3: #a51931;
+  --dashboard-chart-intensity-4: #7a1f1f;
+  --dashboard-chart-intensity-ink: #313131;
   --dashboard-chart-heat-1: #efd9a4;
   --dashboard-chart-heat-2: #d49a32;
   --dashboard-chart-heat-3: #b2493a;
   --dashboard-chart-heat-4: #741f2a;
   --dashboard-chart-clear: #478568;
-  --dashboard-chart-detected: #a03744;
   --dashboard-chart-air: #a03744;
   --dashboard-chart-humidity: #2f78a8;
   --dashboard-chart-rain: #4a62b8;
@@ -52,13 +56,17 @@
   --dashboard-chart-count-4: #8fb8e3;
   --dashboard-chart-count-5: #c3dbf3;
   --dashboard-chart-heat-0: #332d30;
-  --dashboard-chart-hot: #edbe68;
+  --dashboard-chart-intensity-0: #332d30;
+  --dashboard-chart-intensity-1: #edbe68;
+  --dashboard-chart-intensity-2: #c4691a;
+  --dashboard-chart-intensity-3: #b8404f;
+  --dashboard-chart-intensity-4: #8c2a3a;
+  --dashboard-chart-intensity-ink: #1f1a1c;
   --dashboard-chart-heat-1: #7a6532;
   --dashboard-chart-heat-2: #8f6a1f;
   --dashboard-chart-heat-3: #9e4140;
   --dashboard-chart-heat-4: #b8404f;
   --dashboard-chart-clear: #85c5a2;
-  --dashboard-chart-detected: #f39ba4;
   --dashboard-chart-air: #f39ba4;
   --dashboard-chart-humidity: #7bb6dc;
   --dashboard-chart-rain: #9aaaf0;
@@ -69,4 +77,13 @@
   --dashboard-chart-node-4: #5fa682;
   --dashboard-chart-node-5: #9c82d1;
   --dashboard-chart-node-6: #cc6f89;
+}
+
+/* Risk scale (riskLevel(): none, then four levels) (riskLevel()): map fill, legend dots and ranking agree; dark values follow the theme tokens. */
+.ws-shell {
+  --dashboard-chart-risk-none: color-mix(in srgb, var(--color-muted) 55%, var(--color-surface));
+  --dashboard-chart-risk-low: var(--color-success);
+  --dashboard-chart-risk-medium: var(--color-accent);
+  --dashboard-chart-risk-high: var(--dashboard-chart-rate-3);
+  --dashboard-chart-risk-critical: var(--color-brand);
 }

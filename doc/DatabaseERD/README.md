@@ -1,12 +1,99 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 6 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (goose)](./schema.sql) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 6 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001 + 00002)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
 ## 1. Entity-Relationship Diagram (6 Tables · PostgreSQL 16)
 
-![แผนภาพ Database ERD รุ่น MVP จำนวน 6 ตารางหลัก](./erd.svg)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งสองตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+
+> **หมายเหตุ: `erd.svg` และ `AgriScan-Database-ERD.drawio` อาจล้าสมัย** — ไฟล์เหล่านี้สร้างด้วยมือและสร้างใหม่ไม่ได้ ที่ทราบว่าไม่ตรงกับ migration: `users.password_hash` ถูกป้ายว่า "Argon2id / legacy" (จริงคือ Argon2id เท่านั้น ไม่มี PBKDF2) และไม่แสดง index `idx_samples_owner_received` / `idx_samples_received_desc` จาก `00002` ใช้ Mermaid ด้านล่างเป็นฉบับที่ตรงกับ migration
+
+```mermaid
+erDiagram
+    users ||--o{ user_auth_providers : "CASCADE"
+    users |o--o{ samples : "recorded_by_id SET NULL"
+    users |o--o{ samples : "updated_by_id SET NULL"
+    users |o--o{ audit_logs : "actor_id SET NULL"
+    samples ||--o{ mycotoxin_results : "CASCADE"
+
+    users {
+        bigint id PK
+        varchar email "unique on LOWER(email)"
+        varchar name
+        text password_hash "NULL for Google-only"
+        varchar role "administrator or researcher"
+        int token_version "default 1"
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    user_auth_providers {
+        bigint id PK
+        bigint user_id FK
+        varchar provider "google"
+        varchar provider_user_id
+        varchar email
+        timestamptz last_used_at
+        timestamptz created_at
+    }
+    samples {
+        bigint id PK
+        varchar sample_id UK "no TEST- prefix"
+        varchar food_feed_type
+        varchar sub_type
+        varchar region
+        varchar province
+        varchar district
+        date collection_date "NULL never auto-filled"
+        varchar purpose
+        varchar sample_type
+        varchar processing_type
+        varchar status
+        varchar screening_result
+        varchar collected_by
+        text additional_info
+        bigint recorded_by_id FK
+        bigint updated_by_id FK
+        timestamptz received_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    mycotoxin_results {
+        bigint id PK
+        bigint sample_id FK
+        varchar toxin_code "UK with sample_id"
+        numeric value "exact decimal"
+        boolean is_below_lod
+        varchar unit
+        text notes
+        timestamptz updated_at
+    }
+    external_weather_cache {
+        bigint id PK
+        varchar source "UK with cache_key"
+        varchar cache_key
+        jsonb payload
+        timestamptz fetched_at
+        timestamptz expires_at
+    }
+    audit_logs {
+        bigint id PK
+        bigint actor_id FK
+        varchar action
+        varchar resource_type
+        varchar resource_id
+        jsonb metadata
+        timestamptz created_at
+    }
+```
+
+`external_weather_cache` ไม่มี FK ไปตารางอื่น (แยกอิสระ) จึงไม่มีเส้นในแผนภาพ
+
+ภาพ SVG เดิม (อาจล้าสมัย ตามหมายเหตุด้านบน):
+
+![แผนภาพ Database ERD รุ่น MVP จำนวน 6 ตารางหลัก (อาจล้าสมัย)](./erd.svg)
 
 ---
 
@@ -40,6 +127,7 @@
 | `users` → `user_auth_providers` | `1 : 0..N` | `CASCADE` |
 | `users` → `samples` (`recorded_by_id`, `updated_by_id`) | `1 : 0..N` | `SET NULL` (ข้อมูลแล็บไม่หายแม้ปิดบัญชี) |
 | `users` → `audit_logs` (`actor_id`) | `1 : 0..N` | `SET NULL` |
+| `users` → `user_auth_providers` ต่อ provider | `1 : 0..1` ต่อ `provider` | `UNIQUE (user_id, provider)` และ `UNIQUE (provider, provider_user_id)` |
 | `samples` → `mycotoxin_results` | `1 : 0..N` | `CASCADE` |
 | `external_weather_cache` | Standalone | แคช NASA POWER (`UNIQUE (source, cache_key)`, `ON CONFLICT DO UPDATE`) |
 

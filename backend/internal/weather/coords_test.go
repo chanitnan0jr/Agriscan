@@ -47,14 +47,20 @@ func TestResolveWindowAndCacheKey(t *testing.T) {
 	maxDate := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
 
 	// 1. Default window with nil to & nil maxDate uses now and clamps 30 days (end - 29 days).
-	start, end := ResolveWindow(nil, nil, nil, now, 0)
+	start, end, capped := ResolveWindow(nil, nil, nil, now, 0)
+	if capped {
+		t.Fatal("default window must not be capped")
+	}
 	if start.Format(time.DateOnly) != "2026-02-19" || end.Format(time.DateOnly) != "2026-03-20" {
 		t.Fatalf("default window = %s..%s, want 2026-02-19..2026-03-20", start.Format(time.DateOnly), end.Format(time.DateOnly))
 	}
 
 	// 2. Window with maxCollectionDate and older from date clamps start to end - 29 days.
 	tooEarly := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	start, end = ResolveWindow(&tooEarly, nil, &maxDate, now, 30)
+	start, end, capped = ResolveWindow(&tooEarly, nil, &maxDate, now, 30)
+	if !capped {
+		t.Fatal("from earlier than max window must report capped")
+	}
 	if start.Format(time.DateOnly) != "2026-02-09" || end.Format(time.DateOnly) != "2026-03-10" {
 		t.Fatalf("clamped window = %s..%s, want 2026-02-09..2026-03-10", start.Format(time.DateOnly), end.Format(time.DateOnly))
 	}
@@ -62,13 +68,20 @@ func TestResolveWindowAndCacheKey(t *testing.T) {
 	// 3. Explicit from and to within 30 days are preserved; start after end clamps to end.
 	from := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)
-	start, end = ResolveWindow(&from, &to, &maxDate, now, 30)
+	start, end, capped = ResolveWindow(&from, &to, &maxDate, now, 30)
+	if capped {
+		t.Fatal("explicit in-range window must not be capped")
+	}
+	exact := time.Date(2026, 2, 9, 0, 0, 0, 0, time.UTC)
+	if _, _, capped = ResolveWindow(&exact, nil, &maxDate, now, 30); capped {
+		t.Fatal("from exactly at the window boundary must not be capped")
+	}
 	if start.Format(time.DateOnly) != "2026-03-05" || end.Format(time.DateOnly) != "2026-03-08" {
 		t.Fatalf("explicit window = %s..%s, want 2026-03-05..2026-03-08", start.Format(time.DateOnly), end.Format(time.DateOnly))
 	}
 
 	afterEnd := time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC)
-	start, end = ResolveWindow(&afterEnd, &to, nil, now, 30)
+	start, end, _ = ResolveWindow(&afterEnd, &to, nil, now, 30)
 	if !start.Equal(end) {
 		t.Fatalf("start > end should clamp start=%s to end=%s", start, end)
 	}

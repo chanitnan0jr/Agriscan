@@ -213,7 +213,7 @@ it('opens the internal dashboard for accounts with dashboard:view_internal', asy
   if (!session) throw new Error('Expected a test session')
   vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
   open('/dashboard', { ...signedIn, session: { ...session, permissions: [internal] }, can: (action) => action === internal.action })
-  expect(await screen.findByRole('heading', { level: 1, name: 'Surveillance dashboard' }, { timeout: 4000 })).toBeVisible()
+  expect(await screen.findByRole('form', { name: 'Dashboard Filters' }, { timeout: 4000 })).toBeVisible()
   expect(screen.queryByText('The public snapshot is not configured for this deployment.')).not.toBeInTheDocument()
 })
 

@@ -1,35 +1,41 @@
 import { useState } from 'react'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { Disclosure } from '../../shared/ui/Disclosure'
-import { useAuth } from './auth'
 import { DEV_PASSWORD, devAccounts } from './devAccounts'
 
 const en = {
   switcher: 'Switch developer account',
   guest: 'Guest',
+  viewAs: (label: string) => `View as ${label}`,
   seedError: 'Run `./scripts/seed-dev.sh` first to create the dev accounts.',
 } as const
 
-type Copy = { readonly [K in keyof typeof en]: string }
+type Copy = { readonly [K in keyof typeof en]: (typeof en)[K] extends string ? string : (label: string) => string }
 
 const copy = {
   en,
   th: {
     switcher: 'สลับบัญชีนักพัฒนา',
     guest: 'บุคคลทั่วไป',
+    viewAs: (label: string) => `มุมมอง: ${label}`,
     seedError: 'กรุณารัน `./scripts/seed-dev.sh` ก่อนเพื่อสร้างบัญชี dev',
   },
 } as const satisfies Record<Locale, Copy>
 
 type SwitchState = 'idle' | 'pending' | 'failed'
 
-export function DevRoleSwitcher() {
+type DevAccountSwitcherProps = {
+  currentEmail: string | null
+  login: (email: string, password: string) => Promise<unknown>
+  logout: () => Promise<unknown>
+}
+
+export function DevAccountSwitcher({ currentEmail, login, logout }: DevAccountSwitcherProps) {
   const { locale } = useLocale()
-  const { session, login, logout } = useAuth()
   const t = copy[locale]
   const [state, setState] = useState<SwitchState>('idle')
 
-  const activeAccount = devAccounts.find((account) => account.email === session?.user.email)
+  const activeAccount = devAccounts.find((account) => account.email === currentEmail)
   const currentLabel = activeAccount ? activeAccount.label[locale] : t.guest
   const pending = state === 'pending'
 
@@ -48,10 +54,12 @@ export function DevRoleSwitcher() {
   }
 
   return (
-    <Disclosure label={t.switcher} icon={
+    <Disclosure label={t.switcher} triggerClassName="ws-pill" icon={
       <>
-        <span className="ws-badge" data-tone="in_progress">DEV</span>
-        <span className="hidden sm:inline">{currentLabel}</span>
+        <svg viewBox="0 0 24 24" className="size-4 text-brand" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6l-8-3Z" />
+        </svg>
+        <span className="hidden sm:inline">{t.viewAs(currentLabel)}</span>
         <span aria-hidden="true" className="ws-chevron" />
       </>
     }>
@@ -60,7 +68,7 @@ export function DevRoleSwitcher() {
         <button
           type="button"
           className="ws-control w-full justify-between"
-          aria-current={session === null ? 'true' : undefined}
+          aria-current={currentEmail === null ? 'true' : undefined}
           disabled={pending}
           aria-busy={pending}
           onClick={() => void select(null)}
