@@ -30,7 +30,7 @@
 | production-frontend | FrontendRoleArn | อัปโหลด frontend และ invalidation |
 | production-snapshot | SnapshotRoleArn | SSM PublishSnapshot เท่านั้น |
 
-กำหนด required reviewers สำหรับสองงาน deploy ตามนโยบายทีม หากตั้งบน production-snapshot ด้วย งานรายชั่วโมงต้องรออนุมัติ ตั้งค่าที่เหลือเป็น Repository Variables เพื่อให้ CI และเงื่อนไขเปิด schedule อ่านได้
+repo นี้เป็น private บน GitHub Pro (GitHub Education) จึงสร้าง Environment และจำกัด Deployment branches ได้ แต่ตั้ง required reviewers ไม่ได้ ([GitHub Docs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)) การป้องกัน deploy จึงอาศัย branch `main`, การกด Run workflow ด้วยมือของผู้มีสิทธิ์เขียน repo, CI ของ commit นั้นที่ต้องผ่าน และ OIDC ที่ผูกชื่อ Environment หากย้ายไป repo public หรือ GitHub Enterprise ค่อยเพิ่ม required reviewers ให้สองงาน deploy (ไม่ควรตั้งบน production-snapshot เพราะงานรายชั่วโมงจะต้องรออนุมัติ) ตั้งค่าที่เหลือเป็น Repository Variables เพื่อให้ CI และเงื่อนไขเปิด schedule อ่านได้
 
 | Variable | ค่า |
 |---|---|
