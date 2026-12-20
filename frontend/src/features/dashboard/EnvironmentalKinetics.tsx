@@ -108,7 +108,7 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
             <YAxis yAxisId="temp" width={42} unit="°" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="humidity" orientation="right" width={44} unit="%" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="rain" hide />
-            <Tooltip labelFormatter={formatDate} contentStyle={{ borderRadius: 14, border: '1px solid var(--db-card-border)', background: 'var(--color-surface)', color: 'var(--color-body)', boxShadow: 'var(--db-card-shadow)' }} />
+            <Tooltip labelFormatter={(label) => typeof label === 'string' ? formatDate(label) : label} contentStyle={{ borderRadius: 14, border: '1px solid var(--db-card-border)', background: 'var(--color-surface)', color: 'var(--color-body)', boxShadow: 'var(--db-card-shadow)' }} />
             {metricConfig.map(({ key, axis, stroke, dash, weight }) => (
               <Line key={key} yAxisId={axis} type="monotone" dataKey={key} name={t[key]} stroke={stroke}
                 strokeWidth={weight} strokeDasharray={dash} dot={false} isAnimationActive={false} />
