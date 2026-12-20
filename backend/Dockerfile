@@ -3,7 +3,7 @@
 # =============================================================================
 # Stage 1: Build AgriScan and Goose with Go 1.26.12
 # =============================================================================
-FROM golang:1.26.12-bookworm AS builder
+FROM golang:1.27.4-bookworm AS builder
 
 WORKDIR /src
 
