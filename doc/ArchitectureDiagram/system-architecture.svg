@@ -64,7 +64,7 @@
   </g>
   <g id="ec2-api">
     <rect x="620" y="98" width="384" height="176" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
-    <text x="812.0" y="118" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">Container 1 · Go 1.26.11 (cmd/agriscan)</text>
+    <text x="812.0" y="118" font-size="11" fill="#1d7a5f" font-weight="700" text-anchor="middle">Container 1 · Go 1.27.5 (cmd/agriscan)</text>
     <text x="812.0" y="138" font-size="14.5" fill="#103e30" font-weight="700" text-anchor="middle">Go API + CLI (net/http · pgx/v5 · excelize)</text>
     <text x="812.0" y="157" font-size="11.5" fill="#3a6859" text-anchor="middle">Middleware: X-Origin-Verify · MaxBytes 20MB · rate limit</text>
     <text x="812.0" y="173" font-size="11.5" fill="#3a6859" text-anchor="middle">RBAC Map (own/lab) · Sync Import · Streaming Export (&lt;LOD)</text>

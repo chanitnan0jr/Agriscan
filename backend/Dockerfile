@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
 # =============================================================================
-# Stage 1: Build AgriScan and Goose with Go 1.26.12
+# Stage 1: Build AgriScan and Goose with Go 1.27.5
 # =============================================================================
-FROM golang:1.26.12-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 WORKDIR /src
 

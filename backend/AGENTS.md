@@ -1,4 +1,4 @@
-# Backend Go 1.26 Rules (`backend/AGENTS.md`)
+# Backend Go 1.27 Rules (`backend/AGENTS.md`)
 
 กติกาบังคับสำหรับโค้ดทั้งหมดใน `backend/`:
 
