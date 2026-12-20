@@ -221,6 +221,16 @@ func TestBuildToxinsAndKPIs(t *testing.T) {
 	}
 }
 
+func TestBuildActiveToxinKPIExcludesHiddenPositiveCounts(t *testing.T) {
+	s := buildFrom(group("North", "A", "Corn", 10, 1))
+	if len(s.Toxins.Distribution) != 1 || s.Toxins.Distribution[0].PositiveCount != nil {
+		t.Fatalf("toxin positive count must be hidden: %s", mustJSON(t, s.Toxins.Distribution))
+	}
+	if s.KPIs.ActiveToxinsDetected != 0 {
+		t.Fatalf("active toxins = %d, want only safely visible positive counts", s.KPIs.ActiveToxinsDetected)
+	}
+}
+
 func TestPublishDateRangeIsCoarsenedToWholeMonths(t *testing.T) {
 	for _, tc := range []struct{ from, to, wantFrom, wantTo string }{
 		{"2026-01-17", "2026-02-01", "2026-01-01", "2026-02-28"},

@@ -140,14 +140,27 @@ func TestPublishIntersectionsPerSizeRemainder(t *testing.T) {
 	// Bucket "2" holds 13 samples. The two listed pairs (9 + 6) exceed it, and hiding only the 6 would leave
 	// 13 - 9 = 4 unlisted samples in that bucket, so both pairs are hidden.
 	buckets := Buckets{One: ip(25), Two: ip(13), Three: ip(2), FourPlus: ip(0)}
-	got := publishIntersections(in, k, buckets, true)
+	got := publishIntersections(in, k, buckets, true, nil)
 	if mustJSON(t, got) != `[{"toxins":["A"],"sample_count":20,"pct":50}]` {
 		t.Fatalf("size-2 combinations leave a small unlisted remainder in bucket 2: %s", mustJSON(t, got))
 	}
 	// Masked buckets impose no per-size check; without a visible positive total no percentage is published.
-	got = publishIntersections(in[:2], k, Buckets{}, false)
+	got = publishIntersections(in[:2], k, Buckets{}, false, nil)
 	if mustJSON(t, got) != `[{"toxins":["A"],"sample_count":20,"pct":null},{"toxins":["A","B"],"sample_count":9,"pct":null}]` {
 		t.Fatalf("got %s", mustJSON(t, got))
+	}
+}
+
+func TestPublishIntersectionsHideSmallComplementForHiddenToxinCount(t *testing.T) {
+	in := dashboard.CoContaminationSection{
+		ToxinsPerSample: map[string]int{"1": 10, "2": 10, "3": 0, "4+": 0},
+		Intersections:   []dashboard.ToxinIntersection{{Toxins: []string{"A"}, SampleCount: 5, Pct: 25}},
+	}
+	k := dashboard.KPIs{TotalSamples: 30, PositiveSamples: 20, PositivePct: 66.7}
+	toxins := []Toxin{{ToxinCode: "A", TestedCount: 8, PositiveCount: nil}}
+	got := publishCoContamination(in, k, toxins)
+	if len(got.Intersections) != 0 {
+		t.Fatalf("intersection exposes the hidden 5-of-8 toxin count: %s", mustJSON(t, got.Intersections))
 	}
 }
 
@@ -187,8 +200,15 @@ func payloadViolation(s Sections) string {
 		return ""
 	}
 	published := map[string]bool{}
+	var activeToxins int
 	for _, tx := range s.Toxins.Distribution {
 		published[tx.ToxinCode] = tx.PositiveCount != nil
+		if tx.PositiveCount != nil && *tx.PositiveCount > 0 {
+			activeToxins++
+		}
+	}
+	if activeToxins != k.ActiveToxinsDetected {
+		return "active toxin KPI includes hidden positive counts"
 	}
 	commodities := map[string]bool{}
 	for _, c := range s.Commodities.Distribution {
@@ -203,6 +223,13 @@ func payloadViolation(s Sections) string {
 		}
 	}
 	co := s.CoContamination
+	for _, tx := range s.Toxins.Distribution {
+		if tx.PositiveCount == nil {
+			if rest := tx.TestedCount - listed(co.Intersections, tx.ToxinCode); smallCount(rest) {
+				return fmt.Sprintf("toxin %s leaves %d unlisted tested samples", tx.ToxinCode, rest)
+			}
+		}
+	}
 	if v := networkViolation(co); v != "" {
 		return v
 	}

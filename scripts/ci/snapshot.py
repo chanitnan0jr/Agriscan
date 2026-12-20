@@ -96,9 +96,15 @@ def check_sections(sections):
         check_group(kpis, "total_samples", "positive_samples")
     check_regions(sections, kpis)
     fields(sections["toxins"], "distribution")
-    for toxin in rows(sections["toxins"], "distribution"):
+    toxins = rows(sections["toxins"], "distribution")
+    active_toxins = 0
+    for toxin in toxins:
         fields(toxin, "toxin_code label tested_count positive_count positive_pct")
         check_group(toxin, "tested_count")
+        if toxin["positive_count"] is not None and toxin["positive_count"] > 0:
+            active_toxins += 1
+    if kpis is not None and kpis["active_toxins_detected"] != active_toxins:
+        raise ValueError("active toxin KPI counts hidden positive groups")
     fields(sections["heatmap"], "cells regions commodities")
     for cell in rows(sections["heatmap"], "cells"):
         fields(cell, "region commodity sample_count positive_pct")
@@ -106,7 +112,7 @@ def check_sections(sections):
     cells = rows(sections["heatmap"], "cells")
     check_heatmap(cells, "region", rows(sections["regional"], "regions"))
     check_heatmap(cells, "commodity", rows(sections["commodities"], "distribution"))
-    check_co_contamination(sections["co_contamination"], kpis)
+    check_co_contamination(sections["co_contamination"], kpis, toxins)
 
 
 def check_regions(sections, kpis):
@@ -152,8 +158,8 @@ def check_buckets(histogram, positive):
         raise ValueError("hidden toxin buckets can be reconstructed from the positive total")
 
 
-def check_intersections(items, histogram, positive):
-    """Listed combinations must leave no 1..4 unlisted samples in the positive total or in a published size bucket."""
+def check_intersections(items, histogram, positive, toxins):
+    """Listed combinations must leave no small remainder in public totals or hidden toxin rows."""
     parts = [(positive, items)]
     if isinstance(histogram, dict):
         for key, bucket in histogram.items():
@@ -163,6 +169,14 @@ def check_intersections(items, histogram, positive):
         if total is None:
             continue
         remainder = total - sum(item["sample_count"] for item in group)
+        if remainder:
+            count(remainder)
+    for toxin in toxins:
+        if toxin["positive_count"] is not None:
+            continue
+        remainder = toxin["tested_count"] - sum(
+            item["sample_count"] for item in items if toxin["toxin_code"] in item["toxins"]
+        )
         if remainder:
             count(remainder)
 
@@ -179,7 +193,7 @@ def check_network(network, intersections):
             raise ValueError("link leaves a small count in hidden combinations")
 
 
-def check_co_contamination(co, kpis):
+def check_co_contamination(co, kpis, toxins):
     fields(co, "summary toxins_per_sample intersections network")
     fields(co["network"], "nodes links")
     positive = kpis["positive_samples"] if kpis is not None else None
@@ -195,7 +209,7 @@ def check_co_contamination(co, kpis):
     for item in rows(co, "intersections"):
         count(item["sample_count"])
         check_small_pct(item["pct"], positive)
-    check_intersections(rows(co, "intersections"), histogram, positive)
+    check_intersections(rows(co, "intersections"), histogram, positive, toxins)
     for name, field in (("nodes", "frequency"), ("links", "value")):
         for item in rows(co["network"], name):
             count(item[field])

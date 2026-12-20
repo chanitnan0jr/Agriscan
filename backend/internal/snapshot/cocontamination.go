@@ -48,7 +48,7 @@ func publishCoContamination(in dashboard.CoContaminationSection, k dashboard.KPI
 		out.ToxinsPerSample = buckets
 	}
 	if k.PositiveSamples >= MinGroupSize {
-		out.Intersections = publishIntersections(in.Intersections, k, buckets, positiveVisible != nil)
+		out.Intersections = publishIntersections(in.Intersections, k, buckets, positiveVisible != nil, toxins)
 	}
 	out.Network.Nodes = publishNodes(in.Network.Nodes, toxins, out.Intersections)
 	out.Network.Links = publishLinks(in.Network.Links, out.Network.Nodes, out.Intersections)
@@ -165,9 +165,9 @@ func publishSummary(in dashboard.CoContaminationSection, k dashboard.KPIs, links
 }
 
 // publishIntersections lists combinations of at least MinGroupSize samples, then hides more of them
-// until the unlisted positive samples, and the unlisted samples of every published toxin-count bucket,
-// are none or at least MinGroupSize. Percentages need a published positive total.
-func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, buckets Buckets, positiveVisible bool) []Intersection {
+// until the unlisted positive samples, the unlisted samples of every published toxin-count bucket,
+// and the complements of hidden toxin counts are none or at least MinGroupSize. Percentages need a published positive total.
+func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, buckets Buckets, positiveVisible bool, toxins []Toxin) []Intersection {
 	rows := make([]Intersection, 0, len(in))
 	for _, i := range in {
 		if i.SampleCount < MinGroupSize {
@@ -189,6 +189,14 @@ func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, bu
 				continue
 			}
 			rows = shrink(newChild(*bucket, nil), rows, func(i Intersection) bool { return i.sizeClass() == class }, Intersection.view)
+		}
+		for _, toxin := range toxins {
+			if toxin.PositiveCount != nil {
+				continue
+			}
+			rows = shrink(newChild(toxin.TestedCount, nil), rows, func(i Intersection) bool {
+				return slices.Contains(i.Toxins, toxin.ToxinCode)
+			}, Intersection.view)
 		}
 		if len(rows) == before {
 			return rows

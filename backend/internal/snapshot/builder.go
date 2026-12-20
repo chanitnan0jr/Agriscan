@@ -240,7 +240,7 @@ func publishKPIs(k dashboard.KPIs, provinces []Province, toxins []Toxin) *KPIs {
 	}
 	var active int
 	for _, t := range toxins {
-		if t.PositiveCount == nil || *t.PositiveCount > 0 {
+		if t.PositiveCount != nil && *t.PositiveCount > 0 {
 			active++
 		}
 	}
