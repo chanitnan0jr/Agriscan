@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
@@ -66,6 +66,18 @@ it('truncates readings to two decimal places and spans three daily points to the
   expect(screen.getByText('Air temperature (°C)').closest('dt')?.nextElementSibling).toHaveTextContent('32.05 °C')
   expect(screen.getByText('01/05/2026 – 03/05/2026')).toBeVisible()
   expect(container.querySelector('.recharts-line-curve')).toBeInTheDocument()
+})
+
+it('labels the weather tooltip with the dd/mm/yyyy reading date', async () => {
+  const point = (date: string) => ({ temperature_c: 32, relative_humidity_pct: 81, precipitation_mm_hour: 0, soil_temperature_c: null, date })
+  const { container } = render(<LocaleProvider><EnvironmentalKinetics weather={{
+    status: 'fresh', data: {
+      location: { label: 'Bangkok' }, summary: { ...readings, precipitation_total_mm: 0 },
+      points: [point('2026-05-01'), point('2026-05-02'), point('2026-05-03')],
+    },
+  }} /></LocaleProvider>)
+  fireEvent.mouseMove(container.querySelector('.recharts-wrapper') as HTMLElement, { clientX: 320, clientY: 120 })
+  await waitFor(() => expect(container.querySelector('.recharts-tooltip-label')).toHaveTextContent(/^02\/05\/2026$/))
 })
 
 it('renders the empty range without a trailing date', () => {
