@@ -42,7 +42,7 @@
 | FRONTEND_BUCKET | FrontendBucket |
 | FRONTEND_DISTRIBUTION_ID | FrontendDistributionId |
 | SNAPSHOT_URL | SnapshotUrl รวม /v2 |
-| SNAPSHOT_ENABLED | `false` จนทดสอบสำเร็จ แล้วตั้ง `true` |
+| SNAPSHOT_ENABLED | `false` จนทดสอบสำเร็จ แล้วตั้ง `true` ควบคุมทั้งการรันด้วยมือ (`workflow_dispatch`) และตามเวลา (`schedule`) ต้องคงเป็นปิดไว้จนกว่าคำสั่ง `agriscan snapshot publish --stdout` จะมีใน CLI |
 
 ## เส้นทาง release และต้นทุนที่เพิ่ม
 
