@@ -33,5 +33,15 @@ beforeEach(() => {
     if (this.classList.contains('recharts-responsive-container')) return new DOMRect(0, 0, 640, 288)
     return measure.call(this)
   })
-  return () => observer.mockRestore()
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('recharts-responsive-container') ? 640 : 0
+  })
+  const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('recharts-responsive-container') ? 288 : 0
+  })
+  return () => {
+    observer.mockRestore()
+    width.mockRestore()
+    height.mockRestore()
+  }
 })

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
@@ -203,21 +203,21 @@ it('fades toxin bars tested in fewer than 5 samples, marks them and lists every 
   const chart = screen.getByRole('region', { name: 'Top Mycotoxins by Detection Rate' })
   const bars = Array.from(chart.querySelectorAll('.recharts-bar-rectangle path'))
   expect(bars.map((bar) => bar.getAttribute('fill-opacity'))).toEqual(['1', '0.4'])
-  expect(Array.from(chart.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')).map((tick) => tick.textContent)).toEqual(['AFB1', 'DON *'])
+  expect(Array.from(chart.querySelectorAll('.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value')).map((tick) => tick.textContent)).toEqual(['AFB1', 'DON *'])
   expect(screen.getByText('AFB1: 10/20 (50%)').closest('ul')).toHaveClass('sr-only')
   expect(screen.getByText('DON: 4/4 (100%)')).toBeInTheDocument()
   expect(screen.getByText(/^\* n<5: fewer than 5 samples/)).toBeVisible()
 })
 
-it('shows positive over tested and the rate in the toxin tooltip', () => {
+it('shows positive over tested and the rate in the toxin tooltip', async () => {
   const { container } = render(<LocaleProvider><MycotoxinAnalysis {...fixture.sections} toxins={{ distribution: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', tested_count: 2000, positive_count: 1000, positive_pct: 50 },
   ] }} /></LocaleProvider>)
   const chart = screen.getByRole('region', { name: 'Top Mycotoxins by Detection Rate' })
   const surface = chart.querySelector('.recharts-wrapper') as HTMLElement
-  fireEvent.mouseMove(surface, { clientX: 120, clientY: 40 })
+  fireEvent.mouseMove(surface, { clientX: 120, clientY: 116 })
   const tooltip = container.querySelector('.recharts-tooltip-wrapper')
-  expect(tooltip).toHaveTextContent('Detection rate : 50% (1,000/2,000)')
+  await waitFor(() => expect(tooltip).toHaveTextContent('Detection rate : 50% (1,000/2,000)'))
 })
 
 it('shows no star or note when every toxin was tested in at least 5 samples', () => {
