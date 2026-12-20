@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Browser, Map as LeafletMap } from 'leaflet'
 import { MemoryRouter, useLocation } from 'react-router'
@@ -283,7 +283,7 @@ it('shows the layer picker as a pill and describes the count and weather layers'
   view.close()
 })
 
-it('fades and dashes provinces under 5 samples and adds n<5 to their tooltip, but not at exactly 5', () => {
+it('fades and dashes provinces under 5 samples and adds n<5 to their tooltip, but not at exactly 5', async () => {
   const sized = (province: string, sample_count: number) => ({ ...makeRow(province, 1, 25), sample_count })
   const view = open({ province: [], data: [sized('Chiang Mai', 4), sized('Chiang Rai', 5)] })
   const paths = Array.from(view.container.querySelectorAll('.leaflet-overlay-pane path'))
@@ -299,6 +299,7 @@ it('fades and dashes provinces under 5 samples and adds n<5 to their tooltip, bu
   expect(tip()).toEqual(['Chiang Mai · 25% · 1/4 · n<5'])
   fireEvent.mouseOut(small[0] as Element)
   fireEvent.mouseOver(solid[0] as Element)
-  expect(tip()).toEqual(['Chiang Rai · 25% · 1/5'])
+  // Leaflet fades a closing tooltip out over 200 ms when the DOM exposes WebKitCSSMatrix (jsdom >= 31.1, every browser).
+  await waitFor(() => expect(tip()).toEqual(['Chiang Rai · 25% · 1/5']))
   view.close()
 })
