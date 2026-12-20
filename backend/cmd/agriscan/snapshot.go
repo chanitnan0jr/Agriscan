@@ -21,6 +21,8 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
+const snapshotUsage = "usage: agriscan snapshot publish (--stdout | --out-dir DIR) [--prefix P] [--ttl D] [--weather=false]"
+
 // snapshotOptions is the resolved configuration of `agriscan snapshot publish`.
 type snapshotOptions struct {
 	stdout  bool
@@ -49,8 +51,11 @@ func (a weatherAdapter) ProvinceWeather(ctx context.Context, province string) (j
 // --stdout writes only the versions/<id>.json payload (infra/aws/publish-snapshot uploads it and writes the manifest);
 // --out-dir writes versions/<id>.json then manifest.json locally for a dry run.
 func runSnapshot(ctx context.Context, args []string, stdout io.Writer) error {
-	if len(args) == 0 || args[0] != "publish" {
-		return errors.New("usage: agriscan snapshot publish (--stdout | --out-dir DIR) [--prefix P] [--ttl D] [--weather=false]")
+	if len(args) == 0 {
+		return errors.New(snapshotUsage)
+	}
+	if args[0] != "publish" {
+		return errors.New(snapshotUsage)
 	}
 	opts, err := parseSnapshotOptions(args[1:])
 	if err != nil {
