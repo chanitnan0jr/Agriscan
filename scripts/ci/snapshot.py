@@ -51,7 +51,7 @@ def check_group(row, denominator="sample_count", numerator="positive_count"):
         raise ValueError("percentage reveals a small group")
 
 
-def check_partition(parent, groups):
+def check_partition(parent, groups, derived=False):
     if parent is None:
         return
     total = parent.get("total_samples", parent.get("sample_count"))
@@ -65,14 +65,26 @@ def check_partition(parent, groups):
     hidden = len(groups) - len(visible)
     if not remainder and hidden == 1:
         raise ValueError("a single hidden positive count can be reconstructed")
-    if not remainder and not hidden and sum(visible) != positive:
-        raise ValueError("inconsistent partition totals")
-    if remainder and not hidden:
-        hidden_positive = positive - sum(visible)
-        if not 0 <= hidden_positive <= remainder:
+    if not remainder and not hidden:
+        # Counts derived from rounded percentages cannot be summed exactly.
+        if not derived and sum(visible) != positive:
             raise ValueError("inconsistent partition totals")
-        if 0 < hidden_positive < 5 or 0 < remainder - hidden_positive < 5:
-            raise ValueError("hidden groups expose a small positive or complementary count")
+        return
+    hidden_samples = remainder + sum(g["sample_count"] for g in groups if g["positive_count"] is None)
+    hidden_positive = positive - sum(visible)
+    if not 0 <= hidden_positive <= hidden_samples:
+        raise ValueError("inconsistent partition totals")
+    if 0 < hidden_positive < 5 or 0 < hidden_samples - hidden_positive < 5:
+        raise ValueError("hidden groups expose a small positive or complementary count")
+
+
+def check_heatmap(cells, key, parents):
+    for parent in parents:
+        group = [dict(sample_count=c["sample_count"],
+                      positive_count=None if c["positive_pct"] is None
+                      else round(c["positive_pct"] * c["sample_count"] / 100))
+                 for c in cells if c[key] == parent[key]]
+        check_partition(parent, group, derived=True)
 
 
 def check_sections(sections):
@@ -91,7 +103,10 @@ def check_sections(sections):
     for cell in rows(sections["heatmap"], "cells"):
         fields(cell, "region commodity sample_count positive_pct")
         check_group(cell, numerator=None)
-    check_co_contamination(sections["co_contamination"])
+    cells = rows(sections["heatmap"], "cells")
+    check_heatmap(cells, "region", rows(sections["regional"], "regions"))
+    check_heatmap(cells, "commodity", rows(sections["commodities"], "distribution"))
+    check_co_contamination(sections["co_contamination"], kpis)
 
 
 def check_regions(sections, kpis):
@@ -115,13 +130,26 @@ def check_regions(sections, kpis):
         check_partition(region, [p for p in provinces if p["region"] == region["region"]])
 
 
-def check_co_contamination(co):
+def check_small_pct(pct, kpis):
+    if pct is None:
+        return
+    if kpis is None:
+        raise ValueError("percentage has no base to prove it safe")
+    total = kpis["total_samples"]
+    if 0 < pct < 100 and math.floor(min(pct, 100 - pct) * total / 100 + 0.5) < 5:
+        raise ValueError("percentage reveals a small group")
+
+
+def check_co_contamination(co, kpis):
     fields(co, "summary toxins_per_sample intersections network")
     fields(co["network"], "nodes links")
     if co["summary"] is not None:
         fields(co["summary"], "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
+        check_small_pct(co["summary"]["pct_two_plus"], kpis)
+        check_small_pct(co["summary"]["pct_three_plus"], kpis)
     for item in rows(co, "intersections"):
         count(item["sample_count"])
+        check_small_pct(item["pct"], kpis)
     for name, field in (("nodes", "frequency"), ("links", "value")):
         for item in rows(co["network"], name):
             count(item[field])

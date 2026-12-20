@@ -91,6 +91,65 @@ class SnapshotTest(unittest.TestCase):
             with self.subTest(visible=visible_positive), self.assertRaisesRegex(ValueError, "inconsistent"):
                 self.hidden_group(20, positive, 15, visible_positive)
 
+    def partition(self, positive, regions):
+        self.setUp()
+        sections = self.payload["sections"]
+        sections["kpis"] = dict(total_samples=100, positive_samples=positive, positive_pct=positive, provinces_covered=1, active_toxins_detected=1)
+        sections["regional"]["regions"] = [
+            dict(region=name, sample_count=n, positive_count=p, positive_pct=None if p is None else round(100 * p / n, 1))
+            for name, n, p in regions]
+        self.check()
+
+    def test_multiple_hidden_groups(self):
+        hidden = (("B", 30, None), ("C", 30, None))
+        self.partition(50, (("A", 40, 20),) + hidden)  # hidden: 60 samples, 30 positives
+        self.partition(50, (("A", 40, 40),) + hidden)  # hidden: 60 samples, 10 positives
+        for positive, visible, message in ((43, 40, "hidden groups"),    # 3 hidden positives
+                                           (57, 0, "hidden groups"),     # 3 hidden negatives
+                                           (30, 35, "inconsistent"),     # negative hidden positives
+                                           (100, 5, "inconsistent")):    # more positives than hidden samples
+            with self.subTest(positive=positive), self.assertRaisesRegex(ValueError, message):
+                self.partition(positive, (("A", 40, visible),) + hidden)
+
+    def test_heatmap_partition(self):
+        def build(cells, positive=10):
+            self.setUp()
+            sections = self.payload["sections"]
+            sections["kpis"] = dict(total_samples=20, positive_samples=positive, positive_pct=100 * positive / 20, provinces_covered=1, active_toxins_detected=1)
+            sections["regional"]["regions"] = [dict(region="North", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
+            sections["commodities"]["distribution"] = [dict(commodity="rice", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
+            sections["heatmap"]["cells"] = [dict(region="North", commodity="rice", sample_count=n, positive_pct=p) for n, p in cells]
+            self.check()
+        build([(20, 50.0)])  # complete partition
+        build([(20, 49.9)])  # rounding noise does not trip the exact-sum rule
+        build([(15, 33.3)])  # 5 hidden samples with 5 hidden positives
+        for cells, positive, message in (([(17, 50.0)], 10, "small or missing"),  # 3 samples unaccounted for
+                                         ([(20, None)], 10, "reconstructed"),
+                                         ([(15, 40.0)], 9, "hidden groups")):     # 5 hidden samples, 3 positives
+            with self.subTest(cells=cells), self.assertRaisesRegex(ValueError, message):
+                build(cells, positive)
+
+    def test_co_contamination_percentages(self):
+        def build(total, summary=None, intersections=()):
+            self.setUp()
+            sections = self.payload["sections"]
+            if total:
+                sections["kpis"] = dict(total_samples=total, positive_samples=total // 2, positive_pct=50, provinces_covered=1, active_toxins_detected=1)
+            sections["co_contamination"]["summary"] = summary
+            sections["co_contamination"]["intersections"] = list(intersections)
+            self.check()
+        def summary(two, three):
+            return dict(avg_toxins_per_sample=1, pct_two_plus=two, pct_three_plus=three, most_common_pair=None)
+        build(100, summary(20.0, 10.0), [dict(toxins=["a", "b"], sample_count=10, pct=10.0)])
+        build(100, summary(None, None), [dict(toxins=["a", "b"], sample_count=10, pct=None)])
+        build(None, summary(None, None))
+        bad = ((100, summary(20.0, 2.0)), (100, summary(2.0, 10.0)), (100, summary(99.0, 10.0)),
+               (100, None, [dict(toxins=["a", "b"], sample_count=10, pct=1.0)]), (None, summary(20.0, None)),
+               (None, None, [dict(toxins=["a", "b"], sample_count=10, pct=50.0)]))
+        for args in bad:
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "percentage"):
+                build(*args)
+
     def test_invalid_manifest(self):
         for key, bad in (("snapshot_url", "//example.com"), ("checksum_sha256", "bad"),
                          ("schema_version", 1), ("expires_at", "2000-01-01T00:00:00Z")):
