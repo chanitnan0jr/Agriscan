@@ -66,6 +66,31 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reconstructed"):
             self.check()
 
+    def hidden_group(self, total, positive, sample_count, positive_count):
+        self.setUp()
+        self.payload["sections"]["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=round(100 * positive / total, 1),
+                                                provinces_covered=1, active_toxins_detected=1)
+        self.payload["sections"]["regional"]["regions"] = [
+            dict(region="North", sample_count=sample_count, positive_count=positive_count, positive_pct=round(100 * positive_count / sample_count, 1))]
+        self.check()
+
+    def test_hidden_group_small_positive_count(self):
+        with self.assertRaisesRegex(ValueError, "hidden groups"):
+            self.hidden_group(20, 10, 15, 8)
+
+    def test_hidden_group_small_complement(self):
+        with self.assertRaisesRegex(ValueError, "hidden groups"):
+            self.hidden_group(20, 10, 15, 6)
+
+    def test_hidden_group_safe_counts(self):
+        self.hidden_group(20, 10, 15, 5)
+        self.hidden_group(20, 10, 15, 10)
+
+    def test_hidden_group_inconsistent_positive(self):
+        for visible_positive, positive in ((10, 8), (5, 15)):
+            with self.subTest(visible=visible_positive), self.assertRaisesRegex(ValueError, "inconsistent"):
+                self.hidden_group(20, positive, 15, visible_positive)
+
     def test_invalid_manifest(self):
         for key, bad in (("snapshot_url", "//example.com"), ("checksum_sha256", "bad"),
                          ("schema_version", 1), ("expires_at", "2000-01-01T00:00:00Z")):

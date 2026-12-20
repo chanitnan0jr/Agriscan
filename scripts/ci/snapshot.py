@@ -67,6 +67,12 @@ def check_partition(parent, groups):
         raise ValueError("a single hidden positive count can be reconstructed")
     if not remainder and not hidden and sum(visible) != positive:
         raise ValueError("inconsistent partition totals")
+    if remainder and not hidden:
+        hidden_positive = positive - sum(visible)
+        if not 0 <= hidden_positive <= remainder:
+            raise ValueError("inconsistent partition totals")
+        if 0 < hidden_positive < 5 or 0 < remainder - hidden_positive < 5:
+            raise ValueError("hidden groups expose a small positive or complementary count")
 
 
 def check_sections(sections):
