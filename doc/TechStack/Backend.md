@@ -9,7 +9,7 @@
 
 | ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
 |---|---|---|
-| **Language & Runtime** | **Go 1.27.5** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` / `backup` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.26.12` [Go release history](https://go.dev/doc/devel/release#go1.26.0) |
+| **Language & Runtime** | **Go 1.27.5** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` / `backup` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.27.5` [Go release history](https://go.dev/doc/devel/release#go1.27.0) |
 | **Database** | **PostgreSQL 16** | ใช้ server และเครื่องมือ backup/restore major 16 ตาม [Database.md](./Database.md) |
 | **Concurrency & Background Tasks (PLANNED)** | **Go Stdlib Native** (`time.AfterFunc` + `sync.Mutex` + goroutines) | จัดการ On-Demand DB Backup (+5 นาที Debounce) ในตัว process (ยังไม่มีโค้ด `internal/backup`) และใช้ SSM/cron เดิมสำหรับ Snapshot รายชั่วโมงและ Daily Backup — ไม่ต้องเพิ่ม queue framework หรือ worker container แยก |
 
