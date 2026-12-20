@@ -10,7 +10,7 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM caddy:2.10.0-alpine AS runtime
+FROM caddy:2.11.9-alpine AS runtime
 
 # Strip cap_net_bind_service file capability so Caddy runs on :8080 under cap_drop=ALL + no-new-privileges
 RUN cp /usr/bin/caddy /tmp/caddy && mv /tmp/caddy /usr/bin/caddy \

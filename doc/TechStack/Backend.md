@@ -9,7 +9,8 @@
 
 | ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
 |---|---|---|
-| **Language & Runtime** | **Go 1.26.12** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.26.12` [Go release history](https://go.dev/doc/devel/release#go1.26.0) |
+
+| **Language & Runtime** | **Go 1.27.5** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` / `backup` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.27.5` [Go release history](https://go.dev/doc/devel/release#go1.27.0) |
 | **Database** | **PostgreSQL 16** | ใช้ server และเครื่องมือ backup/restore major 16 ตาม [Database.md](./Database.md) |
 | **Concurrency & Background Tasks** | **Go Stdlib Native** (`time.AfterFunc` + `sync.Mutex`) | `internal/backup` ทำ On-Demand DB Backup (+5 นาที Debounce) ในตัว process โดยเขียน marker ให้ systemd path unit บน host รัน `backup-db` และใช้ SSM/cron เดิมสำหรับ Snapshot รายชั่วโมง ส่วน Daily/Weekly ใช้ systemd timer — ไม่ต้องเพิ่ม queue framework หรือ worker container แยก |
 
@@ -81,4 +82,4 @@ backend/
 | Lint, Vet & Vulncheck | `golangci-lint run ./...` · `govulncheck ./...` | 0 lint/gosec issues และ 0 vulnerabilities ในโค้ด |
 | Unit & Integration Test | `go test -race -count=1 -coverprofile=coverage.out ./...` | เปิด `-race`, ต่อ PostgreSQL 16 จริง และบังคับ Statement Coverage **100.0%** |
 | Mutation & Fuzz Testing | `gremlins unleash --threshold-efficacy 90` (เฉพาะ `scripts/verify.sh --full` และ `mutation.yml` รายสัปดาห์) · `go test -fuzz=...` | ยืนยันความคมของเทส (`>= 90%`) และ exact decimal / streaming CSV parser invariants |
-| Production Image | Build ด้วย `golang:1.26.12` แล้วใช้ `debian:bookworm-slim` ที่ติดตั้ง `postgresql-client-16` จาก PostgreSQL Apt Repository | ใน CI ให้ตรวจ `pg_dump --version` และ `pg_restore --version` ใน runtime image และซ้อม dump/restore กับ PostgreSQL 16 ลงฐานว่าง [PostgreSQL Apt สำหรับ Debian](https://www.postgresql.org/download/linux/debian/) |
+| Production Image | Build ด้วย `golang:1.27.5` แล้วใช้ `debian:bookworm-slim` ที่ติดตั้ง `postgresql-client-16` จาก PostgreSQL Apt Repository | ใน CI ให้ตรวจ `pg_dump --version` และ `pg_restore --version` ใน runtime image และซ้อม dump/restore กับ PostgreSQL 16 ลงฐานว่าง [PostgreSQL Apt สำหรับ Debian](https://www.postgresql.org/download/linux/debian/) |

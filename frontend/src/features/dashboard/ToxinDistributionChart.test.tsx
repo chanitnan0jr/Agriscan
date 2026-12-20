@@ -30,13 +30,13 @@ it('renders the legacy burden chart with exact percentages, colours and stable b
   expect(bars(graph)[0]?.getAttribute('d')).toContain('A 12,12')
 
   // Axis ticks (both axes) inherit the muted stroke and the grid is horizontal-only.
-  expect(graph.querySelector('.recharts-xAxis .recharts-cartesian-axis-tick-value')).toHaveAttribute('fill', 'var(--color-muted)')
-  expect(Array.from(graph.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick-value')).map((tick) => tick.textContent))
+  expect(graph.querySelector('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')).toHaveAttribute('fill', 'var(--color-muted)')
+  expect(Array.from(graph.querySelectorAll('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')).map((tick) => tick.textContent))
     .toEqual(['1 Toxin', '2 Toxins', '3 Toxins', '4+ Toxins'])
   expect(graph.querySelectorAll('.recharts-cartesian-axis-line')).toHaveLength(0)
   const titles = Array.from(graph.querySelectorAll('.recharts-label')).map((label) => label.textContent)
   expect(titles).toEqual(['Number of toxins per sample', '% of positive samples'])
-  expect(graph.querySelector('.recharts-yAxis .recharts-cartesian-axis-tick-value')).toHaveAttribute('fill', 'var(--color-muted)')
+  expect(graph.querySelector('.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value')).toHaveAttribute('fill', 'var(--color-muted)')
   expect(graph.querySelectorAll('.recharts-cartesian-grid-vertical line')).toHaveLength(0)
   expect(graph.querySelector('.recharts-cartesian-grid line')).toHaveAttribute('stroke', 'var(--dashboard-chart-grid)')
 
