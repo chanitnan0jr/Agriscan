@@ -6,6 +6,8 @@ const config = {
   // type safety is enforced separately by `bun run typecheck` (`tsc --noEmit`).
   tsconfigFile: '',
   coverageAnalysis: 'perTest',
+  incremental: true,
+  incrementalFile: 'reports/stryker-incremental.json',
   reporters: ['clear-text', 'progress'],
   vitest: {
     configFile: 'vitest.config.ts',

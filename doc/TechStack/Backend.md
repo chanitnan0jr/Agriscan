@@ -79,5 +79,5 @@ backend/
 |---|---|---|
 | Lint, Vet & Vulncheck | `golangci-lint run ./...` · `govulncheck ./...` | 0 lint/gosec issues และ 0 vulnerabilities ในโค้ด |
 | Unit & Integration Test | `go test -race -count=1 -coverprofile=coverage.out ./...` | เปิด `-race`, ต่อ PostgreSQL 16 จริง และบังคับ Statement Coverage **100.0%** |
-| Mutation & Fuzz Testing | `gremlins unleash --threshold-efficacy 90` (เฉพาะ `scripts/verify.sh --full`) · `go test -fuzz=...` | ยืนยันความคมของเทส (`>= 90%`) และ exact decimal / streaming CSV parser invariants |
+| Mutation & Fuzz Testing | `gremlins unleash --threshold-efficacy 90` (เฉพาะ `scripts/verify.sh --full` และ `mutation.yml` รายสัปดาห์) · `go test -fuzz=...` | ยืนยันความคมของเทส (`>= 90%`) และ exact decimal / streaming CSV parser invariants |
 | Production Image | Build ด้วย `golang:1.26.12` แล้วใช้ `debian:bookworm-slim` ที่ติดตั้ง `postgresql-client-16` จาก PostgreSQL Apt Repository | ใน CI ให้ตรวจ `pg_dump --version` และ `pg_restore --version` ใน runtime image และซ้อม dump/restore กับ PostgreSQL 16 ลงฐานว่าง [PostgreSQL Apt สำหรับ Debian](https://www.postgresql.org/download/linux/debian/) |

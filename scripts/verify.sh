@@ -74,7 +74,7 @@ verify_backend() {
 
   if ((full)); then
     step "backend: gremlins (mutation >= 90%)"
-    gremlins unleash --threshold-efficacy 90
+    gremlins unleash --timeout-coefficient=5 --threshold-efficacy=90 ./...
   fi
 }
 

@@ -8,11 +8,12 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -29,6 +30,8 @@ jobs:
       DATABASE_URL: postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: backend/go.mod
@@ -37,7 +40,6 @@ jobs:
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          GOTOOLCHAIN=auto go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0
           go vet ./...
       - name: Build and migrate with the runtime image
         run: |
@@ -53,9 +55,6 @@ jobs:
           go test ./internal/ingestion -run '^$' -fuzz '^FuzzParseToxinCell$' -fuzztime 30s
           go test ./internal/ingestion -run '^$' -fuzz '^FuzzCSVImportParser$' -fuzztime 30s
           go test ./internal/export -run '^$' -fuzz '^FuzzExcelNumericOrText$' -fuzztime 30s
-      - name: Mutation testing
-        run: |
-          gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./...
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save -o api.tar agriscan:ci
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -69,11 +68,14 @@ jobs:
 
   frontend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
@@ -81,7 +83,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: ../scripts/verify.sh frontend --full
+      - run: ../scripts/verify.sh frontend
         env:
           VITE_SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -95,11 +97,15 @@ jobs:
 
   infrastructure:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - run: pipx run --spec cfn-lint==1.64.0 cfn-lint infra/aws/production.yml
+      - run: pipx run zizmor==1.33.1 --min-severity medium .github/workflows
       - run: |
-          python3 -m pip install PyYAML
+          python3 -m pip install PyYAML==6.0.5
           python3 infra/aws/test_production.py
           python3 scripts/ci/test_snapshot.py
           bash scripts/ci/test_ssm.sh
