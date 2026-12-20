@@ -54,9 +54,11 @@ func runSnapshot(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(snapshotUsage)
 	}
+	// #nosec G602 -- len(args) is checked above.
 	if args[0] != "publish" {
 		return errors.New(snapshotUsage)
 	}
+	// #nosec G602 -- len(args) is checked above.
 	opts, err := parseSnapshotOptions(args[1:])
 	if err != nil {
 		return err
