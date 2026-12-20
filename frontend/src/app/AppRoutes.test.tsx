@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
@@ -39,7 +39,11 @@ function open(path: string, auth: AuthContextValue) {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+beforeEach(() => vi.stubEnv('VITE_SNAPSHOT_URL', ''))
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
 
 it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
   vi.stubGlobal('IntersectionObserver', FakeObserver)
