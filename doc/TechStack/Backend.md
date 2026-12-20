@@ -9,9 +9,9 @@
 
 | ชั้นงาน | เทคโนโลยี | บทบาทและเหตุผล |
 |---|---|---|
-| **Language & Runtime** | **Go 1.26.12** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` / `backup` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.26.12` [Go release history](https://go.dev/doc/devel/release#go1.26.0) |
+| **Language & Runtime** | **Go 1.26.12** (Single Binary) | ใช้ toolchain เดียวกันในเครื่องพัฒนา CI และ build image สำหรับ HTTP API (`serve`) และ `healthcheck`; CLI `snapshot` เป็น PLANNED ([`main.go` L49-L60](../../backend/cmd/agriscan/main.go)) [`go.mod`](../../backend/go.mod) ระบุ `go 1.26.12` [Go release history](https://go.dev/doc/devel/release#go1.26.0) |
 | **Database** | **PostgreSQL 16** | ใช้ server และเครื่องมือ backup/restore major 16 ตาม [Database.md](./Database.md) |
-| **Concurrency & Background Tasks (PLANNED)** | **Go Stdlib Native** (`time.AfterFunc` + `sync.Mutex` + goroutines) | จัดการ On-Demand DB Backup (+5 นาที Debounce) ในตัว process (ยังไม่มีโค้ด `internal/backup`) และใช้ SSM/cron เดิมสำหรับ Snapshot รายชั่วโมงและ Daily Backup — ไม่ต้องเพิ่ม queue framework หรือ worker container แยก |
+| **Concurrency & Background Tasks** | **Go Stdlib Native** (`time.AfterFunc` + `sync.Mutex`) | `internal/backup` ทำ On-Demand DB Backup (+5 นาที Debounce) ในตัว process โดยเขียน marker ให้ systemd path unit บน host รัน `backup-db` และใช้ SSM/cron เดิมสำหรับ Snapshot รายชั่วโมง ส่วน Daily/Weekly ใช้ systemd timer — ไม่ต้องเพิ่ม queue framework หรือ worker container แยก |
 
 ---
 
@@ -33,14 +33,14 @@
 ## 3. สถาปัตยกรรม Backend: Lean Modular Monolith (Single Binary)
 
 แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 2 คำสั่ง (IMPLEMENTED):
-- `agriscan serve` — HTTP API server (ยังไม่มี in-process backup timer)
+- `agriscan serve` — HTTP API server (มี debounce timer ของ On-Demand Backup ใน process)
 - `agriscan healthcheck` — GET `/health` บน loopback
 
-PLANNED (ยังไม่มีโค้ด): `agriscan snapshot publish` (สร้าง/อัปโหลด Public Snapshot), `agriscan backup run --prefix=daily|pre-migration` (`pg_dump -Fc` + `pg_restore --list` + S3) และ debounced On-Demand Backup `+5m`
+PLANNED (ยังไม่มีโค้ด): `agriscan snapshot publish` (สร้าง/อัปโหลด Public Snapshot) ส่วน `pg_dump -Fc` + `pg_restore --list` + S3 ทำโดยสคริปต์ host `infra/aws/backup-db` ไม่มี CLI `backup` ใน binary เพราะ container ไม่เข้าถึง instance metadata
 
 ```text
 backend/
-├── cmd/agriscan/            # Single entrypoint: serve | healthcheck (IMPLEMENTED); snapshot | backup (PLANNED)
+├── cmd/agriscan/            # Single entrypoint: serve | healthcheck (IMPLEMENTED); snapshot (PLANNED)
 ├── internal/
 │   ├── platform/            # [IMPLEMENTED] RFC 9457, slog, SecurityHeaders, OriginVerify, IPRateLimiter, HMACSigner
 │   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie (token_version), /me
@@ -51,7 +51,7 @@ backend/
 │   ├── dashboard/           # [IMPLEMENTED] Internal KPI (> 0, ไม่มี EU threshold), Filter, Co-contamination
 │   ├── weather/             # [IMPLEMENTED] NASA POWER client (timeout 8s) + DB cache (TTL 6h) + stale fallback + window cap
 │   ├── snapshot/            # [PLANNED: README only] Public Snapshot builder (suppression >= 5 ปิด fallback leak) + SHA-256 + S3 Put
-│   └── backup/              # [PLANNED: README only] Debounced (+5m, sync.Mutex + time.AfterFunc) & pg_advisory_lock pg_dump -> S3
+│   └── backup/              # [IMPLEMENTED] Debounced (+5m/15m cap, sync.Mutex + time.AfterFunc) marker file; pg_dump -> S3 ทำโดย infra/aws/backup-db
 └── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes); รันด้วย goose CLI ภายนอก
 ```
 
@@ -67,8 +67,9 @@ backend/
   2. Commit `create` ตรวจ token กับไฟล์และ `confirmed_duplicate_ids` ก่อนเขียน รหัสใหม่ใช้ unique constraint กันการชนพร้อมกัน รหัสที่ชนหลัง Preview เข้ารายงาน `DUPLICATE_REQUIRES_CONFIRMATION` เฉพาะแถวที่อนุมัติให้เขียนทับและผ่านสิทธิ์แก้ผลจึงอัปเดตได้ ส่วน `update` ล็อกและตรวจขอบเขต Sample เดิม คงเจ้าของกับเวลารับ แล้วอัปเดตเฉพาะคอลัมน์ที่มีในไฟล์ ให้ transaction ของแต่ละแถวครอบคลุม Sample ผลตรวจ และ audit ตั้งเวลา backup เมื่อเขียนสำเร็จ [สัญญา Import](../APIContract/README.md#import-confirmation)
 - **Streaming Export** อ่าน PostgreSQL `NUMERIC` เป็นค่าทศนิยมโดยรักษาความละเอียดจนถึง CSV/XLSX และแปลง `is_below_lod=true` เป็น `"<LOD"` ตาม [สเปกไฟล์](../APIContract/README.md)
 
-### 3.3 On-Demand DB Backup (+5 นาที Debounce) — PLANNED ยังไม่มีโค้ด
+### 3.3 On-Demand DB Backup (+5 นาที Debounce)
 - เมื่อ Import เขียนสำเร็จ ให้ตั้ง timer 5 นาทีหลัง commit ล่าสุด และให้ timer ครบกำหนดอย่างช้าสุด 15 นาทีหลัง commit แรกที่รอสำรอง ระยะรอล็อก เวลา dump และอัปโหลดเกิดหลัง timer ครบกำหนด
+- เมื่อ timer ครบ API เขียนไฟล์ marker (`BACKUP_REQUEST_FILE`) บนโฟลเดอร์ที่ bind จาก host แล้ว systemd path unit รัน `backup-db on-demand` ซึ่งลบ marker หลังได้ล็อกและก่อน dump เพื่อให้ commit ระหว่าง dump ตั้งรอบใหม่ได้
 - ใช้ `pg_advisory_lock` ประสานงานกับ Daily/Pre-deploy backup รัน `pg_dump -Fc` และ `pg_restore --list` รุ่น 16 ก่อนอัปโหลดขึ้น Private S3 เมื่อ SIGTERM ให้พยายามทำงานค้างภายในเวลาปิด process หาก process หยุดกะทันหัน timer ในหน่วยความจำสูญหายได้ จุดกู้คืนอ้างอิงสำเนาที่กู้ได้จริง [แผนกู้คืน](./Infrastructure.md#backup-recovery-point)
 
 ---

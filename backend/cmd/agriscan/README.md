@@ -10,7 +10,8 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
+| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck` / `snapshot`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
+| [`snapshot.go`](./snapshot.go) | [`snapshot_test.go`](./snapshot_test.go) | `agriscan snapshot publish` (flags/env, wiring `dashboard.PGStore` + weather + `snapshot.Publisher`) |
 
 ---
 
@@ -19,6 +20,7 @@
 | คำสั่ง | หน้าที่ | พฤติกรรมสำคัญ |
 |---|---|---|
 | `agriscan serve` | เปิด HTTP API Server และเชื่อมต่อ `pgxpool` | รอรับ `SIGINT` / `SIGTERM` เพื่อทำ graceful shutdown ภายใน `25s` และปิด pool อัตโนมัติ |
+| `agriscan snapshot publish --stdout \| --out-dir DIR` | สร้าง Public Snapshot v2 จาก PostgreSQL | `--stdout` พิมพ์เฉพาะ payload (ใช้โดย `infra/aws/publish-snapshot`) `--out-dir` เขียน `versions/<id>.json` แล้ว `manifest.json` สำหรับ dry-run ดู [snapshot](../../internal/snapshot/README.md) |
 | `agriscan healthcheck` | เรียก `GET http://127.0.0.1:<PORT>/health` | ใช้ timeout `3s` และแนบ `X-Origin-Verify` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` ใช้เป็น Docker `HEALTHCHECK` |
 
 ### Environment Variables
@@ -63,7 +65,8 @@ flowchart LR
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
 - **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 17 เส้นทาง `/api/v1` (auth 6, samples 4, import/templates 4, export 1, dashboard 1, weather 1)
-- **สถานะ PLANNED (ไม่ได้ wire ใน `main.go`)** [Public Snapshot](../../internal/snapshot/README.md) · [Backup](../../internal/backup/README.md)
+- **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
+- **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง
 
 ---
 

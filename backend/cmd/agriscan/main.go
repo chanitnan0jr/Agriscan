@@ -48,15 +48,17 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agriscan <serve|healthcheck>")
+		return errors.New("usage: agriscan <serve|healthcheck|snapshot>")
 	}
 	switch args[0] {
 	case "serve":
 		return runServe(ctx)
 	case "healthcheck":
 		return runHealthcheck(ctx)
+	case "snapshot":
+		return runSnapshot(ctx, args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("unknown command %q (expected: serve, healthcheck)", args[0])
+		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot)", args[0])
 	}
 }
 
@@ -117,6 +119,12 @@ func runServe(ctx context.Context) error {
 	}
 	defer pool.Close()
 
+	backupRequester, stopBackup, err := backupFromEnv(logger)
+	if err != nil {
+		return err
+	}
+	defer stopBackup()
+
 	tokens := auth.NewTokenManager(signer)
 	handlers := appHandlers{
 		auth: auth.NewHandler(auth.NewService(auth.NewPGStore(pool), tokens, auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
@@ -125,7 +133,7 @@ func runServe(ctx context.Context) error {
 			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
 		})), secureCookies),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
-		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{})),
+		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})),
 		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
 		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
 		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{MaxWindow: weatherWindow, MaxFilterValues: maxFilterValues})),
