@@ -157,5 +157,5 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 ## 8. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
 
 - ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
-- ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) ยังเป็น **PLANNED** (มีเฉพาะ README)
+- ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) เป็น publisher ที่คำนวณและเผยแพร่ไฟล์ JSON (ไม่มีตาราง snapshot ใน DB)
 - ไม่มีตาราง `roles`/`toxin_catalog`/`import_sessions` (ตั้งใจ ดู [README §2](./README.md))

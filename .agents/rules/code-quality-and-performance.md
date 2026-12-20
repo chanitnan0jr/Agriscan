@@ -1,5 +1,5 @@
 ---
-description: Senior Developer standards for flat, tidy, non-nested code, clean project structure, zero dead code, and hot-path performance across both Backend (Go 1.26) and Frontend (React 19, TypeScript, Tailwind CSS v4).
+description: Senior Developer standards for flat, tidy, non-nested code, clean project structure, zero dead code, and hot-path performance across both Backend (Go 1.27) and Frontend (React 19, TypeScript, Tailwind CSS v4).
 ---
 
 # Code Quality, Anti-Nesting & Performance Rule
@@ -22,7 +22,7 @@ description: Senior Developer standards for flat, tidy, non-nested code, clean p
 
 ---
 
-## 2. Backend Go 1.26 Hot-Path Performance
+## 2. Backend Go 1.27 Hot-Path Performance
 
 - **Struct Map Keys แทน String Concatenation**: ใช้ comparable value struct (`heatmapKey`, `toxinPair`) เป็น map key แทนการต่อ string (`a + "\x00" + b`) แล้ว `strings.Cut` เพื่อลด heap allocation
 - **Zero-Alloc Sort Comparator**: เก็บ precomputed sort key คู่ไว้ใน item ก่อน sort เพื่อหลีกเลี่ยงการจัดสรรหน่วยความจำ `O(N log N)` (เช่น `strings.Join`) ภายใน `slices.SortFunc`
