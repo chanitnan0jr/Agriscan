@@ -8,23 +8,25 @@
 
 ## 1. ผลการรันล่าสุด (บันทึกจริง)
 
-รันเมื่อ **19 ธันวาคม 2026** บน HEAD `8929e77` (working tree มีเฉพาะการแก้เอกสาร) ด้วย DB container `agriscan-rework-db-1` (`postgres:16-alpine`, พอร์ต `5436`, healthy)
+รันล่าสุดเมื่อ **21 ธันวาคม 2026** บน HEAD `215780d` ด้วย DB container `agriscan-rework-db-1` (`postgres:16-alpine`, พอร์ต `5436`, healthy) — แถว backend ในตารางด้านล่างคือผลรันนี้ ส่วน frontend เป็นผลรันเดิม 19 ธันวาคม 2026 (ยังไม่ได้รันซ้ำ)
 
 | คำสั่ง | ผล | รายละเอียดที่บันทึกได้ |
 |---|---|---|
-| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `9/9` packages ทุกแพ็กเกจ `coverage: 100.0% of statements`, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
+| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `11/11` packages ทุกแพ็กเกจ `coverage: 100.0% of statements`, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
 | `scripts/verify.sh frontend` | **PASS** | pairing, `tsc --noEmit`, `oxlint --deny-warnings`, vitest `Test Files 76 passed (76)` · `Tests 737 passed (737)` · `76 files fully covered` (per-file 100%), `vite build` สำเร็จ |
 | `--full` (mutation) | **ไม่ได้รัน** (CI รันรายสัปดาห์ใน `mutation.yml`) | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
 
-หมายเหตุ: backend รันนี้แสดง `(cached)` ในผล `go test` เพราะ Go test cache ตรงกับโค้ดปัจจุบัน ผลจึงเป็นการยืนยันซ้ำของ run เดิมที่ไม่มีการเปลี่ยนโค้ด
+หมายเหตุ: backend รันนี้ผ่าน `scripts/verify.sh backend` ครบทุกขั้น (pairing, gofmt, `go test -race -count=1` coverage 100.0%, `golangci-lint` 0 issues, `govulncheck` ไม่พบช่องโหว่) ด้วย Go 1.27.5 และเครื่องมือ lint รุ่นเดียวกับ CI
 
-ขนาดชุดโค้ด ณ วันที่รัน: backend `35` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `35` ไฟล์ `_test.go`; frontend `78` ไฟล์ `.ts/.tsx` (ไม่รวมเทส) โดย `76` ไฟล์มีเทส `main.tsx` กับ `testSetup.ts` ได้รับยกเว้นจาก pairing
+ขนาดชุดโค้ด ณ HEAD `215780d`: backend `47` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `47` ไฟล์ `_test.go` (frontend ตามผลรันเดิม 19 ธันวาคม 2026: `78` ไฟล์ `.ts/.tsx` ไม่รวมเทส โดย `76` ไฟล์มีเทส `main.tsx` กับ `testSetup.ts` ได้รับยกเว้นจาก pairing)
 
 ---
 
 ## 2. `scripts/verify.sh` — ประตูคุณภาพเดียว
 
 [`scripts/verify.sh`](../../scripts/verify.sh) `[backend|frontend] [--full]` ใช้ร่วมกันโดยนักพัฒนา, agent และ CI โหลด `.env` อัตโนมัติถ้าไม่ได้ตั้ง `DATABASE_URL`
+
+> **ข้อกำหนดเครื่องมือ (backend):** ใช้ Go 1.27.5 ตาม `go.mod` ทั้งสำหรับ `go` ใน PATH และไบนารี `golangci-lint`/`govulncheck` (CI pin `v2.16.0`/`v1.11.0`) — ไบนารี lint ที่ build ด้วย Go เก่าจะโหลด `go.mod` ไม่ผ่าน และ `govulncheck` ต้องการ `go` 1.27.5 ใน PATH จริง (toolchain switch ผ่าน GOTOOLCHAIN เพียงอย่างเดียวไม่พอ)
 
 | โหมด | ตรวจอะไร (ตามลำดับ) | ล้มเหลวเมื่อ |
 |---|---|---|
@@ -43,7 +45,7 @@
 
 | Job | สิ่งที่ทำ |
 |---|---|
-| `backend` | service `postgres:16-alpine` (พอร์ต `5432`), `DATABASE_URL` ชี้ service ติดตั้ง `golangci-lint v2.15.0`, `govulncheck`, `goose` → `goose ... up` → `scripts/verify.sh backend` |
+| `backend` | service `postgres:16-alpine` (พอร์ต `5432`), `DATABASE_URL` ชี้ service ติดตั้ง `golangci-lint v2.16.0` และ `govulncheck v1.11.0` (build ด้วย Go จาก `go.mod`) → migrate ด้วย `goose` จาก image ที่ build ใน job → `scripts/verify.sh backend` |
 | `frontend` | `bun install --frozen-lockfile` → `scripts/verify.sh frontend` |
 
 CI รายคอมมิตและ release gate **ไม่รัน** `--full` (mutation) และไม่รัน k6 benchmark mutation รันรายสัปดาห์และสั่งเองได้ที่ `.github/workflows/mutation.yml` (ดูหัวข้อ 5) ผลลัพธ์ของ job ไม่ได้ถูกตรวจจากเครื่องนี้ (UNVERIFIED ว่ารอบล่าสุดบน GitHub ผ่านหรือไม่)
@@ -108,7 +110,8 @@ Backend (`backend/`) ทุกแพ็กเกจมีคู่ 1:1 ตาม
 | `internal/export` | `handler_test.go`, `service_test.go`, `store_test.go` (PG), `writer_test.go` | CSV/XLSX stream, audit |
 | `internal/dashboard` | `aggregator_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | KPI, heatmap, co-contamination |
 | `internal/weather` | `client_test.go`, `coords_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | NASA POWER, cache, window |
-| `internal/snapshot`, `internal/backup` | ไม่มี (ไม่มีโค้ด สถานะ PLANNED) | — |
+| `internal/snapshot` | `builder_test.go`, `cocontamination_test.go`, `payload_test.go`, `privacy_test.go`, `publisher_test.go`, `service_test.go` | Public Snapshot v2, suppression <5 + complementary, publisher |
+| `internal/backup` | `debouncer_test.go`, `marker_test.go` | On-Demand Backup debounce +5m, marker file |
 
 Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `76`)
 

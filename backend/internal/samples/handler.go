@@ -1,7 +1,9 @@
 package samples
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,9 +23,15 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// Register mounts sample listing, filter options, and both detail URL formats.
+// maxWriteBodyBytes caps JSON bodies of single-sample create and edit requests.
+const maxWriteBodyBytes = 64 << 10
+
+// Register mounts sample listing, filter options, both detail URL formats, and single-sample writes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	requireView := rbac.Require(rbac.ActionSampleViewList)
+	mux.Handle("POST /api/v1/samples", platform.NoStore(rbac.Require(rbac.ActionSampleCreate)(http.HandlerFunc(h.create))))
+	mux.Handle("PATCH /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(h.update))))
+	mux.Handle("DELETE /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.delete))))
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
 	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
 	mux.Handle("GET /api/v1/sample-details", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByQuery))))
@@ -125,4 +133,82 @@ func parsePositiveIntParam(q url.Values, key string) (int, error) {
 		return 0, errors.New(key + " must be a positive integer")
 	}
 	return v, nil
+}
+
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
+	var req CreateRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	detail, err := h.svc.Create(r.Context(), sf, req)
+	if err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/sample-details?sample_id="+url.QueryEscape(detail.SampleID))
+	platform.WriteJSON(w, http.StatusCreated, detail)
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
+	var req PatchRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	detail, err := h.svc.Update(r.Context(), sf, r.PathValue("sample_id"), req)
+	if err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	if err := h.svc.Delete(r.Context(), sf, r.PathValue("sample_id")); err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// decodeBody strictly decodes one JSON object into dst, answering 400 VALIDATION_ERROR on any failure.
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWriteBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must be a valid JSON object with known fields: "+err.Error())
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must contain exactly one JSON object")
+		return false
+	}
+	return true
+}
+
+func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
+	if invalid, ok := errors.AsType[*InvalidError](err); ok {
+		fields := make([]platform.FieldError, len(invalid.Issues))
+		for i, is := range invalid.Issues {
+			fields[i] = platform.FieldError{Field: is.Field, Code: is.Code, Message: is.Message}
+		}
+		platform.WriteFieldProblem(w, r, http.StatusUnprocessableEntity, "SAMPLE_INVALID", invalid.Error(), fields)
+		return
+	}
+	switch {
+	case errors.Is(err, ErrValidation):
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+	case errors.Is(err, ErrScopeForbidden):
+		platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "sample is outside your data scope")
+	case errors.Is(err, ErrNotFound):
+		platform.WriteProblem(w, r, http.StatusNotFound, "RESOURCE_NOT_FOUND", "sample not found")
+	case errors.Is(err, ErrDuplicateSampleID):
+		platform.WriteProblem(w, r, http.StatusConflict, "DUPLICATE_SAMPLE_ID", "sample_id already exists")
+	case errors.Is(err, ErrVersionConflict):
+		platform.WriteProblem(w, r, http.StatusConflict, "VERSION_CONFLICT", "sample was modified since you loaded it; reload and retry")
+	default:
+		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to save sample")
+	}
 }

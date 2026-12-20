@@ -43,6 +43,13 @@ services:
       db:
         condition: service_healthy
     ports: ["127.0.0.1:8082:8080"]
+    volumes:
+      # Host-owned (uid 10001) drop box; the backup path unit watches the request marker.
+      - type: bind
+        source: /opt/agriscan/backup-requests
+        target: /backup-requests
+        bind:
+          create_host_path: false
     environment:
       DATABASE_URL: postgres://agriscan_app:${APP_PASSWORD:?required}@db:5432/agriscan?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?required}
@@ -54,3 +61,4 @@ services:
       GOMEMLIMIT: 400MiB
       AWS_REGION: ${AWS_REGION:-}
       SNAPSHOT_BUCKET: ${SNAPSHOT_BUCKET:-}
+      BACKUP_REQUEST_FILE: /backup-requests/request

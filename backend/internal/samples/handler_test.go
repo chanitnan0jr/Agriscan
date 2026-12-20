@@ -228,7 +228,8 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 		if tc.code != "" {
 			assertSampleProblem(t, w, tc.status, tc.code)
 		} else if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" ||
-			w.Body.String() != "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"]}\n" {
+			!strings.HasPrefix(w.Body.String(), "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"],\"toxins\":[{\"code\":\"AFB1\",\"label\":\"Aflatoxin B1\"},") ||
+			strings.Contains(w.Body.String(), "UNKNOWN") {
 			t.Fatalf("unexpected options response %d %s", w.Code, w.Body.String())
 		}
 	}
@@ -242,4 +243,134 @@ func overLimitQuery(base, key string) string {
 		fmt.Fprintf(&b, "&%s=v%d", key, i)
 	}
 	return b.String()
+}
+
+func TestHandlerWrites(t *testing.T) {
+	t.Parallel()
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	var gotCreate CreateInput
+	var gotActor int64
+	var gotPatch SamplePatch
+	var gotScope rbac.ScopeFilter
+	var gotDeleteID string
+	failWith := func(id string) error {
+		switch id {
+		case "NOTFOUND":
+			return ErrNotFound
+		case "FORBIDDEN":
+			return ErrScopeForbidden
+		case "STALE":
+			return ErrVersionConflict
+		case "DUP":
+			return ErrDuplicateSampleID
+		case "DOWN":
+			return errors.New("db down")
+		}
+		return nil
+	}
+	store := &stubStore{
+		createFn: func(_ context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
+			gotCreate, gotActor = in, actorID
+			if in.Fields.SubType == "Dup" {
+				return SampleDetail{}, ErrDuplicateSampleID
+			}
+			return SampleDetail{SampleSummary: SampleSummary{SampleID: "RIC/2026 001"}}, nil
+		},
+		updateFn: func(_ context.Context, id string, sc rbac.ScopeFilter, p SamplePatch) (SampleDetail, error) {
+			gotScope, gotPatch = sc, p
+			if err := failWith(id); err != nil {
+				return SampleDetail{}, err
+			}
+			return SampleDetail{SampleSummary: SampleSummary{SampleID: id}}, nil
+		},
+		deleteFn: func(_ context.Context, id string, _ rbac.ScopeFilter) error {
+			gotDeleteID = id
+			return failWith(id)
+		},
+	}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, 20)).Register(mux)
+
+	do := func(method, target, body string, actor *rbac.Identity) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		if actor != nil {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), *actor))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	researcher := &rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	admin := &rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
+	createBody := `{"sub_type":"Rice","region":"C","province":"P","mycotoxin_results":{"AFB1":0.00001}}`
+	patchBody := `{"updated_at":"2026-01-02T03:04:05Z","region":"R2"}`
+
+	t.Run("RBAC: guest 401, researcher cannot delete, unknown role 403", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}} {
+			assertSampleProblem(t, do(tc.method, tc.target, "{}", nil), http.StatusUnauthorized, "MISSING_TOKEN")
+			assertSampleProblem(t, do(tc.method, tc.target, "{}", &rbac.Identity{UserID: 5, Role: "none"}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+		}
+		assertSampleProblem(t, do("DELETE", "/api/v1/samples/A", "", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+	})
+
+	t.Run("create returns 201 with Location, owner from the token, and exact decimals", func(t *testing.T) {
+		rec := do("POST", "/api/v1/samples", createBody, researcher)
+		if rec.Code != http.StatusCreated || rec.Header().Get("Location") != "/api/v1/sample-details?sample_id=RIC%2F2026+001" || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("create: %d %v %s", rec.Code, rec.Header(), rec.Body.String())
+		}
+		if gotActor != 10 || len(gotCreate.Results) != 1 || gotCreate.Results[0].Value != "0.00001" {
+			t.Fatalf("store got actor=%d in=%+v", gotActor, gotCreate)
+		}
+	})
+
+	t.Run("create error mapping", func(t *testing.T) {
+		t.Parallel()
+		assertSampleProblem(t, do("POST", "/api/v1/samples", `{"sub_type":"Dup","region":"R","province":"P"}`, researcher), http.StatusConflict, "DUPLICATE_SAMPLE_ID")
+		for _, body := range []string{`{`, `{"nope":1}`, `{"sub_type":"S"} {}`, `{"recorded_by_id":3}`, `{"mycotoxin_results":{"AFB1":true}}`} {
+			assertSampleProblem(t, do("POST", "/api/v1/samples", body, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		}
+		rec := do("POST", "/api/v1/samples", `{"sample_id":"test-1"}`, researcher)
+		assertSampleProblem(t, rec, http.StatusUnprocessableEntity, "SAMPLE_INVALID")
+		var prob platform.Problem
+		_ = json.Unmarshal(rec.Body.Bytes(), &prob)
+		if len(prob.Errors) != 4 || prob.Errors[0].Field != "sample_id" || prob.Errors[0].Code != "RESERVED_SAMPLE_ID" {
+			t.Fatalf("field errors = %+v", prob.Errors)
+		}
+	})
+
+	t.Run("update maps patch, scope and every domain error", func(t *testing.T) {
+		rec := do("PATCH", "/api/v1/samples/OK-1", patchBody, admin)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) {
+			t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+		}
+		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "R2" {
+			t.Fatalf("store got scope=%+v patch=%+v", gotScope, gotPatch)
+		}
+		for id, want := range map[string][2]any{
+			"NOTFOUND": {http.StatusNotFound, "RESOURCE_NOT_FOUND"}, "FORBIDDEN": {http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			"STALE": {http.StatusConflict, "VERSION_CONFLICT"}, "DOWN": {http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
+		} {
+			assertSampleProblem(t, do("PATCH", "/api/v1/samples/"+id, patchBody, researcher), want[0].(int), want[1].(string))
+		}
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"region":"R"}`, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"updated_at":"2026-01-02T03:04:05Z","sample_id":"B"}`, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"updated_at":"2026-01-02T03:04:05Z"}`, researcher), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
+	})
+
+	t.Run("delete is admin-only, returns 204, and maps errors", func(t *testing.T) {
+		rec := do("DELETE", "/api/v1/samples/DEL-1", "", admin)
+		if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 || gotDeleteID != "DEL-1" {
+			t.Fatalf("delete: %d %q id=%q", rec.Code, rec.Body.String(), gotDeleteID)
+		}
+		assertSampleProblem(t, do("DELETE", "/api/v1/samples/NOTFOUND", "", admin), http.StatusNotFound, "RESOURCE_NOT_FOUND")
+		assertSampleProblem(t, do("DELETE", "/api/v1/samples/DOWN", "", admin), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	})
+
+	t.Run("duplicate and blank path ids", func(t *testing.T) {
+		t.Parallel()
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/DUP", patchBody, admin), http.StatusConflict, "DUPLICATE_SAMPLE_ID")
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/%20", patchBody, admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("DELETE", "/api/v1/samples/%20", "", admin), http.StatusBadRequest, "VALIDATION_ERROR")
+	})
 }

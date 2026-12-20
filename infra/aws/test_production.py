@@ -53,6 +53,10 @@ class ProductionTests(unittest.TestCase):
             source = statement["Condition"]["StringEquals"]["AWS:SourceArn"]["Fn::Sub"]
             self.assertTrue(source.endswith("distribution/${" + name + "Cdn}"))
 
+    def test_host_creates_backup_drop_box(self):
+        script = properties("Host")["UserData"]["Fn::Base64"]
+        self.assertIn("install -d -o 10001 -g 10001 -m 0700 /opt/agriscan/backup-requests", script)
+
     def test_origin(self):
         rule, = properties("OriginSecurityGroup")["SecurityGroupIngress"]
         self.assertEqual(rule, {"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443,

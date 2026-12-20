@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: backup-db <on-demand|daily|weekly>. Driven by systemd units in infra/aws/systemd.
+set -euo pipefail
+umask 077
+cd /opt/agriscan
+case ${1:-} in on-demand|daily|weekly) kind=$1 ;; *) echo 'usage: backup-db <on-demand|daily|weekly>' >&2; exit 2 ;; esac
+exec 9>/run/agriscan-release.lock
+flock -w 600 9
+# Consume the API's request marker only once we hold the lock, so a lock timeout leaves it for the
+# path unit to retry. A commit that lands during the dump writes a new marker and triggers another
+# run. The marker content is never read.
+rm -f /opt/agriscan/backup-requests/request
+# shellcheck source=/dev/null
+source /etc/agriscan/release.conf
+# shellcheck source=/dev/null
+source /opt/agriscan/bin/backup-lib.sh
+export AWS_REGION
+mountpoint -q /srv/agriscan-db
+[[ -s .env.ec2 ]]
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# shellcheck disable=SC2034 # both are read by backup-lib.sh
+env_file=.env.ec2
+# shellcheck disable=SC2034
+compose=(docker compose --env-file .env.ec2 -f docker-compose.ec2.yml)
+backup_dump "$kind/$(date -u +%Y%m%dT%H%M%SZ).dump"

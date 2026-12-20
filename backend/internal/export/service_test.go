@@ -372,9 +372,9 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 		if !slices.Equal(rows[0][16:], []string{"AFB1", "DON", "FB1", "OTA"}) {
 			t.Fatalf("toxin header mismatch (%s): %v", format, rows[0][16:])
 		}
-		afb1Main, _ := ingestion.ParseToxinCell(rows[1][16])
-		donMain, _ := ingestion.ParseToxinCell(rows[1][17])
-		otaMain, _ := ingestion.ParseToxinCell(rows[1][19])
+		afb1Main, _ := samples.ParseToxinCell(rows[1][16])
+		donMain, _ := samples.ParseToxinCell(rows[1][17])
+		otaMain, _ := samples.ParseToxinCell(rows[1][19])
 		if rows[1][0] != sidMain || rows[1][6] != "2026-05-12" || rows[1][11] != note ||
 			rows[1][14] != "Researcher A" || rows[1][15] == "" ||
 			afb1Main.Value != "8" || afb1Main.IsBelowLOD ||
@@ -382,14 +382,14 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 			!otaMain.IsBelowLOD {
 			t.Fatalf("sidMain roundtrip cell mismatch (%s): row=%v", format, rows[1])
 		}
-		afb1Tiny, _ := ingestion.ParseToxinCell(rows[2][16])
-		donTiny, _ := ingestion.ParseToxinCell(rows[2][17])
-		fb1Tiny, _ := ingestion.ParseToxinCell(rows[2][18])
-		otaTiny, _ := ingestion.ParseToxinCell(rows[2][19])
+		afb1Tiny, _ := samples.ParseToxinCell(rows[2][16])
+		donTiny, _ := samples.ParseToxinCell(rows[2][17])
+		fb1Tiny, _ := samples.ParseToxinCell(rows[2][18])
+		otaTiny, _ := samples.ParseToxinCell(rows[2][19])
 		if rows[2][0] != sidTiny || rows[2][6] != "" ||
-			afb1Tiny != (ingestion.ToxinCell{Value: "0.00001", IsBelowLOD: false}) ||
-			donTiny != (ingestion.ToxinCell{Value: "0", IsBelowLOD: false}) ||
-			fb1Tiny != (ingestion.ToxinCell{Value: longDec, IsBelowLOD: false}) ||
+			afb1Tiny != (samples.ToxinCell{Value: "0.00001", IsBelowLOD: false}) ||
+			donTiny != (samples.ToxinCell{Value: "0", IsBelowLOD: false}) ||
+			fb1Tiny != (samples.ToxinCell{Value: longDec, IsBelowLOD: false}) ||
 			!otaTiny.IsBelowLOD {
 			t.Fatalf("sidTiny roundtrip cell mismatch (%s): row=%v", format, rows[2])
 		}

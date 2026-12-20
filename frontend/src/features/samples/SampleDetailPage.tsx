@@ -1,12 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { sampleCopy, statusCopy, unitLabel } from './copy'
-import { parseSampleCriteria, readSampleID, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { formCopy } from './formCopy'
+import { parseSampleCriteria, readSampleID, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { SampleDeleteButton } from './SampleDeleteButton'
 import { SampleError } from './SampleError'
+import { SampleNotice } from './SampleNotice'
+import { canEditSample } from './sampleWrite'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { getSample, type SampleDetail } from './samplesApi'
 import './Samples.css'
@@ -141,11 +145,10 @@ function DetailStats({ detail }: { detail: SampleDetail }) {
   )
 }
 
-function DetailContent({ id }: { id: string }) {
+function DetailContent({ query }: { query: UseQueryResult<SampleDetail> }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope } = useOutletContext<SamplesOutletContext>()
-  const query = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal) })
+  const { signInAgain } = useOutletContext<SamplesOutletContext>()
 
   if (query.isPending) {
     return (
@@ -168,28 +171,50 @@ function DetailContent({ id }: { id: string }) {
   )
 }
 
+function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSearchParams; detail: SampleDetail | undefined }) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  const f = formCopy[locale]
+  const { canExport, canDelete, editScope, userId, token, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const editable = detail !== undefined && canEditSample(editScope, userId, detail.recorded_by_id)
+  return (
+    <>
+      <Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>
+      {canExport && <Link to={sampleExportUrl(id, criteria)} className="ws-control">{t.exportThisSample}</Link>}
+      {editable && <Link to={sampleEditUrl(id, criteria)} className="ws-control ws-primary">{f.edit}</Link>}
+      {canDelete && <SampleDeleteButton id={id} token={token} criteria={criteria} onSignIn={signInAgain} />}
+    </>
+  )
+}
+
+function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams }) {
+  const { token, scope } = useOutletContext<SamplesOutletContext>()
+  const query = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal) })
+  return (
+    <>
+      <PageHeading title={id} actions={<DetailActions id={id} criteria={criteria} detail={query.data} />} />
+      <SampleNotice />
+      <DetailContent query={query} />
+    </>
+  )
+}
+
 export default function SampleDetailPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { canExport } = useOutletContext<SamplesOutletContext>()
   const [params] = useSearchParams()
   const id = readSampleID(params)
   const criteria = parseSampleCriteria(params) ?? new URLSearchParams()
-  const exportHref = canExport && id ? sampleExportUrl(id, criteria) : null
 
   return (
     <section className="ws-page">
-      <PageHeading
-        title={id ?? t.detail}
-        actions={<>
-          <Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>
-          {exportHref && <Link to={exportHref} className="ws-control">{t.exportThisSample}</Link>}
-        </>}
-      />
-      {id ? <DetailContent id={id} /> : (
-        <p role="alert" className="ws-alert ws-alert-title">
-          {t.invalidId}
-        </p>
+      {id ? <LoadedDetail id={id} criteria={criteria} /> : (
+        <>
+          <PageHeading title={t.detail} actions={<Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>} />
+          <p role="alert" className="ws-alert ws-alert-title">
+            {t.invalidId}
+          </p>
+        </>
       )}
     </section>
   )

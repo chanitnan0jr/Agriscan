@@ -13,12 +13,12 @@ const sample = {
 
 const status_counts = { pending: 1, in_progress: 2, completed: 3, flagged: 4 }
 
-function open(path: string, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false, locale: Locale = 'en') {
+function open(path: string | { pathname: string; state: unknown }, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false, locale: Locale = 'en', canAddSample = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MemoryRouter initialEntries={[path]}><LocaleContext value={{ locale, setLocale: () => undefined }}><QueryClientProvider client={client}>
       <Routes>
-        <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, signInAgain: vi.fn() }} />}>
+        <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, canAddSample, signInAgain: vi.fn() }} />}>
           <Route path="/samples" element={<SamplesPage />} />
         </Route>
       </Routes>
@@ -31,6 +31,7 @@ function mockList() {
   const locations = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
     locations: [{ region: 'Central', province: 'Bangkok' }, { region: 'Northern', province: 'Chiang Mai' }],
     sub_types: ['Maize', 'Rice'],
+    toxins: [],
   }))
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     input === '/api/v1/sample-filter-options' ? locations(input, init) : list(input, init))
@@ -533,4 +534,26 @@ it('keeps Import reachable but hides export when the filters are invalid', () =>
   open('/samples?page=bad', 'own_samples', true, true)
   expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', '/samples/import')
   expect(screen.queryByLabelText('Export')).not.toBeInTheDocument()
+})
+
+it('offers Add sample as the primary action to accounts that may create, demoting Import', async () => {
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  open('/samples', 'own_samples', false, true, 'en', true)
+  const add = await screen.findByRole('link', { name: 'Add sample' })
+  expect(add).toHaveAttribute('href', '/samples/new')
+  expect(add).toHaveClass('ws-primary')
+  expect(screen.getByRole('link', { name: 'Import Data' })).not.toHaveClass('ws-primary')
+})
+
+it('keeps Import primary and hides Add sample without the create permission', async () => {
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  open('/samples', 'own_samples', false, true)
+  expect(await screen.findByRole('link', { name: 'Import Data' })).toHaveClass('ws-primary')
+  expect(screen.queryByRole('link', { name: 'Add sample' })).not.toBeInTheDocument()
+})
+
+it('confirms a deleted sample after returning to the list', async () => {
+  mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  open({ pathname: '/samples', state: { notice: { kind: 'deleted', id: 'C-9' } } })
+  expect(await screen.findByText('Sample C-9 was deleted.')).toBeVisible()
 })

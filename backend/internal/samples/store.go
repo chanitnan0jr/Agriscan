@@ -93,6 +93,8 @@ type StatusCounts struct {
 type FilterOptions struct {
 	Locations []SampleLocation `json:"locations"`
 	SubTypes  []string         `json:"sub_types"`
+	// Toxins is the writable toxin catalog; the service fills it, the store never does.
+	Toxins []Toxin `json:"toxins"`
 }
 
 // SampleLocation holds filterable geographic values from a scoped sample.
@@ -106,6 +108,9 @@ type Store interface {
 	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
 	ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
 	GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error)
+	CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
+	UpdateSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
+	DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
 }
 
 // PGStore implements Store backed by PostgreSQL 16.
@@ -239,6 +244,15 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 
 // GetBySampleID fetches a single sample and its exact-decimal mycotoxin results.
 func (s *PGStore) GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error) {
+	return getDetail(ctx, s.pool, sampleID)
+}
+
+// rowQuerier is satisfied by *pgxpool.Pool and pgx.Tx so detail reads work inside write transactions.
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func getDetail(ctx context.Context, q rowQuerier, sampleID string) (SampleDetail, error) {
 	const query = `
 		SELECT
 			s.id,
@@ -289,7 +303,7 @@ func (s *PGStore) GetBySampleID(ctx context.Context, sampleID string) (SampleDet
 		WHERE s.sample_id = $1
 	`
 	var d SampleDetail
-	err := s.pool.QueryRow(ctx, query, sampleID).Scan(
+	err := q.QueryRow(ctx, query, sampleID).Scan(
 		&d.ID,
 		&d.SampleID,
 		&d.FoodFeedType,

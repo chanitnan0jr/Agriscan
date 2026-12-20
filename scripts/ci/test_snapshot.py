@@ -32,6 +32,9 @@ class SnapshotTest(unittest.TestCase):
 
     def test_valid(self):
         self.payload["sections"]["kpis"] = dict(total_samples=10, positive_samples=5, positive_pct=50, provinces_covered=1, active_toxins_detected=1)
+        self.payload["sections"]["toxins"]["distribution"] = [
+            dict(toxin_code="a", label="A", tested_count=10, positive_count=5, positive_pct=50)
+        ]
         self.check()
 
     def test_prepare(self):
@@ -59,7 +62,7 @@ class SnapshotTest(unittest.TestCase):
 
     def test_hidden_positive_inferred_from_total(self):
         self.payload["sections"]["kpis"] = dict(total_samples=20, positive_samples=10, positive_pct=50,
-                                                provinces_covered=2, active_toxins_detected=1)
+                                                provinces_covered=2, active_toxins_detected=0)
         self.payload["sections"]["regional"]["regions"] = [
             dict(region="North", sample_count=10, positive_count=5, positive_pct=50),
             dict(region="South", sample_count=10, positive_count=None, positive_pct=None)]
@@ -69,7 +72,7 @@ class SnapshotTest(unittest.TestCase):
     def hidden_group(self, total, positive, sample_count, positive_count):
         self.setUp()
         self.payload["sections"]["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=round(100 * positive / total, 1),
-                                                provinces_covered=1, active_toxins_detected=1)
+                                                provinces_covered=1, active_toxins_detected=0)
         self.payload["sections"]["regional"]["regions"] = [
             dict(region="North", sample_count=sample_count, positive_count=positive_count, positive_pct=round(100 * positive_count / sample_count, 1))]
         self.check()
@@ -94,7 +97,7 @@ class SnapshotTest(unittest.TestCase):
     def partition(self, positive, regions):
         self.setUp()
         sections = self.payload["sections"]
-        sections["kpis"] = dict(total_samples=100, positive_samples=positive, positive_pct=positive, provinces_covered=1, active_toxins_detected=1)
+        sections["kpis"] = dict(total_samples=100, positive_samples=positive, positive_pct=positive, provinces_covered=1, active_toxins_detected=0)
         sections["regional"]["regions"] = [
             dict(region=name, sample_count=n, positive_count=p, positive_pct=None if p is None else round(100 * p / n, 1))
             for name, n, p in regions]
@@ -115,7 +118,7 @@ class SnapshotTest(unittest.TestCase):
         def build(cells, positive=10):
             self.setUp()
             sections = self.payload["sections"]
-            sections["kpis"] = dict(total_samples=20, positive_samples=positive, positive_pct=100 * positive / 20, provinces_covered=1, active_toxins_detected=1)
+            sections["kpis"] = dict(total_samples=20, positive_samples=positive, positive_pct=100 * positive / 20, provinces_covered=1, active_toxins_detected=0)
             sections["regional"]["regions"] = [dict(region="North", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
             sections["commodities"]["distribution"] = [dict(commodity="rice", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
             sections["heatmap"]["cells"] = [dict(region="North", commodity="rice", sample_count=n, positive_pct=p) for n, p in cells]
@@ -129,26 +132,91 @@ class SnapshotTest(unittest.TestCase):
             with self.subTest(cells=cells), self.assertRaisesRegex(ValueError, message):
                 build(cells, positive)
 
+    def co(self, positive, histogram, summary=None, intersections=(), total=100, toxins=()):
+        self.setUp()
+        sections = self.payload["sections"]
+        if positive is not None:
+            sections["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=round(100 * positive / total, 1),
+                                    provinces_covered=1, active_toxins_detected=0)
+        sections["co_contamination"].update(toxins_per_sample=histogram, summary=summary, intersections=list(intersections))
+        sections["toxins"]["distribution"] = list(toxins)
+        self.check()
+
+    @staticmethod
+    def summary(avg=1.2, two=None, three=None):
+        return dict(avg_toxins_per_sample=avg, pct_two_plus=two, pct_three_plus=three, most_common_pair=None)
+
     def test_co_contamination_percentages(self):
-        def build(total, summary=None, intersections=()):
-            self.setUp()
-            sections = self.payload["sections"]
-            if total:
-                sections["kpis"] = dict(total_samples=total, positive_samples=total // 2, positive_pct=50, provinces_covered=1, active_toxins_detected=1)
-            sections["co_contamination"]["summary"] = summary
-            sections["co_contamination"]["intersections"] = list(intersections)
-            self.check()
-        def summary(two, three):
-            return dict(avg_toxins_per_sample=1, pct_two_plus=two, pct_three_plus=three, most_common_pair=None)
-        build(100, summary(20.0, 10.0), [dict(toxins=["a", "b"], sample_count=10, pct=10.0)])
-        build(100, summary(None, None), [dict(toxins=["a", "b"], sample_count=10, pct=None)])
-        build(None, summary(None, None))
-        bad = ((100, summary(20.0, 2.0)), (100, summary(2.0, 10.0)), (100, summary(99.0, 10.0)),
-               (100, None, [dict(toxins=["a", "b"], sample_count=10, pct=1.0)]), (None, summary(20.0, None)),
-               (None, None, [dict(toxins=["a", "b"], sample_count=10, pct=50.0)]))
+        full = {"1": 20, "2": 20, "3": 10, "4+": 0}  # 50 positive samples
+        self.co(50, full, self.summary(two=60.0, three=20.0), [dict(toxins=["a", "b"], sample_count=20, pct=40.0)])
+        self.co(50, full, self.summary(two=None, three=None), [dict(toxins=["a", "b"], sample_count=20, pct=None)])
+        self.co(None, [], self.summary(avg=None))
+        bad = ((50, full, self.summary(two=60.0, three=2.0)),              # 1 sample of 50
+               (50, full, self.summary(two=99.0, three=20.0)),
+               (50, full, None, [dict(toxins=["a", "b"], sample_count=20, pct=1.0)]),
+               (None, [], self.summary(avg=None, two=20.0)),               # no positive total to prove it safe
+               (None, [], None, [dict(toxins=["a", "b"], sample_count=50, pct=50.0)]))
         for args in bad:
-            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "percentage"):
-                build(*args)
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "percentage|shares"):
+                self.co(*args)
+
+    def test_hidden_bucket_sums(self):
+        # Hidden buckets pool to 22 - 10 - 9 = 3 samples: recoverable from the public positive total.
+        with self.assertRaisesRegex(ValueError, "reconstructed"):
+            self.co(22, {"1": 10, "2": None, "3": None, "4+": 9})
+        with self.assertRaisesRegex(ValueError, "reconstructed"):  # a single hidden bucket is simply 22 - 17
+            self.co(22, {"1": 10, "2": None, "3": 0, "4+": 7})
+        self.co(22, {"1": 10, "2": None, "3": None, "4+": None})   # pooled 12 samples
+        self.co(None, {"1": 10, "2": None, "3": None, "4+": 9})    # no positive total published: nothing to subtract
+
+    def test_average_and_shares_need_every_bucket(self):
+        hidden = {"1": 10, "2": None, "3": None, "4+": None}
+        for summary in (self.summary(avg=1.17), self.summary(avg=None, two=40.0), self.summary(avg=None, three=40.0)):
+            with self.subTest(summary=summary), self.assertRaisesRegex(ValueError, "hidden"):
+                self.co(22, hidden, summary)
+        with self.assertRaisesRegex(ValueError, "hidden"):  # buckets withheld entirely
+            self.co(22, [], self.summary(avg=1.17))
+        self.co(22, hidden, self.summary(avg=None))
+
+    def test_network_leaves_no_small_hidden_combinations(self):
+        pair = dict(toxins=["a", "b"], sample_count=8, pct=None)
+        def build(nodes, links, intersections):
+            self.setUp()
+            co = self.payload["sections"]["co_contamination"]
+            co["network"] = dict(nodes=nodes, links=links)
+            co["intersections"] = intersections
+            self.check()
+        node = lambda i, n: dict(id=i, label=i, frequency=n)
+        link = lambda n: dict(source="a", target="b", value=n)
+        build([node("a", 8), node("b", 13)], [link(8)], [pair])
+        with self.assertRaisesRegex(ValueError, "link leaves"):  # 12 hold both, 8 listed: 4 hidden
+            build([], [link(12)], [pair])
+        with self.assertRaisesRegex(ValueError, "node leaves"):  # 12 hold a, 8 listed: 4 hidden
+            build([node("a", 12)], [], [pair])
+
+    def test_intersections_leave_no_small_unlisted_samples(self):
+        buckets = {"1": 5, "2": 13, "3": None, "4+": None}  # 23 positive samples
+        pair = lambda n: dict(toxins=["a", "b"], sample_count=n, pct=None)
+        one = dict(toxins=["a"], sample_count=5, pct=None)
+        self.co(23, buckets, None, [one, pair(8), dict(toxins=["a", "b", "c"], sample_count=5, pct=None), dict(toxins=["a", "c"], sample_count=5, pct=None)])
+        with self.assertRaisesRegex(ValueError, "small or missing"):  # size-2 bucket of 13 with 9 listed leaves 4
+            self.co(23, buckets, None, [one, pair(9)])
+        with self.assertRaisesRegex(ValueError, "small or missing"):  # 22 positive samples with 18 listed leaves 4
+            self.co(22, {"1": None, "2": None, "3": None, "4+": None}, None, [dict(toxins=["a"], sample_count=18, pct=None)])
+
+    def test_intersections_check_hidden_toxin_complements(self):
+        hidden = dict(toxin_code="a", label="A", tested_count=8, positive_count=None, positive_pct=None)
+        with self.assertRaisesRegex(ValueError, "small or missing"):
+            self.co(20, {"1": 10, "2": 10, "3": 0, "4+": 0}, None,
+                    [dict(toxins=["a"], sample_count=5, pct=25.0)], total=30, toxins=[hidden])
+
+    def test_active_toxin_kpi_ignores_hidden_counts(self):
+        hidden = dict(toxin_code="a", label="A", tested_count=10, positive_count=None, positive_pct=None)
+        self.co(20, {"1": 20, "2": 0, "3": 0, "4+": 0}, total=30, toxins=[hidden])
+        self.payload["sections"]["kpis"]["active_toxins_detected"] = 1
+        self.manifest.pop("checksum_sha256")
+        with self.assertRaisesRegex(ValueError, "active toxin KPI"):
+            self.check()
 
     def test_invalid_manifest(self):
         for key, bad in (("snapshot_url", "//example.com"), ("checksum_sha256", "bad"),

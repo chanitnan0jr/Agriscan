@@ -39,10 +39,24 @@ type Problem struct {
 	Code      string `json:"code"`
 	Detail    string `json:"detail"`
 	RequestID string `json:"request_id,omitempty"`
+	// Errors lists per-field validation problems for 422 responses.
+	Errors []FieldError `json:"errors,omitempty"`
+}
+
+// FieldError describes one invalid request field inside a Problem.
+type FieldError struct {
+	Field   string `json:"field"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // WriteProblem writes an RFC 9457 application/problem+json response.
 func WriteProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string) {
+	WriteFieldProblem(w, r, status, code, detail, nil)
+}
+
+// WriteFieldProblem writes an RFC 9457 problem that also lists per-field errors.
+func WriteFieldProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string, fields []FieldError) {
 	w.Header().Set("Content-Type", ProblemContentType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -53,6 +67,7 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, status int, code, deta
 		Code:      code,
 		Detail:    detail,
 		RequestID: RequestIDFromContext(r.Context()),
+		Errors:    fields,
 	})
 }
 

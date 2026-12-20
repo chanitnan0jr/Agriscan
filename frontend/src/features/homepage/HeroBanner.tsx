@@ -1,16 +1,13 @@
-import type { Ref } from 'react'
-import emblem from '../../shared/assets/thammasat-emblem.webp'
 import { ActionLink } from '../../shared/ui/ActionLink'
 import riceFieldSampling from './assets/rice-field-sampling.webp'
 import type { HomeCopy } from './copy'
 import './HeroBanner.css'
 
-export function HeroBanner({ copy, ref }: { copy: HomeCopy; ref: Ref<HTMLElement> }) {
+export function HeroBanner({ copy }: { copy: HomeCopy }) {
   return (
     <section
-      ref={ref}
       aria-labelledby="home-title"
-      className="home-hero relative isolate flex w-full flex-col overflow-hidden px-5 pt-7 pb-8 text-white sm:px-10 sm:pt-9 sm:pb-12 lg:px-12 xl:px-16"
+      className="home-hero relative isolate flex w-full flex-col overflow-hidden px-5 pt-24 pb-8 text-white sm:px-10 sm:pt-28 sm:pb-12 lg:px-12 xl:px-16"
     >
       <img
         src={riceFieldSampling}
@@ -20,15 +17,7 @@ export function HeroBanner({ copy, ref }: { copy: HomeCopy; ref: Ref<HTMLElement
         fetchPriority="high"
         className="home-hero-image absolute inset-0 -z-20 h-full w-full object-cover"
       />
-      <div className="mx-auto flex w-full max-w-[1440px] items-center gap-3">
-        <img src={emblem} alt="" width={500} height={500} className="size-12 object-contain sm:size-14" />
-        <div className="border-l border-white/40 pl-3 sm:pl-4">
-          <p className="text-lg font-bold leading-tight sm:text-xl">CoE-GFS</p>
-          <p className="mt-0.5 text-xs text-white/90 sm:text-sm">{copy.university}</p>
-        </div>
-      </div>
-
-      <div className="mx-auto grid w-full max-w-[1440px] flex-1 content-center items-center gap-8 pt-14 sm:pt-16 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-14">
+      <div className="mx-auto grid w-full max-w-[1440px] flex-1 content-center items-center gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-14">
         <div className="home-hero-copy">
           <h1 id="home-title" className="home-hero-title">
             <span className="block">{copy.heroTitle[0]}</span>{' '}

@@ -1,0 +1,171 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import { LocaleContext } from '../../shared/i18n/locale'
+import SampleEditPage from './SampleEditPage'
+import { SampleNotice } from './SampleNotice'
+
+const detail = {
+  sample_id: 'A/B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
+  collection_date: '2026-03-04', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1, received_at: '2026-05-01T00:00:00Z',
+  screening_result: 'positive', additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
+  recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  mycotoxin_results: [{ toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }],
+}
+const detailPath = '/api/v1/sample-details?sample_id=A%2FB'
+const patchPath = '/api/v1/samples/A%2FB'
+
+function Landing() {
+  const { pathname, search } = useLocation()
+  return <><p>{pathname + search}</p><SampleNotice /></>
+}
+
+function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi.fn() }: { scope?: string; userId?: number; signInAgain?: () => void } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route element={<Outlet context={{ token: 'access', scope, signInAgain, userId }} />}>
+              <Route path="/samples/edit" element={<SampleEditPage />} />
+            </Route>
+            <Route path="/samples/detail" element={<Landing />} />
+          </Routes>
+        </QueryClientProvider>
+      </LocaleContext>
+    </MemoryRouter>,
+  )
+  return { signInAgain }
+}
+
+const filterOptions = { locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }] }
+type Handlers = { get?: () => Response; patch?: () => Response | Promise<Response>; options?: () => Response }
+function mockApi({ get = () => Response.json(detail), patch = () => Response.json(detail), options = () => Response.json(filterOptions) }: Handlers = {}) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    if (path === '/api/v1/sample-filter-options') return options()
+    if (path === detailPath) return get()
+    expect(path).toBe(patchPath)
+    expect(init?.method).toBe('PATCH')
+    return patch()
+  })
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+it('asks for a sample id when none is given', () => {
+  const request = mockApi()
+  open('/samples/edit')
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter one sample ID.')
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('loads the sample, saves only the changed field with updated_at, and returns to the detail page with the criteria', async () => {
+  const user = userEvent.setup()
+  const request = mockApi({ patch: () => Response.json({ ...detail, region: 'North', updated_at: '2026-05-03T00:00:00Z' }) })
+  open('/samples/edit?sample_id=A%2FB&province=Bangkok&page=2')
+  expect(screen.getByText('Loading sample…')).toBeVisible()
+  expect(await screen.findByLabelText('Aflatoxin B1 (AFB1)')).toHaveValue('0.00001')
+  expect(screen.getByRole('heading', { level: 1, name: 'Edit sample' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await user.clear(screen.getByLabelText(/^Region/))
+  await user.type(screen.getByLabelText(/^Region/), 'North')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('/samples/detail?sample_id=A%2FB&province=Bangkok&page=2')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('Sample A/B was saved.')
+  const [, init] = request.mock.calls.at(-1) ?? []
+  expect(init?.body).toBe('{"updated_at":"2026-05-02T00:00:00.123456Z","region":"North"}')
+})
+
+it('refuses a researcher editing someone else’s sample but lets an administrator edit it', async () => {
+  mockApi({ get: () => Response.json({ ...detail, recorded_by_id: 99 }) })
+  open('/samples/edit?sample_id=A%2FB', { scope: 'own_samples', userId: 7 })
+  expect(await screen.findByRole('alert')).toHaveTextContent('You can only edit samples that you recorded.')
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+})
+
+it('lets an administrator edit any sample', async () => {
+  mockApi({ get: () => Response.json({ ...detail, recorded_by_id: 99 }) })
+  open('/samples/edit?sample_id=A%2FB', { scope: 'lab_all_samples', userId: 1 })
+  expect(await screen.findByRole('button', { name: 'Save changes' })).toBeVisible()
+})
+
+it('keeps the typed input on a 409, then reloads the latest version on request', async () => {
+  const user = userEvent.setup()
+  let latest = detail
+  const request = mockApi({
+    get: () => Response.json(latest),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT', detail: 'changed' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.clear(await screen.findByLabelText(/^Province/))
+  await user.type(screen.getByLabelText(/^Province/), 'Nonthaburi')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  const alert = await screen.findByRole('alert')
+  expect(within(alert).getByText('Someone else saved this sample first')).toBeVisible()
+  expect(screen.getByLabelText(/^Province/)).toHaveValue('Nonthaburi')
+
+  latest = { ...detail, region: 'East', updated_at: '2026-05-04T00:00:00Z' }
+  await user.click(within(alert).getByRole('button', { name: 'Reload latest' }))
+  expect(await screen.findByDisplayValue('East')).toBeVisible()
+  expect(screen.getByLabelText(/^Province/)).toHaveValue('Bangkok')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(request.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2)
+})
+
+it('keeps the input and says so when reloading the latest version fails', async () => {
+  const user = userEvent.setup()
+  let fail = false
+  mockApi({
+    get: () => (fail ? Response.json({}, { status: 500 }) : Response.json(detail)),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  const reload = await screen.findByRole('button', { name: 'Reload latest' })
+  fail = true
+  await user.click(reload)
+  expect(await screen.findByText('Could not save the sample. Try again.')).toBeVisible()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+})
+
+it('maps 422 errors onto the fields', async () => {
+  const user = userEvent.setup()
+  mockApi({ patch: () => Response.json({ code: 'SAMPLE_INVALID', errors: [{ field: 'region', code: 'MISSING_REQUIRED_FIELD', message: 'x' }] }, { status: 422 }) })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'x')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByLabelText(/^Region/)).toHaveAccessibleDescription('This field is required.')
+})
+
+it.each([
+  [404, 'Sample not found.', false], [500, 'Could not load the samples.', true],
+] as const)('shows a %i load failure with the shared error panel', async (status, message, retry) => {
+  const user = userEvent.setup()
+  mockApi({ get: () => Response.json({ code: 'X' }, { status }) })
+  open('/samples/edit?sample_id=A%2FB')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(message)
+  if (retry) {
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  }
+})
+
+it('ignores invalid list criteria when building the return link', async () => {
+  mockApi()
+  open('/samples/edit?sample_id=A%2FB&page=0')
+  expect(await screen.findByRole('link', { name: 'Cancel' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2FB')
+})
+
+it('retries loading the toxin list after a failure', async () => {
+  const user = userEvent.setup()
+  let loads = 0
+  mockApi({ options: () => (++loads === 1 ? Response.json({}, { status: 500 }) : Response.json(filterOptions)) })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+})

@@ -1,7 +1,4 @@
-// Package ingestion implements CSV/XLSX import template generation, single-pass
-// streaming parsing, exact decimal normalization, stateless preview confirmation,
-// and atomic per-row ingestion into PostgreSQL 16.
-package ingestion
+package samples
 
 import (
 	"errors"

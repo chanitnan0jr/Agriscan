@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/xuri/excelize/v2"
 )
+
+var decimalPattern = regexp.MustCompile(`^(0|[1-9]\d*)(\.\d*[1-9])?$`)
 
 var errWriteFail = errors.New("write failed")
 

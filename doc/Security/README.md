@@ -152,7 +152,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 |---|---|---|
 | ข้อมูล Sample/ผลตรวจ เป็นข้อมูลภายใน เข้าถึงได้เฉพาะ Researcher/Administrator ตาม DataScope | IMPLEMENTED | ข้อ 3 |
 | PII ที่เก็บ: `email`, `name`, `provider_user_id` (Google sub), `password_hash` (Argon2id) ไม่ส่ง hash ออก API | IMPLEMENTED | `auth/store.go`, `Session` |
-| Public Snapshot v2 ปกปิดกลุ่ม `sample_count < 5` + complementary suppression | **PLANNED**: ไม่มีโค้ด (`internal/snapshot` มีแค่ README) ยังไม่มีข้อมูลสาธารณะถูกเผยแพร่จากระบบนี้ | [`snapshot/README.md`](../../backend/internal/snapshot/README.md) |
+| Public Snapshot v2 ปกปิดกลุ่ม `sample_count < 5` + complementary suppression | **IMPLEMENTED** (publisher ใน `internal/snapshot` + CLI `snapshot publish`); ยังไม่ได้ยืนยันว่าเผยแพร่ขึ้น production แล้ว | [`snapshot/README.md`](../../backend/internal/snapshot/README.md) |
 | ฝั่ง frontend อ่าน snapshot พร้อมตรวจ schema | IMPLEMENTED (consumer) | [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) |
 | Dashboard ภายในไม่ปกปิดกลุ่มเล็ก (ใช้ DataScope แทน) | IMPLEMENTED โดยออกแบบ | `dashboard/service.go` |
 | นโยบายเก็บรักษา/ลบข้อมูลส่วนบุคคล, PDPA | UNKNOWN: ไม่มีเอกสาร/โค้ดในขอบเขตที่ตรวจ | `NEEDS CONFIRMATION` |
@@ -174,7 +174,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | 9 | **R** ปฏิเสธการกระทำ | `audit_logs` ของ import/export พร้อม actor (`ingestion/store.go`, `export/store.go`) | IMPLEMENTED (บางส่วน) | ไม่มี audit ของ auth/ปฏิเสธสิทธิ์; ตารางไม่ immutable |
 | 10 | **I** อ่านข้อมูลเกินสิทธิ์ | `rbac.Require` + DataScope ทุก route ข้อมูล; export preflight `SCOPE_FORBIDDEN` | IMPLEMENTED | ไม่ได้ทดสอบ penetration |
 | 11 | **I** เปิดเผยข้อมูลผ่าน error/log | RFC 9457 `WriteProblem` ข้อความทั่วไป, `Recover` ไม่ส่ง panic; ข้อผิดพลาด DB ถูก log ไม่ส่ง client | IMPLEMENTED | `ErrValidation` ส่ง `err.Error()` ให้ client |
-| 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | suppression `< 5` + complementary | **PLANNED** | ยังไม่มีโค้ด |
+| 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | suppression `< 5` + complementary | **IMPLEMENTED** | ฝั่ง publisher (`internal/snapshot`) ในไฟล์ JSON สาธารณะ |
 | 13 | **I** token/refresh ถูกขโมย | access ในหน่วยความจำ, refresh `HttpOnly`, `no-store`, CSP บน static | IMPLEMENTED | `Secure` ต้องตั้ง `COOKIE_SECURE=true`; ไม่มี HSTS; refresh ไม่หมุน/ไม่มี reuse detection |
 | 14 | **D** ท่วม request | rate limit ต่อ route, timeout server, `MaxBytesReader`, จำกัด upload/export พร้อมกัน, `MaxHeaderBytes` | IMPLEMENTED | `GET /samples*` และ `/auth/me` ไม่มี limiter; ตาราง limiter ล้างทั้งหมดที่ 4096 IP |
 | 15 | **D** Zip bomb / ไฟล์ใหญ่ | unzip limit 50/32 MiB, 20 MiB upload, report cost cap (`ingestion/parser.go`, `service.go`) | IMPLEMENTED | |
@@ -182,7 +182,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | 17 | **D** NASA POWER ล่ม | timeout 8s, cache 6h, stale/unavailable (`weather/service.go`) | IMPLEMENTED | |
 | 18 | **E** ยกระดับสิทธิ์ผ่าน role/บัญชี | role มาจาก DB ทุก request (ไม่ใช่ใน token), `is_active`, `tv` | IMPLEMENTED | ไม่มี UI/endpoint จัดการ role (ทำนอก API) |
 | 19 | **E** Container breakout | non-root, `cap_drop ALL`, `no-new-privileges`, `read_only` (api/frontend) | IMPLEMENTED | `db` ไม่ read-only; image ไม่ pin digest |
-| 20 | **E** Supply chain | `govulncheck`, `golangci-lint` ใน verify/CI; dependency น้อยตามปรัชญา stdlib-first | IMPLEMENTED | `ci.yml` ใช้ `goose@latest` / `govulncheck@latest` (ไม่ pin) |
+| 20 | **E** Supply chain | `govulncheck`, `golangci-lint` ใน verify/CI; dependency น้อยตามปรัชญา stdlib-first | IMPLEMENTED | `ci.yml` pin `golangci-lint v2.16.0` และ `govulncheck v1.11.0` (build ด้วย Go จาก `go.mod`) |
 
 ---
 

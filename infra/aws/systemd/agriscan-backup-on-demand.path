@@ -1,0 +1,9 @@
+[Unit]
+Description=AgriScan on-demand database backup request from the API
+
+[Path]
+PathExists=/opt/agriscan/backup-requests/request
+Unit=agriscan-backup@on-demand.service
+
+[Install]
+WantedBy=multi-user.target

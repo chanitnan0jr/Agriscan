@@ -84,6 +84,10 @@ export function sampleDetailUrl(id: string, criteria: URLSearchParams): string {
   return sampleRecordUrl('/samples/detail', id, criteria)
 }
 
+export function sampleEditUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/edit', id, criteria)
+}
+
 export function sampleExportUrl(id: string, criteria: URLSearchParams): string {
   return sampleRecordUrl('/samples/export', id, criteria)
 }

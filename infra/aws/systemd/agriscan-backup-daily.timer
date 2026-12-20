@@ -1,0 +1,10 @@
+[Unit]
+Description=AgriScan daily database backup (02:00 Asia/Bangkok)
+
+[Timer]
+OnCalendar=*-*-* 19:00:00 UTC
+Persistent=true
+Unit=agriscan-backup@daily.service
+
+[Install]
+WantedBy=timers.target

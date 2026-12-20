@@ -141,10 +141,10 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 |---|---|---|---|---|---|---|---|
 | `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
 | `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ | ingestion, export | ไม่พบ reader ในแอป |
-| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion) และ `sample.export_records` (export) | ingestion, export | — |
+| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.delete` (samples) และ `sample.export_records` (export) | ingestion, export | — |
 | `resource_type` | VARCHAR(64) | NO | — | — | ค่า `'sample'` ที่โค้ดเขียนทุกครั้ง | ingestion, export | — |
 | `resource_id` | VARCHAR(128) | NO | `''` | — | import = `sample_id` ของแถว; export = `''` | ingestion, export | — |
-| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)) | ingestion, export | — |
+| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}`; `sample.delete`: `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}}` (อ่านก่อนลบใน transaction เดียวกัน) | ingestion, export | — |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
 
 - import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน
@@ -157,5 +157,5 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 ## 8. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
 
 - ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
-- ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) ยังเป็น **PLANNED** (มีเฉพาะ README)
+- ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) เป็น publisher ที่คำนวณและเผยแพร่ไฟล์ JSON (ไม่มีตาราง snapshot ใน DB)
 - ไม่มีตาราง `roles`/`toxin_catalog`/`import_sessions` (ตั้งใจ ดู [README §2](./README.md))

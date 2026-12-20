@@ -1,0 +1,553 @@
+package samples
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Enum catalogs and field limits shared by single-sample writes and file imports.
+var (
+	ValidFoodFeed   = []string{"food", "feed"}
+	ValidPurpose    = []string{"research", "customer"}
+	ValidSampleType = []string{"field", "market", "storage", "export"}
+	ValidProcessing = []string{"raw", "dried", "milled", "processed", "fermented"}
+	ValidScreening  = []string{"positive", "negative"}
+	ValidStatus     = []string{"pending", "in_progress", "completed", "flagged"}
+)
+
+const (
+	maxSampleIDLen    = 64
+	maxLabelLen       = 100
+	maxCollectedByLen = 255
+	maxAdditionalLen  = 4096
+	dateLayout        = time.DateOnly
+	reservedIDPrefix  = "TEST-"
+	fallbackIDPrefix  = "SAM"
+)
+
+var (
+	// ErrDuplicateSampleID indicates sample_id already exists (409 DUPLICATE_SAMPLE_ID).
+	ErrDuplicateSampleID = errors.New("sample_id already exists")
+	// ErrVersionConflict indicates the sample changed since the client read it (409 VERSION_CONFLICT).
+	ErrVersionConflict = errors.New("sample was modified since it was read")
+)
+
+// FieldIssue describes one invalid request field.
+type FieldIssue struct {
+	Field   string
+	Code    string
+	Message string
+}
+
+// InvalidError carries every semantic validation issue of a write request (422 SAMPLE_INVALID).
+type InvalidError struct {
+	Issues []FieldIssue
+}
+
+func (e *InvalidError) Error() string {
+	parts := make([]string, len(e.Issues))
+	for i, is := range e.Issues {
+		parts[i] = is.Message
+	}
+	return strings.Join(parts, "; ")
+}
+
+// Field distinguishes an absent JSON member (Set=false) from null (Set=true, Value=nil).
+type Field[T any] struct {
+	Set   bool
+	Value *T
+}
+
+// UnmarshalJSON records that the member was present and keeps null as a nil Value.
+func (f *Field[T]) UnmarshalJSON(b []byte) error {
+	f.Set = true
+	if string(b) == "null" {
+		f.Value = nil
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	f.Value = &v
+	return nil
+}
+
+// ToxinInput is a raw toxin cell: a JSON string or number kept as text so it never passes through float64.
+type ToxinInput string
+
+// UnmarshalJSON accepts null (blank), a string, or a number literal verbatim.
+func (t *ToxinInput) UnmarshalJSON(b []byte) error {
+	switch {
+	case string(b) == "null":
+		*t = ""
+	case b[0] == '"':
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*t = ToxinInput(s)
+	case b[0] == '-' || (b[0] >= '0' && b[0] <= '9'):
+		*t = ToxinInput(b)
+	default:
+		return errors.New("toxin value must be a string or number")
+	}
+	return nil
+}
+
+// CreateRequest is the body of POST /api/v1/samples.
+type CreateRequest struct {
+	SampleID         string                `json:"sample_id"`
+	FoodFeedType     *string               `json:"food_feed_type"`
+	SubType          string                `json:"sub_type"`
+	Region           string                `json:"region"`
+	Province         string                `json:"province"`
+	District         string                `json:"district"`
+	CollectionDate   *string               `json:"collection_date"`
+	Purpose          *string               `json:"purpose"`
+	SampleType       *string               `json:"sample_type"`
+	ProcessingType   *string               `json:"processing_type"`
+	CollectedBy      *string               `json:"collected_by"`
+	AdditionalInfo   *string               `json:"additional_info"`
+	ScreeningResult  *string               `json:"screening_result"`
+	MycotoxinResults map[string]ToxinInput `json:"mycotoxin_results"`
+}
+
+// PatchRequest is the body of PATCH /api/v1/samples/{sample_id}.
+type PatchRequest struct {
+	UpdatedAt        time.Time             `json:"updated_at"`
+	FoodFeedType     Field[string]         `json:"food_feed_type"`
+	SubType          Field[string]         `json:"sub_type"`
+	Region           Field[string]         `json:"region"`
+	Province         Field[string]         `json:"province"`
+	District         Field[string]         `json:"district"`
+	CollectionDate   Field[string]         `json:"collection_date"`
+	Purpose          Field[string]         `json:"purpose"`
+	SampleType       Field[string]         `json:"sample_type"`
+	ProcessingType   Field[string]         `json:"processing_type"`
+	CollectedBy      Field[string]         `json:"collected_by"`
+	AdditionalInfo   Field[string]         `json:"additional_info"`
+	ScreeningResult  Field[string]         `json:"screening_result"`
+	Status           Field[string]         `json:"status"`
+	MycotoxinResults map[string]ToxinInput `json:"mycotoxin_results"`
+}
+
+// SampleFields is the normalized, persisted metadata of one sample.
+type SampleFields struct {
+	FoodFeedType    *string
+	SubType         string
+	Region          string
+	Province        string
+	District        string
+	CollectionDate  *time.Time
+	Purpose         *string
+	SampleType      *string
+	ProcessingType  *string
+	ScreeningResult *string
+	CollectedBy     *string
+	AdditionalInfo  *string
+	Status          string
+}
+
+// ToxinResultInput is one validated exact-decimal toxin write.
+type ToxinResultInput struct {
+	Code       string
+	Value      string
+	IsBelowLOD bool
+}
+
+// CreateInput is a validated create command; an empty SampleID asks the store to allocate one under IDPrefix.
+type CreateInput struct {
+	SampleID string
+	IDPrefix string
+	Fields   SampleFields
+	Results  []ToxinResultInput
+}
+
+// SamplePatch is a validated partial update.
+type SamplePatch struct {
+	ExpectedUpdatedAt time.Time
+	FoodFeedType      Field[string]
+	SubType           Field[string]
+	Region            Field[string]
+	Province          Field[string]
+	District          Field[string]
+	CollectionDate    Field[time.Time]
+	Purpose           Field[string]
+	SampleType        Field[string]
+	ProcessingType    Field[string]
+	CollectedBy       Field[string]
+	AdditionalInfo    Field[string]
+	ScreeningResult   Field[string]
+	Status            Field[string]
+	Results           []ToxinResultInput
+}
+
+// DeriveStatus marks a sample completed once it has a screening result or toxin results; flagged is sticky.
+func DeriveStatus(current string, hasOutcome bool) string {
+	if current == "flagged" {
+		return "flagged"
+	}
+	if hasOutcome {
+		return "completed"
+	}
+	return current
+}
+
+// Apply merges the patch into cur; absent fields stay, null clears nullable fields.
+func (p SamplePatch) Apply(cur SampleFields) SampleFields {
+	next := cur
+	applyOpt(&next.FoodFeedType, p.FoodFeedType)
+	applyReq(&next.SubType, p.SubType)
+	applyReq(&next.Region, p.Region)
+	applyReq(&next.Province, p.Province)
+	applyReq(&next.District, p.District)
+	applyOpt(&next.CollectionDate, p.CollectionDate)
+	applyOpt(&next.Purpose, p.Purpose)
+	applyOpt(&next.SampleType, p.SampleType)
+	applyOpt(&next.ProcessingType, p.ProcessingType)
+	applyOpt(&next.CollectedBy, p.CollectedBy)
+	applyOpt(&next.AdditionalInfo, p.AdditionalInfo)
+	applyOpt(&next.ScreeningResult, p.ScreeningResult)
+	switch {
+	case p.Status.Set:
+		next.Status = *p.Status.Value
+	default:
+		hasOutcome := len(p.Results) > 0 || (p.ScreeningResult.Set && p.ScreeningResult.Value != nil)
+		next.Status = DeriveStatus(cur.Status, hasOutcome)
+	}
+	return next
+}
+
+// Empty reports whether the patch changes nothing.
+func (p SamplePatch) Empty() bool {
+	return len(p.Results) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
+		!p.District.Set && !p.CollectionDate.Set && !p.Purpose.Set && !p.SampleType.Set && !p.ProcessingType.Set &&
+		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && !p.Status.Set
+}
+
+func applyReq(dst *string, f Field[string]) {
+	if f.Set {
+		*dst = *f.Value
+	}
+}
+
+func applyOpt[T any](dst **T, f Field[T]) {
+	if f.Set {
+		*dst = f.Value
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Validation (collects every issue instead of stopping at the first)
+// ---------------------------------------------------------------------------
+
+type validator struct {
+	issues []FieldIssue
+}
+
+func (v *validator) add(field, code, format string, args ...any) {
+	v.issues = append(v.issues, FieldIssue{Field: field, Code: code, Message: fmt.Sprintf(format, args...)})
+}
+
+func (v *validator) err() error {
+	if len(v.issues) == 0 {
+		return nil
+	}
+	return &InvalidError{Issues: v.issues}
+}
+
+// text trims raw and rejects invalid UTF-8, NUL bytes, and overlong values.
+func (v *validator) text(field, raw string, maxLen int) string {
+	s := strings.TrimSpace(raw)
+	switch {
+	case !utf8.ValidString(s) || strings.ContainsRune(s, 0):
+		v.add(field, "INVALID_TEXT", "%s contains invalid characters", field)
+	case utf8.RuneCountInString(s) > maxLen:
+		v.add(field, "VALIDATION_ERROR", "%s exceeds %d characters", field, maxLen)
+	}
+	return s
+}
+
+func (v *validator) required(field, raw string, maxLen int) string {
+	s := v.text(field, raw, maxLen)
+	if s == "" {
+		v.add(field, "MISSING_REQUIRED_FIELD", "%s is required", field)
+	}
+	return s
+}
+
+func (v *validator) optText(field string, raw *string, maxLen int) *string {
+	if raw == nil {
+		return nil
+	}
+	s := v.text(field, *raw, maxLen)
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (v *validator) optEnum(field string, raw *string, allowed []string) *string {
+	if raw == nil {
+		return nil
+	}
+	s := strings.ToLower(v.text(field, *raw, maxLabelLen))
+	if s == "" {
+		return nil
+	}
+	if !slices.Contains(allowed, s) {
+		v.add(field, "INVALID_ENUM", "invalid %s %q", field, s)
+		return nil
+	}
+	return &s
+}
+
+func (v *validator) optDate(field string, raw *string) *time.Time {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	d, err := time.Parse(dateLayout, strings.TrimSpace(*raw))
+	if err != nil {
+		v.add(field, "INVALID_DATE", "%s must match YYYY-MM-DD", field)
+		return nil
+	}
+	return &d
+}
+
+func (v *validator) sampleID(raw string) string {
+	id := v.text("sample_id", raw, maxSampleIDLen)
+	if strings.HasPrefix(strings.ToUpper(id), reservedIDPrefix) {
+		v.add("sample_id", "RESERVED_SAMPLE_ID", "%s prefix is reserved for test samples", reservedIDPrefix)
+	}
+	return id
+}
+
+// results validates toxin cells with the import rules and returns them in catalog order.
+func (v *validator) results(in map[string]ToxinInput) []ToxinResultInput {
+	seen := make(map[string]struct{}, len(in))
+	var out []ToxinResultInput
+	for _, key := range slices.Sorted(maps.Keys(in)) {
+		field := "mycotoxin_results." + key
+		code, ok := ResolveToxinCode(key)
+		if !ok || code == "UNKNOWN" {
+			v.add(field, "INVALID_TOXIN_CODE", "unknown toxin %q", key)
+			continue
+		}
+		if _, dup := seen[code]; dup {
+			v.add(field, "DUPLICATE_TOXIN", "toxin %s appears more than once", code)
+			continue
+		}
+		seen[code] = struct{}{}
+		cell, err := ParseToxinCell(string(in[key]))
+		if err != nil {
+			v.add(field, "INVALID_TOXIN_VALUE", "invalid %s concentration %q", code, string(in[key]))
+			continue
+		}
+		out = append(out, ToxinResultInput{Code: code, Value: cell.Value, IsBelowLOD: cell.IsBelowLOD})
+	}
+	order := OrderToxinCodes(codesOf(out))
+	slices.SortFunc(out, func(a, b ToxinResultInput) int { return slices.Index(order, a.Code) - slices.Index(order, b.Code) })
+	return out
+}
+
+func codesOf(rs []ToxinResultInput) []string {
+	codes := make([]string, len(rs))
+	for i, r := range rs {
+		codes[i] = r.Code
+	}
+	return codes
+}
+
+// Normalize validates a create request into a CreateInput; now supplies the year for generated IDs.
+func (r CreateRequest) Normalize(now time.Time) (CreateInput, error) {
+	v := &validator{}
+	in := CreateInput{}
+	if strings.TrimSpace(r.SampleID) != "" {
+		in.SampleID = v.sampleID(r.SampleID)
+	}
+	f := SampleFields{Status: "pending"}
+	f.FoodFeedType = v.optEnum("food_feed_type", r.FoodFeedType, ValidFoodFeed)
+	f.SubType = v.required("sub_type", r.SubType, maxLabelLen)
+	f.Region = v.required("region", r.Region, maxLabelLen)
+	f.Province = v.required("province", r.Province, maxLabelLen)
+	f.District = v.text("district", r.District, maxLabelLen)
+	f.CollectionDate = v.optDate("collection_date", r.CollectionDate)
+	f.Purpose = v.optEnum("purpose", r.Purpose, ValidPurpose)
+	f.SampleType = v.optEnum("sample_type", r.SampleType, ValidSampleType)
+	f.ProcessingType = v.optEnum("processing_type", r.ProcessingType, ValidProcessing)
+	f.CollectedBy = v.optText("collected_by", r.CollectedBy, maxCollectedByLen)
+	f.AdditionalInfo = v.optText("additional_info", r.AdditionalInfo, maxAdditionalLen)
+	f.ScreeningResult = v.optEnum("screening_result", r.ScreeningResult, ValidScreening)
+	in.Results = v.results(r.MycotoxinResults)
+	f.Status = DeriveStatus(f.Status, len(in.Results) > 0 || f.ScreeningResult != nil)
+	in.Fields = f
+	if err := v.err(); err != nil {
+		return CreateInput{}, err
+	}
+	in.IDPrefix = idPrefix(f.SubType, f.CollectionDate, now)
+	return in, nil
+}
+
+// Normalize validates a patch request into a SamplePatch.
+func (r PatchRequest) Normalize() (SamplePatch, error) {
+	v := &validator{}
+	p := SamplePatch{ExpectedUpdatedAt: r.UpdatedAt}
+	p.FoodFeedType = optEnumField(v, "food_feed_type", r.FoodFeedType, ValidFoodFeed)
+	p.SubType = requiredField(v, "sub_type", r.SubType, maxLabelLen)
+	p.Region = requiredField(v, "region", r.Region, maxLabelLen)
+	p.Province = requiredField(v, "province", r.Province, maxLabelLen)
+	p.District = districtField(v, r.District)
+	p.CollectionDate = dateField(v, "collection_date", r.CollectionDate)
+	p.Purpose = optEnumField(v, "purpose", r.Purpose, ValidPurpose)
+	p.SampleType = optEnumField(v, "sample_type", r.SampleType, ValidSampleType)
+	p.ProcessingType = optEnumField(v, "processing_type", r.ProcessingType, ValidProcessing)
+	p.CollectedBy = optTextField(v, "collected_by", r.CollectedBy, maxCollectedByLen)
+	p.AdditionalInfo = optTextField(v, "additional_info", r.AdditionalInfo, maxAdditionalLen)
+	p.ScreeningResult = optEnumField(v, "screening_result", r.ScreeningResult, ValidScreening)
+	p.Status = statusField(v, r.Status)
+	p.Results = v.results(r.MycotoxinResults)
+	if err := v.err(); err != nil {
+		return SamplePatch{}, err
+	}
+	if p.Empty() {
+		return SamplePatch{}, &InvalidError{Issues: []FieldIssue{{Field: "body", Code: "NO_UPDATABLE_FIELDS", Message: "send at least one field or mycotoxin result to update"}}}
+	}
+	return p, nil
+}
+
+func optEnumField(v *validator, field string, f Field[string], allowed []string) Field[string] {
+	return Field[string]{Set: f.Set, Value: v.optEnum(field, f.Value, allowed)}
+}
+
+func optTextField(v *validator, field string, f Field[string], maxLen int) Field[string] {
+	return Field[string]{Set: f.Set, Value: v.optText(field, f.Value, maxLen)}
+}
+
+func requiredField(v *validator, field string, f Field[string], maxLen int) Field[string] {
+	if !f.Set {
+		return f
+	}
+	if f.Value == nil {
+		v.add(field, "MISSING_REQUIRED_FIELD", "%s cannot be null", field)
+		return f
+	}
+	s := v.required(field, *f.Value, maxLen)
+	return Field[string]{Set: true, Value: &s}
+}
+
+func districtField(v *validator, f Field[string]) Field[string] {
+	if !f.Set {
+		return f
+	}
+	s := ""
+	if f.Value != nil {
+		s = v.text("district", *f.Value, maxLabelLen)
+	}
+	return Field[string]{Set: true, Value: &s}
+}
+
+func dateField(v *validator, field string, f Field[string]) Field[time.Time] {
+	return Field[time.Time]{Set: f.Set, Value: v.optDate(field, f.Value)}
+}
+
+func statusField(v *validator, f Field[string]) Field[string] {
+	if !f.Set {
+		return f
+	}
+	if f.Value == nil {
+		v.add("status", "MISSING_REQUIRED_FIELD", "status cannot be null")
+		return f
+	}
+	s := strings.ToLower(v.text("status", *f.Value, maxLabelLen))
+	if !slices.Contains(ValidStatus, s) {
+		v.add("status", "INVALID_ENUM", "invalid status %q", s)
+	}
+	return Field[string]{Set: true, Value: &s}
+}
+
+// idPrefix builds the generated-ID namespace "<SUB>-<YEAR>-" from the sub_type letters and the collection (or current) year.
+func idPrefix(subType string, collected *time.Time, now time.Time) string {
+	letters := make([]byte, 0, 3)
+	for i := 0; i < len(subType) && len(letters) < 3; i++ {
+		c := subType[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if c >= 'A' && c <= 'Z' {
+			letters = append(letters, c)
+		}
+	}
+	pfx := fallbackIDPrefix
+	if len(letters) >= 2 {
+		pfx = string(letters)
+	}
+	year := now.UTC().Year()
+	if collected != nil {
+		year = collected.Year()
+	}
+	return fmt.Sprintf("%s-%d-", pfx, year)
+}
+
+// ---------------------------------------------------------------------------
+// Audit diff
+// ---------------------------------------------------------------------------
+
+const maxAuditValueRunes = 200
+
+// fieldMap flattens fields into comparable audit values (nil for unset).
+func fieldMap(f SampleFields) map[string]any {
+	str := func(p *string) any {
+		if p == nil {
+			return nil
+		}
+		return truncateAudit(*p)
+	}
+	var date any
+	if f.CollectionDate != nil {
+		date = f.CollectionDate.Format(dateLayout)
+	}
+	return map[string]any{
+		"food_feed_type": str(f.FoodFeedType), "sub_type": f.SubType, "region": f.Region, "province": f.Province,
+		"district": f.District, "collection_date": date, "purpose": str(f.Purpose), "sample_type": str(f.SampleType),
+		"processing_type": str(f.ProcessingType), "screening_result": str(f.ScreeningResult),
+		"collected_by": str(f.CollectedBy), "additional_info": str(f.AdditionalInfo), "status": f.Status,
+	}
+}
+
+func truncateAudit(s string) string {
+	if utf8.RuneCountInString(s) <= maxAuditValueRunes {
+		return s
+	}
+	return string([]rune(s)[:maxAuditValueRunes]) + "…"
+}
+
+// diffMaps returns {key: {from, to}} for every key whose value differs; a nil map means "absent".
+func diffMaps(before, after map[string]any) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	for k, to := range after {
+		if from := before[k]; from != to {
+			out[k] = map[string]any{"from": from, "to": to}
+		}
+	}
+	for k, from := range before {
+		if _, ok := after[k]; !ok && from != nil {
+			out[k] = map[string]any{"from": from, "to": nil}
+		}
+	}
+	return out
+}
+
+// resultText renders a stored toxin result the way exports do.
+func resultText(value string, belowLOD bool) string {
+	if belowLOD {
+		return "<LOD"
+	}
+	return value
+}

@@ -96,9 +96,15 @@ def check_sections(sections):
         check_group(kpis, "total_samples", "positive_samples")
     check_regions(sections, kpis)
     fields(sections["toxins"], "distribution")
-    for toxin in rows(sections["toxins"], "distribution"):
+    toxins = rows(sections["toxins"], "distribution")
+    active_toxins = 0
+    for toxin in toxins:
         fields(toxin, "toxin_code label tested_count positive_count positive_pct")
         check_group(toxin, "tested_count")
+        if toxin["positive_count"] is not None and toxin["positive_count"] > 0:
+            active_toxins += 1
+    if kpis is not None and kpis["active_toxins_detected"] != active_toxins:
+        raise ValueError("active toxin KPI counts hidden positive groups")
     fields(sections["heatmap"], "cells regions commodities")
     for cell in rows(sections["heatmap"], "cells"):
         fields(cell, "region commodity sample_count positive_pct")
@@ -106,7 +112,7 @@ def check_sections(sections):
     cells = rows(sections["heatmap"], "cells")
     check_heatmap(cells, "region", rows(sections["regional"], "regions"))
     check_heatmap(cells, "commodity", rows(sections["commodities"], "distribution"))
-    check_co_contamination(sections["co_contamination"], kpis)
+    check_co_contamination(sections["co_contamination"], kpis, toxins)
 
 
 def check_regions(sections, kpis):
@@ -130,30 +136,85 @@ def check_regions(sections, kpis):
         check_partition(region, [p for p in provinces if p["region"] == region["region"]])
 
 
-def check_small_pct(pct, kpis):
+def check_small_pct(pct, positive):
+    """Shares in co_contamination are shares of the positive samples, so that is the base that must prove them safe."""
     if pct is None:
         return
-    if kpis is None:
-        raise ValueError("percentage has no base to prove it safe")
-    total = kpis["total_samples"]
-    if 0 < pct < 100 and math.floor(min(pct, 100 - pct) * total / 100 + 0.5) < 5:
+    if positive is None:
+        raise ValueError("percentage has no positive total to prove it safe")
+    if 0 < pct < 100 and math.floor(min(pct, 100 - pct) * positive / 100 + 0.5) < 5:
         raise ValueError("percentage reveals a small group")
 
 
-def check_co_contamination(co, kpis):
+def check_buckets(histogram, positive):
+    """Masked buckets must pool into one hidden sum of at least 5 samples, or the public positive total solves them."""
+    if not isinstance(histogram, dict) or positive is None:
+        return
+    hidden = [key for key, value in histogram.items() if value is None]
+    if not hidden:
+        return
+    pooled = positive - sum(value for value in histogram.values() if value is not None)
+    if len(hidden) == 1 or pooled < 5:
+        raise ValueError("hidden toxin buckets can be reconstructed from the positive total")
+
+
+def check_intersections(items, histogram, positive, toxins):
+    """Listed combinations must leave no small remainder in public totals or hidden toxin rows."""
+    parts = [(positive, items)]
+    if isinstance(histogram, dict):
+        for key, bucket in histogram.items():
+            size = int(key.rstrip("+"))
+            parts.append((bucket, [item for item in items if min(len(item["toxins"]), 4) == size]))
+    for total, group in parts:
+        if total is None:
+            continue
+        remainder = total - sum(item["sample_count"] for item in group)
+        if remainder:
+            count(remainder)
+    for toxin in toxins:
+        if toxin["positive_count"] is not None:
+            continue
+        remainder = toxin["tested_count"] - sum(
+            item["sample_count"] for item in items if toxin["toxin_code"] in item["toxins"]
+        )
+        if remainder:
+            count(remainder)
+
+
+def check_network(network, intersections):
+    """Nodes and links must leave no 1..4 samples in combinations that are not listed."""
+    def listed(*ids):
+        return sum(item["sample_count"] for item in intersections if all(i in item["toxins"] for i in ids))
+    for node in network["nodes"]:
+        if 0 < node["frequency"] - listed(node["id"]) < 5:
+            raise ValueError("node leaves a small count in hidden combinations")
+    for link in network["links"]:
+        if 0 < link["value"] - listed(link["source"], link["target"]) < 5:
+            raise ValueError("link leaves a small count in hidden combinations")
+
+
+def check_co_contamination(co, kpis, toxins):
     fields(co, "summary toxins_per_sample intersections network")
     fields(co["network"], "nodes links")
+    positive = kpis["positive_samples"] if kpis is not None else None
+    histogram = co["toxins_per_sample"]
+    complete = isinstance(histogram, dict) and all(value is not None for value in histogram.values())
     if co["summary"] is not None:
-        fields(co["summary"], "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
-        check_small_pct(co["summary"]["pct_two_plus"], kpis)
-        check_small_pct(co["summary"]["pct_three_plus"], kpis)
+        summary = co["summary"]
+        fields(summary, "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
+        if not complete and any(summary[key] is not None for key in ("avg_toxins_per_sample", "pct_two_plus", "pct_three_plus")):
+            raise ValueError("average or shares published while a toxin bucket is hidden")
+        check_small_pct(summary["pct_two_plus"], positive)
+        check_small_pct(summary["pct_three_plus"], positive)
     for item in rows(co, "intersections"):
         count(item["sample_count"])
-        check_small_pct(item["pct"], kpis)
+        check_small_pct(item["pct"], positive)
+    check_intersections(rows(co, "intersections"), histogram, positive, toxins)
     for name, field in (("nodes", "frequency"), ("links", "value")):
         for item in rows(co["network"], name):
             count(item[field])
-    histogram = co["toxins_per_sample"]
+    check_network(co["network"], rows(co, "intersections"))
+    check_buckets(histogram, positive)
     for value in histogram.values() if isinstance(histogram, dict) else histogram:
         if value is not None and value != 0:
             count(value)

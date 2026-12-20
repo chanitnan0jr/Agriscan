@@ -17,6 +17,7 @@ record() {
 }
 case "$(basename "$0") $*" in
   mountpoint*) record mount ;;
+  "install -d -o 10001 -g 10001 -m 0700 "*) record install; mkdir -p "${@: -1}" ;;
   "aws ssm get-parameter"*) cat secrets ;;
   "aws ecr get-login-password") echo token ;;
   "aws s3 cp"*) record upload ;;
@@ -51,13 +52,15 @@ class DeployTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for tool in ("aws", "docker", "mountpoint", "curl"):
+        for tool in ("aws", "docker", "mountpoint", "curl", "install"):
             (self.root / tool).write_text(STUB)
             (self.root / tool).chmod(0o700)
         script = (ROOT / "infra/aws/deploy").read_text()
         script = script.replace("/opt/agriscan", str(self.root)).replace("/run/agriscan-release.lock", "lock")
         script = script.replace("/etc/agriscan/release.conf", "./release.conf")
         (self.root / "deploy").write_text(script)
+        (self.root / "bin").mkdir()
+        (self.root / "bin/backup-lib.sh").write_text((ROOT / "infra/aws/backup-lib.sh").read_text())
         (self.root / "release.conf").write_text(
             "REGISTRY_URL=ecr/repo\nSITE_URL=https://example.org\nAWS_REGION=test\n"
             "BACKUP_BUCKET=backups\nSNAPSHOT_BUCKET=snapshots\nSTACK_NAME=test\n")
@@ -78,12 +81,12 @@ class DeployTest(unittest.TestCase):
 
     def test_success(self):
         events = self.deploy()
-        self.assertEqual(events, ["mount", "config", "pull", "protect", "protect", "db", "dump", "verify",
+        self.assertEqual(events, ["mount", "install", "config", "pull", "protect", "protect", "db", "dump", "verify",
                                   "upload", "migrate", "grants", "switch", "health"])
         self.assertIn(NEW, self.env.read_text())
 
     def test_failure_stops_release(self):
-        for failure in ("mount", "dump", "verify", "upload", "migrate", "grants", "protect"):
+        for failure in ("mount", "install", "dump", "verify", "upload", "migrate", "grants", "protect"):
             with self.subTest(failure=failure):
                 (self.root / "events").write_text("")
                 events = self.deploy(failure)
@@ -91,6 +94,21 @@ class DeployTest(unittest.TestCase):
                 self.assertNotIn("switch", events)
                 if failure in ("protect", "dump", "verify", "upload"):
                     self.assertNotIn("migrate", events)
+
+    def test_drop_box_is_created_before_any_compose_call(self):
+        events = self.deploy()
+        self.assertLess(events.index("install"), events.index("config"))
+        self.assertTrue((self.root / "backup-requests").is_dir())
+
+    def test_missing_backup_lib_stops_before_any_change(self):
+        (self.root / "bin/backup-lib.sh").unlink()
+        original = self.env.read_text()
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL="")
+        result = subprocess.run(["bash", "deploy", NEW], cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("backup-lib.sh", result.stderr)
+        self.assertFalse((self.root / "events").exists())
+        self.assertEqual(self.env.read_text(), original)
 
     def test_missing_digest_stops_before_migration(self):
         for content in ("SCHEMA_VERSION=2\n", "API_IMAGE=ecr/repo@sha256:short\nSCHEMA_VERSION=2\n"):

@@ -7,11 +7,6 @@ import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
-class FakeObserver {
-  observe() {}
-  disconnect() {}
-  unobserve() {}
-}
 
 const signedIn: AuthContextValue = {
   session: {
@@ -46,7 +41,6 @@ afterEach(() => {
 })
 
 it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const request = vi.spyOn(globalThis, 'fetch')
   const guest = { ...signedIn, session: null, can: () => false }
   open('/', guest)
@@ -56,6 +50,18 @@ it('links Home and the laboratory workspace to the Dashboard and gates analytics
   expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['guest', { ...signedIn, session: null, can: () => false }, 'Sign in'],
+  ['signed-in', signedIn, 'Researcher A — Researcher'],
+])('shows language, theme and account controls over the hero on Home for a %s', (_, auth, account) => {
+  open('/', auth)
+  const header = within(screen.getByRole('banner'))
+  expect(header.getByRole('button', { name: 'English' })).toBeVisible()
+  expect(header.getByRole('button', { name: 'Toggle color theme' })).toBeVisible()
+  expect(header.getByRole('button', { name: account })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
 })
 
 it('gates direct export links with the export action independently from the list action', async () => {
@@ -82,7 +88,6 @@ it('gates direct export links with the export action independently from the list
 })
 
 it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const request = vi.spyOn(globalThis, 'fetch')
   const viewer = open('/', signedIn)
   expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
@@ -137,15 +142,14 @@ it('waits for auth and avoids requesting private data for Guest and denied state
 it('loads /samples directly from session scope without /auth/me, moves focus across routes, and navigates back to home via SPA', async () => {
   const scrollIntoView = vi.fn()
   Element.prototype.scrollIntoView = scrollIntoView
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
 
   const sampleRow = {
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
-    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, mycotoxin_results: [],
+    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
-    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [] })
+    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [] })
     if (path === '/api/v1/sample-details?sample_id=A%2BB') return Response.json(sampleRow)
     return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
   })
@@ -172,12 +176,12 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   expect(screen.getByRole('banner')).toBeInTheDocument()
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
-  // Navigate to /samples and return to /#main-content resets hero visibility to hide header over HeroBanner
+  // Returning Home keeps the header (language, theme, sign-in) available over the hero
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
-  expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+  expect(screen.getByRole('banner')).toBeVisible()
 })
 
 it('lets an expired account reopen the sign-in dialog for the same route on 401', async () => {
@@ -201,7 +205,6 @@ it('shows a localized shell around an unknown route', () => {
 })
 
 it.each(['/', '/samples/detail', '/x/samples', '/samples/export/unknown'])('uses the workspace shell on %s too', (path) => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const view = open(path, { ...signedIn, session: null, can: () => false })
   expect(view.container.firstElementChild).toHaveClass('ws-shell')
 })
@@ -239,7 +242,7 @@ it('renders the homepage when a deep-linked section no longer exists', () => {
 it('cancels list fetches when the route is unmounted', async () => {
   let captured: AbortSignal | null | undefined
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [] }))
+    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [], toxins: [] }))
     captured = init?.signal
     return new Promise(() => {})
   })
@@ -259,7 +262,7 @@ it('aborts private sample and location requests when the account changes', async
       return new Promise<Response>((resolve) => delayed.push(resolve))
     }
     if (path === '/api/v1/sample-filter-options') {
-      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [] }))
+      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [], toxins: [] }))
     }
     return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }))
   })
@@ -281,7 +284,7 @@ it('aborts private sample and location requests when the account changes', async
   expect(previousSignals.every((signal) => signal.aborted)).toBe(true)
   await act(async () => {
     for (const resolve of delayed) {
-      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [] }))
+      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [], toxins: [] }))
     }
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
@@ -306,4 +309,29 @@ it('guards the Import deep link with either import action independently of list 
   expect(await screen.findByRole('heading', { name: 'Import samples' })).toBeVisible()
   expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
   expect(screen.queryByRole('radio', { name: 'Register new samples' })).toBeNull()
+})
+
+it.each([
+  ['/samples/new', 'sample:create', 'Sign in to add samples', 'You do not have permission to add samples.', 'Add sample'],
+  ['/samples/edit?sample_id=A%2BB', 'sample:edit', 'Sign in to edit samples', 'You do not have permission to edit samples.', 'Edit sample'],
+] as const)('guards %s with its own action and loads the page lazily', async (path, action, signInTitle, deniedTitle, page) => {
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  const sample = {
+    sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
+    collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0, received_at: '2026-05-01T00:00:00Z',
+    screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
+    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
+  }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
+    url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [] })))
+
+  const guest = open(path, { ...signedIn, session: null, can: () => false })
+  expect(screen.getByRole('heading', { name: signInTitle })).toBeVisible()
+  guest.unmount()
+  const denied = open(path, signedIn)
+  expect(screen.getByRole('heading', { name: deniedTitle })).toBeVisible()
+  denied.unmount()
+  open(path, { ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] }, can: (value) => value === action })
+  expect(await screen.findByRole('heading', { level: 1, name: page }, { timeout: 4000 })).toBeVisible()
 })

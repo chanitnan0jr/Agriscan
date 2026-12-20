@@ -1,0 +1,210 @@
+import { QueryClient } from '@tanstack/react-query'
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '../../shared/api/client'
+import {
+  canEditSample, classifyWriteError, clearedToxinCodes, createBody, isDistrictRequired, emptySampleValues, invalidateSampleQueries, noticeState, patchBody,
+  readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail,
+} from './sampleWrite'
+import type { SampleDetail } from './samplesApi'
+
+const detail: SampleDetail = {
+  sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
+  collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
+  screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
+  collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  mycotoxin_results: [
+    { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
+    { toxin_code: 'DON', label: 'Deoxynivalenol', value: '0', is_below_lod: true, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
+    { toxin_code: 'OTA', label: 'Ochratoxin A', value: '0', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
+  ],
+}
+const filled = valuesFromDetail(detail)
+
+describe('valuesFromDetail', () => {
+  it('prefills every field, keeping exact decimals, <LOD and a true zero apart', () => {
+    expect(filled).toEqual({
+      sample_id: 'RIC-2026-001', sub_type: 'Rice', food_feed_type: 'food', region: 'Central', province: 'Bangkok', district: 'Chatuchak',
+      collection_date: '2026-03-04', purpose: 'research', sample_type: 'field', processing_type: 'raw', collected_by: 'Somchai',
+      additional_info: 'cold', screening_result: 'positive', status: 'completed',
+      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' },
+    })
+  })
+
+  it('turns every null into an empty string', () => {
+    const sparse = valuesFromDetail({
+      ...detail, food_feed_type: null, collection_date: null, purpose: null, sample_type: null, processing_type: null,
+      collected_by: null, additional_info: null, screening_result: null, mycotoxin_results: [],
+    })
+    expect(sparse).toMatchObject({
+      food_feed_type: '', collection_date: '', purpose: '', sample_type: '', processing_type: '', collected_by: '',
+      additional_info: '', screening_result: '', toxins: {},
+    })
+  })
+})
+
+describe('validateSampleValues', () => {
+  it('requires commodity, region, province and (on create only) district', () => {
+    const create = validateSampleValues(emptySampleValues, 'create', emptySampleValues)
+    expect(create.map(({ field }) => field)).toEqual(['sub_type', 'region', 'province', 'district'])
+    expect(create.every(({ code }) => code === 'MISSING_REQUIRED_FIELD')).toBe(true)
+    expect(validateSampleValues(emptySampleValues, 'edit', emptySampleValues).map(({ field }) => field)).toEqual(['sub_type', 'region', 'province'])
+    expect(validateSampleValues({ ...emptySampleValues, sub_type: ' ', region: 'x', province: 'y', district: 'z' }, 'create', emptySampleValues).map(({ field }) => field))
+      .toEqual(['sub_type'])
+  })
+
+  it('on edit requires district only when the stored sample has one', () => {
+    expect(isDistrictRequired('create', emptySampleValues)).toBe(true)
+    expect(isDistrictRequired('edit', emptySampleValues)).toBe(false)
+    expect(isDistrictRequired('edit', { ...emptySampleValues, district: '  ' })).toBe(false)
+    expect(isDistrictRequired('edit', filled)).toBe(true)
+    expect(validateSampleValues({ ...filled, district: ' ' }, 'edit', filled).map(({ field }) => field)).toEqual(['district'])
+    expect(validateSampleValues({ ...filled, district: '' }, 'edit', { ...filled, district: '' })).toEqual([])
+  })
+
+  it('rejects reserved TEST- ids in any case and accepts everything else', () => {
+    expect(validateSampleValues({ ...filled, sample_id: ' test-1 ' }, 'create', emptySampleValues)).toEqual([
+      { field: 'sample_id', code: 'RESERVED_SAMPLE_ID', message: 'reserved' },
+    ])
+    expect(validateSampleValues({ ...filled, sample_id: 'TESTING-1' }, 'create', emptySampleValues)).toEqual([])
+    expect(validateSampleValues({ ...filled, sample_id: '' }, 'create', emptySampleValues)).toEqual([])
+  })
+})
+
+describe('createBody', () => {
+  it('sends only required and filled fields, with toxin text untouched', () => {
+    expect(createBody({
+      ...emptySampleValues, sub_type: ' Rice ', region: 'Central', province: 'Bangkok', district: ' Muang ', purpose: 'research',
+      toxins: { AFB1: ' 0.00001 ', DON: '<LOD', OTA: '0', FB1: '  ', ZEA: '' },
+    })).toEqual({
+      sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Muang', purpose: 'research',
+      mycotoxin_results: { AFB1: '0.00001', DON: '<LOD', OTA: '0' },
+    })
+  })
+
+  it('omits collection_date, optional text and mycotoxin_results when untouched, and never sends status', () => {
+    const body = createBody({ ...emptySampleValues, sub_type: 'Rice', region: 'Central', province: 'Bangkok', status: 'flagged' })
+    expect(body).toEqual({ sub_type: 'Rice', region: 'Central', province: 'Bangkok' })
+    expect(body).not.toHaveProperty('collection_date')
+  })
+
+  it('sends a typed sample id and the date the user picked', () => {
+    expect(createBody({ ...filled, sample_id: ' X-1 ', toxins: {} })).toMatchObject({
+      sample_id: 'X-1', collection_date: '2026-03-04', screening_result: 'positive', additional_info: 'cold',
+    })
+  })
+})
+
+describe('patchBody', () => {
+  const version = detail.updated_at
+
+  it('returns null when nothing changed, ignoring surrounding whitespace and blank toxins', () => {
+    expect(patchBody(filled, filled, version)).toBeNull()
+    expect(patchBody(filled, { ...filled, region: ' Central ', toxins: { ...filled.toxins, AFB1: '0.00001 ', FB1: ' ' } }, version)).toBeNull()
+  })
+
+  it('sends updated_at plus only the changed fields, using null to clear nullable ones', () => {
+    expect(patchBody(filled, {
+      ...filled, region: 'North', district: '', collection_date: '', purpose: '', status: 'flagged', additional_info: 'warm',
+    }, version)).toEqual({
+      updated_at: version, region: 'North', district: '', collection_date: null, purpose: null, status: 'flagged', additional_info: 'warm',
+    })
+  })
+
+  it('upserts only the toxins whose text changed, as strings', () => {
+    expect(patchBody(filled, { ...filled, toxins: { AFB1: '0.00001', DON: '2.25', OTA: '<LOD', FB1: '3.10' } }, version)).toEqual({
+      updated_at: version, mycotoxin_results: { DON: '2.25', OTA: '<LOD', FB1: '3.10' },
+    })
+  })
+
+  it('never sends the immutable sample id', () => {
+    expect(patchBody(filled, { ...filled, sample_id: 'OTHER' }, version)).toBeNull()
+  })
+})
+
+describe('classifyWriteError', () => {
+  const problem = (status: number, code: string, fieldErrors: ApiError['fieldErrors'] = []) => new ApiError(status, code, 'detail text', 'req', fieldErrors)
+
+  it('keeps field errors from 422 SAMPLE_INVALID', () => {
+    const errors = [{ field: 'region', code: 'MISSING_REQUIRED_FIELD', message: 'm' }]
+    expect(classifyWriteError(problem(422, 'SAMPLE_INVALID', errors))).toEqual({ kind: 'invalid', errors })
+  })
+
+  it('reports a version conflict and turns a duplicate id into a sample_id field error', () => {
+    expect(classifyWriteError(problem(409, 'VERSION_CONFLICT'))).toEqual({ kind: 'conflict' })
+    expect(classifyWriteError(problem(409, 'DUPLICATE_SAMPLE_ID'))).toEqual({
+      kind: 'invalid', errors: [{ field: 'sample_id', code: 'DUPLICATE_SAMPLE_ID', message: 'detail text' }],
+    })
+  })
+
+  it.each([
+    [401, 'expired'], [403, 'denied'], [404, 'missing'], [500, 'failed'], [422, 'failed'],
+  ] as const)('maps HTTP %i without field errors to %s', (status, kind) => {
+    expect(classifyWriteError(problem(status, 'X'))).toEqual({ kind })
+  })
+
+  it('treats network failures as a generic failure', () => {
+    expect(classifyWriteError(new TypeError('offline'))).toEqual({ kind: 'failed' })
+  })
+})
+
+describe('splitFieldErrors', () => {
+  it('keys form and toxin errors by input name and leaves the rest as general messages', () => {
+    const district = { field: 'district', code: 'A', message: 'a' }
+    const toxin = { field: 'mycotoxin_results.AFB1', code: 'B', message: 'b' }
+    const body = { field: 'body', code: 'NO_UPDATABLE_FIELDS', message: 'c' }
+    const later = { field: 'district', code: 'D', message: 'd' }
+    const stranger = { field: 'mycotoxin_results.NOPE', code: 'INVALID_TOXIN_CODE', message: 'e' }
+    expect(splitFieldErrors([district, toxin, body, later, stranger], new Set(['AFB1']))).toEqual({
+      byField: { district: later, 'mycotoxin_results.AFB1': toxin }, general: [body, stranger],
+    })
+    expect(splitFieldErrors([], new Set())).toEqual({ byField: {}, general: [] })
+  })
+})
+
+describe('notice state', () => {
+  it('round-trips each kind and rejects anything else', () => {
+    for (const kind of ['created', 'saved', 'deleted'] as const) {
+      expect(readSampleNotice(noticeState(kind, 'A+B'))).toEqual({ kind, id: 'A+B' })
+    }
+    expect(readSampleNotice(null)).toBeNull()
+    expect(readSampleNotice({})).toBeNull()
+    expect(readSampleNotice({ notice: 'saved' })).toBeNull()
+    expect(readSampleNotice({ notice: { kind: 'saved', id: 4 } })).toBeNull()
+    expect(readSampleNotice({ notice: { kind: 'other', id: 'A' } })).toBeNull()
+  })
+})
+
+it('marks every cached sample query stale without refetching', () => {
+  const client = new QueryClient()
+  const keys = ['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count', 'dashboard']
+  for (const key of keys) client.setQueryData([key, 'own_samples'], 1)
+  invalidateSampleQueries(client)
+  expect(keys.map((key) => client.getQueryState([key, 'own_samples'])?.isInvalidated)).toEqual([true, true, true, true, false])
+})
+
+it('lets administrators edit everything and researchers only their own samples', () => {
+  expect(canEditSample('lab_all_samples', 1, 7)).toBe(true)
+  expect(canEditSample('own_samples', 7, 7)).toBe(true)
+  expect(canEditSample('own_samples', 1, 7)).toBe(false)
+  expect(canEditSample('own_samples', 1, null)).toBe(false)
+  expect(canEditSample(null, 7, 7)).toBe(false)
+})
+
+it('turns filter options into suggestions plus the toxin catalog, or a loading or error toxin state while unavailable', () => {
+  const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }]
+  expect(suggestionOptions({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: ['Rice'], toxins }, false))
+    .toEqual({ locations: [{ region: 'Central', province: 'Bangkok' }], subTypes: ['Rice'], toxins: { kind: 'ready', toxins } })
+  expect(suggestionOptions({ locations: [], sub_types: [], toxins }, true).toxins).toEqual({ kind: 'ready', toxins })
+  expect(suggestionOptions(undefined, false)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'loading' } })
+  expect(suggestionOptions(undefined, true)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'error' } })
+})
+
+it('lists saved results with their rendered value, and finds the stored toxins a user emptied', () => {
+  expect(storedResults(detail)).toEqual([
+    { code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001' }, { code: 'DON', label: 'Deoxynivalenol', value: '<LOD' },
+    { code: 'OTA', label: 'Ochratoxin A', value: '0' },
+  ])
+  expect([...clearedToxinCodes(filled.toxins, { AFB1: '', DON: '  ', OTA: '0', ZEA: '' })]).toEqual(['AFB1', 'DON'])
+  expect([...clearedToxinCodes({ ...filled.toxins, ZEA: '' }, { AFB1: '0.00001', DON: '<LOD', OTA: '0' })]).toEqual([])
+  expect([...clearedToxinCodes(filled.toxins, {})]).toEqual(['AFB1', 'DON', 'OTA'])
+})

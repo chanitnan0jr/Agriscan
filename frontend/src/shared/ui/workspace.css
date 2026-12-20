@@ -215,3 +215,13 @@
 .ws-calendar-day:hover { background: color-mix(in srgb, var(--color-brand) 10%, transparent); }
 .ws-calendar-day[aria-current="date"] { border-color: var(--color-brand); color: var(--color-brand); font-weight: 650; }
 .ws-calendar-grid td[aria-selected="true"] .ws-calendar-day { border-color: var(--color-brand); background: var(--color-brand); color: var(--color-surface); font-weight: 650; }
+
+/* Confirmation dialog (shared/ui/ConfirmDialog) and success notice. */
+.ws-dialog { margin: auto; width: min(92vw, 26rem); padding: 1.25rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); color: var(--color-body); }
+.ws-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.ws-dialog > * + * { margin-top: 0.75rem; }
+.ws-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.ws-control.ws-danger { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-surface); font-weight: 600; }
+.ws-control.ws-danger:hover { background: color-mix(in srgb, var(--color-danger) 88%, black); }
+.ws-control.ws-danger:disabled { opacity: 0.55; }
+.ws-notice { display: block; padding: 0.75rem 1rem; border: 1px solid var(--ws-border); border-inline-start: 3px solid var(--color-success); border-radius: 8px; background: var(--color-surface); color: var(--color-body); font-weight: 600; overflow-wrap: anywhere; }

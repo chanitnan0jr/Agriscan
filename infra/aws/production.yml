@@ -292,6 +292,7 @@ Resources:
             if apt-get update -o APT::Update::Error-Mode=any && apt-get install -y docker.io docker-compose-v2; then
               systemctl enable --now docker
               install -d -m 0755 /opt/agriscan/bin
+              install -d -o 10001 -g 10001 -m 0700 /opt/agriscan/backup-requests
               exit 0
             fi
             sleep 20

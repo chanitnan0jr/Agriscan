@@ -16,7 +16,7 @@ description: Enforces Clean 3-Layer Go Architecture (Handler -> Service -> Store
 3. **No Legacy User Migration**:
    - Use **Argon2id** exclusively for password hashing and verification. Never add legacy Django `pbkdf2_sha256` verification or password hash auto-upgrade logic.
 4. **Ponytail Stdlib-First Discipline**:
-   - Prefer Go 1.26 standard library (`net/http`, `crypto/hmac`, `crypto/sha256`, `log/slog`, `context`) over third-party wrappers.
+   - Prefer Go 1.27 standard library (`net/http`, `crypto/hmac`, `crypto/sha256`, `log/slog`, `context`) over third-party wrappers.
    - Do not introduce dead code or unreachable error branches (such as checking the error of `crypto/rand.Read`).
 5. **Container & Host Safety**:
    - Keep `api` and `frontend` containers non-root (`uid 10001`), `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`.

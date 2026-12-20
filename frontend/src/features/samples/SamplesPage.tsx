@@ -6,9 +6,11 @@ import { useLocale } from '../../shared/i18n/locale'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
 import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
+import { formCopy } from './formCopy'
 import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
 import { SampleKpis } from './SampleKpis'
+import { SampleNotice } from './SampleNotice'
 import { SampleExportButton } from './SampleExportButton'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { listSampleFilterOptions, listSamples, type SampleSummary } from './samplesApi'
@@ -270,9 +272,9 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
   )
 }
 
-function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain, canExport, canImport }: {
+function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain, canExport, canImport, canAdd }: {
   criteria: URLSearchParams | null; count: { shown: number; total: number } | null; hidden: ReadonlySet<string>
-  onColumns: (next: ReadonlySet<string>) => void; token: string; signInAgain: () => void; canExport: boolean; canImport: boolean
+  onColumns: (next: ReadonlySet<string>) => void; token: string; signInAgain: () => void; canExport: boolean; canImport: boolean; canAdd: boolean
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -290,10 +292,11 @@ function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain
           </Disclosure>
         )}
         {canImport && (
-          <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className="ws-control ws-primary">
+          <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className={canAdd ? 'ws-control' : 'ws-control ws-primary'}>
             {t.importData}
           </Link>
         )}
+        {canAdd && <Link to="/samples/new" className="ws-control ws-primary">{formCopy[locale].addSample}</Link>}
       </div>
     </div>
   )
@@ -321,7 +324,7 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope, canExport, canCreate, canUpdate } = useOutletContext<SamplesOutletContext>()
+  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample } = useOutletContext<SamplesOutletContext>()
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
   const columns = tableColumns.filter(({ label }) => label === 'id' || !hiddenColumns.has(label))
@@ -401,6 +404,7 @@ export default function SamplesPage() {
         meta={<span className="samples-scope">{scope === 'lab_all_samples' ? t.scopeAll : t.scopeOwn}</span>}
         description={t.subtitle}
       />
+      <SampleNotice />
       <SampleKpis stats={stats} />
       <SampleFilters
         criteria={criteria ?? emptyCriteria}
@@ -411,7 +415,7 @@ export default function SamplesPage() {
         <StatusTabs criteria={criteria ?? emptyCriteria} />
       </div>
       <SamplesToolbar criteria={criteria} count={count} hidden={hiddenColumns} onColumns={customizeColumns} token={token}
-        signInAgain={signInAgain} canExport={canExport} canImport={canCreate || canUpdate} />
+        signInAgain={signInAgain} canExport={canExport} canImport={canCreate || canUpdate} canAdd={canAddSample} />
       {body}
     </section>
   )

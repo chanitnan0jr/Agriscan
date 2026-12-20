@@ -6,6 +6,8 @@
 
 `/samples/import` ใช้สิทธิ์ `sample:import_create` หรือ `sample:import_results` ตามโหมด ดาวน์โหลดแม่แบบ CSV/XLSX ตรวจและบันทึกไฟล์เดิมผ่าน Go หลังตรวจโหมด Create ให้เลือกข้ามหรือเขียนทับเมื่อพบรหัสซ้ำ โหมด Update ใช้แม่แบบ XLSX ที่เติมรหัสจากหน้ารายการเดิมและเลือกคอลัมน์ผลตรวจได้ ผลแถวผิดมีเลขแถวและ CSV สำหรับตรวจไฟล์ต้นฉบับ [แผนและการเทียบ Legacy](../../../../doc/plans/samples-import-migration.md)
 
+`/samples/new` (สิทธิ์ `sample:create`) และ `/samples/edit?sample_id=...` (สิทธิ์ `sample:edit`, Researcher แก้ได้เฉพาะตัวอย่างที่ตนบันทึก) ใช้ฟอร์ม [`SampleForm`](./SampleForm.tsx) ร่วมกัน ค่าสารพิษเป็นข้อความตามที่พิมพ์ (ไม่ผ่าน `Number`) การแก้ไขส่งเฉพาะฟิลด์ที่เปลี่ยนพร้อม `updated_at` และเมื่อได้ `409 VERSION_CONFLICT` จะคงข้อมูลที่กรอกไว้พร้อมปุ่ม Reload latest ส่วน `422 SAMPLE_INVALID` map `errors[]` ลงช่องกรอก การลบ (`sample:delete` เฉพาะ Administrator) อยู่ที่หน้า Detail ผ่านกล่องยืนยัน [`ConfirmDialog`](../../shared/ui/ConfirmDialog.tsx)
+
 > **เอกสารอ้างอิง:** [Backend `internal/samples`](../../../../backend/internal/samples/README.md) · [API Contract](../../../../doc/APIContract/README.md) · [Frontend README](../../../README.md)
 
 ---
@@ -30,6 +32,12 @@
 | [`Samples.css`](./Samples.css) | — | พาเลตและตัวอักษรของพื้นที่ทำงาน ตารางและแผงตัวกรอง responsive พร้อมธีมสว่างและมืด |
 | [`sampleCriteria.ts`](./sampleCriteria.ts) | [`sampleCriteria.test.ts`](./sampleCriteria.test.ts) | ตรวจ URL ตัวกรอง กำหนดลำดับที่ใช้ได้บนหัวคอลัมน์ และใช้เวลารับล่าสุดก่อนและ 25 ตัวอย่างต่อหน้าเป็นค่าเริ่มต้น เลือก 50 หรือ 100 รายการได้ |
 | [`samplesApi.ts`](./samplesApi.ts) | [`samplesApi.test.ts`](./samplesApi.test.ts) | อ่านรายการ รายละเอียด และตัวเลือกพื้นที่ รวมคำขอส่งออก CSV/XLSX ตรวจรูปแบบข้อมูล ส่งต่อ `AbortSignal` และใช้การบันทึกไฟล์ร่วมกับ Import |
+| [`SampleForm.tsx`](./SampleForm.tsx) | [`SampleForm.test.tsx`](./SampleForm.test.tsx) | ฟอร์มเพิ่ม/แก้ไข: ช่องสถานที่แบบพิมพ์เองพร้อมคำแนะนำจาก `sample-filter-options`, ช่องสารพิษสร้างจาก `toxins[]` ของ `sample-filter-options` (catalog ฝั่ง Backend ไม่รวม `UNKNOWN`; ระหว่างโหลดหรือโหลดล้มเหลวฟอร์มส่งไม่ได้และมีปุ่มลองอีกครั้ง, ผลที่บันทึกไว้นอกรายการแสดงแบบอ่านอย่างเดียว, `inputMode="decimal"`), ย้าย focus ไปช่องแรกที่ผิด, แสดง `errors[]` รายช่องและสรุป |
+| [`SampleNewPage.tsx`](./SampleNewPage.tsx) · [`SampleEditPage.tsx`](./SampleEditPage.tsx) | [`SampleNewPage.test.tsx`](./SampleNewPage.test.tsx) · [`SampleEditPage.test.tsx`](./SampleEditPage.test.tsx) | POST/PATCH ผ่าน `useMutation`, โหลดรายละเอียดสำหรับแก้ไข (ไม่ refetch เองเพื่อไม่ทับข้อมูลที่กำลังกรอก), จัดการ 409 ด้วย Reload latest |
+| [`SampleDeleteButton.tsx`](./SampleDeleteButton.tsx) | [`SampleDeleteButton.test.tsx`](./SampleDeleteButton.test.tsx) | ปุ่มลบพร้อมกล่องยืนยันที่ระบุ `sample_id`, กลับรายการพร้อมแจ้งผลเมื่อ `204` |
+| [`SampleNotice.tsx`](./SampleNotice.tsx) | [`SampleNotice.test.tsx`](./SampleNotice.test.tsx) | แจ้งผลสร้าง/บันทึก/ลบจาก router state |
+| [`sampleWrite.ts`](./sampleWrite.ts) | [`sampleWrite.test.ts`](./sampleWrite.test.ts) | ค่าฟอร์ม, สร้าง body POST/PATCH (diff), จัดประเภทข้อผิดพลาด, กติกาสิทธิ์แก้ไข, กติกา district (บังคับเมื่อสร้าง และเมื่อแก้ไขตัวอย่างที่มี district อยู่แล้ว), ทำแคช sample ให้ stale |
+| [`formCopy.ts`](./formCopy.ts) | [`formCopy.test.ts`](./formCopy.test.ts) | ข้อความฟอร์ม TH/EN และข้อความตามรหัสข้อผิดพลาดของเซิร์ฟเวอร์ |
 | [`copy.ts`](./copy.ts) | [`copy.test.ts`](./copy.test.ts) | พจนานุกรมคำแปล TH/EN (`sampleCopy`, `statusCopy`, `foodCopy`, `sortCopy`) ล็อกคีย์ตรงกัน 100% |
 
 ---

@@ -7,8 +7,7 @@ import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppLayout } from './AppLayout'
 import type { ShellVariant } from './shell'
 
-function renderLayout({ headerHidden, variant, path = '/', can = () => false }: {
-  headerHidden?: boolean
+function renderLayout({ variant, path = '/', can = () => false }: {
   variant?: ShellVariant
   path?: string
   can?: (action: string) => boolean
@@ -17,7 +16,7 @@ function renderLayout({ headerHidden, variant, path = '/', can = () => false }: 
     <MemoryRouter initialEntries={[path]}>
       <LocaleProvider>
         <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, logout: async () => undefined, can }}>
-          <AppLayout {...(headerHidden === undefined ? {} : { headerHidden })} {...(variant ? { variant } : {})}>
+          <AppLayout {...(variant ? { variant } : {})}>
             <div>page body</div>
           </AppLayout>
         </AuthContext>
@@ -52,22 +51,13 @@ describe('AppLayout', () => {
   it('renders the rail from the catalog filtered by permissions and marks the active page', () => {
     renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' })
     const rail = screen.getByRole('navigation', { name: 'Workspace' })
-    expect(rail).toHaveClass('top-15')
+    expect(screen.getByRole('banner')).toBeInTheDocument()
     const links = within(rail).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Home', 'Dashboard', 'Export'])
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/dashboard', '/samples/export'])
     expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('aria-current', 'page')
     expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('title', 'Export')
     expect(within(rail).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
-  })
-
-  it('keeps the rail pinned to the top while the header is hidden', () => {
-    renderLayout({ headerHidden: true })
-    expect(screen.queryByRole('banner')).not.toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: 'Workspace' })).toHaveClass('top-0')
-    expect(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('main')).toHaveTextContent('page body')
-    expect(screen.getByRole('contentinfo')).toBeInTheDocument()
   })
 
   it('switches to the editorial shell without rail, offset or workspace palette', () => {

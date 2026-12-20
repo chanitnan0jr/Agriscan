@@ -1,3 +1,6 @@
+// Package ingestion implements CSV/XLSX import template generation, single-pass
+// streaming parsing, exact decimal normalization, stateless preview confirmation,
+// and atomic per-row ingestion into PostgreSQL 16.
 package ingestion
 
 import (
@@ -118,12 +121,6 @@ var (
 		"sample_id",
 		"screening_result",
 	}
-
-	validFoodFeed   = []string{"food", "feed"}
-	validPurpose    = []string{"research", "customer"}
-	validSampleType = []string{"field", "market", "storage", "export"}
-	validProcessing = []string{"raw", "dried", "milled", "processed", "fermented"}
-	validScreening  = []string{"positive", "negative"}
 )
 
 func writeTemplate(w io.Writer, mode Mode, format TemplateFormat) error {
@@ -612,7 +609,7 @@ func applyColumnCell(
 	switch def.kind {
 	case colIgnore, colSampleID:
 	case colFoodFeedType:
-		assignOptionalEnum(val, "food_feed_type", validFoodFeed, &out.FoodFeedType, setErr)
+		assignOptionalEnum(val, "food_feed_type", samples.ValidFoodFeed, &out.FoodFeedType, setErr)
 	case colSubType:
 		out.SubType = val
 	case colRegion:
@@ -624,17 +621,17 @@ func applyColumnCell(
 	case colCollectionDate:
 		assignOptionalDate(val, rowNum, colNum, workbook, &out.CollectionDate, setErr)
 	case colPurpose:
-		assignOptionalEnum(val, "purpose", validPurpose, &out.Purpose, setErr)
+		assignOptionalEnum(val, "purpose", samples.ValidPurpose, &out.Purpose, setErr)
 	case colSampleType:
-		assignOptionalEnum(val, "sample_type", validSampleType, &out.SampleType, setErr)
+		assignOptionalEnum(val, "sample_type", samples.ValidSampleType, &out.SampleType, setErr)
 	case colProcessingType:
-		assignOptionalEnum(val, "processing_type", validProcessing, &out.ProcessingType, setErr)
+		assignOptionalEnum(val, "processing_type", samples.ValidProcessing, &out.ProcessingType, setErr)
 	case colCollectedBy:
 		assignOptionalText(val, 255, "collected_by", &out.CollectedBy, setErr)
 	case colAdditionalInfo:
 		assignOptionalText(val, 4096, "additional_info", &out.AdditionalInfo, setErr)
 	case colScreeningResult:
-		assignOptionalEnum(val, "screening_result", validScreening, &out.ScreeningResult, setErr)
+		assignOptionalEnum(val, "screening_result", samples.ValidScreening, &out.ScreeningResult, setErr)
 	case colToxin:
 		appendParsedToxin(def.toxinCode, val, out, seenToxins, setErr)
 	}
@@ -653,7 +650,7 @@ func assignOptionalDate(val string, rowNum, colNum int, workbook *workbookRow, d
 }
 
 func appendParsedToxin(code, val string, out *ParsedRow, seenToxins map[string]struct{}, setErr func(string, string)) {
-	cell, err := ParseToxinCell(val)
+	cell, err := samples.ParseToxinCell(val)
 	if err != nil {
 		setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", code, val))
 		return

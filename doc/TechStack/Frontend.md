@@ -25,7 +25,7 @@
 | Route | หน้า | สิทธิ์ | สถานะ |
 |---|---|---|---|
 | `/` | `HomePage` | public | `IMPLEMENTED` |
-| `/dashboard` | `DashboardPage` (มี `dashboard:view_internal`) หรือ `PublicDashboardPage` | public / internal | `IMPLEMENTED` (Public: ฝั่งอ่าน; ตัวเผยแพร่ Snapshot ยัง `PLANNED`) |
+| `/dashboard` | `DashboardPage` (มี `dashboard:view_internal`) หรือ `PublicDashboardPage` | public / internal | `IMPLEMENTED` (Public: ฝั่งอ่าน; ตัวเผยแพร่ Snapshot ฝั่ง backend เป็น IMPLEMENTED ใน `internal/snapshot` + CLI `snapshot publish` — ยังไม่ได้ยืนยันข้อมูลบน production) |
 | `/samples`, `/samples/detail` | `SamplesPage`, `SampleDetailPage` | `sample:view_list_detail` | `IMPLEMENTED` |
 | `/samples/import` | `ImportPage` | `import` (`sample:import_create` หรือ `sample:import_results`) | `IMPLEMENTED` |
 | `/samples/export` | `SampleExportPage` | `sample:export_records` | `IMPLEMENTED` |

@@ -95,3 +95,20 @@ func TestOrderToxinCodes(t *testing.T) {
 		t.Fatalf("OrderToxinCodes = %v, want %v", got, want)
 	}
 }
+
+func TestWritableToxins(t *testing.T) {
+	t.Parallel()
+	got := WritableToxins()
+	if len(got) != len(catalog)-1 || got[0] != (Toxin{Code: "AFB1", Label: "Aflatoxin B1"}) || got[len(got)-1].Code != "TRY" {
+		t.Fatalf("WritableToxins = %+v", got)
+	}
+	for i, toxin := range got {
+		if toxin.Code == "UNKNOWN" || toxin.Code != templateCode[i] || toxin.Label != ToxinLabel(toxin.Code) {
+			t.Fatalf("entry %d = %+v is not the catalog entry", i, toxin)
+		}
+	}
+	got[0].Code = "MUTATED"
+	if WritableToxins()[0].Code != "AFB1" {
+		t.Fatal("WritableToxins returned an uncloned slice")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,16 @@ func (stubSamplesStore) GetBySampleID(context.Context, string) (samples.SampleDe
 func (stubSamplesStore) ListFilterOptions(context.Context, rbac.ScopeFilter) (samples.FilterOptions, error) {
 	return samples.FilterOptions{}, nil
 }
+
+func (stubSamplesStore) CreateSample(context.Context, samples.CreateInput, int64) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
+func (stubSamplesStore) UpdateSample(context.Context, string, rbac.ScopeFilter, samples.SamplePatch) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
+func (stubSamplesStore) DeleteSample(context.Context, string, rbac.ScopeFilter) error { return nil }
 
 func TestHealthAndWiring(t *testing.T) {
 	t.Parallel()
@@ -299,6 +310,16 @@ func TestRunServe(t *testing.T) {
 	if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "connect db") {
 		t.Fatalf("expected connect db error, got %v", err)
 	}
+
+	t.Setenv("DATABASE_URL", testSyntheticDSN)
+	t.Setenv("PORT", "")
+	t.Setenv("BACKUP_REQUEST_FILE", filepath.Join(t.TempDir(), "request"))
+	t.Setenv("BACKUP_DEBOUNCE", "never")
+	if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid BACKUP_DEBOUNCE") {
+		t.Fatalf("expected invalid BACKUP_DEBOUNCE error, got %v", err)
+	}
+	t.Setenv("BACKUP_REQUEST_FILE", "")
+	t.Setenv("BACKUP_DEBOUNCE", "")
 
 	// Bind occupied TCP port so ListenAndServe returns an immediate bind error via errCh without touching PG or sleeping.
 	busyLn, err := net.Listen("tcp", "127.0.0.1:0")

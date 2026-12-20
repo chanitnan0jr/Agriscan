@@ -1,0 +1,52 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { ConfirmDialog } from './ConfirmDialog'
+
+function renderDialog(props: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) {
+  const onConfirm = vi.fn()
+  const onCancel = vi.fn()
+  const view = render(
+    <ConfirmDialog open title="Delete this sample?" description="Sample A-1 will be removed." confirmLabel="Delete" cancelLabel="Cancel"
+      onConfirm={onConfirm} onCancel={onCancel} {...props} />,
+  )
+  return { onConfirm, onCancel, ...view }
+}
+
+it('stays closed until opened, then exposes a labelled, described modal that starts on Cancel', () => {
+  const { rerender } = renderDialog({ open: false })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  rerender(<ConfirmDialog open title="Delete this sample?" description="Sample A-1 will be removed." confirmLabel="Delete" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={vi.fn()} />)
+  const dialog = screen.getByRole('dialog', { name: 'Delete this sample?' })
+  expect(dialog).toHaveAccessibleDescription('Sample A-1 will be removed.')
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  rerender(<ConfirmDialog open={false} title="Delete this sample?" description="x" confirmLabel="Delete" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={vi.fn()} />)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('confirms and cancels through its buttons', async () => {
+  const { onConfirm, onCancel } = renderDialog({ open: true })
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(onConfirm).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(onCancel).toHaveBeenCalledOnce()
+})
+
+it('asks the owner to close on Escape instead of closing itself, unless a request is pending', () => {
+  const { onCancel, rerender } = renderDialog({ open: true })
+  const dialog = screen.getByRole('dialog')
+  expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false)
+  expect(onCancel).toHaveBeenCalledOnce()
+  expect(dialog).toHaveAttribute('open')
+  rerender(<ConfirmDialog open pending title="t" description="d" confirmLabel="Delete" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={onCancel} />)
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(onCancel).toHaveBeenCalledOnce()
+})
+
+it('disables both buttons while pending and announces errors', () => {
+  renderDialog({ open: true, pending: true, error: 'Could not delete.' })
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not delete.')
+})

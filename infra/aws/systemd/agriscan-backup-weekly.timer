@@ -1,0 +1,10 @@
+[Unit]
+Description=AgriScan weekly database backup (Sunday 02:30 Asia/Bangkok)
+
+[Timer]
+OnCalendar=Sat *-*-* 19:30:00 UTC
+Persistent=true
+Unit=agriscan-backup@weekly.service
+
+[Install]
+WantedBy=timers.target

@@ -22,6 +22,9 @@
 | `dashboard:view_public` | `public_aggregate` | `public_aggregate` | `public_aggregate` |
 | `sample:import_create` | — | `own_samples` | `own_samples` |
 | `sample:import_results` | — | `own_samples` | `lab_all_samples` |
+| `sample:create` | — | `own_samples` | `own_samples` |
+| `sample:edit` | — | `own_samples` | `lab_all_samples` |
+| `sample:delete` | — | — | `lab_all_samples` |
 | `sample:view_list_detail` | — | `own_samples` | `lab_all_samples` |
 | `sample:export_records` | — | `own_samples` | `lab_all_samples` |
 | `dashboard:view_internal` | — | `own_samples` | `lab_all_samples` |
