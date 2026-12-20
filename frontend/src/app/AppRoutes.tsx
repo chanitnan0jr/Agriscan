@@ -2,13 +2,15 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
-import { EXPORT_SAMPLES_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
+import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, EXPORT_SAMPLES_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { AppLayout } from './AppLayout'
 
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
 const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage'))
 const SampleExportPage = lazy(() => import('../features/samples/SampleExportPage'))
+const SampleNewPage = lazy(() => import('../features/samples/SampleNewPage'))
+const SampleEditPage = lazy(() => import('../features/samples/SampleEditPage'))
 const ImportPage = lazy(() => import('../features/samples/ImportPage'))
 const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage'))
 const PublicDashboardPage = lazy(() => import('../features/dashboard/PublicDashboardPage'))
@@ -72,6 +74,12 @@ export function AppRoutes() {
           </Route>
           <Route element={<SamplesBoundary action={EXPORT_SAMPLES_ACTION} onOpenSignIn={onOpenSignIn} />}>
             <Route path="samples/export" element={<SampleExportPage />} />
+          </Route>
+          <Route element={<SamplesBoundary action={ADD_SAMPLE_ACTION} onOpenSignIn={onOpenSignIn} />}>
+            <Route path="samples/new" element={<SampleNewPage />} />
+          </Route>
+          <Route element={<SamplesBoundary action={EDIT_SAMPLE_ACTION} onOpenSignIn={onOpenSignIn} />}>
+            <Route path="samples/edit" element={<SampleEditPage />} />
           </Route>
           <Route element={<SamplesBoundary action="import" onOpenSignIn={onOpenSignIn} />}>
             <Route path="samples/import" element={<ImportPage />} />

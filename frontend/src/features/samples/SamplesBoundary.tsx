@@ -1,7 +1,7 @@
 import { Suspense, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Outlet } from 'react-router'
-import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { appCopy, useLocale, type AppMessages } from '../../shared/i18n/locale'
 import { useAuth } from '../auth/auth'
 import './Samples.css'
 
@@ -9,23 +9,43 @@ export const VIEW_SAMPLES_ACTION = 'sample:view_list_detail'
 export const EXPORT_SAMPLES_ACTION = 'sample:export_records'
 const CREATE_SAMPLES_ACTION = 'sample:import_create'
 const UPDATE_SAMPLES_ACTION = 'sample:import_results'
+export const ADD_SAMPLE_ACTION = 'sample:create'
+export const EDIT_SAMPLE_ACTION = 'sample:edit'
+const DELETE_SAMPLE_ACTION = 'sample:delete'
 
 type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof CREATE_SAMPLES_ACTION | typeof UPDATE_SAMPLES_ACTION
+  | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | typeof DELETE_SAMPLE_ACTION
+type SampleScope = 'own_samples' | 'lab_all_samples'
+type GuardedAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | 'import'
+
+/** Page title shown to guests and to accounts without the guarded action. */
+const guardCopy: Readonly<Record<GuardedAction, { signIn: keyof AppMessages; denied: keyof AppMessages }>> = {
+  [VIEW_SAMPLES_ACTION]: { signIn: 'signInRequired', denied: 'accessDenied' },
+  [EXPORT_SAMPLES_ACTION]: { signIn: 'exportSignIn', denied: 'exportDenied' },
+  import: { signIn: 'importSignIn', denied: 'importDenied' },
+  [ADD_SAMPLE_ACTION]: { signIn: 'addSignIn', denied: 'addDenied' },
+  [EDIT_SAMPLE_ACTION]: { signIn: 'editSignIn', denied: 'editDenied' },
+}
 
 export type SamplesOutletContext = {
   readonly token: string
-  readonly scope: 'own_samples' | 'lab_all_samples'
+  readonly scope: SampleScope
   readonly signInAgain: () => void
   readonly canExport: boolean
   readonly canCreate: boolean
   readonly canUpdate: boolean
   readonly canView: boolean
+  readonly canAddSample: boolean
+  /** Scope of sample:edit, or null when the account cannot edit. */
+  readonly editScope: SampleScope | null
+  readonly canDelete: boolean
+  readonly userId: number
 }
 
 function findSampleScope(
   permissions: readonly { readonly action: string; readonly data_scope: string }[],
   action: SamplesAction,
-): 'own_samples' | 'lab_all_samples' | null {
+): SampleScope | null {
   const granted = permissions.find((permission) => permission.action === action)
   if (!granted) return null
   const scope = granted.data_scope
@@ -77,19 +97,12 @@ function SamplesSession(context: SamplesOutletContext) {
 export function SamplesBoundary({
   onOpenSignIn,
   action = VIEW_SAMPLES_ACTION,
-}: { onOpenSignIn: () => void; action?: SamplesAction | 'import' }) {
+}: { onOpenSignIn: () => void; action?: GuardedAction }) {
   const { locale } = useLocale()
   const { session, initializing, forgetSession } = useAuth()
   const t = appCopy[locale]
-  let signInTitle: string = t.signInRequired
-  let accessDenied: string = t.accessDenied
-  if (action === EXPORT_SAMPLES_ACTION) {
-    signInTitle = t.exportSignIn
-    accessDenied = t.exportDenied
-  } else if (action === 'import') {
-    signInTitle = t.importSignIn
-    accessDenied = t.importDenied
-  }
+  const signInTitle = t[guardCopy[action].signIn]
+  const accessDenied = t[guardCopy[action].denied]
 
   if (initializing) return <LoadingStatus />
   if (!session) {
@@ -121,7 +134,11 @@ export function SamplesBoundary({
   }
 
   const canExport = findSampleScope(session.permissions, EXPORT_SAMPLES_ACTION) !== null
-  const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope].join(':')
+  const editScope = findSampleScope(session.permissions, EDIT_SAMPLE_ACTION)
+  const canAddSample = findSampleScope(session.permissions, ADD_SAMPLE_ACTION) !== null
+  const canDelete = findSampleScope(session.permissions, DELETE_SAMPLE_ACTION) !== null
+  const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope, editScope, canAddSample, canDelete].join(':')
   return <SamplesSession key={sessionKey} token={session.accessToken} scope={scope} signInAgain={signInAgain}
-    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} canView={viewScope !== null} />
+    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} canView={viewScope !== null}
+    canAddSample={canAddSample} editScope={editScope} canDelete={canDelete} userId={session.user.id} />
 }

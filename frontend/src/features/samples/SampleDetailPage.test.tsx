@@ -10,17 +10,20 @@ const detail = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
   collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   received_at: '2026-05-01T00:00:00Z', additional_info: null, screening_result: 'positive',
+  purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 
-function open(path: string, { canExport = false, locale = 'en' }: { canExport?: boolean; locale?: Locale } = {}) {
+type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number }
+
+function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7 }: Access = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
-            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport }} />}>
+            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport, canDelete, editScope, userId }} />}>
               <Route path="/samples/detail" element={<SampleDetailPage />} />
             </Route>
           </Routes>
@@ -160,4 +163,40 @@ it('renders the detail in Thai', async () => {
   const table = within(screen.getByRole('table', { name: 'ผลตรวจสารพิษจากเชื้อรา' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['สารพิษ', 'ความเข้มข้น', 'หน่วย', 'อัปเดตเมื่อ'])
   expect(table.getByRole('row', { name: /Aflatoxin B1/ })).toHaveTextContent('0.00001')
+})
+
+it.each([
+  ['an administrator', 'lab_all_samples', 1, true], ['the recording researcher', 'own_samples', 7, true],
+  ['another researcher', 'own_samples', 2, false], ['an account without edit permission', null, 7, false],
+] as const)('offers Edit to %s only when allowed', async (_who, editScope, userId, allowed) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, mycotoxin_results: [] }))
+  open('/samples/detail?sample_id=A%2BB&province=Bangkok', { editScope, userId })
+  expect(await screen.findByText('Key information')).toBeVisible()
+  const edit = screen.queryByRole('link', { name: 'Edit' })
+  if (allowed) expect(edit).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok')
+  else expect(edit).not.toBeInTheDocument()
+})
+
+it('hides Edit while the sample is loading or failed to load', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 }))
+  open('/samples/detail?sample_id=A%2BB', { editScope: 'lab_all_samples', canDelete: true })
+  expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sample not found.')
+  expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible()
+})
+
+it('shows Delete only to accounts allowed to delete', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, mycotoxin_results: [] }))
+  open('/samples/detail?sample_id=A%2BB', { canDelete: true })
+  expect(await screen.findByText('Key information')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(screen.getByRole('dialog', { name: 'Delete this sample?' })).toHaveAccessibleDescription(/Sample A\+B/)
+})
+
+it('hides Delete without the permission', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, mycotoxin_results: [] }))
+  open('/samples/detail?sample_id=A%2BB')
+  expect(await screen.findByText('Key information')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 })

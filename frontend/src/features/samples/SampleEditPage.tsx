@@ -1,0 +1,98 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router'
+import { useLocale } from '../../shared/i18n/locale'
+import { PageHeading } from '../../shared/ui/PageHeading'
+import { formCopy } from './formCopy'
+import { SampleError } from './SampleError'
+import { SampleForm } from './SampleForm'
+import { parseSampleCriteria, readSampleID, sampleDetailUrl } from './sampleCriteria'
+import type { SamplesOutletContext } from './SamplesBoundary'
+import {
+  canEditSample, classifyWriteError, invalidateSampleQueries, noticeState, storedResults, suggestionOptions, valuesFromDetail, type WriteFailure,
+} from './sampleWrite'
+import { getSample, listSampleFilterOptions, updateSample, type SampleWriteBody } from './samplesApi'
+import { sampleCopy } from './copy'
+import './Samples.css'
+
+function EditLoading() {
+  const { locale } = useLocale()
+  return (
+    <div className="ws-state ws-state-inline">
+      <svg viewBox="0 0 24 24" className="ws-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+      </svg>
+      <output className="text-sm font-semibold text-muted">{formCopy[locale].loadingForm}</output>
+    </div>
+  )
+}
+
+function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const { token, scope, signInAgain, userId } = useOutletContext<SamplesOutletContext>()
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const [reloads, setReloads] = useState(0)
+  // Never refetch behind the user's back: a silent refresh would replace what they are typing.
+  const detail = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal), staleTime: Infinity })
+  const options = useQuery({ queryKey: ['sample-filter-options', scope], queryFn: ({ signal }) => listSampleFilterOptions(token, signal) })
+  const update = useMutation({
+    mutationFn: (body: SampleWriteBody) => updateSample(id, body, token),
+    onSuccess: (saved) => {
+      invalidateSampleQueries(client)
+      void navigate(sampleDetailUrl(saved.sample_id, criteria), { state: noticeState('saved', saved.sample_id) })
+    },
+  })
+
+  async function reload() {
+    update.reset()
+    const result = await detail.refetch()
+    if (result.isSuccess) setReloads((count) => count + 1)
+  }
+
+  if (detail.data === undefined) {
+    if (detail.isError) return <SampleError error={detail.error} onRetry={() => { void detail.refetch() }} onSignIn={signInAgain} />
+    return <EditLoading />
+  }
+  const sample = detail.data
+  if (!canEditSample(scope, userId, sample.recorded_by_id)) {
+    return <p role="alert" className="ws-alert ws-alert-title">{t.editNotAllowed}</p>
+  }
+
+  let failure: WriteFailure | null = null
+  if (detail.isRefetchError) failure = { kind: 'failed' }
+  if (update.isError) failure = classifyWriteError(update.error)
+  return (
+    <SampleForm
+      key={`${sample.updated_at}:${reloads}`}
+      mode="edit"
+      initial={valuesFromDetail(sample)}
+      stored={storedResults(sample)}
+      updatedAt={sample.updated_at}
+      options={suggestionOptions(options.data, options.isError)}
+      pending={update.isPending}
+      failure={failure}
+      cancelTo={sampleDetailUrl(id, criteria)}
+      onSubmit={(body) => update.mutate(body)}
+      onReload={() => { void reload() }}
+      onRetryOptions={() => { void options.refetch() }}
+      onSignIn={signInAgain}
+    />
+  )
+}
+
+export default function SampleEditPage() {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const [params] = useSearchParams()
+  const id = readSampleID(params)
+  const criteria = parseSampleCriteria(params) ?? new URLSearchParams()
+
+  return (
+    <section className="ws-page">
+      <PageHeading title={t.editTitle} description={id ?? t.editSubtitle} />
+      {id ? <EditContent id={id} criteria={criteria} /> : <p role="alert" className="ws-alert ws-alert-title">{sampleCopy[locale].invalidId}</p>}
+    </section>
+  )
+}

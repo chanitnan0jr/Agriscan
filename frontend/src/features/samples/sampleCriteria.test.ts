@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
   it('preserves filters and encodes IDs and punctuation separately', () => {
@@ -33,6 +33,13 @@ describe('sample URLs', () => {
     expect(readSampleID(url.searchParams)).toBe(id)
     expect(url.searchParams.get('province')).toBe('Bangkok')
     expect(url.searchParams.get('page')).toBe('2')
+  })
+
+  it('builds the edit link with the encoded id and the return criteria', () => {
+    const url = new URL(sampleEditUrl('A/B+1', new URLSearchParams('sample_id=other&province=Bangkok')), 'https://example.invalid')
+    expect(url.pathname).toBe('/samples/edit')
+    expect(readSampleID(url.searchParams)).toBe('A/B+1')
+    expect(url.searchParams.get('province')).toBe('Bangkok')
   })
 
   it.each(['', 'sample_id=', 'sample_id=%20', 'sample_id=A&sample_id=B'])('rejects an invalid record selector %s', (query) => {

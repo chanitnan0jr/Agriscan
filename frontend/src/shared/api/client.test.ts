@@ -18,6 +18,32 @@ describe('ApiError', () => {
     const codeOnly = new ApiError(500, 'INTERNAL_ERROR', '')
     expect(codeOnly.message).toBe('INTERNAL_ERROR')
     expect(codeOnly.requestId).toBeNull()
+    expect(codeOnly.fieldErrors).toEqual([])
+  })
+})
+
+describe('field errors', () => {
+  it('keeps well-formed errors[] entries from a 422 problem and ignores malformed ones', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      code: 'SAMPLE_INVALID', detail: 'invalid', errors: [
+        { field: 'region', code: 'MISSING_REQUIRED_FIELD', message: 'region is required' },
+        { field: 'mycotoxin_results.AFB1', code: 'INVALID_TOXIN_VALUE' },
+        { field: 3, code: 'X' }, 'text', null,
+      ],
+    }, { status: 422 }))
+    const error = await apiRequest('/api/v1/samples').catch((reason: unknown) => reason)
+    if (!(error instanceof ApiError)) throw new Error('expected ApiError')
+    expect(error.fieldErrors).toEqual([
+      { field: 'region', code: 'MISSING_REQUIRED_FIELD', message: 'region is required' },
+      { field: 'mycotoxin_results.AFB1', code: 'INVALID_TOXIN_VALUE', message: 'INVALID_TOXIN_VALUE' },
+    ])
+  })
+
+  it('treats a non-array errors member as no field errors', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'SAMPLE_INVALID', errors: 'nope' }, { status: 422 }))
+    const error = await apiRequest('/api/v1/samples').catch((reason: unknown) => reason)
+    if (!(error instanceof ApiError)) throw new Error('expected ApiError')
+    expect(error.fieldErrors).toEqual([])
   })
 })
 

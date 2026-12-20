@@ -4,12 +4,13 @@ import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/auth'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
-import { SamplesBoundary, VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
+import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, SamplesBoundary, VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
 
 function ContextProbe() {
-  const { token, scope, signInAgain, canExport } = useOutletContext<SamplesOutletContext>()
+  const { token, scope, signInAgain, canExport, canAddSample, editScope, canDelete, userId } = useOutletContext<SamplesOutletContext>()
   return (
     <div>
+      <span data-testid="writes">{[canAddSample, editScope, canDelete, userId].join('|')}</span>
       <span data-testid="token">{token}</span>
       <span data-testid="scope">{scope}</span>
       {canExport && <span>Export permitted</span>}
@@ -136,5 +137,51 @@ describe('SamplesBoundary', () => {
     expect(screen.getByTestId('scope')).toHaveTextContent('own_samples')
     expect(screen.queryByText('Export permitted')).not.toBeInTheDocument()
   })
-})
 
+  it('exposes the sample write permissions and the user id to pages', () => {
+    const base = makeAuth()
+    if (!base.session) throw new Error('Expected a test session')
+    const grant = (action: string, scope: string) => ({ action, data_scope: scope })
+    const view = grant(VIEW_SAMPLES_ACTION, 'own_samples')
+    const cases = [
+      { permissions: [view], expected: 'false||false|10' },
+      { permissions: [view, grant(ADD_SAMPLE_ACTION, 'own_samples'), grant(EDIT_SAMPLE_ACTION, 'own_samples')], expected: 'true|own_samples|false|10' },
+      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'lab_all_samples'), grant('sample:delete', 'lab_all_samples')], expected: 'false|lab_all_samples|true|10' },
+      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'public')], expected: 'false||false|10' },
+    ]
+    for (const { permissions, expected } of cases) {
+      const { unmount } = renderBoundary(makeAuth({ session: { ...base.session, permissions } }))
+      expect(screen.getByTestId('writes')).toHaveTextContent(expected)
+      unmount()
+    }
+  })
+
+  it.each([
+    [ADD_SAMPLE_ACTION, 'Sign in to add samples', 'You do not have permission to add samples.'],
+    [EDIT_SAMPLE_ACTION, 'Sign in to edit samples', 'You do not have permission to edit samples.'],
+  ] as const)('guards %s with its own sign-in and denied pages, scoped to that action', (action, signIn, denied) => {
+    const base = makeAuth()
+    if (!base.session) throw new Error('Expected a test session')
+    const guarded = (auth: AuthContextValue) => (
+      <MemoryRouter initialEntries={['/samples/x']}>
+        <LocaleProvider>
+          <AuthContext value={auth}>
+            <Routes>
+              <Route path="/samples/x" element={<SamplesBoundary action={action} onOpenSignIn={vi.fn()} />}>
+                <Route index element={<ContextProbe />} />
+              </Route>
+            </Routes>
+          </AuthContext>
+        </LocaleProvider>
+      </MemoryRouter>
+    )
+    const guest = render(guarded(makeAuth({ session: null })))
+    expect(screen.getByRole('heading', { name: signIn })).toBeVisible()
+    guest.unmount()
+    const viewOnly = render(guarded(base))
+    expect(screen.getByRole('heading', { name: denied })).toBeVisible()
+    viewOnly.unmount()
+    render(guarded(makeAuth({ session: { ...base.session, permissions: [{ action, data_scope: 'own_samples' }] } })))
+    expect(screen.getByTestId('scope')).toHaveTextContent('own_samples')
+  })
+})

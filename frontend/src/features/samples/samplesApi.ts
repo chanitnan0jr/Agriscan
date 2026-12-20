@@ -59,13 +59,24 @@ type ToxinResult = {
 export type SampleDetail = SampleSummary & {
   screening_result: string | null
   additional_info: string | null
+  purpose: string | null
+  sample_type: string | null
+  processing_type: string | null
+  collected_by: string | null
+  recorded_by_id: number | null
+  /** Optimistic-concurrency token: send it back unchanged with PATCH. */
+  updated_at: string
   mycotoxin_results: ToxinResult[]
 }
 
 function isDetail(value: unknown): value is SampleDetail {
   if (!isRecord(value)) return false
   const results = value['mycotoxin_results']
+  const recordedBy = value['recorded_by_id']
   return isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
+    && isNullableText(value['purpose']) && isNullableText(value['sample_type']) && isNullableText(value['processing_type'])
+    && isNullableText(value['collected_by']) && (recordedBy === null || typeof recordedBy === 'number')
+    && typeof value['updated_at'] === 'string'
     && Array.isArray(results) && results.every(isToxin) && isSummary(value)
 }
 
@@ -98,7 +109,14 @@ function isSampleLocation(value: unknown): value is SampleLocation {
   return isRecord(value) && typeof value['region'] === 'string' && typeof value['province'] === 'string'
 }
 
-export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[] }
+/** One writable toxin from the backend catalog (the add/edit form renders one input per entry). */
+export type ToxinOption = { code: string; label: string }
+
+function isToxinOption(value: unknown): value is ToxinOption {
+  return isRecord(value) && typeof value['code'] === 'string' && typeof value['label'] === 'string'
+}
+
+export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[]; toxins: ToxinOption[] }
 
 function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
@@ -107,8 +125,8 @@ function isTextList(value: unknown): value is string[] {
 export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
   if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
-    && isTextList(result['sub_types'])) {
-    return { locations: result['locations'], sub_types: result['sub_types'] }
+    && isTextList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)) {
+    return { locations: result['locations'], sub_types: result['sub_types'], toxins: result['toxins'] }
   }
   throw new Error('Invalid sample filter options response')
 }
@@ -154,4 +172,28 @@ export async function getSample(id: string, token: string, signal: AbortSignal):
   const payload = await apiRequest('/api/v1/sample-details?' + params, { accessToken: token, signal })
   if (!isDetail(payload)) throw new Error('Invalid sample detail response')
   return payload
+}
+
+/** JSON body of POST/PATCH /samples. Toxin values stay strings exactly as typed. */
+export type SampleWriteBody = Readonly<Record<string, unknown>>
+
+function samplePath(id: string): string {
+  return '/api/v1/samples/' + encodeURIComponent(id)
+}
+
+function readWrittenSample(payload: unknown): SampleDetail {
+  if (!isDetail(payload)) throw new Error('Invalid sample response')
+  return payload
+}
+
+export async function createSample(body: SampleWriteBody, token: string): Promise<SampleDetail> {
+  return readWrittenSample(await apiRequest('/api/v1/samples', { method: 'POST', body, accessToken: token }))
+}
+
+export async function updateSample(id: string, body: SampleWriteBody, token: string): Promise<SampleDetail> {
+  return readWrittenSample(await apiRequest(samplePath(id), { method: 'PATCH', body, accessToken: token }))
+}
+
+export async function deleteSample(id: string, token: string): Promise<void> {
+  await apiRequest(samplePath(id), { method: 'DELETE', accessToken: token })
 }
