@@ -78,8 +78,8 @@ class DeployTest(unittest.TestCase):
 
     def test_success(self):
         events = self.deploy()
-        self.assertEqual(events, ["mount", "config", "pull", "db", "dump", "verify", "upload", "migrate",
-                                  "grants", "protect", "protect", "switch", "health"])
+        self.assertEqual(events, ["mount", "config", "pull", "protect", "protect", "db", "dump", "verify",
+                                  "upload", "migrate", "grants", "switch", "health"])
         self.assertIn(NEW, self.env.read_text())
 
     def test_failure_stops_release(self):
@@ -89,8 +89,22 @@ class DeployTest(unittest.TestCase):
                 events = self.deploy(failure)
                 self.assertEqual(events[-1], failure)
                 self.assertNotIn("switch", events)
-                if failure in ("dump", "verify", "upload"):
+                if failure in ("protect", "dump", "verify", "upload"):
                     self.assertNotIn("migrate", events)
+
+    def test_missing_digest_stops_before_migration(self):
+        for content in ("SCHEMA_VERSION=2\n", "API_IMAGE=ecr/repo@sha256:short\nSCHEMA_VERSION=2\n"):
+            with self.subTest(content=content):
+                (self.root / "events").write_text("")
+                self.env.write_text(content)
+                env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL="")
+                result = subprocess.run(["bash", "deploy", NEW], cwd=self.root, env=env, capture_output=True, text=True)
+                events = (self.root / "events").read_text().splitlines()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("nothing changed", result.stderr)
+                for step in ("protect", "db", "dump", "migrate", "switch"):
+                    self.assertNotIn(step, events)
+                self.assertEqual(self.env.read_text(), content)
 
     def test_health_failure(self):
         self.assertEqual(self.deploy("health")[-3:], ["rollback", "restored", "protect"])

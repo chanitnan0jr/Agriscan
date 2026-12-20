@@ -22,6 +22,35 @@ export DOCKER_CONFIG="$work/docker"
 mkdir "$DOCKER_CONFIG"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
 docker pull "$REGISTRY_URL@$1"
+# Protect the same two tags selected by the ECR lifecycle policy.
+protect_image() {
+  local tag=$1 digest=$2 repo=${REGISTRY_URL#*/} manifest
+  manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageDigest=$digest" \
+    --query 'images[0].imageManifest' --output text) || return 1
+  [[ "$manifest" == '{'* ]] || return 1
+  if ! aws ecr put-image --repository-name "$repo" --image-tag "$tag" --image-manifest "$manifest" \
+      --image-digest "$digest" >/dev/null; then
+    # An identical digest already under this tag is a successful retry.
+    [[ $(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$tag" \
+        --query 'images[0].imageId.imageDigest' --output text) == "$digest" ]]
+  fi
+}
+
+# Runs under `||`, where set -e is off, so every step reports failure explicitly.
+protect_images() {
+  if [[ -s .env.ec2 ]]; then
+    [[ "$old" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+    [[ "$old" == "$1" ]] || protect_image keep-previous "$old" || return 1
+  fi
+  protect_image keep-live "$1"
+}
+
+# Protect both images before any backup or migration so a failure leaves the host unchanged.
+old=
+if [[ -s .env.ec2 ]]; then
+  old=$(sed -n 's/^API_IMAGE=.*@\(sha256:[a-f0-9]*\)$/\1/p' .env.ec2)
+fi
+protect_images "$1" || { echo 'Image protection failed before migration; nothing changed' >&2; exit 1; }
 "${compose[@]}" up -d --no-recreate --wait --wait-timeout 120 db
 
 # Pass a single credential to each one-off container without putting it in argv.
@@ -31,20 +60,6 @@ db_client() {
   [[ "$password" =~ ^[a-fA-F0-9]{32,128}$ ]] || { echo "Invalid $role password format" >&2; return 1; }
   DATABASE_URL="postgres://agriscan_$role:$password@db:5432/agriscan?sslmode=disable" \
     "${compose[@]}" run --rm --no-deps -T -e DATABASE_URL --entrypoint sh api -ec "$2"
-}
-
-# Protect the same two tags selected by the ECR lifecycle policy.
-protect_image() {
-  local tag=$1 digest=$2 repo=${REGISTRY_URL#*/} manifest
-  manifest=$(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageDigest=$digest" \
-    --query 'images[0].imageManifest' --output text)
-  [[ "$manifest" == '{'* ]]
-  if ! aws ecr put-image --repository-name "$repo" --image-tag "$tag" --image-manifest "$manifest" \
-      --image-digest "$digest" >/dev/null; then
-    # An identical digest already under this tag is a successful retry.
-    [[ $(aws ecr batch-get-image --repository-name "$repo" --image-ids "imageTag=$tag" \
-        --query 'images[0].imageId.imageDigest' --output text) == "$digest" ]]
-  fi
 }
 
 # shellcheck disable=SC2016
@@ -71,14 +86,6 @@ start_api() {
   curl -fsS --max-time 15 --retry 3 --retry-all-errors "$SITE_URL/health" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'
 }
 
-if [[ -s .env.ec2 ]]; then
-  old=$(sed -n 's/^API_IMAGE=.*@\(sha256:[a-f0-9]*\)$/\1/p' .env.ec2)
-  [[ "$old" =~ ^sha256:[a-f0-9]{64}$ ]]
-  if [[ "$old" != "$1" ]]; then
-    protect_image keep-previous "$old"
-  fi
-fi
-protect_image keep-live "$1"
 if ! start_api "$work/env"; then
   if [[ -s .env.ec2 ]] && grep -Fxq "SCHEMA_VERSION=$version" .env.ec2; then
     # Current secrets from SSM, previous image only.
