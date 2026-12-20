@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
@@ -49,14 +49,7 @@ export function AppRoutes() {
   const { can } = useAuth()
   const { pathname, hash } = useLocation()
   const home = pathname === '/'
-  const [heroVisible, setHeroVisible] = useState(true)
-  const [prevHome, setPrevHome] = useState(home)
   const sampleExportPath = can(EXPORT_SAMPLES_ACTION) ? '/samples/export' : undefined
-
-  if (home !== prevHome) {
-    setPrevHome(home)
-    if (home) setHeroVisible(!hash || hash === '#main-content')
-  }
 
   useEffect(() => {
     if (home && hash.length > 1) {
@@ -66,13 +59,12 @@ export function AppRoutes() {
 
   return (
     <AppLayout
-      headerHidden={home && heroVisible}
       homeSectionPrefix={home ? '' : '/'}
       focusKey={home ? undefined : pathname}
     >
       {(onOpenSignIn) => (
         <Routes>
-          <Route index element={<HomePage onHeroVisibilityChange={setHeroVisible} dashboardPath="/dashboard" />} />
+          <Route index element={<HomePage dashboardPath="/dashboard" />} />
           <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />} />
           <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
             <Route index element={<SamplesPage />} />

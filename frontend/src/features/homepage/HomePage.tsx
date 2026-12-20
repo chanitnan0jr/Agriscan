@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { ActionLink } from '../../shared/ui/ActionLink'
@@ -11,33 +10,16 @@ import { Stories } from './Stories'
 import './HomePage.css'
 
 type HomePageProps = {
-  onHeroVisibilityChange?: (visible: boolean) => void
   dashboardPath?: string
 }
 
-export function HomePage({ onHeroVisibilityChange, dashboardPath }: HomePageProps) {
+export function HomePage({ dashboardPath }: HomePageProps) {
   const { locale } = useLocale()
-  const hero = useRef<HTMLElement>(null)
   const copy = homeCopy[locale]
-
-  useEffect(() => {
-    const section = hero.current
-    if (!section || !onHeroVisibilityChange) return undefined
-
-    // An edge touching the viewport should not keep the header hidden at #highlights.
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) onHeroVisibilityChange(entry.isIntersecting)
-    }, { rootMargin: '-1px 0px 0px' })
-    observer.observe(section)
-    return () => {
-      observer.disconnect()
-      onHeroVisibilityChange(false)
-    }
-  }, [onHeroVisibilityChange])
 
   return (
     <>
-      <HeroBanner copy={copy} ref={hero} />
+      <HeroBanner copy={copy} />
       <Highlights copy={copy} />
       <Stories copy={copy} locale={locale} />
       <PartnerNetwork copy={copy} locale={locale} />

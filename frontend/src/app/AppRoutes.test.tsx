@@ -7,11 +7,6 @@ import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
-class FakeObserver {
-  observe() {}
-  disconnect() {}
-  unobserve() {}
-}
 
 const signedIn: AuthContextValue = {
   session: {
@@ -46,7 +41,6 @@ afterEach(() => {
 })
 
 it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const request = vi.spyOn(globalThis, 'fetch')
   const guest = { ...signedIn, session: null, can: () => false }
   open('/', guest)
@@ -56,6 +50,18 @@ it('links Home and the laboratory workspace to the Dashboard and gates analytics
   expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['guest', { ...signedIn, session: null, can: () => false }, 'Sign in'],
+  ['signed-in', signedIn, 'Researcher A — Researcher'],
+])('shows language, theme and account controls over the hero on Home for a %s', (_, auth, account) => {
+  open('/', auth)
+  const header = within(screen.getByRole('banner'))
+  expect(header.getByRole('button', { name: 'English' })).toBeVisible()
+  expect(header.getByRole('button', { name: 'Toggle color theme' })).toBeVisible()
+  expect(header.getByRole('button', { name: account })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
 })
 
 it('gates direct export links with the export action independently from the list action', async () => {
@@ -82,7 +88,6 @@ it('gates direct export links with the export action independently from the list
 })
 
 it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const request = vi.spyOn(globalThis, 'fetch')
   const viewer = open('/', signedIn)
   expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
@@ -137,7 +142,6 @@ it('waits for auth and avoids requesting private data for Guest and denied state
 it('loads /samples directly from session scope without /auth/me, moves focus across routes, and navigates back to home via SPA', async () => {
   const scrollIntoView = vi.fn()
   Element.prototype.scrollIntoView = scrollIntoView
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
 
   const sampleRow = {
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
@@ -172,12 +176,12 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   expect(screen.getByRole('banner')).toBeInTheDocument()
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
-  // Navigate to /samples and return to /#main-content resets hero visibility to hide header over HeroBanner
+  // Returning Home keeps the header (language, theme, sign-in) available over the hero
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
-  expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+  expect(screen.getByRole('banner')).toBeVisible()
 })
 
 it('lets an expired account reopen the sign-in dialog for the same route on 401', async () => {
@@ -201,7 +205,6 @@ it('shows a localized shell around an unknown route', () => {
 })
 
 it.each(['/', '/samples/detail', '/x/samples', '/samples/export/unknown'])('uses the workspace shell on %s too', (path) => {
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
   const view = open(path, { ...signedIn, session: null, can: () => false })
   expect(view.container.firstElementChild).toHaveClass('ws-shell')
 })

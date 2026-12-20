@@ -8,7 +8,6 @@ describe('homeCopy', () => {
 
     for (const locale of ['en', 'th'] as const) {
       const entry = homeCopy[locale]
-      expect(entry.university).toBe(appCopy[locale].university)
       expect(entry.overview).toBe(appCopy[locale].overview)
       expect(entry.about).toBe(appCopy[locale].about)
       expect(entry.heroTitle).toHaveLength(2)

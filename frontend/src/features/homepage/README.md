@@ -10,9 +10,9 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`HomePage.tsx`](./HomePage.tsx) | [`HomePage.test.tsx`](./HomePage.test.tsx) | ประกอบ 5 sections (`HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`, `#about`), import [`HomePage.css`](./HomePage.css) และใช้ `IntersectionObserver` (`rootMargin: '-1px 0px 0px'`) แจ้ง `onHeroVisibilityChange` พร้อม cleanup ตอน unmount |
+| [`HomePage.tsx`](./HomePage.tsx) | [`HomePage.test.tsx`](./HomePage.test.tsx) | ประกอบ 5 sections (`HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`, `#about`), import [`HomePage.css`](./HomePage.css) |
 | [`HomePage.css`](./HomePage.css) | — | สไตล์เฉพาะหน้าแรก (`.home-hub`, `.home-eyebrow`, `.home-metrics`) แยกขาดจาก global `src/index.css` |
-| [`HeroBanner.tsx`](./HeroBanner.tsx) | [`HeroBanner.test.tsx`](./HeroBanner.test.tsx) | Full-viewport hero พร้อมภาพพื้นหลัง `fetchPriority="high"`, ตราธรรมศาสตร์ `.webp`, CTA links และ Workflow card 3 ขั้นตอน (ใช้คู่กับ [`HeroBanner.css`](./HeroBanner.css)) |
+| [`HeroBanner.tsx`](./HeroBanner.tsx) | [`HeroBanner.test.tsx`](./HeroBanner.test.tsx) | Full-viewport hero พร้อมภาพพื้นหลัง `fetchPriority="high"`, CTA links และ Workflow card 3 ขั้นตอน (ใช้คู่กับ [`HeroBanner.css`](./HeroBanner.css)) |
 | [`Highlights.tsx`](./Highlights.tsx) | [`Highlights.test.tsx`](./Highlights.test.tsx) | การ์ดจุดเด่น 3 ด้านและแถบตัวเลขสรุป 5 ค่า โดย zip ด้วย literal tuple indices ปลอดภัยภายใต้ `noUncheckedIndexedAccess` |
 | [`Stories.tsx`](./Stories.tsx) | [`Stories.test.tsx`](./Stories.test.tsx) | แสดงกลุ่มข่าวสาร (`#news`) และโครงการวิจัย (`#projects`) สองภาษาผ่าน `StoryCard` + `StoryGroup` พร้อม `loading="lazy" decoding="async"` |
 | [`PartnerNetwork.tsx`](./PartnerNetwork.tsx) | [`PartnerNetwork.test.tsx`](./PartnerNetwork.test.tsx) | แถบรายชื่อ 20 ประเทศพันธมิตร (`PartnerCountries` แบบเลื่อนแนวนอนที่คลิกเปิดประเทศนั้นบนแผนที่ได้) และ `PartnerDirectory` ที่ mount เฉพาะตอนเปิด พร้อม sandboxed OpenStreetMap embed และลิงก์ Google Maps |

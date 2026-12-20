@@ -1,15 +1,13 @@
 import { render, screen } from '@testing-library/react'
-import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { homeCopy } from './copy'
 import { HeroBanner } from './HeroBanner'
 
 describe('HeroBanner', () => {
-  it('renders hero heading, CTA links, workflow steps, image dimensions, and attaches section ref', () => {
-    const sectionRef = createRef<HTMLElement>()
-    render(<HeroBanner copy={homeCopy.en} ref={sectionRef} />)
+  it('renders hero heading, CTA links, workflow steps and image dimensions', () => {
+    render(<HeroBanner copy={homeCopy.en} />)
 
-    expect(sectionRef.current).toBeInstanceOf(HTMLElement)
+    expect(screen.getByRole('region', { name: /Unleash Global Food Security/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
     expect(screen.getByRole('link', { name: /Explore the platform/i })).toHaveAttribute('href', '#about')
     expect(screen.getByRole('link', { name: /Discover more/i })).toHaveAttribute('href', '#highlights')
@@ -27,9 +25,9 @@ describe('HeroBanner', () => {
   })
 
   it('renders Thai copy accurately', () => {
-    render(<HeroBanner copy={homeCopy.th} ref={null} />)
+    render(<HeroBanner copy={homeCopy.th} />)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ปลดล็อก ความมั่นคงทางอาหารระดับโลก')
-    expect(screen.getByText('มหาวิทยาลัยธรรมศาสตร์')).toBeInTheDocument()
+    expect(screen.queryByText('CoE-GFS')).not.toBeInTheDocument()
   })
 })
 

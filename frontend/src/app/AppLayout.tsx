@@ -17,15 +17,14 @@ type AppLayoutProps = {
   children: ReactNode | ((onOpenSignIn: () => void) => ReactNode)
   variant?: ShellVariant
   homeSectionPrefix?: string
-  headerHidden?: boolean
   focusKey?: string | undefined
 }
 
-function WorkspaceRail({ items, active, headerHidden }: { items: readonly NavItem[]; active: NavItem | null; headerHidden: boolean }) {
+function WorkspaceRail({ items, active }: { items: readonly NavItem[]; active: NavItem | null }) {
   const { locale } = useLocale()
   const t = appCopy[locale]
   return (
-    <nav aria-label={t.workspace} className={`fixed bottom-0 left-0 z-10 hidden w-16 flex-col items-center gap-2 border-r border-black/10 bg-surface pt-4 sm:flex ${headerHidden ? 'top-0' : 'top-15'}`}>
+    <nav aria-label={t.workspace} className="fixed top-15 bottom-0 left-0 z-10 hidden w-16 flex-col items-center gap-2 border-r border-black/10 bg-surface pt-4 sm:flex">
       {items.map((item) => (
         <Link
           key={item.id}
@@ -45,7 +44,6 @@ function WorkspaceRail({ items, active, headerHidden }: { items: readonly NavIte
 export function AppLayout({
   children,
   variant = SHELL_VARIANT,
-  headerHidden = false,
   homeSectionPrefix = '',
   focusKey,
 }: AppLayoutProps) {
@@ -74,19 +72,17 @@ export function AppLayout({
         {appCopy[locale].skip}
       </a>
 
-      {!headerHidden && (
-        <AppHeader
-          variant={variant}
-          items={items}
-          active={active}
-          dark={dark}
-          onToggleDark={toggle}
-          onOpenSignIn={openSignIn}
-          homeSectionPrefix={homeSectionPrefix}
-        />
-      )}
+      <AppHeader
+        variant={variant}
+        items={items}
+        active={active}
+        dark={dark}
+        onToggleDark={toggle}
+        onOpenSignIn={openSignIn}
+        homeSectionPrefix={homeSectionPrefix}
+      />
 
-      {workspace && <WorkspaceRail items={items} active={active} headerHidden={headerHidden} />}
+      {workspace && <WorkspaceRail items={items} active={active} />}
       <main ref={mainRef} id="main-content" tabIndex={-1} className={workspace ? 'min-w-0 flex-1 sm:ml-16' : 'flex-1'}>
         <LayoutContent openSignIn={openSignIn}>{children}</LayoutContent>
       </main>
