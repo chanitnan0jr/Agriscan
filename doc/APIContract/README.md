@@ -20,9 +20,9 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (18 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (21 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 6 · Samples 4 (`/samples`, `/samples/{sample_id}`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่า 18 ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 6 · Samples 7 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่า 18 ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
@@ -33,8 +33,11 @@
 | **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
 | **Auth** | `GET /api/v1/auth/me` | Authenticated (ไม่ผ่าน `rbac.Require` ตรวจ identity ใน handler, ไม่มี rate limit) | `200 { user, permissions: [{ action, data_scope }] }` (ไม่มี `access_token`) สำหรับ FE `can(action)` · Guest `401 MISSING_TOKEN` |
 | **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search` (ILIKE บน `sample_id`/`sub_type`/`province`), `region`, `province`, `sub_type` (ทั้งสามซ้ำได้ ดูกติกา Multi-value Filter ด้านล่าง), `food_feed_type` (`food\|feed`), `status` (`pending\|in_progress\|completed\|flagged\|in_analysis`), `from`, `to` (`YYYY-MM-DD` กรองที่ `collection_date`), `sort` (ดูรายการค่าด้านล่าง) → `{ data, total, status_counts: { pending, in_progress, completed, flagged }, page, page_size }` โดย `status_counts` นับจากชุดข้อมูลเดียวกับ `total` (scope + ทุก filter รวม `status`) ครบทั้งสี่คีย์และเป็น `0` เมื่อไม่มี รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม แต่ละแถวใน `data[]` คือ `SampleSummary` (`id, sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, status, screening_result, collected_by, recorded_by_id, recorded_by_name, updated_by_id, received_at, updated_at, tested_toxin_count, positive_toxin_count`) ค่าที่ไม่รองรับของ enum/`sort`/วันที่/`from > to` → `400 VALIDATION_ERROR` |
-| **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `{ locations[], sub_types[] }` โดย `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง และ `sub_types[]` เป็นค่า `sub_type` ที่ไม่ซ้ำ ตัดช่องว่างหัวท้ายและไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) จากข้อมูลใน scope เดียวกัน ตอบ `[]` ทั้งสองฟิลด์เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
+| **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `{ locations[], sub_types[], toxins[] }` โดย `toxins[]` คือ `{ code, label }` ของสารพิษที่เขียนได้ (catalog เดียวกับ `internal/samples/toxins.go` เรียงตามลำดับ catalog ไม่รวม `UNKNOWN` ซึ่ง `POST`/`PATCH` ปฏิเสธด้วย `INVALID_TOXIN_CODE`) ฟอร์มเพิ่ม/แก้ไขใช้สร้างช่องกรอกผล และ `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง และ `sub_types[]` เป็นค่า `sub_type` ที่ไม่ซ้ำ ตัดช่องว่างหัวท้ายและไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) จากข้อมูลใน scope เดียวกัน ตอบ `[]` ทั้งสองฟิลด์เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
 | **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample (`SampleSummary` + `additional_info`, `created_at`, `mycotoxin_results[]`) ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403 SCOPE_FORBIDDEN` ถ้านอกขอบเขต — ตรวจหลังโหลดแถวจึงรหัสของคนอื่นได้ `403` ไม่ใช่ `404`, `404 RESOURCE_NOT_FOUND` ถ้าไม่พบ) |
+| **Samples** | `POST /api/v1/samples` | `sample:create` (`own`) ดูหัวข้อ [2.2](#sample-writes) | ลงทะเบียน Sample ทีละตัว JSON ≤ 64 KiB (`DisallowUnknownFields`) → `201` + `Location` + `SampleDetail` (`recorded_by_id` = ผู้เรียกเสมอ) · `400` JSON ผิด/ฟิลด์แปลกปลอม · `409 DUPLICATE_SAMPLE_ID` · `422 SAMPLE_INVALID` |
+| **Samples** | `PATCH /api/v1/samples/{sample_id}` | `sample:edit` (`own`/`lab`) ดูหัวข้อ [2.2](#sample-writes) | แก้ไขบางฟิลด์และผลสารพิษ ต้องส่ง `updated_at` ที่อ่านมา → `200 SampleDetail` · `404` · `403 SCOPE_FORBIDDEN` · `409 VERSION_CONFLICT` · `422 SAMPLE_INVALID` |
+| **Samples** | `DELETE /api/v1/samples/{sample_id}` | `sample:delete` (`lab`, เฉพาะ Administrator) | ลบ Sample และผลสารพิษทั้งหมด (`ON DELETE CASCADE`) → `204` · `404 RESOURCE_NOT_FOUND` · Researcher `403 INSUFFICIENT_PERMISSION` |
 | **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) + rate limit | Query: `format=csv\|xlsx` (ผิด/ขาด → `400`), `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม (คั่น `,`, ไม่ซ้ำ ≤ 1000 รหัส) และ filter params เดียวกับ `GET /samples` (รวม `sort`) → Stream `text/csv; charset=utf-8` (UTF-8 BOM) หรือ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` พร้อม `Content-Disposition: attachment; filename="samples_export_<UTC yyyymmddThhmmssZ>.<csv\|xlsx>"` แสดง `"<LOD"` + เขียน `audit_logs` · `404 NO_RECORDS_TO_EXPORT` เมื่อได้ 0 แถว · `403 SCOPE_FORBIDDEN` เมื่อขอรหัสนอก `own_samples` · XLSX เกิน 10,000 แถว → `400 VALIDATION_ERROR` (ให้ใช้ CSV หรือกรองเพิ่ม) · export พร้อมกันเกิน 2 งาน → `429 RATE_LIMIT_EXCEEDED` + `Retry-After: 1` |
 | **Import** | `GET /api/v1/import-templates` | ต้องเข้าสู่ระบบ (Guest `401 MISSING_TOKEN`) + `sample:import_create` หรือ `sample:import_results` ตามโหมด (ตรวจใน service ไม่ใช้ `rbac.Require`, ไม่มี rate limit) | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ ชื่อไฟล์ `agriscan-<mode>-template.<ext>` (หัวคอลัมน์เท่านั้น ไม่มีแถวข้อมูล) · mode/format ผิด `400` |
 | **Import** | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | คืน `{ columns: string[] }` จาก catalog สำหรับแม่แบบ Update ที่เลือกคอลัมน์เอง |
@@ -45,6 +48,58 @@
 | **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` หรือวันเก็บล่าสุดในชุดที่กรอง หรือวันนี้ UTC) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
 
 ขีดจำกัดอัปโหลด 20 MB (`DefaultMaxFileBytes`) ใช้กับเนื้อหาของ multipart field `file` ส่วนเพดานคำขอรวมคือ `MaxFileBytes + 2 MiB` (`MaxBytesReader` ใน `ingestion/handler.go`) เกินแล้วได้ `413 FILE_TOO_LARGE` ส่วน multipart ที่อ่านไม่ได้หรือไม่มี field `file` ได้ `400 VALIDATION_ERROR` นามสกุลที่ไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง หรือขาดหัวคอลัมน์บังคับได้ `422 INVALID_FILE_FORMAT`
+
+<a id="sample-writes"></a>
+
+### 2.2 เขียน Sample ทีละตัว (`POST` / `PATCH` / `DELETE /api/v1/samples`)
+
+กติกาตรวจค่าใช้ชุดเดียวกับ Import (`samples.ParseToxinCell`, catalog สารพิษ 41 ชนิด, enum เดียวกัน) ข้อผิดพลาดเชิงความหมายทั้งหมดถูกรวมแล้วตอบ `422 SAMPLE_INVALID` พร้อม `errors[]` ใน problem+json: `{ type, title, status, code, detail, request_id?, errors: [{ field, code, message }] }` โดย `code` ระดับฟิลด์ใช้ชุดเดียวกับ `failed_rows` (`MISSING_REQUIRED_FIELD`, `INVALID_ENUM`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `RESERVED_SAMPLE_ID`, `VALIDATION_ERROR` (ยาวเกิน), `INVALID_TEXT` (UTF-8 ผิด/NUL)) เพิ่ม `INVALID_TOXIN_CODE`, `DUPLICATE_TOXIN`, `NO_UPDATABLE_FIELDS` (field `body`) ชื่อฟิลด์ผลสารพิษเป็น `mycotoxin_results.<รหัสที่ส่งมา>`
+
+**`POST /api/v1/samples`** (สิทธิ์ `sample:create`)
+
+```jsonc
+// request  (ต้องมี sub_type, region, province; ที่เหลือเป็น optional; ค่าว่างหรือ null = ไม่ระบุ)
+{
+  "sample_id": "RIC-2026-001",        // optional; เว้นไว้เพื่อให้เซิร์ฟเวอร์สร้าง
+  "food_feed_type": "food",           // food | feed
+  "sub_type": "Rice", "region": "Central", "province": "Nakhon Pathom", "district": "Muang",
+  "collection_date": "2026-03-04",    // YYYY-MM-DD ไม่เติมอัตโนมัติ ถ้าไม่ส่งเป็น null
+  "purpose": "research",              // research | customer
+  "sample_type": "field",             // field | market | storage | export
+  "processing_type": "raw",           // raw | dried | milled | processed | fermented
+  "collected_by": "…", "additional_info": "…", // ≤ 255 / ≤ 4096 ตัวอักษร
+  "screening_result": "positive",     // positive | negative
+  "mycotoxin_results": { "AFB1": "0.00001", "DON": "<LOD", "OTA": 0 } // optional
+}
+```
+
+- **`sample_id`**: ไม่ส่ง → เซิร์ฟเวอร์สร้าง `<SUB>-<ปี>-<NNN>` (`SUB` = ตัวอักษร A-Z 3 ตัวแรกของ `sub_type` หรือ `SAM` ถ้ามีน้อยกว่า 2 ตัว · `ปี` = ปีของ `collection_date` ถ้ามี ไม่เช่นนั้นปีปัจจุบัน (ใช้เป็นเลขรหัสเท่านั้น ไม่ใช่ `collection_date`) · `NNN` = เลขลำดับสูงสุดของ prefix นั้น +1 เติม 0 ถึง 3 หลัก ล็อกด้วย `pg_advisory_xact_lock`) · ส่งมาเอง → ตัดช่องว่าง ≤ 64 ตัวอักษร ห้ามขึ้นต้นด้วย `TEST-` (ไม่แยกตัวพิมพ์) ซ้ำ → `409 DUPLICATE_SAMPLE_ID`
+- **`mycotoxin_results`**: key เป็นรหัสหรือชื่อ/หัวคอลัมน์ LC-MS/MS ใด ๆ ที่ catalog รู้จัก (`ResolveToxinCode`) ค่าเป็น string หรือตัวเลข JSON ที่เก็บเป็นข้อความตามที่ส่ง (ไม่ผ่าน `float64`) · ว่าง/`null`/`LOD`/`<LOD`/`ND`/`BDL`/`<x` → `0` + `is_below_lod=true` · เลข `0`/`0.0` → `0` + `is_below_lod=false` · ค่าลบหรือไม่ใช่ตัวเลข → `INVALID_TOXIN_VALUE`
+- `status` เริ่ม `pending` และเป็น `completed` เมื่อมี `screening_result` หรือผลสารพิษ · `recorded_by_id` และ `updated_by_id` = ผู้เรียก · ไม่รับ `recorded_by_id`/`status` ใน body (`400`)
+- **Response `201`**: `SampleDetail` เหมือน `GET /samples/{sample_id}` (รวม `mycotoxin_results[]` พร้อม `label`, `updated_at` สำหรับ PATCH ครั้งถัดไป) และ header `Location: /api/v1/sample-details?sample_id=<รหัส>`
+
+**`PATCH /api/v1/samples/{sample_id}`** (สิทธิ์ `sample:edit`; รหัสที่มีอักขระพิเศษให้ percent-encode ใน path)
+
+```jsonc
+{
+  "updated_at": "2026-03-04T10:15:30.123456Z", // บังคับ: ค่า updated_at ที่ client อ่านจาก SampleDetail ล่าสุด
+  "region": "North",                // ฟิลด์ที่ไม่ส่ง = ไม่เปลี่ยน
+  "collection_date": null,          // null = ล้างค่า (ใช้ได้กับ food_feed_type, collection_date, purpose, sample_type,
+                                    //   processing_type, collected_by, additional_info, screening_result)
+  "status": "flagged",              // pending | in_progress | completed | flagged
+  "mycotoxin_results": { "AFB1": "<LOD", "FB1": "2.25" } // upsert เฉพาะที่ส่ง ไม่ลบผลที่ไม่ได้ส่ง
+}
+```
+
+- แก้ได้: ฟิลด์ metadata ทั้งหมดของ POST ยกเว้น `sample_id` (เปลี่ยนไม่ได้), `status` และ `mycotoxin_results` · `sub_type`/`region`/`province` เป็น `null` หรือว่างไม่ได้ (`422`) · `district` ว่างได้ · body ที่ไม่มีฟิลด์ให้แก้เลย → `422 NO_UPDATABLE_FIELDS` · ไม่รับ `recorded_by_id`, `received_at` (`400`) และ `recorded_by_id` ไม่เปลี่ยนเด็ดขาด · `updated_by_id` = ผู้เรียก
+- ถ้าไม่ส่ง `status` แต่ส่ง `screening_result` (ไม่ใช่ `null`) หรือผลสารพิษ → `completed` (ยกเว้น `flagged` ที่คงเดิม)
+- **Optimistic concurrency**: ถ้า `updated_at` ไม่ตรงกับค่าใน DB ณ ตอนล็อกแถว (`SELECT … FOR UPDATE`) → `409 VERSION_CONFLICT` ให้ client โหลดใหม่ แล้วส่งซ้ำ (เทียบที่ความละเอียดไมโครวินาที) ไม่ส่ง/รูปแบบผิด → `400 VALIDATION_ERROR`
+- **Response `200`**: `SampleDetail` ใหม่ (มี `updated_at` ใหม่)
+- นอกขอบเขต: Researcher แก้ Sample ของคนอื่น → `403 SCOPE_FORBIDDEN` (สอดคล้องกับ `GET` detail) ไม่พบ → `404 RESOURCE_NOT_FOUND`
+
+**`DELETE /api/v1/samples/{sample_id}`** (สิทธิ์ `sample:delete`) ไม่มี body → `204` เฉพาะ Administrator (`lab_all_samples`) ตาม legacy `SampleViewSet.destroy` ที่ใช้ `IsAdmin` ผลสารพิษถูกลบตาม FK `mycotoxin_results.sample_id ON DELETE CASCADE` ไม่พบ → `404`
+
+**Audit** ทุกครั้งที่สำเร็จ เขียน `audit_logs` ใน transaction เดียวกับการเขียน: `action` = `sample.create` | `sample.update` | `sample.delete`, `resource_type='sample'`, `resource_id` = `sample_id`, `actor_id` = ผู้เรียก, `metadata` = `{ fields: { <ฟิลด์>: { from, to } }, results: { <toxin>: { from, to } } }` (delete: `{ fields: {<ฟิลด์>: { from, to: null }}, results_deleted: { <toxin>: "<ค่า>" | "<LOD" } }` อ่านก่อนลบใน transaction เดียวกัน, ค่าข้อความยาวถูกตัดที่ 200 ตัวอักษร ไม่มี secret) · ค่าผลสารพิษที่ต่ำกว่า LOD บันทึกเป็น `"<LOD"`
 
 <a id="rate-limits"></a>
 
@@ -146,6 +201,8 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `403` | `SCOPE_FORBIDDEN` | Sample detail/Export/filter-options นอกขอบเขต `own_samples` (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
 | `403` | `FORBIDDEN` | **ใช้เฉพาะ `GET /dashboard` และ `/dashboard/weather`** เมื่อ scope ใช้ไม่ได้ (ชื่อ code ต่างจาก `SCOPE_FORBIDDEN` ในโมดูลอื่น — ความไม่สอดคล้องในโค้ด `dashboard/handler.go`, `weather/handler.go`) |
 | `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
+| `409` | `DUPLICATE_SAMPLE_ID`, `VERSION_CONFLICT` | `POST /samples` ใช้ `sample_id` ที่มีอยู่แล้ว · `PATCH /samples/{sample_id}` ส่ง `updated_at` ที่ไม่ตรงกับปัจจุบัน |
+| `422` | `SAMPLE_INVALID` | ค่าใน `POST`/`PATCH /samples` ไม่ผ่านการตรวจ มี `errors[]` ระดับฟิลด์ (ดู 2.2) |
 | `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · ตัวกรอง Export ได้ 0 แถว |
 | `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
 | `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `region`, `province`) |

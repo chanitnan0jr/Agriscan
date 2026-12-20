@@ -41,6 +41,16 @@ func (stubSamplesStore) ListFilterOptions(context.Context, rbac.ScopeFilter) (sa
 	return samples.FilterOptions{}, nil
 }
 
+func (stubSamplesStore) CreateSample(context.Context, samples.CreateInput, int64) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
+func (stubSamplesStore) UpdateSample(context.Context, string, rbac.ScopeFilter, samples.SamplePatch) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
+func (stubSamplesStore) DeleteSample(context.Context, string, rbac.ScopeFilter) error { return nil }
+
 func TestHealthAndWiring(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))

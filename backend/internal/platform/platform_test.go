@@ -271,3 +271,20 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		}
 	})
 }
+
+func TestWriteFieldProblem(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/x", nil)
+	platform.WriteFieldProblem(rec, req, http.StatusUnprocessableEntity, "SAMPLE_INVALID", "bad", []platform.FieldError{{Field: "region", Code: "MISSING_REQUIRED_FIELD", Message: "region is required"}})
+	var got platform.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusUnprocessableEntity || rec.Header().Get("Content-Type") != platform.ProblemContentType ||
+		len(got.Errors) != 1 || got.Errors[0].Field != "region" || got.Code != "SAMPLE_INVALID" {
+		t.Fatalf("field problem = %d %+v err=%v", rec.Code, got, err)
+	}
+	rec = httptest.NewRecorder()
+	platform.WriteProblem(rec, req, http.StatusBadRequest, "VALIDATION_ERROR", "bad")
+	if strings.Contains(rec.Body.String(), `"errors"`) {
+		t.Fatalf("plain problems must omit errors: %s", rec.Body.String())
+	}
+}

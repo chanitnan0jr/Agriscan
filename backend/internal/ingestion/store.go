@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
 var (
@@ -235,11 +236,5 @@ func upsertResultsAndAudit(ctx context.Context, tx pgx.Tx, sampleDBID, actorID i
 }
 
 func computeStatus(current string, row ParsedRow) string {
-	if current == "flagged" {
-		return "flagged"
-	}
-	if len(row.Results) > 0 || row.ScreeningResult != nil {
-		return "completed"
-	}
-	return current
+	return samples.DeriveStatus(current, len(row.Results) > 0 || row.ScreeningResult != nil)
 }

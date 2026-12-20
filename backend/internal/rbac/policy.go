@@ -29,6 +29,9 @@ const (
 	ActionDashboardViewPublic Action = "dashboard:view_public"
 	ActionSampleImportCreate  Action = "sample:import_create"
 	ActionSampleImportResults Action = "sample:import_results"
+	ActionSampleCreate        Action = "sample:create"
+	ActionSampleEdit          Action = "sample:edit"
+	ActionSampleDelete        Action = "sample:delete"
 	ActionSampleViewList      Action = "sample:view_list_detail"
 	ActionSampleExportRecords Action = "sample:export_records"
 	ActionDashboardInternal   Action = "dashboard:view_internal"
@@ -87,6 +90,8 @@ var policy = map[Role][]Permission{
 		{ActionDashboardViewPublic, ScopePublicAggregate},
 		{ActionSampleImportCreate, ScopeOwnSamples},
 		{ActionSampleImportResults, ScopeOwnSamples},
+		{ActionSampleCreate, ScopeOwnSamples},
+		{ActionSampleEdit, ScopeOwnSamples},
 		{ActionSampleViewList, ScopeOwnSamples},
 		{ActionSampleExportRecords, ScopeOwnSamples},
 		{ActionDashboardInternal, ScopeOwnSamples},
@@ -96,6 +101,9 @@ var policy = map[Role][]Permission{
 		{ActionDashboardViewPublic, ScopePublicAggregate},
 		{ActionSampleImportCreate, ScopeOwnSamples},
 		{ActionSampleImportResults, ScopeLabAllSamples},
+		{ActionSampleCreate, ScopeOwnSamples},
+		{ActionSampleEdit, ScopeLabAllSamples},
+		{ActionSampleDelete, ScopeLabAllSamples},
 		{ActionSampleViewList, ScopeLabAllSamples},
 		{ActionSampleExportRecords, ScopeLabAllSamples},
 		{ActionDashboardInternal, ScopeLabAllSamples},

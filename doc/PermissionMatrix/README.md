@@ -14,6 +14,9 @@
 | ดู Dashboard สาธารณะ `dashboard:view_public` | ยอดรวมสาธารณะ | ยอดรวมสาธารณะ | ยอดรวมสาธารณะ |
 | ใช้แม่แบบและนำเข้า Sample ใหม่ `sample:import_create` | — | สร้างในชื่อตน | สร้างในชื่อตน |
 | นำเข้าผลตรวจหรือเขียนทับ Sample เดิม `sample:import_results` | — | ตน | แล็บ |
+| ลงทะเบียน Sample ทีละตัว `sample:create` | — | สร้างในชื่อตน | สร้างในชื่อตน |
+| แก้ไข Sample และผลตรวจทีละตัว `sample:edit` | — | ตน | แล็บ |
+| ลบ Sample ทีละตัว `sample:delete` | — | — | แล็บ |
 | เปิดรายการและรายละเอียดรายตัวอย่าง `sample:view_list_detail` | — | ตน | แล็บ |
 | ส่งออกข้อมูลรายตัวอย่าง `sample:export_records` | — | ตน | แล็บ |
 | ดู Dashboard ภายในและกรองยอดสรุป `dashboard:view_internal` | — | ตน | แล็บ |
@@ -40,6 +43,9 @@
 | `dashboard:view_internal` | `GET /api/v1/dashboard`, `/dashboard/weather` | `rbac.Require(ActionDashboardInternal)` ใน [`dashboard/handler.go`](../../backend/internal/dashboard/handler.go), [`weather/handler.go`](../../backend/internal/weather/handler.go) | `BuildWhere` ทั้ง `LoadSamples`, `LoadFilterOptions` ([`dashboard/store.go`](../../backend/internal/dashboard/store.go)) และ `ResolveScopeStats` ([`weather/store.go`](../../backend/internal/weather/store.go)) ตัวกรอง `region/province/sub_type` AND กับ scope เสมอ |
 | `sample:import_create` | `GET`/`POST /import-templates` (`mode=create`), `POST /imports/preview`, `POST /imports` (`mode=create`) | `Service.requireModeScope` ใน [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (ไม่ใช้ `rbac.Require`; Guest `401`, ขาดสิทธิ์ `403`) | แถวใหม่บันทึก `recorded_by_id = actor` · เขียนทับรหัสซ้ำที่ยืนยันแล้วต้องผ่านชั้น `import_results` ด้านล่าง |
 | `sample:import_results` | โหมด `update` ของ `/import-templates`, `/imports/preview`, `/imports`; `POST /import-templates` (พร้อม `view_list_detail`); และการ overwrite ใน `create` | `requireModeScope` (+ `BuildPrefilledTemplate` ตรวจ view และ update ต่อรหัส → `403 INSUFFICIENT_PERMISSION`) | Preview: `scope.CanAccessOwner` ต่อแถว (`SCOPE_FORBIDDEN` ใน `failed_rows`) · Commit: `lockSampleForMutation` ล็อกแถวแล้วตรวจ `CanAccessOwner` ใน `OverwriteSampleRow`/`UpdateResultsRow` ([`ingestion/store.go`](../../backend/internal/ingestion/store.go)) |
+| `sample:create` | `POST /api/v1/samples` | `rbac.Require(ActionSampleCreate)` ใน [`samples/handler.go`](../../backend/internal/samples/handler.go) | `recorded_by_id` = ผู้เรียก (ไม่รับจาก body) |
+| `sample:edit` | `PATCH /api/v1/samples/{sample_id}` | `rbac.Require(ActionSampleEdit)` | `lockSample` ใน [`samples/store_write.go`](../../backend/internal/samples/store_write.go) ตรวจ `CanAccessOwner` ภายใต้ `FOR UPDATE` → `403 SCOPE_FORBIDDEN` (เหมือน detail) |
+| `sample:delete` | `DELETE /api/v1/samples/{sample_id}` | `rbac.Require(ActionSampleDelete)` (เฉพาะ Administrator ตาม legacy `IsAdmin`) | `lockSample` เช่นเดียวกัน |
 | `homepage:view_public`, `dashboard:view_public` | ไม่มี route ใน Go | ปรากฏใน `policy` และใน `permissions[]` ของ `/auth/me` เท่านั้น | Public Dashboard เป็นไฟล์ snapshot ที่ฝั่ง backend ยังเป็น **PLANNED** ([`internal/snapshot`](../../backend/internal/snapshot/README.md)) จึงยังไม่มีการบังคับ/ปกปิดกลุ่ม `< 5` ฝั่งเซิร์ฟเวอร์ |
 
 กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `users.token_version` (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`

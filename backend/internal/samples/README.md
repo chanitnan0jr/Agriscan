@@ -87,4 +87,8 @@ go tool cover -func=coverage.out
 gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./internal/samples
 ```
 
-`GET /api/v1/sample-filter-options` คืน `{ locations, sub_types }` โดย `sub_types` เป็น `sub_type` ที่ไม่ซ้ำ ตัดช่องว่าง ไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) ภายใน scope ของผู้เรียก (`own_samples` เห็นเฉพาะของตน) และคืน `403` เมื่อ scope ไม่อนุญาต
+`GET /api/v1/sample-filter-options` คืน `{ locations, sub_types, toxins }` โดย `toxins` คือ `[{ code, label }]` จาก `WritableToxins()` (catalog เดียวกับ import ไม่รวม `UNKNOWN` ที่ write API ปฏิเสธ) ผู้เรียกทุก scope ที่มีสิทธิ์ดูรายการได้ค่าเดียวกัน และ `sub_types` เป็น `sub_type` ที่ไม่ซ้ำ ตัดช่องว่าง ไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) ภายใน scope ของผู้เรียก (`own_samples` เห็นเฉพาะของตน) และคืน `403` เมื่อ scope ไม่อนุญาต
+
+## เขียน Sample ทีละตัว (`POST` / `PATCH` / `DELETE /api/v1/samples`)
+
+สัญญา request/response อยู่ที่ [API Contract §2.2](../../../doc/APIContract/README.md#sample-writes) โค้ด: ตรวจค่าและ merge patch ใน [`mutation.go`](./mutation.go) (ใช้ `ParseToxinCell` ใน [`decimal.go`](./decimal.go) และ enum catalog ชุดเดียวกับ Import), Service `Create`/`Update`/`Delete`, SQL ใน [`store_write.go`](./store_write.go) (transaction เดียวต่อคำสั่ง ล็อก `FOR UPDATE` ตรวจ scope + `updated_at` แล้วเขียน `audit_logs`)

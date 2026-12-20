@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,21 @@ type stubStore struct {
 	listFn    func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
 	getFn     func(ctx context.Context, sampleID string) (SampleDetail, error)
 	optionsFn func(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
+	createFn  func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
+	updateFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
+	deleteFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+}
+
+func (s *stubStore) CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
+	return s.createFn(ctx, in, actorID)
+}
+
+func (s *stubStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error) {
+	return s.updateFn(ctx, sampleID, scope, patch)
+}
+
+func (s *stubStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error {
+	return s.deleteFn(ctx, sampleID, scope)
 }
 
 func (s *stubStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
@@ -206,9 +222,12 @@ func TestServiceListFilterOptions(t *testing.T) {
 	if err != nil || len(options.Locations) != 1 || options.Locations[0] != want || len(options.SubTypes) != 2 || options.SubTypes[1] != "Rice" {
 		t.Fatalf("options = %+v, err = %v", options, err)
 	}
+	if !slices.Equal(options.Toxins, WritableToxins()) || len(options.Toxins) != 40 {
+		t.Fatalf("toxins = %+v, want the writable catalog", options.Toxins)
+	}
 	store.optionsFn = func(context.Context, rbac.ScopeFilter) (FilterOptions, error) { return FilterOptions{}, nil }
 	options, err = service.ListFilterOptions(t.Context(), scope)
-	if err != nil || options.Locations == nil || len(options.Locations) != 0 || options.SubTypes == nil || len(options.SubTypes) != 0 {
+	if err != nil || options.Locations == nil || len(options.Locations) != 0 || options.SubTypes == nil || len(options.SubTypes) != 0 || len(options.Toxins) != 40 {
 		t.Fatalf("empty options = %+v, err = %v", options, err)
 	}
 	store.optionsFn = func(context.Context, rbac.ScopeFilter) (FilterOptions, error) {
@@ -235,4 +254,86 @@ func TestServiceListRejectsTooManyFilterValues(t *testing.T) {
 	if _, err := svc.List(t.Context(), ok); err != nil || called != 1 {
 		t.Fatalf("at limit: err=%v calls=%d", err, called)
 	}
+}
+
+func TestServiceWrites(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scope := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}
+	clock := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	boom := errors.New("db down")
+
+	t.Run("Create normalizes, passes the actor, labels results, and uses the injected clock", func(t *testing.T) {
+		t.Parallel()
+		var gotIn CreateInput
+		var gotActor int64
+		svc := NewService(&stubStore{createFn: func(_ context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
+			gotIn, gotActor = in, actorID
+			return SampleDetail{MycotoxinResults: []MycotoxinResult{{ToxinCode: "AFB1"}}}, nil
+		}}, 20)
+		svc.now = func() time.Time { return clock }
+		detail, err := svc.Create(ctx, scope, CreateRequest{SubType: "Rice", Region: "R", Province: "P", MycotoxinResults: map[string]ToxinInput{"AFB1": "1.5"}})
+		if err != nil || gotActor != 7 || gotIn.IDPrefix != "RIC-2026-" || gotIn.Fields.Status != "completed" || detail.MycotoxinResults[0].Label == "" {
+			t.Fatalf("Create: in=%+v actor=%d detail=%+v err=%v", gotIn, gotActor, detail, err)
+		}
+	})
+
+	t.Run("Create surfaces validation and store errors without touching the store on 422", func(t *testing.T) {
+		t.Parallel()
+		svc := NewService(&stubStore{createFn: func(context.Context, CreateInput, int64) (SampleDetail, error) {
+			return SampleDetail{}, ErrDuplicateSampleID
+		}}, 20)
+		if _, err := svc.Create(ctx, scope, CreateRequest{}); issueFields(t, err)["sub_type"] == "" {
+			t.Errorf("expected validation issues, got %v", err)
+		}
+		if _, err := svc.Create(ctx, scope, CreateRequest{SubType: "S", Region: "R", Province: "P"}); !errors.Is(err, ErrDuplicateSampleID) {
+			t.Errorf("err = %v, want ErrDuplicateSampleID", err)
+		}
+	})
+
+	t.Run("Update validates id, updated_at and body before the store, then forwards a trimmed id", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		var gotScope rbac.ScopeFilter
+		var gotPatch SamplePatch
+		svc := NewService(&stubStore{updateFn: func(_ context.Context, id string, sc rbac.ScopeFilter, p SamplePatch) (SampleDetail, error) {
+			gotID, gotScope, gotPatch = id, sc, p
+			if id == "ERR" {
+				return SampleDetail{}, boom
+			}
+			return SampleDetail{}, nil
+		}}, 20)
+		if _, err := svc.Update(ctx, scope, "  ", PatchRequest{}); !errors.Is(err, ErrValidation) {
+			t.Errorf("blank id err = %v", err)
+		}
+		if _, err := svc.Update(ctx, scope, "A", PatchRequest{}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "updated_at") {
+			t.Errorf("missing updated_at err = %v", err)
+		}
+		if _, err := svc.Update(ctx, scope, "A", PatchRequest{UpdatedAt: stamp}); issueFields(t, err)["body"] != "NO_UPDATABLE_FIELDS" {
+			t.Errorf("empty patch err = %v", err)
+		}
+		detail, err := svc.Update(ctx, scope, " A ", PatchRequest{UpdatedAt: stamp, Region: Field[string]{Set: true, Value: strp("R2")}})
+		if err != nil || detail.MycotoxinResults == nil || gotID != "A" || gotScope != scope || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "R2" {
+			t.Fatalf("Update: id=%q scope=%+v patch=%+v detail=%+v err=%v", gotID, gotScope, gotPatch, detail, err)
+		}
+		if _, err := svc.Update(ctx, scope, "ERR", PatchRequest{UpdatedAt: stamp, Region: Field[string]{Set: true, Value: strp("R2")}}); !errors.Is(err, boom) {
+			t.Errorf("store error not propagated: %v", err)
+		}
+	})
+
+	t.Run("Delete validates id and forwards scope", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		svc := NewService(&stubStore{deleteFn: func(_ context.Context, id string, _ rbac.ScopeFilter) error {
+			gotID = id
+			return ErrNotFound
+		}}, 20)
+		if err := svc.Delete(ctx, scope, " "); !errors.Is(err, ErrValidation) {
+			t.Errorf("blank id err = %v", err)
+		}
+		if err := svc.Delete(ctx, scope, " X-1 "); !errors.Is(err, ErrNotFound) || gotID != "X-1" {
+			t.Errorf("Delete err=%v id=%q", err, gotID)
+		}
+	})
 }

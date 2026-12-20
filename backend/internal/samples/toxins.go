@@ -60,6 +60,7 @@ var (
 	toxinLabels  = make(map[string]string, len(catalog))
 	toxinOrder   = make(map[string]int, len(catalog))
 	templateCode = make([]string, 0, len(catalog))
+	writable     = make([]Toxin, 0, len(catalog))
 	toxinLookup  = map[string]string{
 		"15acetyldon":   "15ADON",
 		"3acetyldon":    "3ADON",
@@ -76,6 +77,7 @@ func init() {
 		toxinLookup[NormalizeHeaderToken(spec.label)] = spec.code
 		if spec.code != "UNKNOWN" {
 			templateCode = append(templateCode, spec.code)
+			writable = append(writable, Toxin{Code: spec.code, Label: spec.label})
 		}
 	}
 }
@@ -93,6 +95,17 @@ func OrderToxinCodes(codes []string) []string {
 		return cmp.Or(cmp.Compare(toxinOrder[a], toxinOrder[b]), cmp.Compare(a, b))
 	})
 	return slices.Compact(out)
+}
+
+// Toxin is a catalog entry as exposed to API clients.
+type Toxin struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+// WritableToxins returns the toxins a sample write accepts (every catalog entry except UNKNOWN) in catalog order.
+func WritableToxins() []Toxin {
+	return slices.Clone(writable)
 }
 
 // TemplateToxinCodes returns the 40 active toxin codes used in import templates.
