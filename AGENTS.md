@@ -30,9 +30,9 @@
    - **Loose Coupling ระหว่าง Feature Packages**: แต่ละโมดูลใน `backend/internal/<module>/` ต้องมีขอบเขตชัดเจน สื่อสารผ่าน Domain Contract/Interface ไม่ผูกมัดโครงสร้างภายในข้ามโมดูล
 
 4. **ปรัชญา `/ponytail` (Stdlib-First & Zero Bloat)**:
-   - ใช้ Go 1.26 Standard Library ก่อนเสมอ (`net/http` `ServeMux` routing, `crypto/hmac` + `crypto/sha256` + `encoding/base64` สำหรับ HMAC tokens แทน external JWT library, `log/slog`, `context`)
+   - ใช้ Go 1.27 Standard Library ก่อนเสมอ (`net/http` `ServeMux` routing, `crypto/hmac` + `crypto/sha256` + `encoding/base64` สำหรับ HMAC tokens แทน external JWT library, `log/slog`, `context`)
    - ใช้ External Library เฉพาะที่จำเป็นจริงตามสเปก: `pgx/v5`, `golang.org/x/crypto` (Argon2id), `golang.org/x/time/rate`, `excelize/v2` (XLSX streaming), `aws-sdk-go-v2` (S3)
-   - ยืดหยุ่นด้วย Interface และ Data Table ที่ใช้งานจริง แต่ห้ามเขียน Dead Code หรือ Unreachable Error Branch (เช่น `crypto/rand.Read` ใน Go 1.26 ไม่คืน error ให้ใช้ `_, _ = rand.Read(...)`)
+   - ยืดหยุ่นด้วย Interface และ Data Table ที่ใช้งานจริง แต่ห้ามเขียน Dead Code หรือ Unreachable Error Branch (เช่น `crypto/rand.Read` ใน Go 1.27 ไม่คืน error ให้ใช้ `_, _ = rand.Read(...)`)
 
 5. **Flat Control Flow, Tidiness & Hot-Path Performance** ([รายละเอียดเต็ม](./.agents/rules/code-quality-and-performance.md)):
    - ใช้ early return / guard clauses คุมความลึก nesting (`<= 3`, ห้ามซ้อนลึก `>= 6` หรือ nested ternary) และแยกฟังก์ชันยาว (> ~50 บรรทัด) เป็น private helpers **ในไฟล์เจ้าของเดิม** เพื่อรักษา `1:1` test pairing

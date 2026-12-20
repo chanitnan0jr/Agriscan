@@ -25,7 +25,7 @@
 | ตรวจเป้าหมาย เกณฑ์รับงาน และมติ Q1–Q7 | เริ่มที่สารบัญ 12 User Story (10 เรื่องในรุ่นแรก + 2 เรื่องที่เลื่อนไปหลังรุ่นแรก) แล้วเปิด Story ของงานนั้น เก็บป้าย `[ทีมยืนยัน]`, `[พบในระบบเดิม]`, `[ข้อเสนอรอยืนยัน]` และ `[เลื่อนไปหลังรุ่นแรก]` ไว้เมื่ออ้างกติกา [สารบัญ User Story](UserStory/USER_STORIES.md) |
 | ดูว่าใครทำอะไรและเงื่อนไขใดเป็นทางเลือก | Use Case ทั้ง 12 กรณีแบ่งเป็นสามภาพและจับคู่กับ Story ตามรหัส เช่น `UC-EXP-01` คู่กับ `US-EXP-01` วงรีสีฟ้าคืองานรุ่นแรก วงรีเส้นประคืองานที่เลื่อนไปหลังรุ่นแรก มีไฟล์สำหรับแก้แผนภาพทั้งสามหน้า [Use Case และภาพ SVG](UseCaseDiagram/README.md) · [ต้นฉบับ draw.io](UseCaseDiagram/AgriScan-Use-Cases.drawio) |
 | ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 7 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
-| ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.26.12 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
+| ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.27.5 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
 | ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) |
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
@@ -91,7 +91,7 @@
    - ไม่มีผู้ใช้เก่าจากระบบเดิมให้ migrate รหัสผ่าน จึงใช้ Argon2id ล้วน (ตัด `pbkdf2_sha256` และ auto-upgrade ออก)
 5. **Flexible & Data-Driven Design + Stdlib-First (`/ponytail`)**:
    - ออกแบบให้ยืดหยุ่นด้วย **Accept Interfaces, Return Structs** (Dependency Injection ผ่าน Consumer Interface ขนาดเล็ก), **Data-Driven Catalogs** (รวมตารางสิทธิ์ RBAC, รายชื่อ 41 สารพิษ + aliases และพิกัดภูมิภาคไว้จุดเดียว ไม่กระจาย `if/else` หลายไฟล์) และ **Config Injection**
-   - ใช้ Go 1.26 Standard Library ก่อนเสมอ (เช่น HMAC-SHA256 tokens ด้วย `crypto/hmac` แทน external JWT library) และตัด dead branch ที่ไม่เกิดจริงออกทั้งหมด
+   - ใช้ Go 1.27 Standard Library ก่อนเสมอ (เช่น HMAC-SHA256 tokens ด้วย `crypto/hmac` แทน external JWT library) และตัด dead branch ที่ไม่เกิดจริงออกทั้งหมด
 
 ---
 
