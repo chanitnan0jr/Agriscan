@@ -1,0 +1,53 @@
+name: Deploy backend
+on: workflow_dispatch
+concurrency: production-backend
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production-backend
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Require green main CI for this exact commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.ci.outputs.run }}
+          name: api
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Push tested image and deploy the exact digest
+        env:
+          REGISTRY_URL: ${{ vars.REGISTRY_URL }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          DOCUMENT: ${{ vars.DEPLOY_DOCUMENT }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        shell: bash
+        run: |
+          tag="ci-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          image="$REGISTRY_URL:$tag"
+          docker load -i api.tar
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
+          docker tag agriscan:ci "$image"
+          docker push "$image"
+          digest=$(aws ecr describe-images --repository-name "${REGISTRY_URL#*/}" --image-ids "imageTag=$tag" \
+            --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Image: $REGISTRY_URL@$digest" >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/ssm.sh --parameters "Digest=$digest"
+          curl -fsS --retry 4 --retry-all-errors --max-time 15 "$SITE_URL/health" | jq -e '.status == "ok"'

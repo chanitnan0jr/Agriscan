@@ -58,11 +58,13 @@ verify_backend() {
   [[ -z "$unformatted" ]] || fail "gofmt needed:\n$unformatted"
 
   step "backend: go test -race + coverage"
-  go test -race -coverprofile=coverage.out ./...
+  go test -race -count=1 -coverprofile=coverage.out ./...
   local total
   total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $NF}')"
   echo "total coverage: $total"
   [[ "$total" == "100.0%" ]] || fail "coverage $total, need 100.0% (skipped PG tests? check DATABASE_URL)"
+
+  awk 'NR > 1 && $2 > 0 && $3 == 0 { print; missed=1 } END { exit (NR < 2 || missed) }' coverage.out
 
   step "backend: golangci-lint"
   golangci-lint run ./...
@@ -72,7 +74,7 @@ verify_backend() {
 
   if ((full)); then
     step "backend: gremlins (mutation >= 90%)"
-    gremlins unleash --threshold-efficacy 90
+    gremlins unleash --timeout-coefficient=5 --threshold-efficacy=90 ./...
   fi
 }
 

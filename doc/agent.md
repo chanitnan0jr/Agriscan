@@ -2,7 +2,7 @@
 
 **ความคืบหน้า 19 ธันวาคม 2026** ตัวกรอง `region`/`province`/`sub_type` ส่งซ้ำได้ (OR ในฟิลด์ AND ข้ามฟิลด์ AND `own_samples`, จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES`) ครอบ samples, export, dashboard และ weather; ช่วงสภาพอากาศกำหนดด้วย `WEATHER_MAX_WINDOW_DAYS` (`data.window`); Dashboard ปรับ layout ให้ตรง legacy พร้อม `positive_count` ใน heatmap; `scripts/verify.sh` ผ่านทั้ง backend/frontend ([Testing](Testing/README.md))
 
-**ความคืบหน้า 18 ธันวาคม 2026** เพิ่ม CloudFormation สำหรับ AWS พร้อม stack policy ชุดทดสอบ และขั้นตอนติดตั้งดิสก์ PostgreSQL แยก รอทดสอบสร้าง stack และกู้ข้อมูลจริง [คู่มือ AWS](../infra/aws/README.md)
+**ความคืบหน้า 18 ธันวาคม 2026** เพิ่ม CloudFormation, production Compose และ [CI/CD บน GitHub Actions](TechStack/CICD.md) รอทดสอบสร้าง stack และกู้ข้อมูลจริง [คู่มือ AWS](../infra/aws/README.md)
 
 **แผนตั้งต้น 22 พฤศจิกายน 2026** เอกสาร MVP พร้อมใช้ขึ้นโครง React + Go + PostgreSQL ครอบคลุม 12 User Story (10 เรื่องในรุ่นแรก) จับคู่กับ Use Case, Permission Matrix, Tech Stack, Architecture, Sequence, ERD/SQL และ API Contract งานแรกคือเดิน Sample เดียวให้ผ่านการนำเข้า แก้ผล ส่งออก และนับบน Dashboard ตาม [กรณีตรวจรับด้านล่าง](#first-flow)
 

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # =============================================================================
-# Stage 1: Build single Go 1.26.12 binary
+# Stage 1: Build AgriScan and Goose with Go 1.26.12
 # =============================================================================
 FROM golang:1.26.12-bookworm AS builder
 
@@ -10,6 +10,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
+RUN CGO_ENABLED=0 go install -tags="no_clickhouse no_mssql no_mysql no_sqlite3 no_ydb no_libsql no_vertica" github.com/pressly/goose/v3/cmd/goose@v3.30.2
 ARG TARGETARCH
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/agriscan ./cmd/agriscan
@@ -40,6 +41,7 @@ RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nolog
 
 WORKDIR /app
 COPY --from=builder /out/agriscan /usr/local/bin/agriscan
+COPY --from=builder /go/bin/goose /usr/local/bin/goose
 COPY --from=builder /src/db/migrations /app/db/migrations
 
 USER agriscan

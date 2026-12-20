@@ -31,6 +31,9 @@ Thumbs.db
 *.swo
 
 
+# Local CI checks
+__pycache__/
+
 # Agent / tooling (local only)
 .agents/
 .claude/

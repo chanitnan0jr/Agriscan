@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd /opt/agriscan
+exec 9>/run/agriscan-release.lock
+flock -w 120 9
+# shellcheck source=/dev/null
+source /etc/agriscan/release.conf
+export AWS_REGION
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+started=$(date +%s)
+docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec -T api \
+  agriscan snapshot publish --stdout > "$work/payload.json"
+key=$(python3 bin/snapshot.py --prepare "$work" "$started")
+aws s3api put-object --bucket "${SNAPSHOT_BUCKET:?}" --key "$key" --body "$work/payload.json" \
+  --content-type application/json --if-none-match '*' >/dev/null
+aws s3 cp "$work/manifest.json" "s3://$SNAPSHOT_BUCKET/v2/manifest.json" --content-type application/json --cache-control no-store

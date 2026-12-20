@@ -82,6 +82,9 @@ afterEach(() => {
 
 describe('snapshotApi', () => {
   it('reads configured snapshot URL cleanly and evaluates snapshot freshness', () => {
+    vi.stubEnv('VITE_SNAPSHOT_URL', undefined)
+    expect(getConfiguredSnapshotUrl()).toBe('')
+    vi.stubEnv('VITE_SNAPSHOT_URL', '')
     expect(getConfiguredSnapshotUrl()).toBe('')
     vi.stubEnv('VITE_SNAPSHOT_URL', '  https://cdn.example.test/v2  ')
     expect(getConfiguredSnapshotUrl()).toBe('https://cdn.example.test/v2')

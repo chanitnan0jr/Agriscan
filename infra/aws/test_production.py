@@ -1,5 +1,6 @@
 """Offline checks for the production CloudFormation stack."""
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -82,6 +83,63 @@ class ProductionTests(unittest.TestCase):
                          {"daily/": 30, "weekly/": 84, "on-demand/": 7, "pre-migration/": 30})
         for rule in rules:
             self.assertEqual(rule["NoncurrentVersionExpiration"]["NoncurrentDays"], 1)
+
+    def test_environments(self):
+        for kind, services in (("Frontend", {"s3","cloudfront"}), ("Backend", {"ssm","ecr"}), ("Snapshot", {"ssm"})):
+            role = properties(kind+"DeployRole")
+            trust, = role["AssumeRolePolicyDocument"]["Statement"]
+            subject = trust["Condition"]["StringEquals"]["token.actions.githubusercontent.com:sub"]
+            self.assertEqual(subject, {"Fn::Sub": "${GitHubSubject}-" + kind.lower()})
+            policy, = role["Policies"]
+            statements = policy["PolicyDocument"]["Statement"]
+            actions = set()
+            for statement in statements:
+                names = statement["Action"]
+                actions.update(names if isinstance(names, list) else [names])
+                if names == "ssm:SendCommand":
+                    doc, host = statement["Resource"]
+                    expected = "DeployCommand" if kind == "Backend" else "PublishSnapshotCommand"
+                    self.assertTrue(doc["Fn::Sub"].endswith("document/${" + expected + "}"))
+                    self.assertTrue(host["Fn::Sub"].endswith("instance/${Host}"))
+            self.assertEqual({a.split(":")[0] for a in actions}, services)
+            self.assertNotIn("s3:DeleteObject", actions)
+        self.assertEqual(properties("Host")["MetadataOptions"]["HttpPutResponseHopLimit"], 1)
+
+    def test_workflow_artifacts(self):
+        workflows = ROOT.parents[1] / ".github/workflows"
+        for path in workflows.glob("*.yml"):
+            for action in re.findall(r"uses: (\S+)", path.read_text()):
+                self.assertRegex(action, r"@[a-f0-9]{40}$")
+        ci = yaml.safe_load((workflows / "ci.yml").read_text())
+        for kind in ("frontend", "backend"):
+            steps = ci["jobs"][kind]["steps"]
+            upload, = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+            self.assertEqual(upload["with"]["retention-days"], 7)
+            self.assertIn("github.event_name == 'push'", upload["if"])
+            deploy = yaml.safe_load((workflows / f"deploy-{kind}.yml").read_text())["jobs"]["deploy"]
+            self.assertEqual(deploy["environment"], "production-" + kind)
+            download, = [s for s in deploy["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+            self.assertEqual(download["with"]["run-id"], "${{ steps.ci.outputs.run }}")
+            self.assertEqual(download["with"]["name"], upload["with"]["name"])
+
+    def test_retained_images(self):
+        ecr = properties("Registry")
+        self.assertEqual(ecr["ImageTagMutability"], "IMMUTABLE_WITH_EXCLUSION")
+        tags = {e["ImageTagMutabilityExclusionFilterValue"] for e in ecr["ImageTagMutabilityExclusionFilters"]}
+        self.assertEqual(tags, {"keep-live", "keep-previous"})
+        rules = json.loads(ecr["LifecyclePolicy"]["LifecyclePolicyText"])["rules"]
+        self.assertEqual({r["selection"]["tagPatternList"][0] for r in rules[:2]}, tags)
+        self.assertEqual(rules[2]["selection"]["countNumber"], 30)
+        self.assertEqual(rules[3]["selection"]["tagStatus"], "untagged")
+
+    def test_deploy_document(self):
+        document = properties("DeployCommand")["Content"]
+        digest = document["parameters"]["Digest"]
+        self.assertEqual(digest["interpolationType"], "ENV_VAR")
+        self.assertRegex("sha256:" + "a" * 64, digest["allowedPattern"])
+        self.assertNotRegex("sha256:" + "a" * 64 + "; id", digest["allowedPattern"])
+        step, = document["mainSteps"]
+        self.assertEqual(step["inputs"]["runCommand"], ['exec /opt/agriscan/bin/deploy "$SSM_Digest"'])
 
     def test_cpu_alarm(self):
         alarm = properties("CpuAlarm")

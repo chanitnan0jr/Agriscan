@@ -14,7 +14,7 @@
 |---|---|---|
 | `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `9/9` packages ทุกแพ็กเกจ `coverage: 100.0% of statements`, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
 | `scripts/verify.sh frontend` | **PASS** | pairing, `tsc --noEmit`, `oxlint --deny-warnings`, vitest `Test Files 76 passed (76)` · `Tests 737 passed (737)` · `76 files fully covered` (per-file 100%), `vite build` สำเร็จ |
-| `--full` (mutation) | **ไม่ได้รัน** | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
+| `--full` (mutation) | **ไม่ได้รัน** (CI รันรายสัปดาห์ใน `mutation.yml`) | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
 
 หมายเหตุ: backend รันนี้แสดง `(cached)` ในผล `go test` เพราะ Go test cache ตรงกับโค้ดปัจจุบัน ผลจึงเป็นการยืนยันซ้ำของ run เดิมที่ไม่มีการเปลี่ยนโค้ด
 
@@ -46,7 +46,7 @@
 | `backend` | service `postgres:16-alpine` (พอร์ต `5432`), `DATABASE_URL` ชี้ service ติดตั้ง `golangci-lint v2.15.0`, `govulncheck`, `goose` → `goose ... up` → `scripts/verify.sh backend` |
 | `frontend` | `bun install --frozen-lockfile` → `scripts/verify.sh frontend` |
 
-CI **ไม่รัน** `--full` (mutation) และไม่รัน k6 benchmark ผลลัพธ์ของ job ไม่ได้ถูกตรวจจากเครื่องนี้ (UNVERIFIED ว่ารอบล่าสุดบน GitHub ผ่านหรือไม่)
+CI รายคอมมิตและ release gate **ไม่รัน** `--full` (mutation) และไม่รัน k6 benchmark mutation รันรายสัปดาห์และสั่งเองได้ที่ `.github/workflows/mutation.yml` (ดูหัวข้อ 5) ผลลัพธ์ของ job ไม่ได้ถูกตรวจจากเครื่องนี้ (UNVERIFIED ว่ารอบล่าสุดบน GitHub ผ่านหรือไม่)
 
 ---
 
@@ -80,10 +80,10 @@ CI **ไม่รัน** `--full` (mutation) และไม่รัน k6 ben
 
 | ฝั่ง | เครื่องมือ | เกณฑ์ | ที่มาของค่า |
 |---|---|---|---|
-| Backend | `gremlins unleash --threshold-efficacy 90` | efficacy `>= 90%` | อาร์กิวเมนต์ใน `verify.sh` (ไม่พบไฟล์ `.gremlins.yaml` ใน repo) |
+| Backend | `gremlins unleash --timeout-coefficient=5 --threshold-efficacy=90 ./...` | efficacy `>= 90%` | อาร์กิวเมนต์ใน `verify.sh` (ไม่พบไฟล์ `.gremlins.yaml` ใน repo) |
 | Frontend | StrykerJS (`vitest` runner, `coverageAnalysis: perTest`) | `high 90`, `low 80`, `break 90` | [`frontend/stryker.config.mjs`](../../frontend/stryker.config.mjs); ยกเว้น `*.test.*`, `main.tsx`, `testSetup.ts`, `features/*/copy.ts`, `homepage/storyData.ts` |
 
-ผล mutation ยังไม่ได้ยืนยันใหม่ในรอบนี้ ให้รัน `scripts/verify.sh <backend|frontend> --full` เพื่อดูผลปัจจุบัน
+Mutation ไม่อยู่ใน CI รายคอมมิตและ release gate (ใช้เวลาหลายชั่วโมง) รันรายสัปดาห์และสั่งเองได้ด้วย workflow [`mutation.yml`](../../.github/workflows/mutation.yml) ผลยังไม่ได้ยืนยันใหม่ในรอบนี้ ให้รัน `scripts/verify.sh <backend|frontend> --full` เพื่อดูผลปัจจุบัน
 
 ---
 
