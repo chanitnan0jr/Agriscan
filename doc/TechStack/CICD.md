@@ -7,13 +7,14 @@
 | Workflow | เริ่มทำงานเมื่อ | ผลที่ต้องได้ |
 |---|---|---|
 | [CI](../../.github/workflows/ci.yml) | เปิดหรืออัปเดต PR และ push เข้า main | Backend, frontend และ infrastructure ผ่านครบ |
+| [Mutation testing](../../.github/workflows/mutation.yml) | ทุกวันอาทิตย์ 19:23 UTC หรือสั่ง Run workflow เอง | `scripts/verify.sh backend --full` และ `frontend --full` ผ่านเกณฑ์ 90% ไม่เป็นเงื่อนไขของ CI หรือ deploy |
 | [Deploy backend](../../.github/workflows/deploy-backend.yml) | สั่ง Run workflow จาก main | ECR มี image ที่ผ่าน CI และ CloudFront ตอบ `/health` ด้วยสถานะ ok |
 | [Deploy frontend](../../.github/workflows/deploy-frontend.yml) | สั่ง Run workflow จาก main | index ที่ได้ผ่าน CloudFront ตรงกับไฟล์ที่ build หลัง invalidation |
 | [Publish dashboard snapshot](../../.github/workflows/dashboard-snapshot.yml) | สั่งเองจาก main หรือทุกชั่วโมงนาทีที่ 17 เมื่อเปิดตาราง | SSM สำเร็จและตรวจ manifest กับ payload v2 ผ่าน CloudFront |
 
 - CI สำหรับ push เข้า main อัปโหลด `api` และ `site` อายุ 7 วัน Deploy ตรวจ run ล่าสุดจาก `ci.yml` โดยกรอง main, event push และ SHA ที่กำลัง deploy ต้องได้ผล success จึงดาวน์โหลดจาก run ID นั้น เมื่อมี run ใหม่กำลังทำงานให้รอจนผ่าน หาก artifact หมดอายุให้ re-run ทุก job ของ push เดิม
 - กำหนด GitHub Actions ด้วย commit SHA เต็ม ก่อนเปลี่ยนเวอร์ชันให้ตรวจ tag จาก repository ต้นทางและปรับ SHA พร้อม comment เก็บ concurrency แยกต่อบริการ ใช้ flock ร่วมกันบน EC2
-- ใช้ Go 1.26.12 ตาม go.mod และ Dockerfile แทน patch 1.26.11 เดิม เพราะ govulncheck ตรวจพบ 5 รายการที่โค้ดเรียกใช้ เลือก Node 24 และ Bun 1.4.5 กำหนด fuzz target ละ 30 วินาที ตรวจ coverage จากจำนวนครั้งที่แต่ละ block ทำงานเพื่อป้องกันการปัดเศษ ใช้ Gremlins 90% รวมทั้งโมดูล และ Stryker 90% ตาม config
+- ใช้ Go 1.26.12 ตาม go.mod และ Dockerfile แทน patch 1.26.11 เดิม เพราะ govulncheck ตรวจพบ 5 รายการที่โค้ดเรียกใช้ เลือก Node 24 และ Bun 1.4.5 กำหนด fuzz target ละ 30 วินาที ตรวจ coverage จากจำนวนครั้งที่แต่ละ block ทำงานเพื่อป้องกันการปัดเศษ ใช้ Gremlins 90% รวมทั้งโมดูล และ Stryker 90% ตาม config โดยย้าย mutation testing ออกจาก CI รายคอมมิตไปรันรายสัปดาห์ใน `mutation.yml` เพราะ Stryker ใช้เวลาหลายชั่วโมงและทำให้ deploy ต้องรอ CI ของ main นานตาม ทุก job ตั้ง `timeout-minutes`, checkout ใช้ `persist-credentials: false`, Dependabot เปิด PR รายเดือนแบบรวมกลุ่มต่อ ecosystem (GitHub Actions, Go modules, Bun และ Docker) และ job infrastructure ตรวจ workflow ด้วย zizmor (ปักเวอร์ชัน)
 - เพิ่ม CI สำหรับ CloudFormation, Compose, ShellCheck และตัวตรวจ snapshot ตรวจสอบการกู้คืนบนฐานว่างด้วย client จาก image ที่ build โดยใส่ตัวอย่างพร้อมค่าทศนิยม `0.00001` ก่อนเปรียบเทียบยอด
 - เลือก ECR ตาม stack ใช้ tag นำหน้าด้วย `ci-`  ประกอบด้วย commit, run ID และ attempt จากนั้นส่ง digest SHA-256 เข้า SSM document ที่จำกัดรูปแบบพารามิเตอร์ ใช้ Goose v3.30.2 ใน image เดียวกับ migrations
 - อัปโหลดไฟล์ static ก่อน index แล้วเก็บ assets รุ่นก่อนสำหรับ browser ที่ยังเปิดหน้าเก่าไว้ ใช้ invalidation ทั้ง distribution หลังเปลี่ยน index
@@ -67,7 +68,9 @@ sequenceDiagram
     end
 ```
 
-ตัวอย่างประมาณการต่อเดือนสำหรับ Linux x64 แบบ 2 cores หาก CI 20 รอบใช้รวมทุก job เฉลี่ยรอบละ 120 นาที, deploy 8 ครั้ง ครั้งละ 5 นาที และ snapshot 730 รอบ รอบละ 1 นาที รวม 3,170 runner-minutes คูณ 0.006 USD ได้ 19.02 USD ก่อนโควตา คิดเฉพาะนาทีที่เรียกเก็บจริงและบวกพื้นที่ artifact ตามแผนบัญชี จำนวนนี้เป็นสมมติฐาน ตรวจค่าใช้จริงใน Billing หลังเปิดใช้งาน [อัตรา GitHub Actions](https://docs.github.com/en/billing/reference/actions-runner-pricing)
+ประมาณการนาทีต่อเดือนบน Linux x64 2 cores (repo private, GitHub Free): นาทีต่อเดือน = จำนวนรอบ CI × นาที CI ที่วัดได้ + ~4.3 × นาที mutation ที่วัดได้ (รอบแรกรันเต็ม รอบหลังเป็น incremental) + deploy × ~5 + snapshot × ~1 แล้วหักโควตาฟรี 2,000 นาที ส่วนที่เหลือคิดตามอัตราต่อนาทีใน [อัตรา GitHub Actions](https://docs.github.com/en/billing/reference/actions-runner-pricing) ค่านาทีของ CI และ mutation ต้องมาจาก run จริงรอบแรก ๆ ยังไม่มีตัวเลขยืนยัน ตรวจค่าใช้จริงใน Billing
+
+Mutation ฝั่ง frontend ใช้ Stryker incremental (`reports/stryker-incremental.json`) เก็บใน actions/cache ระหว่างรอบรายสัปดาห์ หากต้องการรันเต็มใหม่ให้ลบ cache ชื่อ `stryker-incremental-*` ใน Actions UI หรือด้วย `gh cache delete` รอบที่ไม่ผ่านเกณฑ์ยังบันทึกผลไว้ แต่รอบที่ถูกตัดเพราะ timeout จะไม่บันทึก เพราะ Stryker เขียนไฟล์ incremental ตอนจบรอบ การรันตามตารางที่ล้มเหลวจะมีอีเมลแจ้งผู้ที่แก้ cron ใน workflow ล่าสุด (ตรวจเงื่อนไขอีกครั้งใน GitHub Docs) จึงควรเปิดแท็บ Actions ตรวจหลังรอบรายสัปดาห์ทุกครั้ง
 
 ## เตรียม EC2 ก่อน deploy ครั้งแรก
 
