@@ -81,7 +81,9 @@ fi
 protect_image keep-live "$1"
 if ! start_api "$work/env"; then
   if [[ -s .env.ec2 ]] && grep -Fxq "SCHEMA_VERSION=$version" .env.ec2; then
-    start_api .env.ec2 || { echo 'Rollback failed, manual recovery required' >&2; exit 1; }
+    # Current secrets from SSM, previous image only.
+    { sed '/^API_IMAGE=/d' "$work/env"; printf 'API_IMAGE=%s@%s\n' "$REGISTRY_URL" "$old"; } > "$work/rollback.env"
+    start_api "$work/rollback.env" || { echo 'Rollback failed, manual recovery required' >&2; exit 1; }
     protect_image keep-live "$old"
     echo 'Previous API restored' >&2
   else

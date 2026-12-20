@@ -27,7 +27,7 @@ case "$(basename "$0") $*" in
   "docker compose "*"config --quiet") record config ;;
   "docker compose "*"120 db") record db ;;
   "docker compose "*"120 api")
-    if [[ "$3" == ".env.ec2" ]]; then record rollback; else record switch; fi ;;
+    if [[ "$(basename "$3")" == "rollback.env" ]]; then cp "$3" rollback-seen; record rollback; else record switch; fi ;;
   "docker compose "*"pg_restore --list") record verify; grep -q dump ;;
   "docker compose "*"goose -dir"*) record migrate ;;
   "docker compose "*"exec psql "*)
@@ -94,6 +94,16 @@ class DeployTest(unittest.TestCase):
 
     def test_health_failure(self):
         self.assertEqual(self.deploy("health")[-3:], ["rollback", "restored", "protect"])
+
+    def test_rollback_uses_current_secrets_and_old_image(self):
+        (self.root / "secrets").write_text("BACKUP_PASSWORD=" + "a"*32 + "\nMIGRATOR_PASSWORD=" + "b"*32 + "\nJWT_SECRET=rotated\n")
+        self.env.write_text(f"JWT_SECRET=stale\nAPI_IMAGE=ecr/repo@{OLD}\nSCHEMA_VERSION=2\n")
+        self.deploy("health")
+        seen = (self.root / "rollback-seen").read_text().splitlines()
+        self.assertIn("JWT_SECRET=rotated", seen)
+        self.assertNotIn("JWT_SECRET=stale", seen)
+        self.assertEqual([line for line in seen if line.startswith("API_IMAGE=")], [f"API_IMAGE=ecr/repo@{OLD}"])
+        self.assertIn("SCHEMA_VERSION=2", seen)
 
     def test_rollback_failure(self):
         self.assertEqual(self.deploy("switch,rollback")[-1], "rollback")
