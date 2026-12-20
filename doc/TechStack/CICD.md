@@ -81,7 +81,12 @@ Mutation ฝั่ง frontend ใช้ Stryker incremental (`reports/stryker-i
 sudo install -d -m 0700 /etc/agriscan /opt/agriscan /opt/agriscan/bin
 sudo install -m 0600 docker-compose.ec2.yml infra/aws/db-roles.sql infra/aws/db-grants.sql /opt/agriscan/
 sudo install -m 0600 scripts/ci/snapshot.py /opt/agriscan/bin/
-sudo install -m 0700 infra/aws/deploy infra/aws/publish-snapshot /opt/agriscan/bin/
+sudo install -m 0600 infra/aws/backup-lib.sh /opt/agriscan/bin/
+sudo install -m 0700 infra/aws/deploy infra/aws/publish-snapshot infra/aws/backup-db /opt/agriscan/bin/
+sudo install -d -o 10001 -g 10001 -m 0700 /opt/agriscan/backup-requests # deploy ทำซ้ำให้เอง
+sudo install -m 0644 infra/aws/systemd/* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now agriscan-backup-daily.timer agriscan-backup-weekly.timer agriscan-backup-on-demand.path
 ```
 
 3. ให้ root สร้าง `/etc/agriscan/release.conf` สิทธิ์ 0600 ใส่ shell assignments สำหรับ `STACK_NAME`, `AWS_REGION`, `REGISTRY_URL`, `SITE_URL` (HTTPS URL ของ CloudFront ไม่มี slash ท้าย), `BACKUP_BUCKET` และ `SNAPSHOT_BUCKET` จาก stack นี้เท่านั้น ไฟล์นี้ถูกอ่านด้วย Bash โดยตรง

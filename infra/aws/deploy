@@ -7,7 +7,10 @@ flock -w 120 9
 # shellcheck source=/dev/null
 source /etc/agriscan/release.conf
 [[ ${1:-} =~ ^sha256:[a-f0-9]{64}$ ]]
+[[ -r /opt/agriscan/bin/backup-lib.sh ]] || { echo 'Missing /opt/agriscan/bin/backup-lib.sh; install it before deploying' >&2; exit 1; }
 mountpoint -q /srv/agriscan-db
+# Compose binds this drop box with create_host_path: false, so it must exist before any compose call.
+install -d -o 10001 -g 10001 -m 0700 /opt/agriscan/backup-requests
 : "${SITE_URL:?}" "${BACKUP_BUCKET:?}" "${REGISTRY_URL:?}" "${SNAPSHOT_BUCKET:?}"
 export AWS_REGION
 unset API_IMAGE
@@ -53,30 +56,16 @@ fi
 protect_images "$1" || { echo 'Image protection failed before migration; nothing changed' >&2; exit 1; }
 "${compose[@]}" up -d --no-recreate --wait --wait-timeout 120 db
 
-# Pass a single credential to each one-off container without putting it in argv.
-db_client() {
-  local role=$1 password
-  password=$(sed -n "s/^${role^^}_PASSWORD=//p" "$work/env")
-  [[ "$password" =~ ^[a-fA-F0-9]{32,128}$ ]] || { echo "Invalid $role password format" >&2; return 1; }
-  DATABASE_URL="postgres://agriscan_$role:$password@db:5432/agriscan?sslmode=disable" \
-    "${compose[@]}" run --rm --no-deps -T -e DATABASE_URL --entrypoint sh api -ec "$2"
-}
-
-# shellcheck disable=SC2016
-psql_cmd='exec psql -d "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1'
-db_client backup "$psql_cmd" > "$work/db.dump" <<'SQL'
-SELECT pg_advisory_lock(26116001) \g /dev/null
-\! pg_dump -Fc --no-owner --dbname="$DATABASE_URL"
-\if :SHELL_ERROR
-  SELECT 1/0;
-\endif
-SQL
-db_client backup 'pg_restore --list' < "$work/db.dump" >/dev/null
-key="pre-migration/$(date -u +%Y%m%dT%H%M%SZ)-$1.dump"
-aws s3 cp "$work/db.dump" "s3://$BACKUP_BUCKET/$key" --only-show-errors
+# shellcheck source=/dev/null
+source /opt/agriscan/bin/backup-lib.sh
+# shellcheck disable=SC2034
+env_file=$work/env
+backup_dump "pre-migration/$(date -u +%Y%m%dT%H%M%SZ)-$1.dump"
 # shellcheck disable=SC2016
 db_client migrator 'GOOSE_DRIVER=postgres GOOSE_DBSTRING="$DATABASE_URL" goose -dir /app/db/migrations up'
+# shellcheck disable=SC2154
 db_client migrator "$psql_cmd" < db-grants.sql
+# shellcheck disable=SC2154
 version=$(db_client migrator "$psql_cmd" <<< 'SELECT MAX(version_id) FROM goose_db_version WHERE is_applied')
 [[ "$version" =~ ^[0-9]+$ ]]
 printf 'SCHEMA_VERSION=%s\n' "$version" >> "$work/env"

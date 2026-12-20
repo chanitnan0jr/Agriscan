@@ -110,7 +110,8 @@ jobs:
           python3 scripts/ci/test_snapshot.py
           bash scripts/ci/test_ssm.sh
           python3 scripts/ci/test_deploy.py
+          python3 scripts/ci/test_backup.py
           bash -n infra/aws/mount-database.sh
-          shellcheck scripts/ci/*.sh infra/aws/deploy infra/aws/publish-snapshot
+          shellcheck scripts/ci/*.sh infra/aws/deploy infra/aws/publish-snapshot infra/aws/backup-db infra/aws/backup-lib.sh
           API_IMAGE=agriscan:ci POSTGRES_PASSWORD=ci APP_PASSWORD=ci JWT_SECRET=ci ORIGIN_VERIFY_SECRET=ci \
             docker compose -f docker-compose.ec2.yml config --quiet

@@ -535,3 +535,51 @@ func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
 		t.Fatalf("sample ID should be text, formula = %q, err = %v", formula, err)
 	}
 }
+
+type countingBackup struct{ n int }
+
+func (c *countingBackup) Request() { c.n++ }
+
+func TestServiceCommitRequestsBackupOnlyWhenRowsWritten(t *testing.T) {
+	t.Parallel()
+	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
+	for _, tc := range []struct {
+		name    string
+		file    string
+		updated error
+		want    int
+	}{
+		{"rows written", "sample_id,AFB1\nLAB-1,1\n", nil, 1},
+		{"every row rejected", "sample_id,AFB1\nLAB-1,invalid\n", nil, 0},
+		{"store failure writes nothing", "sample_id,AFB1\nLAB-1,1\n", errors.New("db down"), 0},
+		{"preflight error writes nothing", "sample_id,AFB1\nLAB-1,1\nLAB-2,\"", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			backup := &countingBackup{}
+			store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return tc.updated }}
+			svc := NewService(store, nil, Config{Backup: backup})
+			_, _ = svc.Commit(t.Context(), actor, true, CommitRequest{Mode: ModeUpdate, Filename: "r.csv", File: strings.NewReader(tc.file)})
+			if backup.n != tc.want {
+				t.Fatalf("backup requests = %d, want %d", backup.n, tc.want)
+			}
+		})
+	}
+}
+
+func TestServiceCommitRequestsBackupWhenLateErrorFollowsWrites(t *testing.T) {
+	t.Parallel()
+	backup := &countingBackup{}
+	ctx, cancel := context.WithCancel(t.Context())
+	store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error {
+		cancel() // the next row sees a cancelled context after this row was written
+		return nil
+	}}
+	svc := NewService(store, nil, Config{Backup: backup})
+	_, err := svc.Commit(ctx, rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}, true, CommitRequest{
+		Mode: ModeUpdate, Filename: "r.csv", File: strings.NewReader("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"),
+	})
+	if !errors.Is(err, context.Canceled) || backup.n != 1 {
+		t.Fatalf("err=%v backup requests=%d, want canceled and 1", err, backup.n)
+	}
+}

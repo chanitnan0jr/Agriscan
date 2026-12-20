@@ -11,7 +11,7 @@
 
 มีเทมเพลต CloudFormation สำหรับ EC2/EBS, Route 53 สำหรับ API origin, S3, CloudFront, ECR, IAM, SSM, DLM, CloudWatch, SNS และ Budgets ใน repository แล้ว เทมเพลตผ่าน `cfn-lint` และยังไม่ได้สร้าง stack ในบัญชี AWS [เทมเพลต Production](../../infra/aws/production.yml)
 
-เพิ่ม [GitHub Actions CI/CD และขั้นตอนตั้งค่า](CICD.md) พร้อม production Compose และสคริปต์สำรองก่อน migration แล้ว ก่อนเปิด production ต้องติดตั้งไฟล์บน EC2 ตั้ง TLS, OIDC และ secrets ทดสอบ deploy จริงและซ้อมกู้คืน รวมถึงพัฒนา backup รายวันและหลัง import กับ snapshot publisher [คู่มือ AWS](../../infra/aws/README.md)
+เพิ่ม [GitHub Actions CI/CD และขั้นตอนตั้งค่า](CICD.md) พร้อม production Compose และสคริปต์สำรองก่อน migration แล้ว ก่อนเปิด production ต้องติดตั้งไฟล์บน EC2 ตั้ง TLS, OIDC และ secrets ทดสอบ deploy จริงและซ้อมกู้คืน รวมถึงพัฒนา snapshot publisher (backup รายวัน รายสัปดาห์และหลัง import ติดตั้งผ่าน `backup-db` กับ systemd units ตามคู่มือ AWS) [คู่มือ AWS](../../infra/aws/README.md)
 
 เทมเพลตตรึง AMI ID ใช้ EBS แยกสำหรับ PostgreSQL และกำหนดให้เก็บดิสก์เมื่อเปลี่ยนหรือลบ resource หลังสร้าง stack ต้องติดตั้ง [stack policy](../../infra/aws/stack-policy.json) และ mount ดิสก์ก่อนเริ่ม Compose การแจ้งเตือน CPU ใช้ค่าเฉลี่ย 5 นาทีสองช่วงติดต่อกันตาม EC2 Basic Monitoring
 

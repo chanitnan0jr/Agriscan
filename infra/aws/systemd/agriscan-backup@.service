@@ -1,0 +1,13 @@
+[Unit]
+Description=AgriScan database backup (%i)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/agriscan/bin/backup-db %i
+TimeoutStartSec=1h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

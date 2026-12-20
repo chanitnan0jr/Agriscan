@@ -43,6 +43,14 @@ type Config struct {
 	MaxConcurrentUploads int
 	// PreviewTTL sets how long preview_token confirmations remain valid (default 15m).
 	PreviewTTL time.Duration
+	// Backup, when set, is told about every import that wrote rows. Nil disables it.
+	Backup BackupRequester
+}
+
+// BackupRequester schedules a database backup after an import wrote rows.
+// Request must not block and must be safe for concurrent use.
+type BackupRequester interface {
+	Request()
 }
 
 // PreviewResponse represents POST /api/v1/imports/preview output.
@@ -83,6 +91,7 @@ type Service struct {
 	maxFileBytes  int64
 	maxReportCost int64
 	uploads       chan struct{}
+	backup        BackupRequester
 }
 
 // NewService constructs an ingestion Service.
@@ -94,6 +103,7 @@ func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 		maxFileBytes:  cmp.Or(max(0, cfg.MaxFileBytes), DefaultMaxFileBytes),
 		maxReportCost: cmp.Or(max(0, cfg.MaxReportCost), defaultMaxReportCost),
 		uploads:       make(chan struct{}, max(1, cfg.MaxConcurrentUploads)),
+		backup:        cfg.Backup,
 	}
 }
 
@@ -306,6 +316,15 @@ func reportStringCost(s string) int64 {
 
 // Commit validates confirmation proof (for create) and applies row-by-row atomic writes.
 func (s *Service) Commit(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (CommitResponse, error) {
+	resp, err := s.commitRows(ctx, actor, authenticated, req)
+	// Rows written before a late error still need a recovery point.
+	if s.backup != nil && resp.CreatedCount+resp.OverwrittenCount+resp.UpdatedCount > 0 {
+		s.backup.Request()
+	}
+	return resp, err
+}
+
+func (s *Service) commitRows(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (CommitResponse, error) {
 	scope, err := s.requireModeScope(actor, authenticated, req.Mode)
 	if err != nil {
 		return CommitResponse{}, err
