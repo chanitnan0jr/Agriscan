@@ -33,7 +33,9 @@ func TestPGStoreProcess(t *testing.T) {
 	ns := fmt.Sprintf("IT-SPL-%d", time.Now().UnixNano())
 	t.Cleanup(func() {
 		bg := context.Background()
-		_, _ = pool.Exec(bg, `DROP TRIGGER IF EXISTS trg_spl_log ON sample_process_logs; DROP TRIGGER IF EXISTS trg_spl_upd ON samples; DROP TRIGGER IF EXISTS trg_spl_audit ON audit_logs; DROP TRIGGER IF EXISTS trg_spl_commit ON audit_logs; DROP TRIGGER IF EXISTS trg_spl_reload ON audit_logs`)
+		for _, on := range []string{"trg_spl_log ON sample_process_logs", "trg_spl_upd ON samples", "trg_spl_audit ON audit_logs", "trg_spl_commit ON audit_logs", "trg_spl_reload ON audit_logs"} {
+			_, _ = pool.Exec(bg, "DROP TRIGGER IF EXISTS "+on)
+		}
 		_, _ = pool.Exec(bg, `DROP FUNCTION IF EXISTS spl_log_fn(), spl_upd_fn(), spl_audit_fn(), spl_commit_fn(), spl_reload_fn()`)
 		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
 		_, _ = pool.Exec(bg, `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
@@ -60,13 +62,20 @@ func TestPGStoreProcess(t *testing.T) {
 		BEGIN IF NEW.resource_id LIKE '%[1]s-CF%%' THEN RAISE EXCEPTION 'simulated commit failure'; END IF; RETURN NULL; END $$;
 		CREATE OR REPLACE FUNCTION spl_reload_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-RL%%' THEN DELETE FROM samples WHERE sample_id = NEW.resource_id; END IF; RETURN NULL; END $$;
-		CREATE TRIGGER trg_spl_log BEFORE INSERT ON sample_process_logs FOR EACH ROW EXECUTE FUNCTION spl_log_fn();
-		CREATE TRIGGER trg_spl_upd BEFORE UPDATE ON samples FOR EACH ROW EXECUTE FUNCTION spl_upd_fn();
-		CREATE TRIGGER trg_spl_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION spl_audit_fn();
-		CREATE CONSTRAINT TRIGGER trg_spl_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION spl_commit_fn();
-		CREATE TRIGGER trg_spl_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION spl_reload_fn();
 	`, ns)); err != nil {
 		t.Fatalf("failure injection: %v", err)
+	}
+	// One statement per call: a transaction that locks two tables here can deadlock with packages testing in parallel.
+	for _, q := range []string{
+		`CREATE TRIGGER trg_spl_log BEFORE INSERT ON sample_process_logs FOR EACH ROW EXECUTE FUNCTION spl_log_fn()`,
+		`CREATE TRIGGER trg_spl_upd BEFORE UPDATE ON samples FOR EACH ROW EXECUTE FUNCTION spl_upd_fn()`,
+		`CREATE TRIGGER trg_spl_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION spl_audit_fn()`,
+		`CREATE CONSTRAINT TRIGGER trg_spl_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION spl_commit_fn()`,
+		`CREATE TRIGGER trg_spl_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION spl_reload_fn()`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("failure trigger (%s): %v", q, err)
+		}
 	}
 
 	lower := strings.ToLower(ns)

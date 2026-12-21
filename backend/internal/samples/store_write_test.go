@@ -40,7 +40,9 @@ func TestPGStoreWrites(t *testing.T) {
 	ns := fmt.Sprintf("IT-SMW-%d", time.Now().UnixNano())
 	t.Cleanup(func() {
 		bg := context.Background()
-		_, _ = pool.Exec(bg, `DROP TRIGGER IF EXISTS trg_smw_audit ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_commit ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_reload ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_delete ON samples`)
+		for _, on := range []string{"trg_smw_audit ON audit_logs", "trg_smw_commit ON audit_logs", "trg_smw_reload ON audit_logs", "trg_smw_delete ON samples"} {
+			_, _ = pool.Exec(bg, "DROP TRIGGER IF EXISTS "+on)
+		}
 		_, _ = pool.Exec(bg, `DROP FUNCTION IF EXISTS smw_audit_fn(), smw_commit_fn(), smw_reload_fn(), smw_delete_fn()`)
 		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
 		_, _ = pool.Exec(bg, `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
@@ -103,11 +105,16 @@ func TestPGStoreWrites(t *testing.T) {
 		BEGIN IF NEW.resource_id LIKE '%[1]s-RL%%' THEN DELETE FROM samples WHERE sample_id = NEW.resource_id; END IF; RETURN NULL; END $$;
 		CREATE OR REPLACE FUNCTION smw_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF OLD.sample_id LIKE '%[1]s-DF%%' THEN RAISE EXCEPTION 'simulated delete failure'; END IF; RETURN OLD; END $$;
-		CREATE TRIGGER trg_smw_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_audit_fn();
-		CREATE CONSTRAINT TRIGGER trg_smw_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smw_commit_fn();
-		CREATE TRIGGER trg_smw_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_reload_fn();
-		CREATE TRIGGER trg_smw_delete BEFORE DELETE ON samples FOR EACH ROW EXECUTE FUNCTION smw_delete_fn();
 	`, ns))
+	// One statement per call: a transaction that locks two tables here can deadlock with packages testing in parallel.
+	for _, q := range []string{
+		`CREATE TRIGGER trg_smw_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_audit_fn()`,
+		`CREATE CONSTRAINT TRIGGER trg_smw_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smw_commit_fn()`,
+		`CREATE TRIGGER trg_smw_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_reload_fn()`,
+		`CREATE TRIGGER trg_smw_delete BEFORE DELETE ON samples FOR EACH ROW EXECUTE FUNCTION smw_delete_fn()`,
+	} {
+		mustExec(q)
+	}
 
 	store := NewPGStore(pool)
 	closedPool, err := pgxpool.New(ctx, dsn)
