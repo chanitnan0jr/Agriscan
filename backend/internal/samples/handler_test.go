@@ -263,11 +263,16 @@ func TestHandlerWrites(t *testing.T) {
 			return ErrVersionConflict
 		case "DUP":
 			return ErrDuplicateSampleID
+		case "ORDER":
+			return ErrProcessOutOfOrder
+		case "DONE":
+			return ErrProcessComplete
 		case "DOWN":
 			return errors.New("db down")
 		}
 		return nil
 	}
+	var gotStep ProcessStepInput
 	store := &stubStore{
 		createFn: func(_ context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
 			gotCreate, gotActor = in, actorID
@@ -286,6 +291,13 @@ func TestHandlerWrites(t *testing.T) {
 		deleteFn: func(_ context.Context, id string, _ rbac.ScopeFilter) error {
 			gotDeleteID = id
 			return failWith(id)
+		},
+		advanceFn: func(_ context.Context, id string, sc rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
+			gotScope, gotStep = sc, in
+			if err := failWith(id); err != nil {
+				return SampleDetail{}, err
+			}
+			return SampleDetail{SampleSummary: SampleSummary{SampleID: id}}, nil
 		},
 	}
 	mux := http.NewServeMux()
@@ -307,11 +319,33 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("RBAC: guest 401, researcher cannot delete, unknown role 403", func(t *testing.T) {
 		t.Parallel()
-		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}} {
+		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}, {"POST", "/api/v1/samples/A/process-steps"}} {
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", nil), http.StatusUnauthorized, "MISSING_TOKEN")
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", &rbac.Identity{UserID: 5, Role: "none"}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 		}
 		assertSampleProblem(t, do("DELETE", "/api/v1/samples/A", "", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", "{}", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+	})
+
+	t.Run("process step is admin-only, maps the body and every domain error", func(t *testing.T) {
+		stepBody := `{"state":"preparing","test_id":"T-9","notes":"ok","updated_at":"2026-01-02T03:04:05Z"}`
+		rec := do("POST", "/api/v1/samples/OK-1/process-steps", stepBody, admin)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || !strings.Contains(rec.Body.String(), `"process_logs":[]`) {
+			t.Fatalf("advance: %d %s", rec.Code, rec.Body.String())
+		}
+		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || gotStep.State != "preparing" || gotStep.TestID != "T-9" || gotStep.Notes != "ok" || !gotStep.ExpectedUpdatedAt.Equal(stamp) {
+			t.Fatalf("store got scope=%+v in=%+v", gotScope, gotStep)
+		}
+		for id, want := range map[string][2]any{
+			"NOTFOUND": {http.StatusNotFound, "RESOURCE_NOT_FOUND"}, "FORBIDDEN": {http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			"STALE": {http.StatusConflict, "VERSION_CONFLICT"}, "ORDER": {http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER"},
+			"DONE": {http.StatusConflict, "PROCESS_COMPLETE"}, "DOWN": {http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
+		} {
+			assertSampleProblem(t, do("POST", "/api/v1/samples/"+id+"/process-steps", stepBody, admin), want[0].(int), want[1].(string))
+		}
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing","status":"completed"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"nope","updated_at":"2026-01-02T03:04:05Z"}`, admin), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
 	})
 
 	t.Run("create returns 201 with Location, owner from the token, and exact decimals", func(t *testing.T) {
@@ -354,8 +388,18 @@ func TestHandlerWrites(t *testing.T) {
 			assertSampleProblem(t, do("PATCH", "/api/v1/samples/"+id, patchBody, researcher), want[0].(int), want[1].(string))
 		}
 		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"region":"R"}`, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"updated_at":"2026-01-02T03:04:05Z","status":"completed"}`, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"updated_at":"2026-01-02T03:04:05Z","sample_id":"B"}`, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertSampleProblem(t, do("PATCH", "/api/v1/samples/A", `{"updated_at":"2026-01-02T03:04:05Z"}`, researcher), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
+		for _, rec := range []*httptest.ResponseRecorder{
+			do("PATCH", "/api/v1/samples/A", `{"region":"R2"}`, researcher),
+			do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing"}`, admin),
+		} {
+			if body := rec.Body.String(); !strings.Contains(body, `"detail":"updated_at is required in the request body"`) {
+				t.Errorf("missing updated_at body = %s", body)
+			}
+			assertSampleProblem(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+		}
 	})
 
 	t.Run("delete is admin-only, returns 204, and maps errors", func(t *testing.T) {

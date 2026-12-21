@@ -69,6 +69,7 @@ type SampleDetail struct {
 	AdditionalInfo   *string           `json:"additional_info"`
 	CreatedAt        time.Time         `json:"created_at"`
 	MycotoxinResults []MycotoxinResult `json:"mycotoxin_results"`
+	ProcessLogs      []ProcessLog      `json:"process_logs"`
 }
 
 // ListResult represents the paginated sample listing payload.
@@ -111,6 +112,7 @@ type Store interface {
 	CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
 	UpdateSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
 	DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+	AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
 }
 
 // PGStore implements Store backed by PostgreSQL 16.
@@ -278,7 +280,8 @@ func getDetail(ctx context.Context, q rowQuerier, sampleID string) (SampleDetail
 			s.updated_at,
 			agg.tested_count,
 			agg.positive_count,
-			agg.results
+			agg.results,
+			plog.logs
 		FROM samples s
 		LEFT JOIN users u ON u.id = s.recorded_by_id
 		LEFT JOIN LATERAL (
@@ -300,6 +303,23 @@ func getDetail(ctx context.Context, q rowQuerier, sampleID string) (SampleDetail
 			FROM mycotoxin_results mr
 			WHERE mr.sample_id = s.id
 		) agg ON TRUE
+		LEFT JOIN LATERAL (
+			SELECT COALESCE(
+				json_agg(
+					json_build_object(
+						'state', pl.state,
+						'test_id', pl.test_id,
+						'notes', pl.notes,
+						'conducted_by', COALESCE(NULLIF(cu.name, ''), cu.email),
+						'created_at', TO_CHAR(pl.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+					) ORDER BY pl.id ASC
+				),
+				'[]'::json
+			) AS logs
+			FROM sample_process_logs pl
+			LEFT JOIN users cu ON cu.id = pl.conducted_by_id
+			WHERE pl.sample_id = s.id
+		) plog ON TRUE
 		WHERE s.sample_id = $1
 	`
 	var d SampleDetail
@@ -328,6 +348,7 @@ func getDetail(ctx context.Context, q rowQuerier, sampleID string) (SampleDetail
 		&d.TestedToxinCount,
 		&d.PositiveToxinCount,
 		&d.MycotoxinResults,
+		&d.ProcessLogs,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SampleDetail{}, ErrNotFound

@@ -1,6 +1,6 @@
 # `internal/rbac` — Role-Based Action & DataScope Authorization
 
-แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 7 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 4 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
+แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 11 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 4 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
 
 > **เอกสารอ้างอิง:** [Permission Matrix](../../../doc/PermissionMatrix/README.md) · [`internal/platform`](../platform/README.md)
 
@@ -25,6 +25,7 @@
 | `sample:create` | — | `own_samples` | `own_samples` |
 | `sample:edit` | — | `own_samples` | `lab_all_samples` |
 | `sample:delete` | — | — | `lab_all_samples` |
+| `sample:advance_process` | — | — | `lab_all_samples` |
 | `sample:view_list_detail` | — | `own_samples` | `lab_all_samples` |
 | `sample:export_records` | — | `own_samples` | `lab_all_samples` |
 | `dashboard:view_internal` | — | `own_samples` | `lab_all_samples` |

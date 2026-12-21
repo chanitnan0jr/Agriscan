@@ -51,6 +51,10 @@ func (stubSamplesStore) UpdateSample(context.Context, string, rbac.ScopeFilter, 
 
 func (stubSamplesStore) DeleteSample(context.Context, string, rbac.ScopeFilter) error { return nil }
 
+func (stubSamplesStore) AdvanceProcess(context.Context, string, rbac.ScopeFilter, samples.ProcessStepInput) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
 func TestHealthAndWiring(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))

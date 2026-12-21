@@ -2,7 +2,7 @@
 
 โมดูลอ่านรายการและรายละเอียด Sample ตามสิทธิ์ พร้อมดูแลตัวกรองกลาง (`QueryFilter`) และ catalog สารพิษจากเชื้อรา 41 ชนิดที่ใช้ร่วมกับ [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md) และ [Weather](../weather/README.md)
 
-> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [PostgreSQL Migrations](../../db/migrations/00001_initial_schema.sql) · [Received-At Index Migration](../../db/migrations/00002_samples_received_at_indexes.sql)
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [PostgreSQL Migrations](../../db/migrations/00001_initial_schema.sql) · [Received-At Index Migration](../../db/migrations/00002_samples_received_at_indexes.sql) · [Process Logs Migration](../../db/migrations/00003_sample_process_logs.sql)
 
 ---
 
@@ -17,6 +17,7 @@
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`rbac.Require`), แปลง query params และส่ง JSON/RFC 9457 |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตั้งค่า pagination ตรวจ filter และ sort ตรวจ scope ของ Sample และเติมชื่อสารพิษ |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | ใช้ parameterized SQL บน PostgreSQL 16 และนับผลตรวจด้วย `LEFT JOIN LATERAL` |
+| Process Steps | [`process.go`](./process.go), [`store_process.go`](./store_process.go) | [`process_test.go`](./process_test.go), [`store_process_test.go`](./store_process_test.go) | ตาราง 6 ขั้นตอนพร้อมลำดับและ status, ตรวจขั้นถัดไป, เพิ่มขั้นตอนและ `SyncProcessLog` ที่ `ingestion` ใช้ร่วม |
 | Shared Query | [`query.go`](./query.go) | [`query_test.go`](./query_test.go) | `QueryFilter`, `ParseQueryFilter` (`parseOptionalDate`), zero-alloc `NormalizeAndValidate`, `BuildWhere` และ `OrderBySQL` ใช้ร่วมกับ `export`, `dashboard` และ `weather` |
 | Domain Catalog | [`toxins.go`](./toxins.go) | [`toxins_test.go`](./toxins_test.go) | 41 mycotoxin specs, 40 template codes, `ResolveToxinCode` และ `NormalizeHeaderToken` |
 
@@ -53,7 +54,7 @@ flowchart LR
 - ใช้ `GET /api/v1/sample-details?sample_id=...` สำหรับรหัสที่มีอักขระพิเศษ (`/`, `+`, `%`, `..`) หรือชน path ของ Export โดยต้องส่งพารามิเตอร์ `sample_id` ครบ 1 ค่าที่ parse ได้ และไม่ว่างหลัง `strings.TrimSpace` (`400 VALIDATION_ERROR`)
 - หากไม่พบใน DB คืน `404 RESOURCE_NOT_FOUND`
 - ตรวจความเป็นเจ้าของด้วย `scope.CanAccessOwner(detail.RecordedByID)` หากอยู่นอกขอบเขตคืน `403 SCOPE_FORBIDDEN`
-- ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []`
+- ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []` ส่วน `process_logs` เรียงจากขั้นแรกไปล่าสุด
 
 ---
 
@@ -92,3 +93,5 @@ gremlins unleash --timeout-coefficient=5 --workers=4 --threshold-efficacy=90 ./i
 ## เขียน Sample ทีละตัว (`POST` / `PATCH` / `DELETE /api/v1/samples`)
 
 สัญญา request/response อยู่ที่ [API Contract §2.2](../../../doc/APIContract/README.md#sample-writes) โค้ด: ตรวจค่าและ merge patch ใน [`mutation.go`](./mutation.go) (ใช้ `ParseToxinCell` ใน [`decimal.go`](./decimal.go) และ enum catalog ชุดเดียวกับ Import), Service `Create`/`Update`/`Delete`, SQL ใน [`store_write.go`](./store_write.go) (transaction เดียวต่อคำสั่ง ล็อก `FOR UPDATE` ตรวจ scope + `updated_at` แล้วเขียน `audit_logs`)
+
+ขั้นตอนของกระบวนการ (`POST /api/v1/samples/{sample_id}/process-steps`) ใช้ `processSteps` ใน [`process.go`](./process.go) เป็นแหล่งเดียวของลำดับและ status ส่วน `RegisterProcess`/`SyncProcessLog` ใน [`store_process.go`](./store_process.go) ทำให้การสร้างและการบันทึกผลจากฟอร์มหรือ Import เพิ่มขั้นตอนใน transaction เดียวกับการเขียนเสมอ

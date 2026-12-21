@@ -162,7 +162,7 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Normalize: %v", err)
 		}
-		next := p.Apply(cur)
+		next := p.Apply(cur, "registered")
 		if next.SubType != "Corn" || next.CollectionDate != nil || next.Purpose != nil || next.District != "" || *next.ScreeningResult != "negative" ||
 			next.Status != "completed" || next.Region != "C" || *next.SampleType != "field" || *next.CollectedBy != "A" {
 			t.Fatalf("Apply = %+v", next)
@@ -172,25 +172,54 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		}
 	})
 
-	t.Run("flagged is sticky and explicit status wins", func(t *testing.T) {
+	t.Run("flagged is sticky against derived completion", func(t *testing.T) {
 		t.Parallel()
 		flagged := cur
 		flagged.Status = "flagged"
 		p, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","mycotoxin_results":{"DON":"5"}}`).Normalize()
-		if got := p.Apply(flagged).Status; got != "flagged" {
+		if got := p.Apply(flagged, "registered").Status; got != "flagged" {
 			t.Errorf("status = %s, want flagged", got)
 		}
-		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","status":"In_Progress","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"R2","province":"P2"}`).Normalize()
-		next := p.Apply(cur)
-		if next.Status != "in_progress" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "R2" || next.Province != "P2" {
+		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"R2","province":"P2"}`).Normalize()
+		next := p.Apply(cur, "registered")
+		if next.Status != "pending" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "R2" || next.Province != "P2" {
 			t.Errorf("explicit patch = %+v", next)
+		}
+	})
+
+	t.Run("flagged true flags and false restores the status of the latest process step", func(t *testing.T) {
+		t.Parallel()
+		on, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":true}`).Normalize()
+		off, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":false}`).Normalize()
+		flagged := cur
+		flagged.Status = "flagged"
+		for _, tc := range []struct {
+			name   string
+			patch  SamplePatch
+			from   SampleFields
+			latest string
+			want   string
+		}{
+			{"flag a pending sample", on, cur, "registered", "flagged"},
+			{"unflag to pending", off, flagged, "registered", "pending"},
+			{"unflag to in_progress", off, flagged, "analyzing", "in_progress"},
+			{"unflag to completed", off, flagged, "completed", "completed"},
+			{"unflag a sample that is not flagged changes nothing", off, cur, "analyzing", "pending"},
+		} {
+			if got := tc.patch.Apply(tc.from, tc.latest).Status; got != tc.want {
+				t.Errorf("%s: status = %s, want %s", tc.name, got, tc.want)
+			}
+		}
+		withResults, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":false,"mycotoxin_results":{"DON":"5"}}`).Normalize()
+		if got := withResults.Apply(flagged, "registered").Status; got != "completed" {
+			t.Errorf("unflag with results = %s, want completed", got)
 		}
 	})
 
 	t.Run("metadata-only edit leaves status alone", func(t *testing.T) {
 		t.Parallel()
 		p, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","additional_info":null}`).Normalize()
-		if next := p.Apply(cur); next.Status != "pending" || next.AdditionalInfo != nil {
+		if next := p.Apply(cur, "registered"); next.Status != "pending" || next.AdditionalInfo != nil {
 			t.Errorf("Apply = %+v", next)
 		}
 	})
@@ -201,15 +230,15 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		if got := issueFields(t, err); got["body"] != "NO_UPDATABLE_FIELDS" {
 			t.Errorf("empty patch issues = %v", got)
 		}
-		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","sub_type":null,"region":" ","province":null,"status":null,"district":"`+strings.Repeat("d", 101)+`"}`).Normalize()
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","sub_type":null,"region":" ","province":null,"district":"`+strings.Repeat("d", 101)+`"}`).Normalize()
 		got := issueFields(t, err)
 		if got["sub_type"] != "MISSING_REQUIRED_FIELD" || got["region"] != "MISSING_REQUIRED_FIELD" || got["province"] != "MISSING_REQUIRED_FIELD" ||
-			got["status"] != "MISSING_REQUIRED_FIELD" || got["district"] != "VALIDATION_ERROR" {
+			got["district"] != "VALIDATION_ERROR" {
 			t.Errorf("null/blank issues = %v", got)
 		}
-		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","status":"done","collection_date":"x","purpose":"x","mycotoxin_results":{"AFB1":"abc"}}`).Normalize()
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"x","purpose":"x","mycotoxin_results":{"AFB1":"abc"}}`).Normalize()
 		got = issueFields(t, err)
-		if got["status"] != "INVALID_ENUM" || got["collection_date"] != "INVALID_DATE" || got["purpose"] != "INVALID_ENUM" || got["mycotoxin_results.AFB1"] != "INVALID_TOXIN_VALUE" {
+		if got["collection_date"] != "INVALID_DATE" || got["purpose"] != "INVALID_ENUM" || got["mycotoxin_results.AFB1"] != "INVALID_TOXIN_VALUE" {
 			t.Errorf("bad value issues = %v", got)
 		}
 	})

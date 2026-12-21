@@ -94,6 +94,9 @@ func withToxinLabels(detail SampleDetail) SampleDetail {
 	if detail.MycotoxinResults == nil {
 		detail.MycotoxinResults = []MycotoxinResult{}
 	}
+	if detail.ProcessLogs == nil {
+		detail.ProcessLogs = []ProcessLog{}
+	}
 	for i := range detail.MycotoxinResults {
 		detail.MycotoxinResults[i].Label = ToxinLabel(detail.MycotoxinResults[i].ToxinCode)
 	}
@@ -121,7 +124,7 @@ func (s *Service) Update(ctx context.Context, scope rbac.ScopeFilter, sampleID s
 	case id == "":
 		return SampleDetail{}, fmt.Errorf("%w: sample_id is required", ErrValidation)
 	case req.UpdatedAt.IsZero():
-		return SampleDetail{}, fmt.Errorf("%w: updated_at is required", ErrValidation)
+		return SampleDetail{}, ErrVersionRequired
 	}
 	patch, err := req.Normalize()
 	if err != nil {
@@ -141,4 +144,24 @@ func (s *Service) Delete(ctx context.Context, scope rbac.ScopeFilter, sampleID s
 		return fmt.Errorf("%w: sample_id is required", ErrValidation)
 	}
 	return s.store.DeleteSample(ctx, id, scope)
+}
+
+// AdvanceProcess approves the next process step of one sample; order, version and DataScope are enforced by the store under lock.
+func (s *Service) AdvanceProcess(ctx context.Context, scope rbac.ScopeFilter, sampleID string, req ProcessStepRequest) (SampleDetail, error) {
+	id := strings.TrimSpace(sampleID)
+	switch {
+	case id == "":
+		return SampleDetail{}, fmt.Errorf("%w: sample_id is required", ErrValidation)
+	case req.UpdatedAt.IsZero():
+		return SampleDetail{}, ErrVersionRequired
+	}
+	in, err := req.Normalize()
+	if err != nil {
+		return SampleDetail{}, err
+	}
+	detail, err := s.store.AdvanceProcess(ctx, id, scope, in)
+	if err != nil {
+		return SampleDetail{}, err
+	}
+	return withToxinLabels(detail), nil
 }

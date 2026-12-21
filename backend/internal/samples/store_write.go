@@ -25,6 +25,7 @@ type lockedSample struct {
 	RecordedByID *int64
 	UpdatedAt    time.Time
 	Fields       SampleFields
+	LatestState  string // latest process step, "" when the sample has none
 }
 
 // CreateSample inserts a sample, its toxin results and an audit row in one transaction,
@@ -63,6 +64,9 @@ func (s *PGStore) CreateSample(ctx context.Context, in CreateInput, actorID int6
 		if err := upsertResults(ctx, tx, dbID, in.Results); err != nil {
 			return "", err
 		}
+		if err := RegisterProcess(ctx, tx, dbID, actorID, f.Status); err != nil {
+			return "", err
+		}
 		changes := map[string]any{"fields": diffMaps(nil, fieldMap(f)), "results": resultChanges(nil, in.Results)}
 		return sampleID, writeAudit(ctx, tx, actorID, auditCreate, sampleID, changes)
 	})
@@ -76,14 +80,14 @@ func (s *PGStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.
 		if err != nil {
 			return "", err
 		}
-		if !cur.UpdatedAt.Truncate(time.Microsecond).Equal(patch.ExpectedUpdatedAt.Truncate(time.Microsecond)) {
+		if !cur.versionMatches(patch.ExpectedUpdatedAt) {
 			return "", ErrVersionConflict
 		}
 		before, err := loadResults(ctx, tx, cur.ID, codesOf(patch.Results))
 		if err != nil {
 			return "", err
 		}
-		next := patch.Apply(cur.Fields)
+		next := patch.Apply(cur.Fields, cur.LatestState)
 		const updateQ = `
 			UPDATE samples
 			SET food_feed_type = $2, sub_type = $3, region = $4, province = $5, district = $6,
@@ -100,6 +104,9 @@ func (s *PGStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.
 			return "", fmt.Errorf("update sample: %w", err)
 		}
 		if err := upsertResults(ctx, tx, cur.ID, patch.Results); err != nil {
+			return "", err
+		}
+		if err := SyncProcessLog(ctx, tx, cur.ID, scope.ActorID, patch.hasOutcome()); err != nil {
 			return "", err
 		}
 		changes := map[string]any{"fields": diffMaps(fieldMap(cur.Fields), fieldMap(next)), "results": resultChanges(before, patch.Results)}
@@ -185,7 +192,8 @@ func lockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.Scop
 	const q = `
 		SELECT id, recorded_by_id, updated_at,
 		       food_feed_type, sub_type, region, province, district, collection_date,
-		       purpose, sample_type, processing_type, screening_result, collected_by, additional_info, status
+		       purpose, sample_type, processing_type, screening_result, collected_by, additional_info, status,
+		       COALESCE((SELECT state FROM sample_process_logs WHERE sample_id = samples.id ORDER BY id DESC LIMIT 1), '')
 		FROM samples WHERE sample_id = $1 FOR UPDATE
 	`
 	var l lockedSample
@@ -193,7 +201,7 @@ func lockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.Scop
 	err := tx.QueryRow(ctx, q, sampleID).Scan(
 		&l.ID, &l.RecordedByID, &l.UpdatedAt,
 		&f.FoodFeedType, &f.SubType, &f.Region, &f.Province, &f.District, &f.CollectionDate,
-		&f.Purpose, &f.SampleType, &f.ProcessingType, &f.ScreeningResult, &f.CollectedBy, &f.AdditionalInfo, &f.Status,
+		&f.Purpose, &f.SampleType, &f.ProcessingType, &f.ScreeningResult, &f.CollectedBy, &f.AdditionalInfo, &f.Status, &l.LatestState,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return lockedSample{}, ErrNotFound

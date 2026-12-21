@@ -1,6 +1,6 @@
 # Data Dictionary (AgriScan Pro รุ่น Rewrite MVP)
 
-พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 6 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
+พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 7 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
 
 คำย่อ: **W** = ผู้เขียน (module ที่ INSERT/UPDATE) · **R** = ผู้อ่าน · ความหมายที่ยืนยันจากโค้ดไม่ได้ระบุ `NEEDS CONFIRMATION`
 
@@ -22,7 +22,7 @@
 | Role ที่เก็บใน DB | `CHECK (role IN ('administrator','researcher'))` — ไม่มี `guest` | `guest` เป็น role ของผู้ไม่ล็อกอินใน Go policy (`internal/rbac`) ไม่ถูกเก็บเป็นแถวใน `users` |
 | 41 ชนิดสารพิษ | **ไม่บังคับที่ DB** (`toxin_code VARCHAR(16)` ไม่มี CHECK) | catalog ใน [`samples/toxins.go`](../../backend/internal/samples/toxins.go) |
 | `unit` ใช้ `ug_kg` เสมอ | `CHECK (unit IN ('ug_kg','ng_g','ppb'))` | ingestion ฝัง `'ug_kg'` ตายตัว; ไม่มีโค้ดเขียน `ng_g`/`ppb` ที่ตรวจพบ |
-| Status ของ Sample | `CHECK (status IN ('pending','in_progress','completed','flagged'))` | `computeStatus` ใน `ingestion/store.go` ตั้งได้เพียง `pending`→`completed` และคง `flagged` ไว้; ไม่พบโค้ดที่ตั้ง `in_progress` หรือ `flagged` (`NEEDS CONFIRMATION` ว่าตั้งใจสำรองไว้หรือยังไม่ทำ) |
+| Status ของ Sample | `CHECK (status IN ('pending','in_progress','completed','flagged'))` | ขั้นตอนล่าสุดใน `sample_process_logs` กำหนด status ผ่านตาราง `processSteps` ใน [`samples/process.go`](../../backend/internal/samples/process.go); ผลตรวจจากฟอร์มหรือ import ตั้งเป็น `completed` (`DeriveStatus`); `flagged` ทับไว้จนกว่าจะปลดธง |
 
 ---
 
@@ -81,7 +81,7 @@
 | `purpose` | VARCHAR(50) | YES | — | CHECK `research`/`customer` | วัตถุประสงค์ | ingestion | samples, export |
 | `sample_type` | VARCHAR(20) | YES | — | CHECK `field`/`market`/`storage`/`export` | แหล่งที่มา | ingestion | samples, export |
 | `processing_type` | VARCHAR(20) | YES | — | CHECK `raw`/`dried`/`milled`/`processed`/`fermented` | การแปรรูป | ingestion | samples, export |
-| `status` | VARCHAR(20) | NO | `'pending'` | CHECK `pending`/`in_progress`/`completed`/`flagged` | สถานะ; import ตั้งเป็น `completed` เมื่อมีผลสารพิษหรือ `screening_result`; คง `flagged` เดิม | ingestion (`computeStatus`) | samples (นับ KPI รายสถานะ) |
+| `status` | VARCHAR(20) | NO | `'pending'` | CHECK `pending`/`in_progress`/`completed`/`flagged` | สถานะที่ได้จากขั้นตอนล่าสุด หรือ `completed` เมื่อมีผลสารพิษหรือ `screening_result`; `flagged` ตั้งและปลดผ่าน `PATCH` | samples (`AdvanceProcess`, `Apply`), ingestion (`computeStatus`) | samples (นับ KPI รายสถานะ) |
 | `screening_result` | VARCHAR(10) | YES | — | CHECK `positive`/`negative` | ผลคัดกรองที่ผู้ใช้ระบุ (ไม่ใช่ค่าคำนวณจาก `mycotoxin_results`) | ingestion (`COALESCE` ตอน update results) | samples, export |
 | `collected_by` | VARCHAR(255) | YES | — | — | ผู้เก็บตัวอย่าง (ข้อความอิสระ) | ingestion | samples, export |
 | `additional_info` | TEXT | YES | — | — | หมายเหตุเพิ่มเติม (parser จำกัด 4096 อักขระ) | ingestion | samples, export |
@@ -141,10 +141,10 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 |---|---|---|---|---|---|---|---|
 | `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
 | `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ | ingestion, export | ไม่พบ reader ในแอป |
-| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.delete` (samples) และ `sample.export_records` (export) | ingestion, export | — |
+| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) และ `sample.export_records` (export) | ingestion, export | — |
 | `resource_type` | VARCHAR(64) | NO | — | — | ค่า `'sample'` ที่โค้ดเขียนทุกครั้ง | ingestion, export | — |
 | `resource_id` | VARCHAR(128) | NO | `''` | — | import = `sample_id` ของแถว; export = `''` | ingestion, export | — |
-| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}`; `sample.delete`: `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}}` (อ่านก่อนลบใน transaction เดียวกัน) | ingestion, export | — |
+| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}`; `sample.delete`: `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}}` (อ่านก่อนลบใน transaction เดียวกัน); `sample.process_step`: `{process: {from, to}, test_id, notes, fields}` | ingestion, export | — |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
 
 - import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน
@@ -154,7 +154,25 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 
 ---
 
-## 8. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
+## 8. `sample_process_logs`
+
+ประวัติขั้นตอนของ Sample หนึ่งแถวต่อขั้น เพิ่มอย่างเดียว ไม่มีการแก้หรือลบทีละแถว (มาจาก `00003`) · PK `id` · FK `sample_id → samples(id) ON DELETE CASCADE` · ขั้นล่าสุดคือแถวที่ `id` มากที่สุด
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
+|---|---|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | ลำดับของขั้นตอน | DB | samples |
+| `sample_id` | BIGINT | NO | — | FK samples CASCADE | อ้าง `samples.id` | samples, ingestion | samples |
+| `state` | VARCHAR(20) | NO | — | CHECK `registered`/`preparing`/`prepared`/`analyzing`/`recorded`/`completed` | ขั้นตอน (ลำดับและ status อยู่ใน `processSteps`) | samples, ingestion | samples |
+| `test_id` | VARCHAR(100) | NO | `''` | — | รหัสการทดสอบที่ผู้ดูแลระบบกรอก | samples | samples |
+| `notes` | TEXT | NO | `''` | CHECK ≤ 4096 อักขระ | หมายเหตุ; แถวที่ระบบเพิ่มเองมีข้อความบอกที่มา | samples, ingestion | samples |
+| `conducted_by_id` | BIGINT | YES | — | FK users SET NULL | บัญชีที่ทำขั้นนั้น | samples, ingestion | samples |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาบันทึก | DB | samples |
+
+Index `idx_sample_process_logs_sample (sample_id, id)` · `00003` เติมประวัติให้ Sample เดิมจาก `status`: ทุกตัวได้ `registered`, `in_progress` ได้ `preparing` เพิ่ม, `completed` (และ `flagged` ที่มีผลตรวจแล้ว) ได้ `completed` เพิ่ม โดยมี `notes` = `Backfilled from existing status`
+
+---
+
+## 9. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
 
 - ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
 - ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) เป็น publisher ที่คำนวณและเผยแพร่ไฟล์ JSON (ไม่มีตาราง snapshot ใน DB)

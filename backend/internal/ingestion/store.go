@@ -86,9 +86,10 @@ func (s *PGStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID in
 			RETURNING id
 		`
 		var sampleDBID int64
+		status := computeStatus("pending", row)
 		err := tx.QueryRow(ctx, insertQ,
 			row.SampleID, row.FoodFeedType, row.SubType, row.Region, row.Province, row.District,
-			row.CollectionDate, row.Purpose, row.SampleType, row.ProcessingType, computeStatus("pending", row),
+			row.CollectionDate, row.Purpose, row.SampleType, row.ProcessingType, status,
 			row.ScreeningResult, row.CollectedBy, row.AdditionalInfo, actorID,
 		).Scan(&sampleDBID)
 		if err != nil {
@@ -97,7 +98,7 @@ func (s *PGStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID in
 			}
 			return 0, fmt.Errorf("insert sample: %w", err)
 		}
-		return sampleDBID, nil
+		return sampleDBID, samples.RegisterProcess(ctx, tx, sampleDBID, actorID, status)
 	})
 }
 
@@ -135,7 +136,7 @@ func (s *PGStore) OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID
 		); err != nil {
 			return 0, fmt.Errorf("overwrite sample: %w", err)
 		}
-		return existing.ID, nil
+		return existing.ID, samples.SyncProcessLog(ctx, tx, existing.ID, actorID, hasOutcome(row))
 	})
 }
 
@@ -159,7 +160,7 @@ func (s *PGStore) UpdateResultsRow(ctx context.Context, row ParsedRow, actorID i
 		if _, err := tx.Exec(ctx, updateQ, existing.ID, computeStatus(existing.Status, row), row.ScreeningResult, actorID); err != nil {
 			return 0, fmt.Errorf("update sample status: %w", err)
 		}
-		return existing.ID, nil
+		return existing.ID, samples.SyncProcessLog(ctx, tx, existing.ID, actorID, hasOutcome(row))
 	})
 }
 
@@ -236,5 +237,10 @@ func upsertResultsAndAudit(ctx context.Context, tx pgx.Tx, sampleDBID, actorID i
 }
 
 func computeStatus(current string, row ParsedRow) string {
-	return samples.DeriveStatus(current, len(row.Results) > 0 || row.ScreeningResult != nil)
+	return samples.DeriveStatus(current, hasOutcome(row))
+}
+
+// hasOutcome reports whether the row records a screening or toxin result.
+func hasOutcome(row ParsedRow) bool {
+	return len(row.Results) > 0 || row.ScreeningResult != nil
 }

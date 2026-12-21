@@ -19,6 +19,11 @@ type stubStore struct {
 	createFn  func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
 	updateFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
 	deleteFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+	advanceFn func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
+}
+
+func (s *stubStore) AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
+	return s.advanceFn(ctx, sampleID, scope, in)
 }
 
 func (s *stubStore) CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
@@ -307,7 +312,7 @@ func TestServiceWrites(t *testing.T) {
 		if _, err := svc.Update(ctx, scope, "  ", PatchRequest{}); !errors.Is(err, ErrValidation) {
 			t.Errorf("blank id err = %v", err)
 		}
-		if _, err := svc.Update(ctx, scope, "A", PatchRequest{}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "updated_at") {
+		if _, err := svc.Update(ctx, scope, "A", PatchRequest{}); !errors.Is(err, ErrVersionRequired) {
 			t.Errorf("missing updated_at err = %v", err)
 		}
 		if _, err := svc.Update(ctx, scope, "A", PatchRequest{UpdatedAt: stamp}); issueFields(t, err)["body"] != "NO_UPDATABLE_FIELDS" {
@@ -318,6 +323,35 @@ func TestServiceWrites(t *testing.T) {
 			t.Fatalf("Update: id=%q scope=%+v patch=%+v detail=%+v err=%v", gotID, gotScope, gotPatch, detail, err)
 		}
 		if _, err := svc.Update(ctx, scope, "ERR", PatchRequest{UpdatedAt: stamp, Region: Field[string]{Set: true, Value: strp("R2")}}); !errors.Is(err, boom) {
+			t.Errorf("store error not propagated: %v", err)
+		}
+	})
+
+	t.Run("AdvanceProcess validates id, updated_at and body before the store, then forwards the normalized step", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		var gotIn ProcessStepInput
+		svc := NewService(&stubStore{advanceFn: func(_ context.Context, id string, _ rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
+			gotID, gotIn = id, in
+			if id == "ERR" {
+				return SampleDetail{}, ErrProcessComplete
+			}
+			return SampleDetail{}, nil
+		}}, 20)
+		if _, err := svc.AdvanceProcess(ctx, scope, " ", ProcessStepRequest{}); !errors.Is(err, ErrValidation) {
+			t.Errorf("blank id err = %v", err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "A", ProcessStepRequest{State: "preparing"}); !errors.Is(err, ErrVersionRequired) {
+			t.Errorf("missing updated_at err = %v", err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "A", ProcessStepRequest{UpdatedAt: stamp, State: "done"}); issueFields(t, err)["state"] != "INVALID_ENUM" {
+			t.Errorf("bad state err = %v", err)
+		}
+		detail, err := svc.AdvanceProcess(ctx, scope, " A ", ProcessStepRequest{UpdatedAt: stamp, State: "Preparing", TestID: " T-1 "})
+		if err != nil || detail.ProcessLogs == nil || gotID != "A" || gotIn.State != "preparing" || gotIn.TestID != "T-1" || !gotIn.ExpectedUpdatedAt.Equal(stamp) {
+			t.Fatalf("AdvanceProcess: id=%q in=%+v detail=%+v err=%v", gotID, gotIn, detail, err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "ERR", ProcessStepRequest{UpdatedAt: stamp, State: "preparing"}); !errors.Is(err, ErrProcessComplete) {
 			t.Errorf("store error not propagated: %v", err)
 		}
 	})

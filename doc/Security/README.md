@@ -45,7 +45,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 ## 3. Authorization (RBAC + DataScope)
 
-- 3 Role × 7 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
+- 3 Role × 11 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
 - `rbac.Require(action)` ตัดสิน Guest (ไม่มี Bearer) ด้วย `401 MISSING_TOKEN` และผู้ล็อกอินที่ไม่มีสิทธิ์ด้วย `403 INSUFFICIENT_PERMISSION` แล้วใส่ `DataScope` ใน context; Role ไม่อยู่ใน DB เป็น `guest` (DB `CHECK` อนุญาตเฉพาะ `administrator`, `researcher`: [`00001_initial_schema.sql` L17](../../backend/db/migrations/00001_initial_schema.sql))
 - `own_samples` บังคับที่ SQL (`recorded_by_id = actor.UserID`) ผ่าน `samples.QueryFilter` ใช้ร่วมกันใน list/detail, dashboard, weather, export และ import (`ScopeFilter.CanAccessOwner`) ตัวกรองซ้ำ `region/province/sub_type` เป็น AND กับ scope เสมอ
 - Export ระบุ `sample_id` นอก scope = `403 SCOPE_FORBIDDEN` ก่อนส่ง byte แรก ([`export/store.go` `checkOwnSampleScope`](../../backend/internal/export/store.go))

@@ -68,6 +68,16 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	store := NewPGStore(pool)
 	smpStore := samples.NewPGStore(pool)
 
+	timeline := func(sampleID string) string {
+		t.Helper()
+		var states string
+		q := `SELECT COALESCE(string_agg(l.state || ':' || COALESCE(u.name, ''), ',' ORDER BY l.id), '') FROM sample_process_logs l JOIN samples s ON s.id = l.sample_id LEFT JOIN users u ON u.id = l.conducted_by_id WHERE s.sample_id = $1`
+		if err := pool.QueryRow(ctx, q, sampleID).Scan(&states); err != nil {
+			t.Fatalf("timeline %s: %v", sampleID, err)
+		}
+		return states
+	}
+
 	emptyMap, err := store.FindExistingBySampleIDs(ctx, nil)
 	if err != nil || len(emptyMap) != 0 {
 		t.Fatalf("expected empty map, got %+v err=%v", emptyMap, err)
@@ -111,6 +121,11 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		t.Fatalf("audit log verify failed: actor=%d action=%q meta=%s err=%v", auditActor, auditAction, auditMeta, err)
 	}
 
+	// Import create registers the sample by the actor, and a create that already carries results also gets the completed step.
+	if got := timeline(sidMain); got != "registered:Researcher A,completed:Researcher A" {
+		t.Fatalf("import create timeline = %q", got)
+	}
+
 	// Pending sample with zero toxins -> status remains "pending".
 	if err := store.CreateSampleRow(ctx, ParsedRow{
 		RowNumber: 2, SampleID: sidPending, SubType: "Maize", Region: "North", Province: "Chiang Mai",
@@ -118,8 +133,8 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		t.Fatalf("CreateSampleRow pending: %v", err)
 	}
 	pendingDetail, err := smpStore.GetBySampleID(ctx, sidPending)
-	if err != nil || pendingDetail.Status != "pending" {
-		t.Fatalf("expected pending status, got %+v err=%v", pendingDetail, err)
+	if err != nil || pendingDetail.Status != "pending" || timeline(sidPending) != "registered:Researcher A" {
+		t.Fatalf("expected pending status with only a registered step, got %+v timeline=%q err=%v", pendingDetail, timeline(sidPending), err)
 	}
 
 	// Duplicate insert triggers ErrDuplicateRace (PostgreSQL SQLSTATE 23505).
@@ -166,6 +181,9 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		afterUpdate.MycotoxinResults[2].Value != "0" || !afterUpdate.MycotoxinResults[2].IsBelowLOD {
 		t.Fatalf("partial update invariant mismatch: %+v", afterUpdate)
 	}
+	if got := timeline(sidMain); got != "registered:Researcher A,completed:Researcher A" {
+		t.Fatalf("an already completed sample must not get another step, timeline = %q", got)
+	}
 
 	// Passing explicit ScreeningResult in UpdateResultsRow overwrites screening_result cleanly (COALESCE branch 2) + pending->completed without toxins.
 	negScreen := "negative"
@@ -177,6 +195,9 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	pendAfter, err := smpStore.GetBySampleID(ctx, sidPending)
 	if err != nil || pendAfter.Status != "completed" || pendAfter.ScreeningResult == nil || *pendAfter.ScreeningResult != "negative" {
 		t.Fatalf("expected pending->completed & negative screening_result, got %+v err=%v", pendAfter, err)
+	}
+	if got := timeline(sidPending); got != "registered:Researcher A,completed:Lab Admin" {
+		t.Fatalf("import results must append one completed step by the admin, timeline = %q", got)
 	}
 
 	// Overwrite by admin preserves recorded_by_id, received_at, & flagged status, and updates SubType + UpdatedByID + explicit 0 (IsBelowLOD=false).
@@ -199,6 +220,23 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		!flaggedDetail.ReceivedAt.Equal(flaggedBefore.ReceivedAt) ||
 		len(flaggedDetail.MycotoxinResults) != 1 || flaggedDetail.MycotoxinResults[0].Value != "0" || flaggedDetail.MycotoxinResults[0].IsBelowLOD {
 		t.Fatalf("overwrite invariants failed: %+v err=%v", flaggedDetail, err)
+	}
+	if got := timeline(sidFlagged); got != "registered:Researcher A,completed:Lab Admin" {
+		t.Fatalf("an overwrite with results must complete the timeline under the flag, timeline = %q", got)
+	}
+
+	// Overwrite that completes a pending sample appends the completed step too.
+	if err := store.CreateSampleRow(ctx, ParsedRow{RowNumber: 2, SampleID: sidPending + "-OW", SubType: "Maize", Region: "North", Province: "Nan"}, resAID); err != nil {
+		t.Fatalf("insert overwrite target: %v", err)
+	}
+	if err := store.OverwriteSampleRow(ctx, ParsedRow{
+		RowNumber: 5, SampleID: sidPending + "-OW", SubType: "Maize", Region: "North", Province: "Nan",
+		Results: []ParsedToxin{{Code: "DON", Value: "1"}},
+	}, adminID, scopeLab); err != nil {
+		t.Fatalf("overwrite completing a pending sample: %v", err)
+	}
+	if got := timeline(sidPending + "-OW"); got != "registered:Researcher A,completed:Lab Admin" {
+		t.Fatalf("overwrite must append the completed step, timeline = %q", got)
 	}
 
 	// Missing sample on Overwrite (ErrDuplicateRace) and Update (ErrSampleNotFound).

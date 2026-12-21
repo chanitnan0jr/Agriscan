@@ -255,7 +255,8 @@ func TestPGStoreWrites(t *testing.T) {
 		if _, err := store.UpdateSample(ctx, id, scopeA, patch); !errors.Is(err, ErrVersionConflict) {
 			t.Errorf("stale update err = %v, want ErrVersionConflict", err)
 		}
-		admin, err := store.UpdateSample(ctx, id, scopeAdmin, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Status: Field[string]{Set: true, Value: strp("flagged")}})
+		flagged := true
+		admin, err := store.UpdateSample(ctx, id, scopeAdmin, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Flagged: &flagged})
 		if err != nil || admin.Status != "flagged" || *admin.UpdatedByID != adminID || *admin.RecordedByID != ownerA {
 			t.Fatalf("admin update: %+v err=%v", admin.SampleSummary, err)
 		}

@@ -18,7 +18,6 @@ var (
 	ValidSampleType = []string{"field", "market", "storage", "export"}
 	ValidProcessing = []string{"raw", "dried", "milled", "processed", "fermented"}
 	ValidScreening  = []string{"positive", "negative"}
-	ValidStatus     = []string{"pending", "in_progress", "completed", "flagged"}
 )
 
 const (
@@ -34,6 +33,8 @@ const (
 var (
 	// ErrDuplicateSampleID indicates sample_id already exists (409 DUPLICATE_SAMPLE_ID).
 	ErrDuplicateSampleID = errors.New("sample_id already exists")
+	// ErrVersionRequired indicates a write without the updated_at the client read (400 VALIDATION_ERROR).
+	ErrVersionRequired = errors.New("updated_at is required in the request body")
 	// ErrVersionConflict indicates the sample changed since the client read it (409 VERSION_CONFLICT).
 	ErrVersionConflict = errors.New("sample was modified since it was read")
 )
@@ -134,7 +135,7 @@ type PatchRequest struct {
 	CollectedBy      Field[string]         `json:"collected_by"`
 	AdditionalInfo   Field[string]         `json:"additional_info"`
 	ScreeningResult  Field[string]         `json:"screening_result"`
-	Status           Field[string]         `json:"status"`
+	Flagged          *bool                 `json:"flagged"`
 	MycotoxinResults map[string]ToxinInput `json:"mycotoxin_results"`
 }
 
@@ -185,23 +186,24 @@ type SamplePatch struct {
 	CollectedBy       Field[string]
 	AdditionalInfo    Field[string]
 	ScreeningResult   Field[string]
-	Status            Field[string]
+	Flagged           *bool
 	Results           []ToxinResultInput
 }
 
 // DeriveStatus marks a sample completed once it has a screening result or toxin results; flagged is sticky.
 func DeriveStatus(current string, hasOutcome bool) string {
-	if current == "flagged" {
-		return "flagged"
+	if current == statusFlagged {
+		return statusFlagged
 	}
 	if hasOutcome {
-		return "completed"
+		return statusCompleted
 	}
 	return current
 }
 
 // Apply merges the patch into cur; absent fields stay, null clears nullable fields.
-func (p SamplePatch) Apply(cur SampleFields) SampleFields {
+// latestState is the sample's latest process state, which flagged:false restores the status from.
+func (p SamplePatch) Apply(cur SampleFields, latestState string) SampleFields {
 	next := cur
 	applyOpt(&next.FoodFeedType, p.FoodFeedType)
 	applyReq(&next.SubType, p.SubType)
@@ -215,21 +217,33 @@ func (p SamplePatch) Apply(cur SampleFields) SampleFields {
 	applyOpt(&next.CollectedBy, p.CollectedBy)
 	applyOpt(&next.AdditionalInfo, p.AdditionalInfo)
 	applyOpt(&next.ScreeningResult, p.ScreeningResult)
-	switch {
-	case p.Status.Set:
-		next.Status = *p.Status.Value
-	default:
-		hasOutcome := len(p.Results) > 0 || (p.ScreeningResult.Set && p.ScreeningResult.Value != nil)
-		next.Status = DeriveStatus(cur.Status, hasOutcome)
-	}
+	next.Status = DeriveStatus(p.flagStatus(cur.Status, latestState), p.hasOutcome())
 	return next
+}
+
+// hasOutcome reports whether the patch records a screening or toxin result.
+func (p SamplePatch) hasOutcome() bool {
+	return len(p.Results) > 0 || (p.ScreeningResult.Set && p.ScreeningResult.Value != nil)
+}
+
+// flagStatus applies the flagged toggle: true flags, false restores the status of the latest process step.
+func (p SamplePatch) flagStatus(current, latestState string) string {
+	switch {
+	case p.Flagged == nil:
+		return current
+	case *p.Flagged:
+		return statusFlagged
+	case current == statusFlagged:
+		return StatusForState(latestState)
+	}
+	return current
 }
 
 // Empty reports whether the patch changes nothing.
 func (p SamplePatch) Empty() bool {
 	return len(p.Results) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
 		!p.District.Set && !p.CollectionDate.Set && !p.Purpose.Set && !p.SampleType.Set && !p.ProcessingType.Set &&
-		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && !p.Status.Set
+		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && p.Flagged == nil
 }
 
 func applyReq(dst *string, f Field[string]) {
@@ -372,7 +386,7 @@ func (r CreateRequest) Normalize(now time.Time) (CreateInput, error) {
 	if strings.TrimSpace(r.SampleID) != "" {
 		in.SampleID = v.sampleID(r.SampleID)
 	}
-	f := SampleFields{Status: "pending"}
+	f := SampleFields{Status: statusPending}
 	f.FoodFeedType = v.optEnum("food_feed_type", r.FoodFeedType, ValidFoodFeed)
 	f.SubType = v.required("sub_type", r.SubType, maxLabelLen)
 	f.Region = v.required("region", r.Region, maxLabelLen)
@@ -411,7 +425,7 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	p.CollectedBy = optTextField(v, "collected_by", r.CollectedBy, maxCollectedByLen)
 	p.AdditionalInfo = optTextField(v, "additional_info", r.AdditionalInfo, maxAdditionalLen)
 	p.ScreeningResult = optEnumField(v, "screening_result", r.ScreeningResult, ValidScreening)
-	p.Status = statusField(v, r.Status)
+	p.Flagged = r.Flagged
 	p.Results = v.results(r.MycotoxinResults)
 	if err := v.err(); err != nil {
 		return SamplePatch{}, err
@@ -455,21 +469,6 @@ func districtField(v *validator, f Field[string]) Field[string] {
 
 func dateField(v *validator, field string, f Field[string]) Field[time.Time] {
 	return Field[time.Time]{Set: f.Set, Value: v.optDate(field, f.Value)}
-}
-
-func statusField(v *validator, f Field[string]) Field[string] {
-	if !f.Set {
-		return f
-	}
-	if f.Value == nil {
-		v.add("status", "MISSING_REQUIRED_FIELD", "status cannot be null")
-		return f
-	}
-	s := strings.ToLower(v.text("status", *f.Value, maxLabelLen))
-	if !slices.Contains(ValidStatus, s) {
-		v.add("status", "INVALID_ENUM", "invalid status %q", s)
-	}
-	return Field[string]{Set: true, Value: &s}
 }
 
 // idPrefix builds the generated-ID namespace "<SUB>-<YEAR>-" from the sub_type letters and the collection (or current) year.

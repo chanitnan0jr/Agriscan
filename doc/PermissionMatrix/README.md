@@ -17,6 +17,7 @@
 | ลงทะเบียน Sample ทีละตัว `sample:create` | — | สร้างในชื่อตน | สร้างในชื่อตน |
 | แก้ไข Sample และผลตรวจทีละตัว `sample:edit` | — | ตน | แล็บ |
 | ลบ Sample ทีละตัว `sample:delete` | — | — | แล็บ |
+| อนุมัติขั้นตอนถัดไปของ Sample `sample:advance_process` | — | — | แล็บ |
 | เปิดรายการและรายละเอียดรายตัวอย่าง `sample:view_list_detail` | — | ตน | แล็บ |
 | ส่งออกข้อมูลรายตัวอย่าง `sample:export_records` | — | ตน | แล็บ |
 | ดู Dashboard ภายในและกรองยอดสรุป `dashboard:view_internal` | — | ตน | แล็บ |
@@ -46,6 +47,7 @@
 | `sample:create` | `POST /api/v1/samples` | `rbac.Require(ActionSampleCreate)` ใน [`samples/handler.go`](../../backend/internal/samples/handler.go) | `recorded_by_id` = ผู้เรียก (ไม่รับจาก body) |
 | `sample:edit` | `PATCH /api/v1/samples/{sample_id}` | `rbac.Require(ActionSampleEdit)` | `lockSample` ใน [`samples/store_write.go`](../../backend/internal/samples/store_write.go) ตรวจ `CanAccessOwner` ภายใต้ `FOR UPDATE` → `403 SCOPE_FORBIDDEN` (เหมือน detail) |
 | `sample:delete` | `DELETE /api/v1/samples/{sample_id}` | `rbac.Require(ActionSampleDelete)` (เฉพาะ Administrator ตาม legacy `IsAdmin`) | `lockSample` เช่นเดียวกัน |
+| `sample:advance_process` | `POST /api/v1/samples/{sample_id}/process-steps` | `rbac.Require(ActionSampleAdvanceProcess)` (เฉพาะ Administrator) | `AdvanceProcess` ใน [`samples/store_process.go`](../../backend/internal/samples/store_process.go) ใช้ `lockSample` เดียวกัน |
 | `homepage:view_public`, `dashboard:view_public` | ไม่มี route ใน Go | ปรากฏใน `policy` และใน `permissions[]` ของ `/auth/me` เท่านั้น | Public Dashboard เป็นไฟล์ snapshot ที่ฝั่ง backend สร้างโดย [`internal/snapshot`](../../backend/internal/snapshot/README.md) (publisher ปกปิดกลุ่ม `< 5` + complementary suppression ในไฟล์ JSON) — ไม่มี HTTP route สำหรับ Public Snapshot |
 
 กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `users.token_version` (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`

@@ -31,6 +31,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	requireView := rbac.Require(rbac.ActionSampleViewList)
 	mux.Handle("POST /api/v1/samples", platform.NoStore(rbac.Require(rbac.ActionSampleCreate)(http.HandlerFunc(h.create))))
 	mux.Handle("PATCH /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(h.update))))
+	mux.Handle("POST /api/v1/samples/{sample_id}/process-steps", platform.NoStore(rbac.Require(rbac.ActionSampleAdvanceProcess)(http.HandlerFunc(h.advanceProcess))))
 	mux.Handle("DELETE /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.delete))))
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
 	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
@@ -164,6 +165,20 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	platform.WriteJSON(w, http.StatusOK, detail)
 }
 
+func (h *Handler) advanceProcess(w http.ResponseWriter, r *http.Request) {
+	var req ProcessStepRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	detail, err := h.svc.AdvanceProcess(r.Context(), sf, r.PathValue("sample_id"), req)
+	if err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, detail)
+}
+
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
 	if err := h.svc.Delete(r.Context(), sf, r.PathValue("sample_id")); err != nil {
@@ -198,7 +213,7 @@ func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, ErrVersionRequired):
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, ErrScopeForbidden):
 		platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "sample is outside your data scope")
@@ -208,6 +223,10 @@ func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 		platform.WriteProblem(w, r, http.StatusConflict, "DUPLICATE_SAMPLE_ID", "sample_id already exists")
 	case errors.Is(err, ErrVersionConflict):
 		platform.WriteProblem(w, r, http.StatusConflict, "VERSION_CONFLICT", "sample was modified since you loaded it; reload and retry")
+	case errors.Is(err, ErrProcessOutOfOrder):
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER", "only the next process step can be approved; reload to see the current step")
+	case errors.Is(err, ErrProcessComplete):
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_COMPLETE", "all process steps are already completed")
 	default:
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to save sample")
 	}

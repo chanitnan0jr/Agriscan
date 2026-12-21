@@ -25,16 +25,17 @@ type Action string
 
 // MVP action identifiers from doc/PermissionMatrix/README.md.
 const (
-	ActionHomepageViewPublic  Action = "homepage:view_public"
-	ActionDashboardViewPublic Action = "dashboard:view_public"
-	ActionSampleImportCreate  Action = "sample:import_create"
-	ActionSampleImportResults Action = "sample:import_results"
-	ActionSampleCreate        Action = "sample:create"
-	ActionSampleEdit          Action = "sample:edit"
-	ActionSampleDelete        Action = "sample:delete"
-	ActionSampleViewList      Action = "sample:view_list_detail"
-	ActionSampleExportRecords Action = "sample:export_records"
-	ActionDashboardInternal   Action = "dashboard:view_internal"
+	ActionHomepageViewPublic   Action = "homepage:view_public"
+	ActionDashboardViewPublic  Action = "dashboard:view_public"
+	ActionSampleImportCreate   Action = "sample:import_create"
+	ActionSampleImportResults  Action = "sample:import_results"
+	ActionSampleCreate         Action = "sample:create"
+	ActionSampleEdit           Action = "sample:edit"
+	ActionSampleDelete         Action = "sample:delete"
+	ActionSampleAdvanceProcess Action = "sample:advance_process"
+	ActionSampleViewList       Action = "sample:view_list_detail"
+	ActionSampleExportRecords  Action = "sample:export_records"
+	ActionDashboardInternal    Action = "dashboard:view_internal"
 )
 
 // DataScope bounds the records accessible under an Action.
@@ -104,6 +105,7 @@ var policy = map[Role][]Permission{
 		{ActionSampleCreate, ScopeOwnSamples},
 		{ActionSampleEdit, ScopeLabAllSamples},
 		{ActionSampleDelete, ScopeLabAllSamples},
+		{ActionSampleAdvanceProcess, ScopeLabAllSamples},
 		{ActionSampleViewList, ScopeLabAllSamples},
 		{ActionSampleExportRecords, ScopeLabAllSamples},
 		{ActionDashboardInternal, ScopeLabAllSamples},

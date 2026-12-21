@@ -13,6 +13,10 @@ BEGIN;
 SELECT id FROM users FOR UPDATE;
 UPDATE users SET token_version = token_version + 1;
 INSERT INTO samples (sample_id, sub_type, region, province) VALUES ('CI-PERMS', 'rice', 'Central', 'Bangkok');
+INSERT INTO mycotoxin_results (sample_id, toxin_code, value) SELECT id, 'AFB1', 1 FROM samples WHERE sample_id = 'CI-PERMS';
+INSERT INTO sample_process_logs (sample_id, state) SELECT id, 'registered' FROM samples WHERE sample_id = 'CI-PERMS';
+SELECT state FROM sample_process_logs LIMIT 1;
+DELETE FROM samples WHERE sample_id = 'CI-PERMS';
 ROLLBACK;
 RESET ROLE;
 DO $$
