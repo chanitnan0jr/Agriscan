@@ -96,6 +96,16 @@ type FilterOptions struct {
 	SubTypes  []string         `json:"sub_types"`
 	// Toxins is the writable toxin catalog; the service fills it, the store never does.
 	Toxins []Toxin `json:"toxins"`
+	// Provinces is the canonical province catalog with district suggestions; the service fills it, the store never does.
+	Provinces []ProvinceOption `json:"provinces"`
+}
+
+// ProvinceOption is one selectable province of the canonical catalog.
+type ProvinceOption struct {
+	Province   string   `json:"province"`
+	ProvinceTH string   `json:"province_th"`
+	Region     string   `json:"region"`
+	Districts  []string `json:"districts"`
 }
 
 // SampleLocation holds filterable geographic values from a scoped sample.

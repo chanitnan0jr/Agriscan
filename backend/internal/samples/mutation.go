@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/locations"
 )
 
 // Enum catalogs and field limits shared by single-sample writes and file imports.
@@ -297,6 +299,22 @@ func (v *validator) required(field, raw string, maxLen int) string {
 	return s
 }
 
+// location validates the required region/province pair and returns the canonical region and province.
+func (v *validator) location(region, province string) (string, string) {
+	before := len(v.issues)
+	r := v.required("region", region, maxLabelLen)
+	p := v.required("province", province, maxLabelLen)
+	if len(v.issues) > before {
+		return r, p
+	}
+	prov, issue := locations.Validate(r, p)
+	if issue != nil {
+		v.add(issue.Field, issue.Code, "%s", issue.Message)
+		return r, p
+	}
+	return prov.Region, prov.Name
+}
+
 func (v *validator) optText(field string, raw *string, maxLen int) *string {
 	if raw == nil {
 		return nil
@@ -389,8 +407,7 @@ func (r CreateRequest) Normalize(now time.Time) (CreateInput, error) {
 	f := SampleFields{Status: statusPending}
 	f.FoodFeedType = v.optEnum("food_feed_type", r.FoodFeedType, ValidFoodFeed)
 	f.SubType = v.required("sub_type", r.SubType, maxLabelLen)
-	f.Region = v.required("region", r.Region, maxLabelLen)
-	f.Province = v.required("province", r.Province, maxLabelLen)
+	f.Region, f.Province = v.location(r.Region, r.Province)
 	f.District = v.text("district", r.District, maxLabelLen)
 	f.CollectionDate = v.optDate("collection_date", r.CollectionDate)
 	f.Purpose = v.optEnum("purpose", r.Purpose, ValidPurpose)
@@ -415,8 +432,7 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	p := SamplePatch{ExpectedUpdatedAt: r.UpdatedAt}
 	p.FoodFeedType = optEnumField(v, "food_feed_type", r.FoodFeedType, ValidFoodFeed)
 	p.SubType = requiredField(v, "sub_type", r.SubType, maxLabelLen)
-	p.Region = requiredField(v, "region", r.Region, maxLabelLen)
-	p.Province = requiredField(v, "province", r.Province, maxLabelLen)
+	p.Region, p.Province = locationFields(v, r.Region, r.Province)
 	p.District = districtField(v, r.District)
 	p.CollectionDate = dateField(v, "collection_date", r.CollectionDate)
 	p.Purpose = optEnumField(v, "purpose", r.Purpose, ValidPurpose)
@@ -454,6 +470,33 @@ func requiredField(v *validator, field string, f Field[string], maxLen int) Fiel
 	}
 	s := v.required(field, *f.Value, maxLen)
 	return Field[string]{Set: true, Value: &s}
+}
+
+// locationFields validates the optional region/province pair of a patch. Province alone also sets the
+// region; region alone is rejected because it could silently contradict the stored province.
+func locationFields(v *validator, region, province Field[string]) (Field[string], Field[string]) {
+	before := len(v.issues)
+	region = requiredField(v, "region", region, maxLabelLen)
+	province = requiredField(v, "province", province, maxLabelLen)
+	if len(v.issues) > before {
+		return region, province
+	}
+	if !province.Set {
+		if region.Set {
+			v.add("region", locations.CodeRegionMismatch, "region cannot change alone: send province with region")
+		}
+		return region, province
+	}
+	given := ""
+	if region.Set {
+		given = *region.Value
+	}
+	p, issue := locations.Validate(given, *province.Value)
+	if issue != nil {
+		v.add(issue.Field, issue.Code, "%s", issue.Message)
+		return region, province
+	}
+	return Field[string]{Set: true, Value: &p.Region}, Field[string]{Set: true, Value: &p.Name}
 }
 
 func districtField(v *validator, f Field[string]) Field[string] {

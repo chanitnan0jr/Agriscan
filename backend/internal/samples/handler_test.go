@@ -229,7 +229,9 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 			assertSampleProblem(t, w, tc.status, tc.code)
 		} else if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" ||
 			!strings.HasPrefix(w.Body.String(), "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"],\"toxins\":[{\"code\":\"AFB1\",\"label\":\"Aflatoxin B1\"},") ||
-			strings.Contains(w.Body.String(), "UNKNOWN") {
+			strings.Contains(w.Body.String(), "UNKNOWN") ||
+			!strings.Contains(w.Body.String(), `"provinces":[{"province":"Chiang Mai","province_th":"เชียงใหม่","region":"Northern","districts":["Mueang Chiang Mai",`) ||
+			!strings.HasSuffix(strings.TrimSpace(w.Body.String()), `{"province":"Yala","province_th":"ยะลา","region":"Southern","districts":[]}]}`) {
 			t.Fatalf("unexpected options response %d %s", w.Code, w.Body.String())
 		}
 	}
@@ -314,8 +316,8 @@ func TestHandlerWrites(t *testing.T) {
 	}
 	researcher := &rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
 	admin := &rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
-	createBody := `{"sub_type":"Rice","region":"C","province":"P","mycotoxin_results":{"AFB1":0.00001}}`
-	patchBody := `{"updated_at":"2026-01-02T03:04:05Z","region":"R2"}`
+	createBody := `{"sub_type":"Rice","region":"Central","province":"Bangkok","mycotoxin_results":{"AFB1":0.00001}}`
+	patchBody := `{"updated_at":"2026-01-02T03:04:05Z","province":"Phuket"}`
 
 	t.Run("RBAC: guest 401, researcher cannot delete, unknown role 403", func(t *testing.T) {
 		t.Parallel()
@@ -360,7 +362,7 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("create error mapping", func(t *testing.T) {
 		t.Parallel()
-		assertSampleProblem(t, do("POST", "/api/v1/samples", `{"sub_type":"Dup","region":"R","province":"P"}`, researcher), http.StatusConflict, "DUPLICATE_SAMPLE_ID")
+		assertSampleProblem(t, do("POST", "/api/v1/samples", `{"sub_type":"Dup","region":"Northern","province":"Chiang Mai"}`, researcher), http.StatusConflict, "DUPLICATE_SAMPLE_ID")
 		for _, body := range []string{`{`, `{"nope":1}`, `{"sub_type":"S"} {}`, `{"recorded_by_id":3}`, `{"mycotoxin_results":{"AFB1":true}}`} {
 			assertSampleProblem(t, do("POST", "/api/v1/samples", body, researcher), http.StatusBadRequest, "VALIDATION_ERROR")
 		}
@@ -378,7 +380,7 @@ func TestHandlerWrites(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) {
 			t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
 		}
-		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "R2" {
+		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "Southern" {
 			t.Fatalf("store got scope=%+v patch=%+v", gotScope, gotPatch)
 		}
 		for id, want := range map[string][2]any{

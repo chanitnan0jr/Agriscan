@@ -64,7 +64,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 	t.Run("happy path trims, lowercases enums, derives status and ID prefix, orders toxins", func(t *testing.T) {
 		t.Parallel()
 		in, err := CreateRequest{
-			SampleID: "  LAB-1  ", FoodFeedType: strp(" FOOD "), SubType: " Rice ", Region: "Central", Province: "Nakhon", District: " Muang ",
+			SampleID: "  LAB-1  ", FoodFeedType: strp(" FOOD "), SubType: " Rice ", Region: "ภาคเหนือ", Province: "จังหวัดเชียงใหม่", District: " Muang ",
 			CollectionDate: strp("2025-03-04"), Purpose: strp("Research"), SampleType: strp(""), ProcessingType: strp("RAW"),
 			CollectedBy: strp(" Somchai "), AdditionalInfo: strp("  "), ScreeningResult: strp("Positive"),
 			MycotoxinResults: map[string]ToxinInput{"don": "<LOD", "AFB1": "0.00001", "Ochratoxin A": "0"},
@@ -75,7 +75,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 		f := in.Fields
 		if in.SampleID != "LAB-1" || *f.FoodFeedType != "food" || f.SubType != "Rice" || f.District != "Muang" || *f.Purpose != "research" ||
 			f.SampleType != nil || *f.ProcessingType != "raw" || *f.CollectedBy != "Somchai" || f.AdditionalInfo != nil ||
-			*f.ScreeningResult != "positive" || f.Status != "completed" || f.CollectionDate.Format("2006-01-02") != "2025-03-04" {
+			*f.ScreeningResult != "positive" || f.Region != "Northern" || f.Province != "Chiang Mai" || f.Status != "completed" || f.CollectionDate.Format("2006-01-02") != "2025-03-04" {
 			t.Fatalf("unexpected normalized fields: %+v", in)
 		}
 		if in.IDPrefix != "RIC-2025-" {
@@ -97,7 +97,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 
 	t.Run("minimal request stays pending without a collection date and uses current year", func(t *testing.T) {
 		t.Parallel()
-		in, err := CreateRequest{SubType: "ข้าว", Region: "R", Province: "P"}.Normalize(now)
+		in, err := CreateRequest{SubType: "ข้าว", Region: "Central", Province: "Bangkok"}.Normalize(now)
 		if err != nil || in.SampleID != "" || in.Fields.Status != "pending" || in.Fields.CollectionDate != nil || in.IDPrefix != "SAM-2026-" || in.Results != nil {
 			t.Fatalf("minimal create = %+v err=%v", in, err)
 		}
@@ -129,9 +129,35 @@ func TestCreateRequestNormalize(t *testing.T) {
 		}
 	})
 
+	t.Run("stores canonical location and reports the right code per failure", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			region, province, wantRegion, wantProvince, field, code string
+		}{
+			{region: "southern", province: "Phuket", wantRegion: "Southern", wantProvince: "Phuket"},
+			{region: "ภาคกลาง", province: "กรุงเทพฯ", wantRegion: "Central", wantProvince: "Bangkok"},
+			{region: "Northern", province: "Atlantis", field: "province", code: "INVALID_ENUM"},
+			{region: "R2", province: "P", field: "province", code: "INVALID_ENUM"},
+			{region: "Southern", province: "Chiang Mai", field: "region", code: "REGION_MISMATCH"},
+			{region: "R2", province: "Tak", field: "region", code: "REGION_MISMATCH"},
+			{region: "", province: "Atlantis", field: "region", code: "MISSING_REQUIRED_FIELD"},
+		} {
+			in, err := CreateRequest{SubType: "Rice", Region: tc.region, Province: tc.province}.Normalize(now)
+			if tc.code == "" {
+				if err != nil || in.Fields.Region != tc.wantRegion || in.Fields.Province != tc.wantProvince {
+					t.Errorf("%q/%q = %+v err=%v, want %s/%s", tc.region, tc.province, in.Fields, err, tc.wantRegion, tc.wantProvince)
+				}
+				continue
+			}
+			if got := issueFields(t, err); len(got) != 1 || got[tc.field] != tc.code {
+				t.Errorf("%q/%q issues = %v, want only %s=%s", tc.region, tc.province, got, tc.field, tc.code)
+			}
+		}
+	})
+
 	t.Run("rejects the UNKNOWN catalog placeholder and an overlong sample_id", func(t *testing.T) {
 		t.Parallel()
-		_, err := CreateRequest{SampleID: strings.Repeat("x", 65), SubType: "S", Region: "R", Province: "P", MycotoxinResults: map[string]ToxinInput{"UNKNOWN": "1"}}.Normalize(now)
+		_, err := CreateRequest{SampleID: strings.Repeat("x", 65), SubType: "S", Region: "Central", Province: "Bangkok", MycotoxinResults: map[string]ToxinInput{"UNKNOWN": "1"}}.Normalize(now)
 		got := issueFields(t, err)
 		if got["sample_id"] != "VALIDATION_ERROR" || got["mycotoxin_results.UNKNOWN"] != "INVALID_TOXIN_CODE" {
 			t.Fatalf("issues = %v", got)
@@ -143,7 +169,7 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	cur := SampleFields{
-		FoodFeedType: strp("food"), SubType: "Rice", Region: "C", Province: "P", District: "D", CollectionDate: &stamp,
+		FoodFeedType: strp("food"), SubType: "Rice", Region: "Northern", Province: "Chiang Mai", District: "D", CollectionDate: &stamp,
 		Purpose: strp("research"), SampleType: strp("field"), ProcessingType: strp("raw"), ScreeningResult: nil,
 		CollectedBy: strp("A"), AdditionalInfo: strp("note"), Status: "pending",
 	}
@@ -164,7 +190,7 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		}
 		next := p.Apply(cur, "registered")
 		if next.SubType != "Corn" || next.CollectionDate != nil || next.Purpose != nil || next.District != "" || *next.ScreeningResult != "negative" ||
-			next.Status != "completed" || next.Region != "C" || *next.SampleType != "field" || *next.CollectedBy != "A" {
+			next.Status != "completed" || next.Region != "Northern" || *next.SampleType != "field" || *next.CollectedBy != "A" {
 			t.Fatalf("Apply = %+v", next)
 		}
 		if len(p.Results) != 1 || !p.Results[0].IsBelowLOD || p.Results[0].Value != "0" {
@@ -180,10 +206,43 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		if got := p.Apply(flagged, "registered").Status; got != "flagged" {
 			t.Errorf("status = %s, want flagged", got)
 		}
-		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"R2","province":"P2"}`).Normalize()
+		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"Central","province":"กทม"}`).Normalize()
 		next := p.Apply(cur, "registered")
-		if next.Status != "pending" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "R2" || next.Province != "P2" {
+		if next.Status != "pending" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "Central" || next.Province != "Bangkok" {
 			t.Errorf("explicit patch = %+v", next)
+		}
+	})
+
+	t.Run("province alone sets the region, region alone is rejected, pairs must match", func(t *testing.T) {
+		t.Parallel()
+		ok, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","province":"เชียงราย"}`).Normalize()
+		next := ok.Apply(SampleFields{Region: "Southern", Province: "Phuket"}, "registered")
+		if err != nil || next.Region != "Northern" || next.Province != "Chiang Rai" {
+			t.Fatalf("province only = %+v err=%v", next, err)
+		}
+		pair, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","region":"ภาคเหนือ","province":"Chiang Rai"}`).Normalize()
+		if err != nil || *pair.Region.Value != "Northern" || *pair.Province.Value != "Chiang Rai" {
+			t.Fatalf("matching pair = %+v err=%v", pair, err)
+		}
+		for body, want := range map[string]string{
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Southern"}`:                  "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Northern"}`:                  "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Southern","province":"Nan"}`: "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":"Atlantis"}`:                "province=INVALID_ENUM",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":null}`:                      "province=MISSING_REQUIRED_FIELD",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":" "}`:                       "province=MISSING_REQUIRED_FIELD",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":null,"province":"Nan"}`:       "region=MISSING_REQUIRED_FIELD",
+		} {
+			_, err := decode(t, body).Normalize()
+			got := issueFields(t, err)
+			field, code, _ := strings.Cut(want, "=")
+			if len(got) != 1 || got[field] != code {
+				t.Errorf("%s issues = %v, want %s", body, got, want)
+			}
+		}
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","region":"Southern"}`).Normalize()
+		if !strings.Contains(err.Error(), "send province with region") {
+			t.Errorf("region-only message = %q", err.Error())
 		}
 	})
 

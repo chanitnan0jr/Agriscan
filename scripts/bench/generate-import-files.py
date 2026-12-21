@@ -24,7 +24,7 @@ REGIONS = [
     ("Central", "Bangkok", "Chatuchak"),
     ("Northern", "Chiang Mai", "Mueang"),
     ("Northeastern", "Khon Kaen", "Mueang"),
-    ("Eastern", "Chon Buri", "Si Racha"),
+    ("Eastern", "Chonburi", "Si Racha"),
     ("Western", "Kanchanaburi", "Tha Maka"),
     ("Southern", "Songkhla", "Hat Yai"),
 ]

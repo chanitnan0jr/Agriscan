@@ -74,8 +74,8 @@
 | `sample_id` | VARCHAR(64) | NO | — | UNIQUE; CHECK `!~* '^TEST-'` | รหัสตัวอย่างจากแล็บ คงตรงต้นฉบับทุกอักขระ | ingestion (`CreateSampleRow`; ไม่แก้ตอน overwrite) | samples, export, dashboard |
 | `food_feed_type` | VARCHAR(10) | YES | — | CHECK `food`/`feed` | อาหาร/อาหารสัตว์ | ingestion | samples, export |
 | `sub_type` | VARCHAR(100) | NO | — | — | ชนิดสินค้า (รวม `vegetation_variety` เดิม) | ingestion | samples, dashboard, export, filter |
-| `region` | VARCHAR(100) | NO | — | — | ภูมิภาค | ingestion | samples, dashboard, export |
-| `province` | VARCHAR(100) | NO | — | — | จังหวัด (ใช้ map พิกัดสภาพอากาศ) | ingestion | samples, dashboard, weather |
+| `region` | VARCHAR(100) | NO | — | — | ภูมิภาค หนึ่งในหกค่า canonical (`Northern`/`Northeastern`/`Central`/`Eastern`/`Western`/`Southern`) ตรวจใน service ไม่ใช่ CHECK ใน DB และต้องตรงกับจังหวัด (`internal/locations`) | ingestion | samples, dashboard, export |
+| `province` | VARCHAR(100) | NO | — | — | จังหวัด เก็บชื่อ canonical ภาษาอังกฤษจาก catalog 77 จังหวัด (`internal/locations`) ใช้ map พิกัดสภาพอากาศ แถวที่บันทึกก่อนมี catalog อาจมีค่านอก catalog และยังอ่านได้ | ingestion | samples, dashboard, weather |
 | `district` | VARCHAR(100) | NO | `''` | — | อำเภอ | ingestion | samples, export |
 | `collection_date` | DATE | YES | — | — | วันที่เก็บตัวอย่าง; **ไม่เติมอัตโนมัติ** | ingestion | samples, dashboard, weather |
 | `purpose` | VARCHAR(50) | YES | — | CHECK `research`/`customer` | วัตถุประสงค์ | ingestion | samples, export |

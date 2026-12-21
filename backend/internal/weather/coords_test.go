@@ -10,12 +10,6 @@ import (
 func TestLookupProvince(t *testing.T) {
 	t.Parallel()
 
-	if len(provinceCatalog) != 77 {
-		t.Fatalf("provinceCatalog count = %d, want 77", len(provinceCatalog))
-	}
-	if got := normalizeProvinceKey("`@azAZ["); got != "azaz" {
-		t.Fatalf("normalizeProvinceKey boundary = %q, want azaz", got)
-	}
 	if !isValidDayStamp("20260309") || isValidDayStamp("2026030") {
 		t.Fatal("isValidDayStamp 8-char boundary failed")
 	}
@@ -30,6 +24,8 @@ func TestLookupProvince(t *testing.T) {
 		{"Chon Buri", "Chonburi", true},
 		{"Phra Nakhon Si Ayutthaya", "Ayutthaya", true},
 		{"Bangkok", "Bangkok", true},
+		{"กรุงเทพมหานคร", "Bangkok", true},
+		{"จังหวัดเชียงราย, Chiang Mai", "Chiang Rai", true},
 		{"", "Thailand centroid", false},
 		{"Unknown Province 99", "Thailand centroid", false},
 	} {
@@ -37,6 +33,9 @@ func TestLookupProvince(t *testing.T) {
 		if ok != tc.wantOK || loc.Label != tc.wantLabel {
 			t.Errorf("LookupProvince(%q) = (%+v, %v), want label=%q ok=%v", tc.raw, loc, ok, tc.wantLabel, tc.wantOK)
 		}
+	}
+	if loc, _ := LookupProvince("Chiang Mai"); loc.Latitude != 18.7883 || loc.Longitude != 98.9853 {
+		t.Fatalf("Chiang Mai coordinates = %+v", loc)
 	}
 }
 

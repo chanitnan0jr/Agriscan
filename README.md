@@ -26,6 +26,7 @@
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
+  - Canonical 77-Province Catalog ([`internal/locations`](./backend/internal/locations/README.md))
 - **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) Internal Dashboard (`/dashboard`, [`src/features/dashboard`](./frontend/src/features/dashboard/README.md)), Export (`/samples/export`), Import (`/samples/import`), ตัวสลับบัญชี dev ([`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md)) พร้อม Hardened Caddyfile คอมโพเนนต์ Public Dashboard มีในโค้ดแต่ยังไม่มี route และยังไม่มี backend snapshot
 - **Backup (Implemented):** `internal/backup` ตั้ง On-Demand Backup หลัง Import และสคริปต์ host `infra/aws/backup-db` กับ systemd timer รายวัน/รายสัปดาห์ ([README](./backend/internal/backup/README.md))
 - **Phase 5 (PLANNED, ยังไม่มีโค้ด backend):** Public Snapshot v2 (`internal/snapshot`) ไม่ได้ wire ใน `main.go`; การเปิดหน้า Public Dashboard (route + ข้อมูล snapshot) ยังรอ backend
@@ -136,7 +137,8 @@ git apply /path/to/fixes.patch
 | [`internal/ingestion`](./backend/internal/ingestion/README.md) | Templates CSV/XLSX, Stateless Preview, Signed Token, Streaming Parser, Exact Decimal & `<LOD` |
 | [`internal/export`](./backend/internal/export/README.md) | Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX, `REPEATABLE READ` snapshot, Exact Decimal/`<LOD` & `audit_logs` |
 | [`internal/dashboard`](./backend/internal/dashboard/README.md) | Internal Dashboard (`schema_version: 2`), Scoped `filter_options`, KPIs, Regional/Commodity/Toxin/Heatmap & Co-Contamination |
-| [`internal/weather`](./backend/internal/weather/README.md) | NASA POWER Hourly API Client, 77-Province Coordinates Catalog, `external_weather_cache` (`fresh \| stale \| unavailable`) |
+| [`internal/weather`](./backend/internal/weather/README.md) | NASA POWER Hourly API Client, พิกัดจังหวัดจาก `locations`, `external_weather_cache` (`fresh \| stale \| unavailable`) |
+| [`internal/locations`](./backend/internal/locations/README.md) | Catalog 77 จังหวัด (ชื่ออังกฤษ/ไทย, 6 ภูมิภาค, พิกัด, อำเภอแนะนำ), `Lookup`, `Validate` ที่ฟอร์มและ Import ใช้ร่วมกัน |
 
 ---
 

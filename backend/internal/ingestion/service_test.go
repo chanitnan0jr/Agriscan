@@ -246,7 +246,7 @@ func TestServicePreviewAndCommit(t *testing.T) {
 		}
 
 		// Create preview detects LAB-A duplicate, preserves parser FailedRows (TEST-1), and signs verifiable preview_token.
-		createCSV := "sample_id,sub_type,region,province,AFB1\nLAB-A,Rice,C,B,1\nLAB-NEW,Rice,C,B,2\nTEST-1,Rice,C,B,3\n"
+		createCSV := "sample_id,sub_type,region,province,AFB1\nLAB-A,Rice,Central,Bangkok,1\nLAB-NEW,Rice,Central,Bangkok,2\nTEST-1,Rice,Central,Bangkok,3\n"
 		prevCreate, err := svc.Preview(ctx, researcher, true, ModeCreate, "c.csv", strings.NewReader(createCSV))
 		if err != nil || prevCreate.TotalRows != 3 || prevCreate.ValidRows != 2 ||
 			len(prevCreate.DuplicateSampleIDs) != 1 || prevCreate.DuplicateSampleIDs[0] != "LAB-A" ||
@@ -272,11 +272,11 @@ func TestServicePreviewAndCommit(t *testing.T) {
 	t.Run("Commit create covers skip, overwrite, race, and scope forwarding", func(t *testing.T) {
 		t.Parallel()
 		csvCreate := "sample_id,sub_type,region,province,AFB1\n" +
-			"DUP-SKIP,Rice,C,B,1\n" +
-			"NEW-OK,Rice,C,B,2\n" +
-			"RACE-NEW,Rice,C,B,3\n" +
-			"DB-ERR,Rice,C,B,4\n" +
-			"TEST-ROW,Rice,C,B,5\n"
+			"DUP-SKIP,Rice,Central,Bangkok,1\n" +
+			"NEW-OK,Rice,Central,Bangkok,2\n" +
+			"RACE-NEW,Rice,Central,Bangkok,3\n" +
+			"DB-ERR,Rice,Central,Bangkok,4\n" +
+			"TEST-ROW,Rice,Central,Bangkok,5\n"
 		tokSkip := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(csvCreate)), []string{"DUP-SKIP"}, time.Now())
 
 		var gotOVActor int64
@@ -331,7 +331,7 @@ func TestServicePreviewAndCommit(t *testing.T) {
 		}
 
 		// Zero writes with skip-only confirmed set.
-		csvOnlySkip := "sample_id,sub_type,region,province,AFB1\nDUP-SKIP,Rice,C,B,1\n"
+		csvOnlySkip := "sample_id,sub_type,region,province,AFB1\nDUP-SKIP,Rice,Central,Bangkok,1\n"
 		resZero, err := svc.Commit(ctx, researcher, true, CommitRequest{
 			Mode:                  ModeCreate,
 			Filename:              "skip.csv",
@@ -361,7 +361,7 @@ func TestServicePreviewAndCommit(t *testing.T) {
 		}
 
 		// PolicyOverwrite: verifies OverwrittenCount & researcher own_samples scope forwarding.
-		csvOV := "sample_id,sub_type,region,province,AFB1\nOV-OK,Rice,C,B,1\nOV-SCOPE,Rice,C,B,2\nOV-VANISH,Rice,C,B,3\nOV-ERR,Rice,C,B,4\n"
+		csvOV := "sample_id,sub_type,region,province,AFB1\nOV-OK,Rice,Central,Bangkok,1\nOV-SCOPE,Rice,Central,Bangkok,2\nOV-VANISH,Rice,Central,Bangkok,3\nOV-ERR,Rice,Central,Bangkok,4\n"
 		dups := []string{"OV-OK", "OV-SCOPE", "OV-VANISH", "OV-ERR"}
 		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(csvOV)), dups, time.Now())
 		resOV, err := svc.Commit(ctx, researcher, true, CommitRequest{
@@ -425,7 +425,7 @@ func TestServiceSkipRechecksConfirmedDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
-	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,C,B,1\nNEW,Rice,C,B,2\n"
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nNEW,Rice,Central,Bangkok,2\n"
 	for _, tc := range []struct {
 		name       string
 		lookupErr  error

@@ -19,6 +19,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/locations"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
@@ -684,6 +685,7 @@ func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map
 		validateRequiredText(out.SubType, "sub_type", 100, setErr)
 		validateRequiredText(out.Region, "region", 100, setErr)
 		validateRequiredText(out.Province, "province", 100, setErr)
+		canonicalizeLocation(out, setErr)
 		if utf8.RuneCountInString(out.District) > 100 {
 			setErr("VALIDATION_ERROR", "district exceeds 100 characters")
 		}
@@ -703,6 +705,17 @@ func validateRequiredText(val, field string, maxLen int, setErr func(string, str
 	if utf8.RuneCountInString(val) > maxLen {
 		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
 	}
+}
+
+// canonicalizeLocation applies the same region/province rule as the sample form and stores canonical names.
+// setErr keeps a row's first error, so an earlier missing-field error is never replaced.
+func canonicalizeLocation(out *ParsedRow, setErr func(string, string)) {
+	prov, issue := locations.Validate(out.Region, out.Province)
+	if issue != nil {
+		setErr(issue.Code, issue.Message)
+		return
+	}
+	out.Region, out.Province = prov.Region, prov.Name
 }
 
 func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(string, string)) {

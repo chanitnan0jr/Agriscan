@@ -18,7 +18,7 @@
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | `GetWeather` เลือกจังหวัด/ช่วงวัน, `decodeCachedWeather` ตรวจแคชสด/หมดอายุ และ `fetchAndCache` ดึง NASA POWER + บันทึกแคช (TTL เริ่มต้น `6h`, window สูงสุด `30` วัน) |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`ResolveScopeStats`, `GetCache`, `UpsertCache`) บน PostgreSQL 16 จริง |
 | External Client | [`client.go`](./client.go) | [`client_test.go`](./client_test.go) | `Client` interface และ `HTTPClient` ดึงข้อมูลรายชั่วโมง (`T2M,RH2M,PRECTOTCORR,TS`, `community=AG`) จาก `NASA_POWER_BASE_URL` |
-| Geo & Aggregation | [`coords.go`](./coords.go) | [`coords_test.go`](./coords_test.go) | ตารางพิกัด 77 จังหวัดไทย + `Thailand centroid`, `ResolveWindow`, `CacheKey` และ `AggregateDailyPoints` ด้วย stack `runningMean` |
+| Geo & Aggregation | [`coords.go`](./coords.go) | [`coords_test.go`](./coords_test.go) | `LookupProvince` (ถามชื่อจังหวัดจาก [`internal/locations`](../locations/README.md) ซึ่งเป็นเจ้าของตารางพิกัด 77 จังหวัด) + `Thailand centroid`, `ResolveWindow`, `CacheKey` และ `AggregateDailyPoints` ด้วย stack `runningMean` |
 
 ---
 

@@ -379,9 +379,9 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 		t.Fatalf("expected LAB-WIDE-1 NO_UPDATABLE_FIELDS, got %+v err=%v", wideRes, err)
 	}
 
-	// Exact max UTF-8 character boundaries using 3-byte Thai "ก" (64 sample_id, 100 sub_type/region/province/district, 255 collected_by, 4096 additional_info).
+	// Exact max UTF-8 character boundaries using 3-byte Thai "ก" (64 sample_id, 100 sub_type/district, 255 collected_by, 4096 additional_info).
 	boundaryCSV := "sample_id,sub_type,region,province,district,collected_by,additional_info,AFB1\n" +
-		strings.Repeat("ก", 64) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 255) + "," + strings.Repeat("ก", 4096) + ",1\n"
+		strings.Repeat("ก", 64) + "," + strings.Repeat("ก", 100) + ",Central,Bangkok," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 255) + "," + strings.Repeat("ก", 4096) + ",1\n"
 	bRes, err := parseFile("exact_bounds.csv", strings.NewReader(boundaryCSV), ModeCreate, DefaultMaxFileBytes)
 	if err != nil || len(bRes.ValidRows) != 1 || len(bRes.FailedRows) != 0 {
 		t.Fatalf("expected exact Thai UTF-8 rune boundary lengths to pass: %+v err=%v", bRes, err)
@@ -406,6 +406,43 @@ func TestLegacyDashboardScreeningHeader(t *testing.T) {
 	}
 	if _, err := upload.scan(ModeCreate, func(ParsedRow, *FailedRow) error { return nil }); !errors.Is(err, ErrInvalidFileFormat) {
 		t.Fatalf("create requires region and province: %v", err)
+	}
+}
+
+func TestCreateRowLocationValidation(t *testing.T) {
+	t.Parallel()
+	const header = "sample_id,sub_type,region,province,AFB1\n"
+	long := strings.Repeat("ก", 101)
+	res, err := parseFile("loc.csv", strings.NewReader(header+
+		"OK-EN,Rice,northern,chiang mai,1\n"+
+		"OK-TH,Rice,ภาคกลาง,จังหวัดกรุงเทพฯ,1\n"+
+		"BAD-PROV,Rice,Central,Atlantis,1\n"+
+		"BAD-REGION,Rice,Southern,Chiang Mai,1\n"+
+		"MADE-UP,Rice,R2,P,1\n"+
+		"NO-REGION,Rice,,Bangkok,1\n"+
+		"LONG-PROV,Rice,Central,"+long+",1\n"), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 2 || len(res.FailedRows) != 5 {
+		t.Fatalf("result = %+v err=%v", res, err)
+	}
+	for i, want := range [][2]string{{"Northern", "Chiang Mai"}, {"Central", "Bangkok"}} {
+		if row := res.ValidRows[i]; row.Region != want[0] || row.Province != want[1] {
+			t.Errorf("row %s stored %s/%s, want canonical %s/%s", row.SampleID, row.Region, row.Province, want[0], want[1])
+		}
+	}
+	for i, want := range []struct{ id, code, msg string }{
+		{"BAD-PROV", "INVALID_ENUM", `unknown province "Atlantis"`},
+		{"BAD-REGION", "REGION_MISMATCH", `region "Southern" does not match province Chiang Mai; expected Northern`},
+		{"MADE-UP", "INVALID_ENUM", `unknown province "P"`},
+		{"NO-REGION", "MISSING_REQUIRED_FIELD", "region is required"},
+		{"LONG-PROV", "VALIDATION_ERROR", "province exceeds 100 characters"},
+	} {
+		if f := res.FailedRows[i]; f.SampleID != want.id || f.Code != want.code || f.ImportError != want.msg {
+			t.Errorf("failed row %d = %+v, want %+v", i, f, want)
+		}
+	}
+	upd, err := parseFile("upd.csv", strings.NewReader("sample_id,region,province,AFB1\nUPD-1,R2,P,1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(upd.ValidRows) != 1 || upd.ValidRows[0].Region != "R2" || len(upd.FailedRows) != 0 {
+		t.Fatalf("update mode must not validate location: %+v err=%v", upd, err)
 	}
 }
 

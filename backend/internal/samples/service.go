@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/locations"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
@@ -56,6 +57,20 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 	}, nil
 }
 
+// provinceOptions is the static province catalog served with the filter options, in region order then by name; built once.
+var provinceOptions = func() []ProvinceOption {
+	all := locations.All()
+	out := make([]ProvinceOption, 0, len(all))
+	for _, region := range locations.Regions() {
+		for _, p := range all {
+			if p.Region == region {
+				out = append(out, ProvinceOption{Province: p.Name, ProvinceTH: p.NameTH, Region: region, Districts: append([]string{}, p.Districts...)})
+			}
+		}
+	}
+	return out
+}()
+
 // ListFilterOptions retrieves the filterable locations and sub types for the actor's sample scope.
 func (s *Service) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
 	options, err := s.store.ListFilterOptions(ctx, scope)
@@ -69,6 +84,7 @@ func (s *Service) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter)
 		options.SubTypes = []string{}
 	}
 	options.Toxins = WritableToxins()
+	options.Provinces = provinceOptions
 	return options, nil
 }
 
