@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -11,19 +11,20 @@ const detail = {
   collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   received_at: '2026-05-01T00:00:00Z', additional_info: null, screening_result: 'positive',
   purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' }],
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 
-type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number }
+type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number; canAdvanceProcess?: boolean }
 
-function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7 }: Access = {}) {
+function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false }: Access = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
-            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport, canDelete, editScope, userId }} />}>
+            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport, canDelete, canAdvanceProcess, editScope, userId }} />}>
               <Route path="/samples/detail" element={<SampleDetailPage />} />
             </Route>
           </Routes>
@@ -199,4 +200,61 @@ it('hides Delete without the permission', async () => {
   open('/samples/detail?sample_id=A%2BB')
   expect(await screen.findByText('Key information')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+})
+
+const twoSteps = [
+  { state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' },
+  { state: 'preparing', test_id: 'T-1', notes: 'milled', conducted_by: null, created_at: '2026-05-02T03:00:00Z' },
+]
+
+it('shows the process timeline to everyone who can see the sample, but no approval card', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, mycotoxin_results: [], process_logs: twoSteps }))
+  open('/samples/detail?sample_id=A%2BB')
+  expect(await screen.findByRole('heading', { name: 'Process timeline' })).toBeVisible()
+  const steps = within(screen.getByRole('list', { name: 'Process steps' })).getAllByRole('listitem')
+  expect(steps.map((step) => step.querySelector('.process-step-title span')?.textContent)).toEqual(['Registered', 'Preparing'])
+  expect(steps[1]).toHaveTextContent('T-1')
+  expect(steps[1]).toHaveTextContent('by a removed account')
+  expect(screen.queryByRole('heading', { name: 'Approve next step' })).not.toBeInTheDocument()
+})
+
+it('says once that a flagged sample stays flagged while its steps advance, also next to the approval card', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, status: 'flagged', mycotoxin_results: [], process_logs: twoSteps }))
+  open('/samples/detail?sample_id=A%2BB', { canAdvanceProcess: true })
+  expect(await screen.findByText(/keeps the Flagged status while its process steps advance/)).toBeVisible()
+  expect(screen.getByText('Flagged')).toHaveAttribute('data-tone', 'flagged')
+})
+
+it('lets an administrator approve the next step and refreshes the timeline without another request for the detail', async () => {
+  const user = userEvent.setup()
+  const after = { ...detail, status: 'in_progress', mycotoxin_results: [], updated_at: '2026-05-03T00:00:00Z', process_logs: [
+    ...twoSteps, { state: 'prepared', test_id: '', notes: '', conducted_by: 'Admin', created_at: '2026-05-03T00:00:00Z' },
+  ] }
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
+    String(url).endsWith('/process-steps') ? Response.json(after) : Response.json({ ...detail, status: 'in_progress', mycotoxin_results: [], process_logs: twoSteps })
+  ))
+  open('/samples/detail?sample_id=A%2BB', { canAdvanceProcess: true })
+  expect(await screen.findByRole('heading', { name: 'Approve next step' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Approve step' }))
+  await user.click(within(screen.getByRole('dialog', { name: 'Approve this step?' })).getByRole('button', { name: 'Approve' }))
+  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Process steps' })).getAllByRole('listitem')).toHaveLength(3))
+  expect(screen.getByText('Step approved: Prepared.')).toBeVisible()
+  expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Analyzing')
+  expect(request.mock.calls.map(([url]) => String(url))).toEqual(['/api/v1/sample-details?sample_id=A%2BB', '/api/v1/samples/A%2BB/process-steps'])
+})
+
+it('reloads the detail from the approval card after a conflict', async () => {
+  const user = userEvent.setup()
+  let detailLoads = 0
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (String(url).endsWith('/process-steps')) return Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 })
+    detailLoads += 1
+    return Response.json({ ...detail, mycotoxin_results: [], process_logs: detailLoads === 1 ? twoSteps : [...twoSteps, { ...twoSteps[0], state: 'prepared' }] })
+  })
+  open('/samples/detail?sample_id=A%2BB', { canAdvanceProcess: true, locale: 'th' })
+  await user.click(await screen.findByRole('button', { name: 'อนุมัติขั้นตอน' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'อนุมัติ' }))
+  await user.click(await screen.findByRole('button', { name: 'โหลดเวอร์ชันล่าสุด' }))
+  await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(3))
+  expect(request).toHaveBeenCalledTimes(3)
 })

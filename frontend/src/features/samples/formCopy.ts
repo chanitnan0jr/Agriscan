@@ -11,7 +11,7 @@ const en = {
   subType: 'Commodity / sub-type', region: 'Region', province: 'Province', district: 'District',
   collectionDate: 'Collection date', collectionDateHint: 'Leave empty if unknown. It is never filled in automatically.',
   foodFeed: 'Food or feed', purpose: 'Purpose', sampleType: 'Sample type', processingType: 'Processing type',
-  collectedBy: 'Collected by', notes: 'Notes', screening: 'Screening result', status: 'Status', notSpecified: 'Not specified',
+  collectedBy: 'Collected by', notes: 'Notes', screening: 'Screening result', notSpecified: 'Not specified',
   toxinsHint: 'Enter a number, <LOD or ND. Leave blank to skip a toxin. Decimals are saved exactly as typed.',
   toxinsHintEdit: 'Enter a number, <LOD or ND. Blank keeps the saved value. Decimals are saved exactly as typed.',
   toxinClearedHint: "Saved results can't be removed here. Enter <LOD or ND if not detected.",
@@ -37,6 +37,7 @@ const en = {
   deleteExpired: 'Your session has expired. Sign in again to delete.',
   editNotAllowed: 'You can only edit samples that you recorded.',
   loadingForm: 'Loading sample…',
+  flag: 'Flag for review', flagHint: 'A flagged sample keeps the Flagged status while its process steps advance. Clear the box to restore the status of its latest step.',
 }
 
 type FormCopy = { [Key in keyof typeof en]: string }
@@ -54,7 +55,7 @@ export const formCopy = {
     subType: 'ชนิดสินค้า / ชนิดย่อย', region: 'ภูมิภาค', province: 'จังหวัด', district: 'อำเภอหรือเขต',
     collectionDate: 'วันที่เก็บตัวอย่าง', collectionDateHint: 'เว้นว่างได้หากไม่ทราบ ระบบจะไม่เติมให้อัตโนมัติ',
     foodFeed: 'อาหารหรืออาหารสัตว์', purpose: 'วัตถุประสงค์', sampleType: 'ประเภทตัวอย่าง', processingType: 'ประเภทการแปรรูป',
-    collectedBy: 'ผู้เก็บตัวอย่าง', notes: 'หมายเหตุ', screening: 'ผลคัดกรอง', status: 'สถานะ', notSpecified: 'ไม่ระบุ',
+    collectedBy: 'ผู้เก็บตัวอย่าง', notes: 'หมายเหตุ', screening: 'ผลคัดกรอง', notSpecified: 'ไม่ระบุ',
     toxinsHint: 'กรอกตัวเลข <LOD หรือ ND เว้นว่างเพื่อข้ามสารพิษนั้น ทศนิยมจะถูกบันทึกตามที่พิมพ์ทุกตัวอักษร',
     toxinsHintEdit: 'กรอกตัวเลข <LOD หรือ ND เว้นว่างเพื่อคงค่าที่บันทึกไว้ ทศนิยมจะถูกบันทึกตามที่พิมพ์ทุกตัวอักษร',
     toxinClearedHint: 'ลบผลที่บันทึกไว้จากที่นี่ไม่ได้ หากตรวจแล้วไม่พบให้กรอก <LOD หรือ ND',
@@ -80,6 +81,7 @@ export const formCopy = {
     deleteExpired: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้งเพื่อลบ',
     editNotAllowed: 'คุณแก้ไขได้เฉพาะตัวอย่างที่คุณบันทึกเอง',
     loadingForm: 'กำลังโหลดตัวอย่าง…',
+    flag: 'ติดธงให้ตรวจสอบ', flagHint: 'ตัวอย่างที่ติดธงจะคงสถานะ "ต้องตรวจสอบ" แม้ขั้นตอนจะเดินหน้าต่อ เอาเครื่องหมายออกเพื่อคืนสถานะตามขั้นตอนล่าสุด',
   },
 } satisfies Record<Locale, FormCopy>
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
-import { foodCopy, sampleCopy, statusCopy } from './copy'
+import { foodCopy, sampleCopy } from './copy'
 import { choiceCopy, errorCodeKeys, formCopy } from './formCopy'
 import {
   clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues,
@@ -13,12 +13,12 @@ import type { SampleLocation, SampleWriteBody, ToxinOption } from './samplesApi'
 
 type Copy = (typeof formCopy)[Locale]
 type CopyKey = keyof Copy
-type ChoiceField = 'food_feed_type' | 'purpose' | 'sample_type' | 'processing_type' | 'screening_result' | 'status'
+type ChoiceField = 'food_feed_type' | 'purpose' | 'sample_type' | 'processing_type' | 'screening_result'
 
 const fieldLabels: Readonly<Record<SampleFormTextField, CopyKey>> = {
   sample_id: 'sampleId', sub_type: 'subType', food_feed_type: 'foodFeed', region: 'region', province: 'province', district: 'district',
   collection_date: 'collectionDate', purpose: 'purpose', sample_type: 'sampleType', processing_type: 'processingType',
-  collected_by: 'collectedBy', additional_info: 'notes', screening_result: 'screening', status: 'status',
+  collected_by: 'collectedBy', additional_info: 'notes', screening_result: 'screening',
 }
 const errorKeys: Readonly<Record<string, CopyKey>> = errorCodeKeys
 
@@ -29,7 +29,7 @@ function errorText(error: FieldError, t: Copy): string {
 
 type ControlProps = { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined; 'aria-required': true | undefined }
 
-function Field({ label, required, hint, error, className, children }: {
+export function Field({ label, required, hint, error, className, children }: {
   label: string; required?: boolean | undefined; hint?: string | undefined; error?: string | undefined; className?: string
   children: (props: ControlProps) => ReactNode
 }) {
@@ -80,11 +80,27 @@ function ChoiceField({ name, label, value, labels, error, onChange }: {
     <Field label={label} error={error}>
       {(props) => (
         <select {...props} className="ws-field" name={name} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-          {name !== 'status' && <option value="">{formCopy[locale].notSpecified}</option>}
+          <option value="">{formCopy[locale].notSpecified}</option>
           {Object.entries(labels).map(([option, text]) => <option key={option} value={option}>{text}</option>)}
         </select>
       )}
     </Field>
+  )
+}
+
+/** "Flag for review" replaces the old status select: only a checkbox, because process steps now drive the status. */
+function FlagField({ checked, onChange }: { checked: boolean; onChange: (flagged: boolean) => void }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const id = useId()
+  return (
+    <div className="sample-field sample-field-check">
+      <label htmlFor={id}>
+        <input id={id} type="checkbox" name="flagged" checked={checked} aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.currentTarget.checked)} />
+        {t.flag}
+      </label>
+      <p id={`${id}-hint`} className="ws-section-note">{t.flagHint}</p>
+    </div>
   )
 }
 
@@ -254,7 +270,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
     () => locationSuggestions(options.locations, values.region), [options.locations, values.region],
   )
   const choices: Readonly<Record<ChoiceField, Readonly<Record<string, string>>>> = {
-    food_feed_type: foodCopy[locale], ...choiceCopy[locale], status: statusCopy[locale],
+    food_feed_type: foodCopy[locale], ...choiceCopy[locale],
   }
 
   const rows = [
@@ -320,8 +336,8 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
           {choice('purpose')}
           {choice('sample_type')}
           {choice('processing_type')}
-          {editing && choice('status')}
           {choice('screening_result')}
+          {editing && <FlagField checked={values.flagged} onChange={(flagged) => setValues((previous) => ({ ...previous, flagged }))} />}
         </div>
       </Section>
       <Section title={t.sectionLocation}>

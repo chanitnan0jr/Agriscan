@@ -56,6 +56,21 @@ type ToxinResult = {
   updated_at: string
 }
 
+/** One entry of the process timeline, oldest first. conducted_by is null when the actor's account was deleted. */
+export type ProcessLog = {
+  state: string
+  test_id: string
+  notes: string
+  conducted_by: string | null
+  created_at: string
+}
+
+function isProcessLog(value: unknown): value is ProcessLog {
+  if (!isRecord(value)) return false
+  return typeof value['state'] === 'string' && typeof value['test_id'] === 'string' && typeof value['notes'] === 'string'
+    && isNullableText(value['conducted_by']) && typeof value['created_at'] === 'string'
+}
+
 export type SampleDetail = SampleSummary & {
   screening_result: string | null
   additional_info: string | null
@@ -67,17 +82,19 @@ export type SampleDetail = SampleSummary & {
   /** Optimistic-concurrency token: send it back unchanged with PATCH. */
   updated_at: string
   mycotoxin_results: ToxinResult[]
+  process_logs: ProcessLog[]
 }
 
 function isDetail(value: unknown): value is SampleDetail {
   if (!isRecord(value)) return false
   const results = value['mycotoxin_results']
+  const logs = value['process_logs']
   const recordedBy = value['recorded_by_id']
   return isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
     && isNullableText(value['purpose']) && isNullableText(value['sample_type']) && isNullableText(value['processing_type'])
     && isNullableText(value['collected_by']) && (recordedBy === null || typeof recordedBy === 'number')
     && typeof value['updated_at'] === 'string'
-    && Array.isArray(results) && results.every(isToxin) && isSummary(value)
+    && Array.isArray(results) && results.every(isToxin) && Array.isArray(logs) && logs.every(isProcessLog) && isSummary(value)
 }
 
 export type SampleStatusCounts = Record<SampleStatus, number>
@@ -196,4 +213,9 @@ export async function updateSample(id: string, body: SampleWriteBody, token: str
 
 export async function deleteSample(id: string, token: string): Promise<void> {
   await apiRequest(samplePath(id), { method: 'DELETE', accessToken: token })
+}
+
+/** POST /samples/{id}/process-steps: state is the next step; updated_at is the version the page was loaded with. */
+export async function advanceProcess(id: string, body: SampleWriteBody, token: string): Promise<SampleDetail> {
+  return readWrittenSample(await apiRequest(samplePath(id) + '/process-steps', { method: 'POST', body, accessToken: token }))
 }

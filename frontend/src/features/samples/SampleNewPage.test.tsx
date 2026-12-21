@@ -11,7 +11,7 @@ const created = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Muang', food_feed_type: null,
   collection_date: null, status: 'pending', tested_toxin_count: 1, positive_toxin_count: 1, received_at: '2026-05-01T00:00:00Z',
   screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
-  recorded_by_id: 7, updated_at: '2026-05-01T00:00:00.5Z', mycotoxin_results: [],
+  recorded_by_id: 7, updated_at: '2026-05-01T00:00:00.5Z', mycotoxin_results: [], process_logs: [],
 }
 const filterOptions = {
   locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: ['Rice'],

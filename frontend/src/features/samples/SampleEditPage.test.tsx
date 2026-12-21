@@ -12,6 +12,7 @@ const detail = {
   collection_date: '2026-03-04', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1, received_at: '2026-05-01T00:00:00Z',
   screening_result: 'positive', additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
   recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [{ toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }],
 }
 const detailPath = '/api/v1/sample-details?sample_id=A%2FB'

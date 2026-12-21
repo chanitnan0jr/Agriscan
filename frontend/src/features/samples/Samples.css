@@ -148,3 +148,22 @@
 .sample-toxin-stored dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.5rem 1rem; }
 .sample-toxin-stored dt { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
 .sample-toxin-stored dd { font-size: 0.875rem; }
+/* Process timeline and the administrator's step approval */
+.process-timeline { position: relative; display: grid; gap: 1rem; margin-top: 0.75rem; padding-inline-start: 1.5rem; list-style: none; }
+.process-timeline::before { content: ""; position: absolute; inset-block: 0.5rem; inset-inline-start: 0.3rem; width: 2px; background: var(--ws-border); }
+.process-timeline > li { position: relative; display: grid; gap: 0.15rem; min-width: 0; }
+.process-timeline > li::before { content: ""; position: absolute; inset-block-start: 0.4rem; inset-inline-start: -1.5rem; width: 0.65rem; height: 0.65rem; border: 2px solid var(--color-brand); border-radius: 50%; background: var(--color-surface); }
+.process-timeline > li[aria-current="step"]::before { background: var(--color-brand); }
+.process-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; font-weight: 700; }
+.process-step-meta { color: var(--color-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.process-step-extra { font-size: 0.875rem; overflow-wrap: anywhere; white-space: pre-line; }
+.process-step-extra > span:first-child { color: var(--color-muted); }
+.process-approval { display: grid; gap: 0.75rem; }
+.process-transition { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.process-done { font-weight: 700; color: var(--color-success); }
+.process-approve-form { display: grid; gap: 0.75rem; max-width: 36rem; }
+.sample-field-check label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; color: var(--color-body); font-size: 0.9375rem; }
+.sample-field-check input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--color-brand); }
+@media (width < 640px) {
+  .process-approve-form { max-width: none; }
+}

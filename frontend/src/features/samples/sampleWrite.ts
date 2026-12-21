@@ -5,27 +5,31 @@ import type { SampleDetail, SampleFilterOptions, SampleLocation, SampleWriteBody
 /** Every non-toxin input of the add/edit form, in the order the form shows them. */
 export const sampleFormTextFields = [
   'sample_id', 'sub_type', 'food_feed_type', 'region', 'province', 'district', 'collection_date',
-  'purpose', 'sample_type', 'processing_type', 'collected_by', 'additional_info', 'screening_result', 'status',
+  'purpose', 'sample_type', 'processing_type', 'collected_by', 'additional_info', 'screening_result',
 ] as const
 export type SampleFormTextField = (typeof sampleFormTextFields)[number]
 export type SampleFormMode = 'create' | 'edit'
 
 /** All values are raw text: toxin concentrations never become numbers. An empty string means "not set". */
-export type SampleFormValues = { readonly [K in SampleFormTextField]: string } & { readonly toxins: Readonly<Record<string, string>> }
+export type SampleFormValues = { readonly [K in SampleFormTextField]: string } & {
+  readonly toxins: Readonly<Record<string, string>>
+  /** The "Flag for review" checkbox; PATCH sends `flagged` only when it changed. */
+  readonly flagged: boolean
+}
 
 export const emptySampleValues: SampleFormValues = {
   sample_id: '', sub_type: '', food_feed_type: '', region: '', province: '', district: '', collection_date: '',
-  purpose: '', sample_type: '', processing_type: '', collected_by: '', additional_info: '', screening_result: '', status: '',
-  toxins: {},
+  purpose: '', sample_type: '', processing_type: '', collected_by: '', additional_info: '', screening_result: '',
+  toxins: {}, flagged: false,
 }
 
 export const toxinFieldPrefix = 'mycotoxin_results.'
 const requiredFields = ['sub_type', 'region', 'province'] as const
-/** Fields PATCH may clear with null; the rest (location + status) are sent as text. */
+/** Fields PATCH may clear with null; the rest (location) are sent as text. */
 const nullableFields = new Set<SampleFormTextField>([
   'food_feed_type', 'collection_date', 'purpose', 'sample_type', 'processing_type', 'collected_by', 'additional_info', 'screening_result',
 ])
-const optionalOnCreate = sampleFormTextFields.filter((field) => field !== 'status' && !requiredFields.some((name) => name === field))
+const optionalOnCreate = sampleFormTextFields.filter((field) => !requiredFields.some((name) => name === field))
 const patchableFields = sampleFormTextFields.filter((field) => field !== 'sample_id')
 
 export function valuesFromDetail(detail: SampleDetail): SampleFormValues {
@@ -36,7 +40,7 @@ export function valuesFromDetail(detail: SampleDetail): SampleFormValues {
     region: detail.region, province: detail.province, district: detail.district, collection_date: detail.collection_date ?? '',
     purpose: detail.purpose ?? '', sample_type: detail.sample_type ?? '', processing_type: detail.processing_type ?? '',
     collected_by: detail.collected_by ?? '', additional_info: detail.additional_info ?? '',
-    screening_result: detail.screening_result ?? '', status: detail.status, toxins,
+    screening_result: detail.screening_result ?? '', toxins, flagged: detail.status === 'flagged',
   }
 }
 
@@ -101,6 +105,7 @@ export function patchBody(initial: SampleFormValues, values: SampleFormValues, u
   }
   const toxins = typedToxins(values.toxins, initial.toxins)
   if (Object.keys(toxins).length > 0) body['mycotoxin_results'] = toxins
+  if (values.flagged !== initial.flagged) body['flagged'] = values.flagged
   return Object.keys(body).length === 0 ? null : { updated_at: updatedAt, ...body }
 }
 

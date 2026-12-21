@@ -146,7 +146,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   const sampleRow = {
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
-    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
+    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
     if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [] })
@@ -321,7 +321,7 @@ it.each([
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0, received_at: '2026-05-01T00:00:00Z',
     screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
-    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
+    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
     url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [] })))

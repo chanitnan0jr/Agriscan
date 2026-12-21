@@ -12,9 +12,10 @@ const UPDATE_SAMPLES_ACTION = 'sample:import_results'
 export const ADD_SAMPLE_ACTION = 'sample:create'
 export const EDIT_SAMPLE_ACTION = 'sample:edit'
 const DELETE_SAMPLE_ACTION = 'sample:delete'
+const ADVANCE_PROCESS_ACTION = 'sample:advance_process'
 
 type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof CREATE_SAMPLES_ACTION | typeof UPDATE_SAMPLES_ACTION
-  | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | typeof DELETE_SAMPLE_ACTION
+  | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | typeof DELETE_SAMPLE_ACTION | typeof ADVANCE_PROCESS_ACTION
 type SampleScope = 'own_samples' | 'lab_all_samples'
 type GuardedAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | 'import'
 
@@ -39,6 +40,8 @@ export type SamplesOutletContext = {
   /** Scope of sample:edit, or null when the account cannot edit. */
   readonly editScope: SampleScope | null
   readonly canDelete: boolean
+  /** sample:advance_process: shows the administrator's "Approve next step" card. */
+  readonly canAdvanceProcess: boolean
   readonly userId: number
 }
 
@@ -137,8 +140,9 @@ export function SamplesBoundary({
   const editScope = findSampleScope(session.permissions, EDIT_SAMPLE_ACTION)
   const canAddSample = findSampleScope(session.permissions, ADD_SAMPLE_ACTION) !== null
   const canDelete = findSampleScope(session.permissions, DELETE_SAMPLE_ACTION) !== null
-  const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope, editScope, canAddSample, canDelete].join(':')
+  const canAdvanceProcess = findSampleScope(session.permissions, ADVANCE_PROCESS_ACTION) !== null
+  const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope, editScope, canAddSample, canDelete, canAdvanceProcess].join(':')
   return <SamplesSession key={sessionKey} token={session.accessToken} scope={scope} signInAgain={signInAgain}
     canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} canView={viewScope !== null}
-    canAddSample={canAddSample} editScope={editScope} canDelete={canDelete} userId={session.user.id} />
+    canAddSample={canAddSample} editScope={editScope} canDelete={canDelete} canAdvanceProcess={canAdvanceProcess} userId={session.user.id} />
 }

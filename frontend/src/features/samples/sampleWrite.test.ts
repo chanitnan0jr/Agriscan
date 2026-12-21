@@ -12,6 +12,7 @@ const detail: SampleDetail = {
   collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
   collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
     { toxin_code: 'DON', label: 'Deoxynivalenol', value: '0', is_below_lod: true, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
@@ -25,8 +26,8 @@ describe('valuesFromDetail', () => {
     expect(filled).toEqual({
       sample_id: 'RIC-2026-001', sub_type: 'Rice', food_feed_type: 'food', region: 'Central', province: 'Bangkok', district: 'Chatuchak',
       collection_date: '2026-03-04', purpose: 'research', sample_type: 'field', processing_type: 'raw', collected_by: 'Somchai',
-      additional_info: 'cold', screening_result: 'positive', status: 'completed',
-      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' },
+      additional_info: 'cold', screening_result: 'positive',
+      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' }, flagged: false,
     })
   })
 
@@ -82,9 +83,11 @@ describe('createBody', () => {
   })
 
   it('omits collection_date, optional text and mycotoxin_results when untouched, and never sends status', () => {
-    const body = createBody({ ...emptySampleValues, sub_type: 'Rice', region: 'Central', province: 'Bangkok', status: 'flagged' })
+    const body = createBody({ ...emptySampleValues, sub_type: 'Rice', region: 'Central', province: 'Bangkok', flagged: true })
     expect(body).toEqual({ sub_type: 'Rice', region: 'Central', province: 'Bangkok' })
     expect(body).not.toHaveProperty('collection_date')
+    expect(body).not.toHaveProperty('flagged')
+    expect(body).not.toHaveProperty('status')
   })
 
   it('sends a typed sample id and the date the user picked', () => {
@@ -97,6 +100,14 @@ describe('createBody', () => {
 describe('patchBody', () => {
   const version = detail.updated_at
 
+  it('sends flagged only when the checkbox changed, never status', () => {
+    expect(valuesFromDetail({ ...detail, status: 'flagged' }).flagged).toBe(true)
+    expect(patchBody(filled, { ...filled, flagged: true }, version)).toEqual({ updated_at: version, flagged: true })
+    const flagged = valuesFromDetail({ ...detail, status: 'flagged' })
+    expect(patchBody(flagged, { ...flagged, flagged: false }, version)).toEqual({ updated_at: version, flagged: false })
+    expect(patchBody(flagged, { ...flagged, region: 'North' }, version)).toEqual({ updated_at: version, region: 'North' })
+  })
+
   it('returns null when nothing changed, ignoring surrounding whitespace and blank toxins', () => {
     expect(patchBody(filled, filled, version)).toBeNull()
     expect(patchBody(filled, { ...filled, region: ' Central ', toxins: { ...filled.toxins, AFB1: '0.00001 ', FB1: ' ' } }, version)).toBeNull()
@@ -104,9 +115,9 @@ describe('patchBody', () => {
 
   it('sends updated_at plus only the changed fields, using null to clear nullable ones', () => {
     expect(patchBody(filled, {
-      ...filled, region: 'North', district: '', collection_date: '', purpose: '', status: 'flagged', additional_info: 'warm',
+      ...filled, region: 'North', district: '', collection_date: '', purpose: '', additional_info: 'warm',
     }, version)).toEqual({
-      updated_at: version, region: 'North', district: '', collection_date: null, purpose: null, status: 'flagged', additional_info: 'warm',
+      updated_at: version, region: 'North', district: '', collection_date: null, purpose: null, additional_info: 'warm',
     })
   })
 

@@ -25,6 +25,7 @@ const detailRecord: SampleDetail = {
   collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 2, positive_toxin_count: 1,
   screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
   collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
     { toxin_code: 'DON', label: 'Deoxynivalenol', value: '0', is_below_lod: true, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
@@ -141,15 +142,16 @@ it('suggests regions, narrows provinces to the typed region, and falls back to e
   expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('list')
 })
 
-it('prefills the edit form, locks the sample id, shows status, and keeps Save off until something changes', async () => {
+it('prefills the edit form, locks the sample id, shows the flag checkbox, and keeps Save off until something changes', async () => {
   const user = userEvent.setup()
   const { onSubmit } = renderForm({ mode: 'edit', initial: detail })
   expect(screen.getByRole('form', { name: 'Edit sample' })).toBeVisible()
   expect(screen.getByLabelText('Sample ID')).toHaveAttribute('readonly')
   expect(screen.getByLabelText('Sample ID')).toHaveValue('RIC-2026-001')
   expect(screen.getByText('The sample ID cannot be changed.')).toBeVisible()
-  expect(screen.getByLabelText('Status')).toHaveValue('completed')
-  expect(within(screen.getByLabelText('Status')).queryByRole('option', { name: 'Not specified' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Flag for review' })).not.toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Flag for review' })).toHaveAccessibleDescription(/keeps the Flagged status/)
   expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toHaveValue('0.00001')
   expect(screen.getByLabelText('Deoxynivalenol (DON)')).toHaveValue('<LOD')
   expect(screen.getByLabelText('Collection date')).toHaveValue('04/03/2026')
@@ -163,12 +165,12 @@ it('prefills the edit form, locks the sample id, shows status, and keeps Save of
   await user.clear(screen.getByLabelText(/^Region/))
   await user.type(screen.getByLabelText(/^Region/), 'North')
   await user.selectOptions(screen.getByLabelText('Purpose'), 'Not specified')
-  await user.selectOptions(screen.getByLabelText('Status'), 'flagged')
+  await user.click(screen.getByRole('checkbox', { name: 'Flag for review' }))
   await user.type(screen.getByLabelText('Ochratoxin A (OTA)'), '2.25')
   expect(screen.queryByText('Nothing has changed yet.')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
-    updated_at: 'v1', region: 'North', purpose: null, status: 'flagged', mycotoxin_results: { OTA: '2.25' },
+    updated_at: 'v1', region: 'North', purpose: null, flagged: true, mycotoxin_results: { OTA: '2.25' },
   })
 })
 
@@ -356,4 +358,17 @@ it('renders Thai labels, hints and validation messages', async () => {
   await user.click(screen.getByRole('button', { name: 'สร้างตัวอย่าง' }))
   expect(onSubmit).not.toHaveBeenCalled()
   expect(within(screen.getByRole('alert')).getByText('ชนิดสินค้า / ชนิดย่อย: จำเป็นต้องกรอกช่องนี้')).toBeVisible()
+})
+
+it('shows the flag checkbox checked for a flagged sample, sends flagged:false once cleared, and has no flag on create', async () => {
+  const user = userEvent.setup()
+  const { onSubmit } = renderForm({ mode: 'edit', initial: { ...detail, flagged: true }, locale: 'th' })
+  const flag = screen.getByRole('checkbox', { name: 'ติดธงให้ตรวจสอบ' })
+  expect(flag).toBeChecked()
+  await user.click(flag)
+  await user.click(screen.getByRole('button', { name: 'บันทึกการเปลี่ยนแปลง' }))
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', flagged: false })
+  cleanup()
+  renderForm()
+  expect(screen.queryByRole('checkbox', { name: 'Flag for review' })).not.toBeInTheDocument()
 })

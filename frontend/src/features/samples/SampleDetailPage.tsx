@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
@@ -6,11 +6,13 @@ import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { sampleCopy, statusCopy, unitLabel } from './copy'
 import { formCopy } from './formCopy'
+import { ProcessApproval } from './ProcessApproval'
+import { ProcessTimeline } from './ProcessTimeline'
 import { parseSampleCriteria, readSampleID, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
 import { SampleDeleteButton } from './SampleDeleteButton'
 import { SampleError } from './SampleError'
 import { SampleNotice } from './SampleNotice'
-import { canEditSample } from './sampleWrite'
+import { canEditSample, invalidateSampleQueries } from './sampleWrite'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { getSample, type SampleDetail } from './samplesApi'
 import './Samples.css'
@@ -145,10 +147,10 @@ function DetailStats({ detail }: { detail: SampleDetail }) {
   )
 }
 
-function DetailContent({ query }: { query: UseQueryResult<SampleDetail> }) {
+function DetailContent({ query, onApproved }: { query: UseQueryResult<SampleDetail>; onApproved: (saved: SampleDetail) => void }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { signInAgain, canAdvanceProcess } = useOutletContext<SamplesOutletContext>()
 
   if (query.isPending) {
     return (
@@ -167,6 +169,8 @@ function DetailContent({ query }: { query: UseQueryResult<SampleDetail> }) {
       <DetailStats detail={query.data} />
       <KeyInfo detail={query.data} />
       <ResultsTable detail={query.data} />
+      <ProcessTimeline logs={query.data.process_logs} flagged={query.data.status === 'flagged'} />
+      {canAdvanceProcess && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
     </div>
   )
 }
@@ -189,12 +193,19 @@ function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSear
 
 function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams }) {
   const { token, scope } = useOutletContext<SamplesOutletContext>()
-  const query = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal) })
+  const client = useQueryClient()
+  const queryKey = ['sample-detail', scope, id]
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => getSample(id, token, signal) })
+  // The approval answers with the refreshed detail: show it now and mark the list and counts stale.
+  function approved(saved: SampleDetail) {
+    invalidateSampleQueries(client)
+    client.setQueryData(queryKey, saved)
+  }
   return (
     <>
       <PageHeading title={id} actions={<DetailActions id={id} criteria={criteria} detail={query.data} />} />
       <SampleNotice />
-      <DetailContent query={query} />
+      <DetailContent query={query} onApproved={approved} />
     </>
   )
 }
