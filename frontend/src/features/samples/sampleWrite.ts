@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { ApiError, isRecord, type FieldError } from '../../shared/api/client'
-import type { SampleDetail, SampleFilterOptions, SampleLocation, SampleWriteBody, ToxinOption } from './samplesApi'
+import type { SampleDetail, ProvinceOption, SampleFilterOptions, SampleWriteBody, ToxinOption } from './samplesApi'
 
 /** Every non-toxin input of the add/edit form, in the order the form shows them. */
 export const sampleFormTextFields = [
@@ -25,6 +25,8 @@ export const emptySampleValues: SampleFormValues = {
 
 export const toxinFieldPrefix = 'mycotoxin_results.'
 const requiredFields = ['sub_type', 'region', 'province'] as const
+/** Region is derived from the province, so only the province can be missing from the user's side. */
+const requiredInput = ['sub_type', 'province'] as const
 /** Fields PATCH may clear with null; the rest (location) are sent as text. */
 const nullableFields = new Set<SampleFormTextField>([
   'food_feed_type', 'collection_date', 'purpose', 'sample_type', 'processing_type', 'collected_by', 'additional_info', 'screening_result',
@@ -63,7 +65,7 @@ export function clearedToxinCodes(initial: Readonly<Record<string, string>>, val
 
 /** Client-side checks that mirror the server's required fields; everything else is validated by the API (422). */
 export function validateSampleValues(values: SampleFormValues, mode: SampleFormMode, initial: SampleFormValues): FieldError[] {
-  const required: readonly SampleFormTextField[] = isDistrictRequired(mode, initial) ? [...requiredFields, 'district'] : requiredFields
+  const required: readonly SampleFormTextField[] = isDistrictRequired(mode, initial) ? [...requiredInput, 'district'] : requiredInput
   const errors = sampleFormTextFields
     .filter((field) => required.includes(field) && values[field].trim() === '')
     .map((field) => ({ field, code: 'MISSING_REQUIRED_FIELD', message: 'required' }))
@@ -103,6 +105,11 @@ export function patchBody(initial: SampleFormValues, values: SampleFormValues, u
     if (next === initial[field].trim()) continue
     body[field] = next === '' && nullableFields.has(field) ? null : next
   }
+  // The backend rejects a lone region and derives the region from a lone province: whenever either changes, send both.
+  if ('region' in body || 'province' in body) {
+    body['region'] = values.region.trim()
+    body['province'] = values.province.trim()
+  }
   const toxins = typedToxins(values.toxins, initial.toxins)
   if (Object.keys(toxins).length > 0) body['mycotoxin_results'] = toxins
   if (values.flagged !== initial.flagged) body['flagged'] = values.flagged
@@ -135,6 +142,19 @@ export function classifyWriteError(error: unknown): WriteFailure {
 
 const textFieldNames: ReadonlySet<string> = new Set(sampleFormTextFields)
 
+/**
+ * Picks a province: the region follows it, and the district is cleared only when it was one of the old province's suggestions
+ * (so a picked district never stays attached to the wrong province, while text the user typed is never thrown away).
+ * A district that the new province lists as well is kept. A stored province outside the catalog keeps its stored region.
+ */
+export function withProvince(values: SampleFormValues, initial: SampleFormValues, province: string, catalog: readonly ProvinceOption[]): SampleFormValues {
+  const next = catalog.find((item) => item.province === province)
+  const previous = catalog.find((item) => item.province === values.province)
+  const region = next?.region ?? (province === initial.province ? initial.region : '')
+  const stale = previous?.districts.includes(values.district) === true && next?.districts.includes(values.district) !== true
+  return { ...values, province, region, district: stale ? '' : values.district }
+}
+
 /** Field errors keyed by input name (toxins as `mycotoxin_results.<code>`); anything else is shown as a general message. */
 export function splitFieldErrors(errors: readonly FieldError[], toxinCodes: ReadonlySet<string>) {
   const byField: Record<string, FieldError> = {}
@@ -142,8 +162,10 @@ export function splitFieldErrors(errors: readonly FieldError[], toxinCodes: Read
   for (const error of errors) {
     const known = textFieldNames.has(error.field)
       || error.field.startsWith(toxinFieldPrefix) && toxinCodes.has(error.field.slice(toxinFieldPrefix.length))
-    if (known) byField[error.field] = error
-    else general.push(error)
+    // A region error cannot be acted on (the region is read-only), so it lands on the province select that decides it.
+    const field = error.field === 'region' ? 'province' : error.field
+    if (!known) general.push(error)
+    else if (error.field !== 'region' || !byField[field]) byField[field] = error
   }
   return { byField, general }
 }
@@ -182,10 +204,10 @@ export type ToxinState =
   | { readonly kind: 'error' }
   | { readonly kind: 'ready'; readonly toxins: readonly ToxinOption[] }
 
-export type SampleFormOptions = { readonly locations: readonly SampleLocation[]; readonly subTypes: readonly string[]; readonly toxins: ToxinState }
+export type SampleFormOptions = { readonly provinces: readonly ProvinceOption[]; readonly subTypes: readonly string[]; readonly toxins: ToxinState }
 
-/** Datalist suggestions and the toxin catalog from the filter-options query; suggestions are optional, toxins are not. */
+/** The province catalog, sub-type suggestions and toxin catalog from the filter-options query; all of them arrive in one response. */
 export function suggestionOptions(options: SampleFilterOptions | undefined, failed: boolean): SampleFormOptions {
-  if (options) return { locations: options.locations, subTypes: options.sub_types, toxins: { kind: 'ready', toxins: options.toxins } }
-  return { locations: [], subTypes: [], toxins: { kind: failed ? 'error' : 'loading' } }
+  if (options) return { provinces: options.provinces, subTypes: options.sub_types, toxins: { kind: 'ready', toxins: options.toxins } }
+  return { provinces: [], subTypes: [], toxins: { kind: failed ? 'error' : 'loading' } }
 }

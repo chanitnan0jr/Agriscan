@@ -12,6 +12,8 @@ const en = {
   collectionDate: 'Collection date', collectionDateHint: 'Leave empty if unknown. It is never filled in automatically.',
   foodFeed: 'Food or feed', purpose: 'Purpose', sampleType: 'Sample type', processingType: 'Processing type',
   collectedBy: 'Collected by', notes: 'Notes', screening: 'Screening result', notSpecified: 'Not specified',
+  chooseProvince: 'Choose a province', regionHint: 'Set automatically from the province.', notInList: 'not in the list',
+  provinceNotInListHint: 'The saved province is not in the official list. It stays as it is unless you pick another one.',
   toxinsHint: 'Enter a number, <LOD or ND. Leave blank to skip a toxin. Decimals are saved exactly as typed.',
   toxinsHintEdit: 'Enter a number, <LOD or ND. Blank keeps the saved value. Decimals are saved exactly as typed.',
   toxinClearedHint: "Saved results can't be removed here. Enter <LOD or ND if not detected.",
@@ -21,6 +23,7 @@ const en = {
   summaryTitle: 'Check these fields before saving', generalTitle: 'The sample could not be saved',
   errMissing: 'This field is required.', errReserved: 'Sample IDs cannot start with TEST-.', errDuplicate: 'This sample ID already exists.',
   errEnum: 'Choose one of the listed values.', errDate: 'Enter a valid date.', errToxin: 'Enter a number, <LOD, or ND.',
+  errRegionMismatch: 'The region does not match this province. Choose the province again.',
   errTooLong: 'This value is too long.', errText: 'This value contains characters that cannot be saved.',
   errToxinCode: 'This toxin is not recognised.', errToxinDuplicate: 'This toxin was entered twice.', errNoChanges: 'There are no changes to save.',
   conflictTitle: 'Someone else saved this sample first',
@@ -56,6 +59,8 @@ export const formCopy = {
     collectionDate: 'วันที่เก็บตัวอย่าง', collectionDateHint: 'เว้นว่างได้หากไม่ทราบ ระบบจะไม่เติมให้อัตโนมัติ',
     foodFeed: 'อาหารหรืออาหารสัตว์', purpose: 'วัตถุประสงค์', sampleType: 'ประเภทตัวอย่าง', processingType: 'ประเภทการแปรรูป',
     collectedBy: 'ผู้เก็บตัวอย่าง', notes: 'หมายเหตุ', screening: 'ผลคัดกรอง', notSpecified: 'ไม่ระบุ',
+    chooseProvince: 'เลือกจังหวัด', regionHint: 'ระบบกำหนดให้ตามจังหวัดที่เลือก', notInList: 'ไม่อยู่ในรายการ',
+    provinceNotInListHint: 'จังหวัดที่บันทึกไว้ไม่อยู่ในรายการมาตรฐาน จะคงไว้ตามเดิมจนกว่าคุณจะเลือกจังหวัดอื่น',
     toxinsHint: 'กรอกตัวเลข <LOD หรือ ND เว้นว่างเพื่อข้ามสารพิษนั้น ทศนิยมจะถูกบันทึกตามที่พิมพ์ทุกตัวอักษร',
     toxinsHintEdit: 'กรอกตัวเลข <LOD หรือ ND เว้นว่างเพื่อคงค่าที่บันทึกไว้ ทศนิยมจะถูกบันทึกตามที่พิมพ์ทุกตัวอักษร',
     toxinClearedHint: 'ลบผลที่บันทึกไว้จากที่นี่ไม่ได้ หากตรวจแล้วไม่พบให้กรอก <LOD หรือ ND',
@@ -65,6 +70,7 @@ export const formCopy = {
     summaryTitle: 'ตรวจสอบช่องเหล่านี้ก่อนบันทึก', generalTitle: 'บันทึกตัวอย่างไม่สำเร็จ',
     errMissing: 'จำเป็นต้องกรอกช่องนี้', errReserved: 'รหัสตัวอย่างต้องไม่ขึ้นต้นด้วย TEST-', errDuplicate: 'รหัสตัวอย่างนี้มีอยู่แล้ว',
     errEnum: 'เลือกค่าจากรายการ', errDate: 'กรอกวันที่ให้ถูกต้อง', errToxin: 'กรอกตัวเลข <LOD หรือ ND',
+    errRegionMismatch: 'ภูมิภาคไม่ตรงกับจังหวัดนี้ เลือกจังหวัดอีกครั้ง',
     errTooLong: 'ค่านี้ยาวเกินไป', errText: 'ค่านี้มีอักขระที่ไม่สามารถบันทึกได้',
     errToxinCode: 'ไม่รู้จักสารพิษนี้', errToxinDuplicate: 'กรอกสารพิษนี้ซ้ำสองครั้ง', errNoChanges: 'ไม่มีการเปลี่ยนแปลงที่จะบันทึก',
     conflictTitle: 'มีผู้อื่นบันทึกตัวอย่างนี้ก่อนคุณ',
@@ -100,11 +106,20 @@ export const choiceCopy = {
   },
 } as const satisfies Record<Locale, Record<'purpose' | 'sample_type' | 'processing_type' | 'screening_result', Record<string, string>>>
 
+/** Region names as the catalog spells them; unknown regions are shown as stored. Thai first, English in brackets. */
+export const regionNames = {
+  en: { Northern: 'Northern', Northeastern: 'Northeastern', Central: 'Central', Eastern: 'Eastern', Western: 'Western', Southern: 'Southern' },
+  th: {
+    Northern: 'ภาคเหนือ (Northern)', Northeastern: 'ภาคตะวันออกเฉียงเหนือ (Northeastern)', Central: 'ภาคกลาง (Central)',
+    Eastern: 'ภาคตะวันออก (Eastern)', Western: 'ภาคตะวันตก (Western)', Southern: 'ภาคใต้ (Southern)',
+  },
+} as const satisfies Record<Locale, Readonly<Record<string, string>>>
+
 /** Localized text for the server's field-level error codes; unknown codes fall back to the server message. */
 export const errorCodeKeys = {
   MISSING_REQUIRED_FIELD: 'errMissing', RESERVED_SAMPLE_ID: 'errReserved', DUPLICATE_SAMPLE_ID: 'errDuplicate',
   INVALID_ENUM: 'errEnum', INVALID_DATE: 'errDate', INVALID_TOXIN_VALUE: 'errToxin', VALIDATION_ERROR: 'errTooLong',
-  INVALID_TEXT: 'errText', INVALID_TOXIN_CODE: 'errToxinCode', DUPLICATE_TOXIN: 'errToxinDuplicate', NO_UPDATABLE_FIELDS: 'errNoChanges',
+  REGION_MISMATCH: 'errRegionMismatch', INVALID_TEXT: 'errText', INVALID_TOXIN_CODE: 'errToxinCode', DUPLICATE_TOXIN: 'errToxinDuplicate', NO_UPDATABLE_FIELDS: 'errNoChanges',
 } as const satisfies Record<string, keyof FormCopy>
 
 export function fillId(template: string, id: string): string {

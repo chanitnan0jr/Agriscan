@@ -37,12 +37,12 @@
 | [`SampleError.tsx`](./SampleError.tsx) | [`SampleError.test.tsx`](./SampleError.test.tsx) | การ์ดแจ้งเตือน (`role="alert"`) พร้อมไอคอน, ป้าย monospace `Request ID`, ปุ่ม pill `Sign in` เฉพาะ `401` และ `Retry` เฉพาะ transient errors |
 | [`Samples.css`](./Samples.css) | — | พาเลตและตัวอักษรของพื้นที่ทำงาน ตารางและแผงตัวกรอง responsive พร้อมธีมสว่างและมืด |
 | [`sampleCriteria.ts`](./sampleCriteria.ts) | [`sampleCriteria.test.ts`](./sampleCriteria.test.ts) | ตรวจ URL ตัวกรอง กำหนดลำดับที่ใช้ได้บนหัวคอลัมน์ และใช้เวลารับล่าสุดก่อนและ 25 ตัวอย่างต่อหน้าเป็นค่าเริ่มต้น เลือก 50 หรือ 100 รายการได้ |
-| [`samplesApi.ts`](./samplesApi.ts) | [`samplesApi.test.ts`](./samplesApi.test.ts) | อ่านรายการ รายละเอียด และตัวเลือกพื้นที่ รวมคำขอส่งออก CSV/XLSX ตรวจรูปแบบข้อมูล ส่งต่อ `AbortSignal` และใช้การบันทึกไฟล์ร่วมกับ Import |
-| [`SampleForm.tsx`](./SampleForm.tsx) | [`SampleForm.test.tsx`](./SampleForm.test.tsx) | ฟอร์มเพิ่ม/แก้ไข (แก้ไขมี checkbox "Flag for review" แทน select สถานะ): ช่องสถานที่แบบพิมพ์เองพร้อมคำแนะนำจาก `sample-filter-options`, ช่องสารพิษสร้างจาก `toxins[]` ของ `sample-filter-options` (catalog ฝั่ง Backend ไม่รวม `UNKNOWN`; ระหว่างโหลดหรือโหลดล้มเหลวฟอร์มส่งไม่ได้และมีปุ่มลองอีกครั้ง, ผลที่บันทึกไว้นอกรายการแสดงแบบอ่านอย่างเดียว, `inputMode="decimal"`), ย้าย focus ไปช่องแรกที่ผิด, แสดง `errors[]` รายช่องและสรุป |
+| [`samplesApi.ts`](./samplesApi.ts) | [`samplesApi.test.ts`](./samplesApi.test.ts) | อ่านรายการ รายละเอียด และตัวเลือกพื้นที่ (ตรวจ `provinces[]` แบบเดียวกับ `toxins[]`) รวมคำขอส่งออก CSV/XLSX ตรวจรูปแบบข้อมูล ส่งต่อ `AbortSignal` และใช้การบันทึกไฟล์ร่วมกับ Import |
+| [`SampleForm.tsx`](./SampleForm.tsx) | [`SampleForm.test.tsx`](./SampleForm.test.tsx) | ฟอร์มเพิ่ม/แก้ไข (แก้ไขมี checkbox "Flag for review" แทน select สถานะ): ช่องสถานที่ตามแคตตาล็อกจังหวัดมาตรฐานของ Backend (ดูหัวข้อ 3), ช่องสารพิษสร้างจาก `toxins[]` ของ `sample-filter-options` (catalog ฝั่ง Backend ไม่รวม `UNKNOWN`; ระหว่างโหลดหรือโหลดล้มเหลวฟอร์มส่งไม่ได้และมีปุ่มลองอีกครั้ง, ผลที่บันทึกไว้นอกรายการแสดงแบบอ่านอย่างเดียว, `inputMode="decimal"`), ย้าย focus ไปช่องแรกที่ผิด, แสดง `errors[]` รายช่องและสรุป |
 | [`SampleNewPage.tsx`](./SampleNewPage.tsx) · [`SampleEditPage.tsx`](./SampleEditPage.tsx) | [`SampleNewPage.test.tsx`](./SampleNewPage.test.tsx) · [`SampleEditPage.test.tsx`](./SampleEditPage.test.tsx) | POST/PATCH ผ่าน `useMutation`, โหลดรายละเอียดสำหรับแก้ไข (ไม่ refetch เองเพื่อไม่ทับข้อมูลที่กำลังกรอก), จัดการ 409 ด้วย Reload latest |
 | [`SampleDeleteButton.tsx`](./SampleDeleteButton.tsx) | [`SampleDeleteButton.test.tsx`](./SampleDeleteButton.test.tsx) | ปุ่มลบพร้อมกล่องยืนยันที่ระบุ `sample_id`, กลับรายการพร้อมแจ้งผลเมื่อ `204` |
 | [`SampleNotice.tsx`](./SampleNotice.tsx) | [`SampleNotice.test.tsx`](./SampleNotice.test.tsx) | แจ้งผลสร้าง/บันทึก/ลบจาก router state |
-| [`sampleWrite.ts`](./sampleWrite.ts) | [`sampleWrite.test.ts`](./sampleWrite.test.ts) | ค่าฟอร์ม, สร้าง body POST/PATCH (diff), จัดประเภทข้อผิดพลาด, กติกาสิทธิ์แก้ไข, กติกา district (บังคับเมื่อสร้าง และเมื่อแก้ไขตัวอย่างที่มี district อยู่แล้ว), ทำแคช sample ให้ stale |
+| [`sampleWrite.ts`](./sampleWrite.ts) | [`sampleWrite.test.ts`](./sampleWrite.test.ts) | ค่าฟอร์ม, สร้าง body POST/PATCH (diff), จัดประเภทข้อผิดพลาด, กติกาสิทธิ์แก้ไข, กติกา district (บังคับเมื่อสร้าง และเมื่อแก้ไขตัวอย่างที่มี district อยู่แล้ว), `withProvince` (ภูมิภาคตามจังหวัด + เคลียร์ district), PATCH ส่ง `region`+`province` คู่กันเสมอ, map `REGION_MISMATCH` ไปที่ช่องจังหวัด, ทำแคช sample ให้ stale |
 | [`formCopy.ts`](./formCopy.ts) | [`formCopy.test.ts`](./formCopy.test.ts) | ข้อความฟอร์ม TH/EN และข้อความตามรหัสข้อผิดพลาดของเซิร์ฟเวอร์ |
 | [`copy.ts`](./copy.ts) | [`copy.test.ts`](./copy.test.ts) | พจนานุกรมคำแปล TH/EN (`sampleCopy`, `statusCopy`, `foodCopy`, `sortCopy`) ล็อกคีย์ตรงกัน 100% |
 
@@ -56,3 +56,14 @@ bun run test -- src/features/samples
 bun run lint
 ```
 
+---
+
+## 3. สถานที่ในฟอร์ม: แคตตาล็อกจังหวัด (Batch 2C)
+
+`GET /api/v1/sample-filter-options` คืน `provinces[] { province, province_th, region, districts[] }` เรียงตามภูมิภาคแล้วจังหวัด (ฟอร์มเรียงจังหวัดในแต่ละภูมิภาคใหม่ตามป้ายที่แสดง ภาษาไทยจึงเรียงตาม ก-ฮ) `listSampleFilterOptions` ปฏิเสธ response ที่ `provinces` ผิดรูปเหมือนที่ทำกับ `toxins` ตัวกรองหน้ารายการยังใช้ `locations` จากตัวอย่างที่มีอยู่ ไม่เปลี่ยน
+
+- **จังหวัด**: `<select>` แบบ `<optgroup>` ต่อภูมิภาค (บังคับ, มี option ว่าง "Choose a province") ป้าย EN คือชื่ออังกฤษ ป้าย TH คือชื่อไทยตามด้วยชื่ออังกฤษในวงเล็บ (ภูมิภาคเหมือนกัน, ชื่ออยู่ใน `regionNames` ของ [`formCopy.ts`](./formCopy.ts))
+- **ภูมิภาค**: `<input readOnly>` ที่ตามจังหวัดเสมอ ใช้ label/hint/ตารางกริดเดียวกับช่องอื่น screen reader ประกาศ "read only" และสไตล์เส้นประ/พื้นเทา (`.sample-field-derived`) ไม่ให้ดูเหมือนแก้ได้ ค่าที่ส่งเป็นชื่ออังกฤษของแคตตาล็อกเสมอ
+- **อำเภอ/เขต**: ข้อความอิสระ มี `<datalist>` ของจังหวัดที่เลือก (ว่างก็ไม่แสดง) เปลี่ยนจังหวัดแล้วเคลียร์ district **เฉพาะเมื่อค่านั้นมาจากรายการของจังหวัดเก่าและจังหวัดใหม่ไม่มีค่านั้น** ข้อความที่ผู้ใช้พิมพ์เองไม่ถูกลบ
+- **จังหวัดที่บันทึกไว้แต่ไม่อยู่ในแคตตาล็อก**: แสดงเป็น option ที่เลือกอยู่และติดป้าย "not in the list" พร้อมคำอธิบาย คงภูมิภาคเดิมไว้ ช่องอื่นบันทึกได้โดยไม่ส่ง `region`/`province` (PATCH ส่งเฉพาะที่เปลี่ยน) ขณะแคตตาล็อกยังโหลดไม่เสร็จจะไม่ติดป้าย
+- **ข้อผิดพลาด 422**: `REGION_MISMATCH` (field `region`) ถูกย้ายไปที่ช่องจังหวัดเพื่อให้ผู้ใช้แก้ได้และ focus ไปที่ select; จังหวัดที่ไม่รู้จักคือ `INVALID_ENUM` บน `province`

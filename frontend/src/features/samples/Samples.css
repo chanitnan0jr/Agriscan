@@ -130,6 +130,7 @@
 .sample-field > label, .sample-field label { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
 .sample-field-wide { grid-column: 1 / -1; }
 .sample-field-error { color: var(--color-danger); font-size: 0.8125rem; }
+.ws-page .sample-field .sample-field-derived { border-style: dashed; background: color-mix(in srgb, var(--color-body) 6%, var(--color-surface)); color: var(--color-muted); cursor: default; }
 .sample-field [aria-invalid="true"] { border-color: var(--color-danger); }
 .sample-field textarea.ws-field { resize: vertical; }
 .sample-toxin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem 1rem; margin-top: 0.75rem; }

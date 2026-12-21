@@ -32,6 +32,7 @@ function mockList() {
     locations: [{ region: 'Central', province: 'Bangkok' }, { region: 'Northern', province: 'Chiang Mai' }],
     sub_types: ['Maize', 'Rice'],
     toxins: [],
+    provinces: [],
   }))
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     input === '/api/v1/sample-filter-options' ? locations(input, init) : list(input, init))

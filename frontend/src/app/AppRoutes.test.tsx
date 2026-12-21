@@ -149,7 +149,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
     received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
-    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [] })
+    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })
     if (path === '/api/v1/sample-details?sample_id=A%2BB') return Response.json(sampleRow)
     return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
   })
@@ -242,7 +242,7 @@ it('renders the homepage when a deep-linked section no longer exists', () => {
 it('cancels list fetches when the route is unmounted', async () => {
   let captured: AbortSignal | null | undefined
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [], toxins: [] }))
+    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] }))
     captured = init?.signal
     return new Promise(() => {})
   })
@@ -262,7 +262,7 @@ it('aborts private sample and location requests when the account changes', async
       return new Promise<Response>((resolve) => delayed.push(resolve))
     }
     if (path === '/api/v1/sample-filter-options') {
-      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [], toxins: [] }))
+      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [], toxins: [], provinces: [] }))
     }
     return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }))
   })
@@ -284,7 +284,7 @@ it('aborts private sample and location requests when the account changes', async
   expect(previousSignals.every((signal) => signal.aborted)).toBe(true)
   await act(async () => {
     for (const resolve of delayed) {
-      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [], toxins: [] }))
+      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [], toxins: [], provinces: [] }))
     }
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
@@ -324,7 +324,7 @@ it.each([
     recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
-    url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [] })))
+    url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })))
 
   const guest = open(path, { ...signedIn, session: null, can: () => false })
   expect(screen.getByRole('heading', { name: signInTitle })).toBeVisible()

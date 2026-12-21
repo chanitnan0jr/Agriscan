@@ -133,7 +133,15 @@ function isToxinOption(value: unknown): value is ToxinOption {
   return isRecord(value) && typeof value['code'] === 'string' && typeof value['label'] === 'string'
 }
 
-export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[]; toxins: ToxinOption[] }
+/** One province of the backend's canonical catalog; `districts` are suggestions only and may be empty. */
+export type ProvinceOption = { province: string; province_th: string; region: string; districts: string[] }
+
+function isProvinceOption(value: unknown): value is ProvinceOption {
+  return isRecord(value) && typeof value['province'] === 'string' && typeof value['province_th'] === 'string'
+    && typeof value['region'] === 'string' && isTextList(value['districts'])
+}
+
+export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[]; toxins: ToxinOption[]; provinces: ProvinceOption[] }
 
 function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
@@ -142,8 +150,9 @@ function isTextList(value: unknown): value is string[] {
 export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
   if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
-    && isTextList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)) {
-    return { locations: result['locations'], sub_types: result['sub_types'], toxins: result['toxins'] }
+    && isTextList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)
+    && Array.isArray(result['provinces']) && result['provinces'].every(isProvinceOption)) {
+    return { locations: result['locations'], sub_types: result['sub_types'], toxins: result['toxins'], provinces: result['provinces'] }
   }
   throw new Error('Invalid sample filter options response')
 }

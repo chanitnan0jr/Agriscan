@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { SampleForm } from './SampleForm'
 import type { SampleDetail } from './samplesApi'
@@ -14,9 +14,12 @@ const toxins: ToxinState = {
   ],
 }
 const options = {
-  locations: [
-    { region: 'Central', province: 'Bangkok' }, { region: 'Central', province: 'Nakhon Pathom' },
-    { region: 'North', province: 'Chiang Mai' }, { region: '', province: 'Unplaced' }, { region: 'South', province: '' },
+  provinces: [
+    { province: 'Ang Thong', province_th: 'อ่างทอง', region: 'Central', districts: [] },
+    { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak', 'Dusit'] },
+    { province: 'Nonthaburi', province_th: 'นนทบุรี', region: 'Central', districts: ['Dusit', 'Bang Yai'] },
+    { province: 'Chiang Mai', province_th: 'เชียงใหม่', region: 'Northern', districts: ['Mueang Chiang Mai'] },
+    { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
   ],
   subTypes: ['Rice', 'Maize'],
 }
@@ -52,8 +55,7 @@ function renderForm({ mode = 'create', initial = emptySampleValues, failure = nu
 
 async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/^Commodity/), 'Rice')
-  await user.type(screen.getByLabelText(/^Region/), 'Central')
-  await user.type(screen.getByLabelText(/^Province/), 'Bangkok')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Bangkok')
   await user.type(screen.getByLabelText(/^District/), 'Muang')
 }
 
@@ -62,9 +64,14 @@ afterEach(() => vi.restoreAllMocks())
 it('renders the create form with required markers, exact-decimal toxin inputs, and an optional district-required rule', () => {
   renderForm()
   const form = screen.getByRole('form', { name: 'Add sample' })
-  for (const name of [/^Commodity/, /^Region/, /^Province/, /^District/]) {
+  for (const name of [/^Commodity/, /^Province/, /^District/]) {
     expect(within(form).getByLabelText(name)).toHaveAttribute('aria-required', 'true')
   }
+  const region = within(form).getByLabelText('Region')
+  expect(region).toHaveAttribute('readonly')
+  expect(region).not.toHaveAttribute('aria-required')
+  expect(region).toHaveValue('')
+  expect(region).toHaveAccessibleDescription('Set automatically from the province.')
   expect(screen.getByLabelText(/^Commodity/)).toHaveAccessibleName(/^Commodity \/ sub-type.*\(required\)$/)
   expect(screen.getByLabelText('Sample ID')).not.toHaveAttribute('aria-required')
   expect(screen.getByLabelText('Sample ID')).toBeEnabled()
@@ -91,11 +98,12 @@ it('blocks an incomplete create locally, names every missing field, and clears n
   const alert = screen.getByRole('alert')
   expect(within(alert).getByText('Check these fields before saving')).toBeVisible()
   expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-    'Sample ID: Sample IDs cannot start with TEST-.', 'Commodity / sub-type: This field is required.', 'Region: This field is required.',
+    'Sample ID: Sample IDs cannot start with TEST-.', 'Commodity / sub-type: This field is required.',
     'Province: This field is required.', 'District: This field is required.',
   ])
-  expect(screen.getByLabelText(/^Region/)).toHaveAttribute('aria-invalid', 'true')
-  expect(screen.getByLabelText(/^Region/)).toHaveAccessibleDescription('This field is required.')
+  expect(screen.getByLabelText(/^Province/)).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('This field is required.')
+  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
   expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toHaveValue('0.00001')
 })
 
@@ -127,7 +135,7 @@ it('sends the collection date only when the user types one', async () => {
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ collection_date: '2026-03-04' }))
 })
 
-it('suggests regions, narrows provinces to the typed region, and falls back to every province', async () => {
+it('offers sub-type suggestions, and the district list of the chosen province only', async () => {
   const user = userEvent.setup()
   renderForm()
   const optionsOf = (field: RegExp) => {
@@ -135,11 +143,138 @@ it('suggests regions, narrows provinces to the typed region, and falls back to e
     return [...document.querySelectorAll(`datalist[id="${list}"] option`)].map((option) => option.getAttribute('value'))
   }
   expect(optionsOf(/^Commodity/)).toEqual(['Rice', 'Maize'])
-  expect(optionsOf(/^Region/)).toEqual(['Central', 'North', 'South'])
-  expect(optionsOf(/^Province/)).toEqual(['Bangkok', 'Nakhon Pathom', 'Chiang Mai', 'Unplaced'])
-  await user.type(screen.getByLabelText(/^Region/), ' Central ')
-  expect(optionsOf(/^Province/)).toEqual(['Bangkok', 'Nakhon Pathom'])
   expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('list')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Bangkok')
+  expect(optionsOf(/^District/)).toEqual(['Chatuchak', 'Dusit'])
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Trat')
+  expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('list')
+})
+
+it('groups the province select by region in catalog order, with a required placeholder', () => {
+  renderForm()
+  const select = screen.getByLabelText(/^Province/)
+  expect(select.tagName).toBe('SELECT')
+  expect(select).toHaveAttribute('aria-required', 'true')
+  expect(select).toHaveValue('')
+  expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Choose a province', 'Ang Thong', 'Bangkok', 'Nonthaburi', 'Chiang Mai', 'Trat',
+  ])
+  expect(within(select).getAllByRole('group').map((group) => [group.getAttribute('label'), within(group).getAllByRole('option').length]))
+    .toEqual([['Central', 3], ['Northern', 1], ['Eastern', 1]])
+})
+
+it('shows Thai names followed by the English ones in brackets, in Thai alphabetical order within a region', async () => {
+  const user = userEvent.setup()
+  renderForm({ locale: 'th' })
+  const select = screen.getByLabelText(/^จังหวัด/)
+  expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'เลือกจังหวัด', 'กรุงเทพมหานคร (Bangkok)', 'นนทบุรี (Nonthaburi)', 'อ่างทอง (Ang Thong)', 'เชียงใหม่ (Chiang Mai)', 'ตราด (Trat)',
+  ])
+  expect(within(select).getAllByRole('group').map((group) => group.getAttribute('label')))
+    .toEqual(['ภาคกลาง (Central)', 'ภาคเหนือ (Northern)', 'ภาคตะวันออก (Eastern)'])
+  await user.selectOptions(select, 'เชียงใหม่ (Chiang Mai)')
+  expect(screen.getByLabelText('ภูมิภาค')).toHaveValue('ภาคเหนือ (Northern)')
+  expect(screen.getByLabelText('ภูมิภาค')).toHaveAttribute('readonly')
+})
+
+it('keeps the region read-only and following the province, and submits the English catalog names', async () => {
+  const user = userEvent.setup()
+  const { onSubmit } = renderForm()
+  const region = screen.getByLabelText('Region')
+  await user.type(region, 'Northern')
+  expect(region).toHaveValue('')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
+  expect(region).toHaveValue('Northern')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Nonthaburi')
+  expect(region).toHaveValue('Central')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Choose a province')
+  expect(region).toHaveValue('')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
+  await user.type(screen.getByLabelText(/^Commodity/), 'Rice')
+  await user.type(screen.getByLabelText(/^District/), 'Fang')
+  await user.click(screen.getByRole('button', { name: 'Create sample' }))
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ sub_type: 'Rice', region: 'Northern', province: 'Chiang Mai', district: 'Fang' })
+})
+
+it('clears a district picked from the old province, but keeps one the user typed', async () => {
+  const user = userEvent.setup()
+  renderForm({ mode: 'edit', initial: detail })
+  const district = screen.getByLabelText(/^District/)
+  const province = screen.getByLabelText(/^Province/)
+  expect(district).toHaveValue('Chatuchak')
+  await user.selectOptions(province, 'Chiang Mai')
+  expect(district).toHaveValue('')
+  await user.type(district, 'Fang')
+  await user.selectOptions(province, 'Bangkok')
+  expect(district).toHaveValue('Fang')
+  await user.clear(district)
+  await user.type(district, 'Dusit')
+  await user.selectOptions(province, 'Nonthaburi')
+  expect(district).toHaveValue('Dusit')
+})
+
+it('sends region and province together when only the province changes on edit', async () => {
+  const user = userEvent.setup()
+  const { onSubmit } = renderForm({ mode: 'edit', initial: detail })
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('District: This field is required.')
+  await user.type(screen.getByLabelText(/^District/), 'Fang')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', region: 'Northern', province: 'Chiang Mai', district: 'Fang' })
+})
+
+describe('a stored province that is not in the catalog', () => {
+  const legacy = { ...detail, province: 'Krung Thep', region: 'Middle' }
+
+  it('stays selected and marked, keeps its region, and lets other fields be saved without touching location', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm({ mode: 'edit', initial: legacy })
+    const select = screen.getByLabelText(/^Province/)
+    expect(select).toHaveValue('Krung Thep')
+    expect(within(select).getByRole('option', { name: 'Krung Thep (not in the list)' })).toHaveProperty('selected', true)
+    expect(select).toHaveAccessibleDescription(/not in the official list/)
+    expect(screen.getByLabelText('Region')).toHaveValue('Middle')
+    expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('list')
+    await user.type(screen.getByLabelText('Collected by'), ' B')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', collected_by: 'Somchai B' })
+  })
+
+  it('can move to a catalog province and back to the stored one with its region', async () => {
+    const user = userEvent.setup()
+    renderForm({ mode: 'edit', initial: legacy })
+    const select = screen.getByLabelText(/^Province/)
+    await user.selectOptions(select, 'Trat')
+    expect(screen.getByLabelText('Region')).toHaveValue('Eastern')
+    expect(select).not.toHaveAccessibleDescription(/not in the official list/)
+    expect(within(select).getByRole('option', { name: 'Krung Thep (not in the list)' })).toBeVisible()
+    await user.selectOptions(select, 'Krung Thep (not in the list)')
+    expect(screen.getByLabelText('Region')).toHaveValue('Middle')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('is not marked while the catalog is still loading, because nothing can be compared yet', () => {
+    renderForm({ mode: 'edit', initial: legacy, toxinState: { kind: 'loading' } })
+    expect(within(screen.getByLabelText(/^Province/)).getByRole('option', { name: 'Krung Thep' })).toHaveProperty('selected', true)
+    expect(screen.getByLabelText(/^Province/)).not.toHaveAccessibleDescription(/not in the official list/)
+  })
+})
+
+it('puts a server region mismatch on the province select, focuses it, and says nothing about the read-only region', () => {
+  renderForm({ failure: { kind: 'invalid', errors: [{ field: 'region', code: 'REGION_MISMATCH', message: 'region must be Central' }] } })
+  const province = screen.getByLabelText(/^Province/)
+  expect(province).toHaveFocus()
+  expect(province).toHaveAttribute('aria-invalid', 'true')
+  expect(province).toHaveAccessibleDescription('The region does not match this province. Choose the province again.')
+  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
+  expect(within(screen.getByRole('alert')).getAllByRole('listitem').map((item) => item.textContent))
+    .toEqual(['Province: The region does not match this province. Choose the province again.'])
+})
+
+it('localizes an unknown province from the server', () => {
+  renderForm({ failure: { kind: 'invalid', errors: [{ field: 'province', code: 'INVALID_ENUM', message: 'unknown province' }] } })
+  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('Choose one of the listed values.')
 })
 
 it('prefills the edit form, locks the sample id, shows the flag checkbox, and keeps Save off until something changes', async () => {
@@ -162,15 +297,16 @@ it('prefills the edit form, locks the sample id, shows the flag checkbox, and ke
   fireEvent.submit(screen.getByRole('form', { name: 'Edit sample' }))
   expect(onSubmit).not.toHaveBeenCalled()
 
-  await user.clear(screen.getByLabelText(/^Region/))
-  await user.type(screen.getByLabelText(/^Region/), 'North')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Nonthaburi')
+  expect(screen.getByLabelText(/^District/)).toHaveValue('')
+  await user.type(screen.getByLabelText(/^District/), 'Bang Yai')
   await user.selectOptions(screen.getByLabelText('Purpose'), 'Not specified')
   await user.click(screen.getByRole('checkbox', { name: 'Flag for review' }))
   await user.type(screen.getByLabelText('Ochratoxin A (OTA)'), '2.25')
   expect(screen.queryByText('Nothing has changed yet.')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
-    updated_at: 'v1', region: 'North', purpose: null, flagged: true, mycotoxin_results: { OTA: '2.25' },
+    updated_at: 'v1', region: 'Central', province: 'Nonthaburi', district: 'Bang Yai', purpose: null, flagged: true, mycotoxin_results: { OTA: '2.25' },
   })
 })
 
@@ -178,7 +314,7 @@ it('requires district on edit only when the stored sample already has one', asyn
   const user = userEvent.setup()
   const without = renderForm({ mode: 'edit', initial: { ...detail, district: '' } })
   expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('aria-required')
-  await user.clear(screen.getByLabelText(/^Province/))
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Choose a province')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(without.onSubmit).not.toHaveBeenCalled()
   expect(within(screen.getByRole('alert')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Province: This field is required.'])
@@ -215,8 +351,9 @@ it('focuses the first invalid field after a failed local check, falling back to 
   await user.click(screen.getByRole('button', { name: 'Create sample' }))
   expect(screen.getByLabelText(/^Commodity/)).toHaveFocus()
   await user.type(screen.getByLabelText(/^Commodity/), 'Rice')
-  await user.type(screen.getByLabelText(/^Region/), 'Central')
-  await user.type(screen.getByLabelText(/^Province/), 'Bangkok')
+  await user.click(screen.getByRole('button', { name: 'Create sample' }))
+  expect(screen.getByLabelText(/^Province/)).toHaveFocus()
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Bangkok')
   await user.click(screen.getByRole('button', { name: 'Create sample' }))
   expect(screen.getByLabelText(/^District/)).toHaveFocus()
   await user.type(screen.getByLabelText(/^District/), 'Muang')
@@ -307,7 +444,7 @@ it('keeps the input visible on a version conflict and offers Reload latest', asy
   const alert = screen.getByRole('alert')
   expect(within(alert).getByText('Someone else saved this sample first')).toBeVisible()
   expect(within(alert).getByText(/Reload the latest version to keep editing/)).toBeVisible()
-  expect(screen.getByLabelText(/^Region/)).toHaveValue('Central')
+  expect(screen.getByLabelText('Region')).toHaveValue('Central')
   await userEvent.click(within(alert).getByRole('button', { name: 'Reload latest' }))
   expect(onReload).toHaveBeenCalledOnce()
 })

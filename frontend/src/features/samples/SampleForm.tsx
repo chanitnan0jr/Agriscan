@@ -4,12 +4,12 @@ import type { FieldError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
 import { foodCopy, sampleCopy } from './copy'
-import { choiceCopy, errorCodeKeys, formCopy } from './formCopy'
+import { choiceCopy, errorCodeKeys, formCopy, regionNames } from './formCopy'
 import {
-  clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues,
+  clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues, withProvince,
   type SampleFormMode, type SampleFormOptions, type SampleFormTextField, type SampleFormValues, type StoredResult, type ToxinState, type WriteFailure,
 } from './sampleWrite'
-import type { SampleLocation, SampleWriteBody, ToxinOption } from './samplesApi'
+import type { ProvinceOption, SampleWriteBody, ToxinOption } from './samplesApi'
 
 type Copy = (typeof formCopy)[Locale]
 type CopyKey = keyof Copy
@@ -84,6 +84,64 @@ function ChoiceField({ name, label, value, labels, error, onChange }: {
           {Object.entries(labels).map(([option, text]) => <option key={option} value={option}>{text}</option>)}
         </select>
       )}
+    </Field>
+  )
+}
+
+function regionLabel(locale: Locale, region: string): string {
+  const names: Readonly<Record<string, string>> = regionNames[locale]
+  return names[region] ?? region
+}
+
+function provinceLabel(locale: Locale, { province, province_th }: ProvinceOption): string {
+  return locale === 'th' ? `${province_th} (${province})` : province
+}
+
+/** Keeps the backend's region order and sorts each region's provinces by the label shown, so Thai names follow the Thai alphabet. */
+function groupByRegion(provinces: readonly ProvinceOption[], locale: Locale): [string, ProvinceOption[]][] {
+  const groups = new Map<string, ProvinceOption[]>()
+  for (const item of provinces) {
+    const group = groups.get(item.region)
+    if (group) group.push(item)
+    else groups.set(item.region, [item])
+  }
+  for (const group of groups.values()) group.sort((a, b) => provinceLabel(locale, a).localeCompare(provinceLabel(locale, b), locale))
+  return [...groups]
+}
+
+/** Province is chosen from the canonical catalog. A stored province outside it stays selectable, marked, so the row can still be saved. */
+function ProvinceField({ value, storedProvince, provinces, ready, error, onChange }: {
+  value: string; storedProvince: string; provinces: readonly ProvinceOption[]; ready: boolean; error: string | undefined; onChange: (value: string) => void
+}) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const groups = useMemo(() => groupByRegion(provinces, locale), [provinces, locale])
+  const orphan = storedProvince !== '' && !provinces.some((item) => item.province === storedProvince)
+  const marked = orphan && ready
+  return (
+    <Field label={t.province} required hint={marked && value === storedProvince ? t.provinceNotInListHint : undefined} error={error}>
+      {(props) => (
+        <select {...props} className="ws-field" name="province" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+          <option value="">{t.chooseProvince}</option>
+          {orphan && <option value={storedProvince}>{marked ? `${storedProvince} (${t.notInList})` : storedProvince}</option>}
+          {groups.map(([region, items]) => (
+            <optgroup key={region} label={regionLabel(locale, region)}>
+              {items.map((item) => <option key={item.province} value={item.province}>{provinceLabel(locale, item)}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      )}
+    </Field>
+  )
+}
+
+/** Read-only mirror of the province's region. A readonly input keeps the label, the grid cell and the "read only" announcement of its siblings. */
+function RegionField({ value }: { value: string }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  return (
+    <Field label={t.region} hint={t.regionHint}>
+      {(props) => <input {...props} className="ws-field sample-field-derived" name="region" value={value === '' ? '' : regionLabel(locale, value)} readOnly />}
     </Field>
   )
 }
@@ -218,14 +276,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function locationSuggestions(locations: readonly SampleLocation[], region: string) {
-  const regions = [...new Set(locations.map((item) => item.region).filter(Boolean))]
-  const wanted = region.trim()
-  const inRegion = wanted ? locations.filter((item) => item.region === wanted) : []
-  const provinces = [...new Set((inRegion.length > 0 ? inRegion : locations).map((item) => item.province).filter(Boolean))]
-  return { regions, provinces }
-}
-
 const noStored: readonly StoredResult[] = []
 const noToxinCodes: ReadonlySet<string> = new Set()
 
@@ -266,9 +316,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   const serverErrors = failure?.kind === 'invalid' ? failure.errors : []
   const { byField, general } = splitFieldErrors(clientErrors.length > 0 ? clientErrors : serverErrors, toxinCodes)
   const invalidFromServer = failure?.kind === 'invalid'
-  const { regions, provinces } = useMemo(
-    () => locationSuggestions(options.locations, values.region), [options.locations, values.region],
-  )
+  const districts = options.provinces.find((item) => item.province === values.province)?.districts
   const choices: Readonly<Record<ChoiceField, Readonly<Record<string, string>>>> = {
     food_feed_type: foodCopy[locale], ...choiceCopy[locale],
   }
@@ -290,6 +338,9 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   function change(field: SampleFormTextField, value: string) {
     setValues((previous) => ({ ...previous, [field]: value }))
   }
+  function changeProvince(province: string) {
+    setValues((previous) => withProvince(previous, initial, province, options.provinces))
+  }
   function changeToxin(code: string, text: string) {
     setValues((previous) => ({ ...previous, toxins: { ...previous.toxins, [code]: text } }))
   }
@@ -306,7 +357,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
     const error = byField[field]
     return error ? errorText(error, t) : undefined
   }
-  function place(field: 'sub_type' | 'region' | 'province' | 'district', suggestions: readonly string[] | undefined, required = true) {
+  function place(field: 'sub_type' | 'district', suggestions: readonly string[] | undefined, required = true) {
     return (
       <TextField name={field} label={t[fieldLabels[field]]} value={values[field]} suggestions={suggestions} required={required}
         error={errorFor(field)} onChange={(value) => change(field, value)} />
@@ -342,9 +393,10 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
       </Section>
       <Section title={t.sectionLocation}>
         <div className="sample-form-grid">
-          {place('region', regions)}
-          {place('province', provinces)}
-          {place('district', undefined, isDistrictRequired(mode, initial))}
+          <ProvinceField value={values.province} storedProvince={initial.province} provinces={options.provinces} ready={toxins.kind === 'ready'}
+            error={errorFor('province')} onChange={changeProvince} />
+          <RegionField value={values.region} />
+          {place('district', districts && districts.length > 0 ? districts : undefined, isDistrictRequired(mode, initial))}
         </div>
       </Section>
       <Section title={t.sectionCollection}>

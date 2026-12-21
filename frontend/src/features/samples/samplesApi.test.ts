@@ -68,20 +68,31 @@ describe('Samples API', () => {
 it('reads the scoped filter options with an abort signal and accepts empty and partial pairs', async () => {
   const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
   const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }, { code: 'DON', label: 'Deoxynivalenol' }]
+  const provinces = [
+    { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak'] },
+    { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
+  ]
   const request = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'], toxins }))
-    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [], toxins: [] }))
-  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'], toxins })
-  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [], toxins: [] })
+    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'], toxins, provinces }))
+    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] }))
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'], toxins, provinces })
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [], toxins: [], provinces: [] })
   expect(request).toHaveBeenCalledWith('/api/v1/sample-filter-options', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
 })
 
+const trat = { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: ['Laem Ngop'] }
+const valid = { locations: [], sub_types: [], toxins: [], provinces: [trat] }
+
 it.each([
-  [], { locations: {}, sub_types: [], toxins: [] }, { locations: [null], sub_types: [], toxins: [] },
-  { locations: [{ region: false, province: 'Bangkok' }], sub_types: [], toxins: [] }, { locations: [{ region: 'Central' }], sub_types: [], toxins: [] },
-  { locations: [] }, { locations: [], sub_types: 'Rice', toxins: [] }, { locations: [], sub_types: [1], toxins: [] }, { locations: [], sub_types: null, toxins: [] },
-  { locations: [], sub_types: [] }, { locations: [], sub_types: [], toxins: {} }, { locations: [], sub_types: [], toxins: [null] },
-  { locations: [], sub_types: [], toxins: [{ code: 'AFB1' }] }, { locations: [], sub_types: [], toxins: [{ code: 1, label: 'x' }] },
+  [], { ...valid, locations: {} }, { ...valid, locations: [null] },
+  { ...valid, locations: [{ region: false, province: 'Bangkok' }] }, { ...valid, locations: [{ region: 'Central' }] },
+  { locations: [] }, { ...valid, sub_types: 'Rice' }, { ...valid, sub_types: [1] }, { ...valid, sub_types: null },
+  { locations: [], sub_types: [] }, { ...valid, toxins: {} }, { ...valid, toxins: [null] },
+  { ...valid, toxins: [{ code: 'AFB1' }] }, { ...valid, toxins: [{ code: 1, label: 'x' }] },
+  { locations: [], sub_types: [], toxins: [] }, { ...valid, provinces: {} }, { ...valid, provinces: [null] },
+  { ...valid, provinces: [{ ...trat, province: 1 }] }, { ...valid, provinces: [{ ...trat, province_th: undefined }] },
+  { ...valid, provinces: [{ ...trat, region: null }] }, { ...valid, provinces: [{ ...trat, districts: 'Laem Ngop' }] },
+  { ...valid, provinces: [{ ...trat, districts: [1] }] }, { ...valid, provinces: [trat, { province: 'Bangkok' }] },
 ])('rejects an invalid filter options body', async (body) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
   await expect(listSampleFilterOptions('token', signal)).rejects.toThrow('Invalid sample filter options response')

@@ -15,6 +15,7 @@ const created = {
 }
 const filterOptions = {
   locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: ['Rice'],
+  provinces: [{ province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak'] }],
   toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }, { code: 'DON', label: 'Deoxynivalenol' }],
 }
 
@@ -45,8 +46,7 @@ function open(signInAgain = vi.fn()) {
 
 async function fillAndSubmit(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/^Commodity/), 'Rice')
-  await user.type(screen.getByLabelText(/^Region/), 'Central')
-  await user.type(screen.getByLabelText(/^Province/), 'Bangkok')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Bangkok')
   await user.type(screen.getByLabelText(/^District/), 'Muang')
   await user.type(screen.getByLabelText('Aflatoxin B1 (AFB1)'), '0.00001')
   await user.click(screen.getByRole('button', { name: 'Create sample' }))

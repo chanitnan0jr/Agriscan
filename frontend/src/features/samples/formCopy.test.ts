@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { choiceCopy, errorCodeKeys, fillId, formCopy } from './formCopy'
+import { choiceCopy, errorCodeKeys, fillId, formCopy, regionNames } from './formCopy'
 
 it('keeps every form label available and non-empty in both languages', () => {
   expect(Object.keys(formCopy.th)).toEqual(Object.keys(formCopy.en))
@@ -9,11 +9,22 @@ it('keeps every form label available and non-empty in both languages', () => {
   }
 })
 
+it('names the six regions in both languages, Thai first with the English name in brackets', () => {
+  expect(Object.keys(regionNames.th)).toEqual(Object.keys(regionNames.en))
+  expect(Object.keys(regionNames.en)).toEqual(['Northern', 'Northeastern', 'Central', 'Eastern', 'Western', 'Southern'])
+  for (const [region, thai] of Object.entries(regionNames.th)) expect(thai.endsWith(`(${region})`)).toBe(true)
+})
+
 it('has localized text for every server error code', () => {
   for (const key of Object.values(errorCodeKeys)) {
     expect(formCopy.en[key]).toBeTruthy()
     expect(formCopy.th[key]).toBeTruthy()
   }
+})
+
+it('localizes the region mismatch error', () => {
+  expect(errorCodeKeys.REGION_MISMATCH).toBe('errRegionMismatch')
+  expect(formCopy.en.errRegionMismatch).toContain('does not match')
 })
 
 it('substitutes the sample id into notices', () => {

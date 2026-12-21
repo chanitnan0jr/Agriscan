@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import {
   canEditSample, classifyWriteError, clearedToxinCodes, createBody, isDistrictRequired, emptySampleValues, invalidateSampleQueries, noticeState, patchBody,
-  readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail,
+  readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail, withProvince,
 } from './sampleWrite'
-import type { SampleDetail } from './samplesApi'
+import type { ProvinceOption, SampleDetail } from './samplesApi'
 
 const detail: SampleDetail = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
@@ -44,11 +44,11 @@ describe('valuesFromDetail', () => {
 })
 
 describe('validateSampleValues', () => {
-  it('requires commodity, region, province and (on create only) district', () => {
+  it('requires commodity, province and (on create only) district; the region follows the province so it is never asked for', () => {
     const create = validateSampleValues(emptySampleValues, 'create', emptySampleValues)
-    expect(create.map(({ field }) => field)).toEqual(['sub_type', 'region', 'province', 'district'])
+    expect(create.map(({ field }) => field)).toEqual(['sub_type', 'province', 'district'])
     expect(create.every(({ code }) => code === 'MISSING_REQUIRED_FIELD')).toBe(true)
-    expect(validateSampleValues(emptySampleValues, 'edit', emptySampleValues).map(({ field }) => field)).toEqual(['sub_type', 'region', 'province'])
+    expect(validateSampleValues(emptySampleValues, 'edit', emptySampleValues).map(({ field }) => field)).toEqual(['sub_type', 'province'])
     expect(validateSampleValues({ ...emptySampleValues, sub_type: ' ', region: 'x', province: 'y', district: 'z' }, 'create', emptySampleValues).map(({ field }) => field))
       .toEqual(['sub_type'])
   })
@@ -105,7 +105,7 @@ describe('patchBody', () => {
     expect(patchBody(filled, { ...filled, flagged: true }, version)).toEqual({ updated_at: version, flagged: true })
     const flagged = valuesFromDetail({ ...detail, status: 'flagged' })
     expect(patchBody(flagged, { ...flagged, flagged: false }, version)).toEqual({ updated_at: version, flagged: false })
-    expect(patchBody(flagged, { ...flagged, region: 'North' }, version)).toEqual({ updated_at: version, region: 'North' })
+    expect(patchBody(flagged, { ...flagged, region: 'North' }, version)).toEqual({ updated_at: version, region: 'North', province: 'Bangkok' })
   })
 
   it('returns null when nothing changed, ignoring surrounding whitespace and blank toxins', () => {
@@ -117,8 +117,14 @@ describe('patchBody', () => {
     expect(patchBody(filled, {
       ...filled, region: 'North', district: '', collection_date: '', purpose: '', additional_info: 'warm',
     }, version)).toEqual({
-      updated_at: version, region: 'North', district: '', collection_date: null, purpose: null, additional_info: 'warm',
+      updated_at: version, region: 'North', province: 'Bangkok', district: '', collection_date: null, purpose: null, additional_info: 'warm',
     })
+  })
+
+  it('sends region and province together whenever either changes, trimmed, and neither when both are untouched', () => {
+    expect(patchBody(filled, { ...filled, province: 'Chiang Mai', region: 'Northern' }, version)).toEqual({ updated_at: version, region: 'Northern', province: 'Chiang Mai' })
+    expect(patchBody(filled, { ...filled, province: ' Chiang Mai ' }, version)).toEqual({ updated_at: version, region: 'Central', province: 'Chiang Mai' })
+    expect(patchBody(filled, { ...filled, district: 'Dusit' }, version)).toEqual({ updated_at: version, district: 'Dusit' })
   })
 
   it('upserts only the toxins whose text changed, as strings', () => {
@@ -172,6 +178,57 @@ describe('splitFieldErrors', () => {
   })
 })
 
+describe('splitFieldErrors and the read-only region', () => {
+  const mismatch = { field: 'region', code: 'REGION_MISMATCH', message: 'region must be Central' }
+
+  it('moves a region error onto the province, which the user can act on', () => {
+    expect(splitFieldErrors([mismatch], new Set())).toEqual({ byField: { province: mismatch }, general: [] })
+  })
+
+  it('lets a province error win over a region error, whichever comes first', () => {
+    const invalid = { field: 'province', code: 'INVALID_ENUM', message: 'unknown' }
+    expect(splitFieldErrors([mismatch, invalid], new Set()).byField).toEqual({ province: invalid })
+    expect(splitFieldErrors([invalid, mismatch], new Set()).byField).toEqual({ province: invalid })
+  })
+})
+
+describe('withProvince', () => {
+  const catalog: ProvinceOption[] = [
+    { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak', 'Dusit'] },
+    { province: 'Nonthaburi', province_th: 'นนทบุรี', region: 'Central', districts: ['Dusit', 'Bang Yai'] },
+    { province: 'Chiang Mai', province_th: 'เชียงใหม่', region: 'Northern', districts: ['Mueang Chiang Mai'] },
+    { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
+  ]
+
+  it('sets the region from the catalog and clears the district only when it came from the old province list', () => {
+    expect(withProvince(filled, filled, 'Chiang Mai', catalog)).toEqual({ ...filled, province: 'Chiang Mai', region: 'Northern', district: '' })
+  })
+
+  it('keeps a district the user typed that is not in the old province list', () => {
+    const typed = { ...filled, district: 'Somewhere else' }
+    expect(withProvince(typed, filled, 'Chiang Mai', catalog)).toMatchObject({ region: 'Northern', district: 'Somewhere else' })
+  })
+
+  it('keeps a district that the new province lists too', () => {
+    expect(withProvince({ ...filled, district: 'Dusit' }, filled, 'Nonthaburi', catalog)).toMatchObject({ province: 'Nonthaburi', district: 'Dusit' })
+  })
+
+  it('keeps the typed district when the old province has no suggestions or is not in the catalog', () => {
+    const typed = { ...filled, province: 'Trat', region: 'Eastern', district: 'Laem Ngop' }
+    expect(withProvince(typed, filled, 'Bangkok', catalog)).toMatchObject({ region: 'Central', district: 'Laem Ngop' })
+    const unknown = { ...filled, province: 'Krung Thep', district: 'Chatuchak' }
+    expect(withProvince(unknown, { ...filled, province: 'Krung Thep' }, 'Trat', catalog)).toMatchObject({ region: 'Eastern', district: 'Chatuchak' })
+  })
+
+  it('empties the region for the placeholder, and returns to the stored region when the stored unlisted province is picked again', () => {
+    expect(withProvince(filled, filled, '', catalog)).toMatchObject({ province: '', region: '' })
+    const stored = { ...filled, province: 'Krung Thep', region: 'Middle', district: '' }
+    const moved = withProvince(stored, stored, 'Trat', catalog)
+    expect(moved.region).toBe('Eastern')
+    expect(withProvince(moved, stored, 'Krung Thep', catalog)).toMatchObject({ province: 'Krung Thep', region: 'Middle' })
+  })
+})
+
 describe('notice state', () => {
   it('round-trips each kind and rejects anything else', () => {
     for (const kind of ['created', 'saved', 'deleted'] as const) {
@@ -203,11 +260,13 @@ it('lets administrators edit everything and researchers only their own samples',
 
 it('turns filter options into suggestions plus the toxin catalog, or a loading or error toxin state while unavailable', () => {
   const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }]
-  expect(suggestionOptions({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: ['Rice'], toxins }, false))
-    .toEqual({ locations: [{ region: 'Central', province: 'Bangkok' }], subTypes: ['Rice'], toxins: { kind: 'ready', toxins } })
-  expect(suggestionOptions({ locations: [], sub_types: [], toxins }, true).toxins).toEqual({ kind: 'ready', toxins })
-  expect(suggestionOptions(undefined, false)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'loading' } })
-  expect(suggestionOptions(undefined, true)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'error' } })
+  const provinces = [{ province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Dusit'] }]
+  const locations = [{ region: 'Central', province: 'Bangkok' }]
+  expect(suggestionOptions({ locations, sub_types: ['Rice'], toxins, provinces }, false))
+    .toEqual({ provinces, subTypes: ['Rice'], toxins: { kind: 'ready', toxins } })
+  expect(suggestionOptions({ locations: [], sub_types: [], toxins, provinces: [] }, true).toxins).toEqual({ kind: 'ready', toxins })
+  expect(suggestionOptions(undefined, false)).toEqual({ provinces: [], subTypes: [], toxins: { kind: 'loading' } })
+  expect(suggestionOptions(undefined, true)).toEqual({ provinces: [], subTypes: [], toxins: { kind: 'error' } })
 })
 
 it('lists saved results with their rendered value, and finds the stored toxins a user emptied', () => {
