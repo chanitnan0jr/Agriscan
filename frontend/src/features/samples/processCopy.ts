@@ -1,5 +1,7 @@
 import type { Locale } from '../../shared/i18n/locale'
-import type { ProcessState } from './process'
+import { processStateCopy, stateLabel } from '../../shared/i18n/sampleLabels'
+
+export { processStateCopy, stateLabel }
 
 const en = {
   timelineTitle: 'Process timeline', timelineEmpty: 'No process steps have been recorded yet.', timelineLabel: 'Process steps',
@@ -41,31 +43,6 @@ export const processCopy = {
     flaggedNote: 'ตัวอย่างนี้ติดธงให้ตรวจสอบ จึงคงสถานะ "ต้องตรวจสอบ" แม้ขั้นตอนจะเดินหน้าต่อ',
   },
 } satisfies Record<Locale, ProcessCopy>
-
-/** Legacy wording: label and one-line description of each state. */
-export const processStateCopy = {
-  en: {
-    registered: { label: 'Registered', description: 'Raw sample received' },
-    preparing: { label: 'Preparing', description: 'Researcher preparing sample for test' },
-    prepared: { label: 'Prepared', description: 'Preparing process finished' },
-    analyzing: { label: 'Analyzing', description: 'Testing machine is ready and analyzing' },
-    recorded: { label: 'Recorded', description: 'Test result extracted' },
-    completed: { label: 'Completed', description: 'Test result recorded on dashboard' },
-  },
-  th: {
-    registered: { label: 'ลงทะเบียน', description: 'รับตัวอย่างดิบแล้ว' },
-    preparing: { label: 'กำลังเตรียม', description: 'นักวิจัยกำลังเตรียมตัวอย่างสำหรับการทดสอบ' },
-    prepared: { label: 'เตรียมเสร็จ', description: 'กระบวนการเตรียมตัวอย่างเสร็จสิ้น' },
-    analyzing: { label: 'กำลังวิเคราะห์', description: 'เครื่องทดสอบพร้อมและกำลังวิเคราะห์' },
-    recorded: { label: 'บันทึกผล', description: 'ดึงผลการทดสอบออกมาแล้ว' },
-    completed: { label: 'เสร็จสิ้น', description: 'บันทึกผลการทดสอบบนแดชบอร์ดแล้ว' },
-  },
-} as const satisfies Record<Locale, Record<ProcessState, { label: string; description: string }>>
-
-/** Label of a state; a state this app does not know is shown as sent. */
-export function stateLabel(locale: Locale, state: string): string {
-  return (processStateCopy[locale] as Readonly<Record<string, { label: string }>>)[state]?.label ?? state
-}
 
 /** One-line description of a state; empty for a state this app does not know. */
 export function stateDescription(locale: Locale, state: string): string {

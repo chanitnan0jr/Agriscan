@@ -17,6 +17,7 @@ const ImportPage = lazy(() => import('../features/samples/ImportPage'))
 const AccountPage = lazy(() => import('../features/account/AccountPage'))
 const ForcedPasswordPage = lazy(() => import('../features/account/ForcedPasswordPage'))
 const UsersPage = lazy(() => import('../features/users/UsersPage'))
+const AuditPage = lazy(() => import('../features/audit/AuditPage'))
 const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage'))
 const PublicDashboardPage = lazy(() => import('../features/dashboard/PublicDashboardPage'))
 const INTERNAL_DASHBOARD_ACTION = 'dashboard:view_internal'
@@ -81,6 +82,7 @@ function AppPages({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: Th
       </Route>
       <Route path="account" element={<Lazy><AccountPage onOpenSignIn={onOpenSignIn} theme={theme} /></Lazy>} />
       <Route path="users" element={<Lazy><UsersPage onOpenSignIn={onOpenSignIn} /></Lazy>} />
+      <Route path="audit" element={<Lazy><AuditPage onOpenSignIn={onOpenSignIn} /></Lazy>} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )

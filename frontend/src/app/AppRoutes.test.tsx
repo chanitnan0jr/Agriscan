@@ -345,7 +345,7 @@ const temporary: AuthContextValue = {
   can: () => true,
 }
 
-it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/account', '/nowhere'])(
+it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/audit', '/account', '/nowhere'])(
   'shows only the set-password screen at %s while the password is temporary, and asks the API for nothing', async (path) => {
     const request = vi.spyOn(globalThis, 'fetch')
     open(path, temporary)
@@ -363,6 +363,11 @@ it('opens the account page and the users page on their routes', async () => {
   account.unmount()
   open('/users', signedIn)
   expect(await screen.findByRole('heading', { name: 'Only administrators can manage users.' }, pageTimeout)).toBeVisible()
+})
+
+it('opens the activity log on its route', async () => {
+  open('/audit', signedIn)
+  expect(await screen.findByRole('heading', { name: 'Only administrators can view the activity log.' }, pageTimeout)).toBeVisible()
 })
 
 /** The app around a session that really changes when the password is saved. */

@@ -1,3 +1,4 @@
+import { History } from 'lucide-react'
 import { Link } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { roleLabel, useLocale } from '../../shared/i18n/locale'
@@ -50,8 +51,16 @@ function UserRow({ user, self, onAction }: { user: ManagedUser; self: boolean; o
   return (
     <tr>
       <th scope="row">
-        <span className="users-name">{user.name}{self && <span className="ws-badge" data-tone="neutral">{t.yourAccount}</span>}</span>
-        <span className="users-email">{user.email}</span>
+        <div className="users-identity">
+          <div>
+            <span className="users-name">{user.name}{self && <span className="ws-badge" data-tone="neutral">{t.yourAccount}</span>}</span>
+            <span className="users-email">{user.email}</span>
+          </div>
+          {/* In the name cell, where it adds no height: the actions already fill their line. */}
+          <Link to={`/audit?user_id=${user.id}`} className="users-activity" aria-label={`${t.viewActivity} · ${user.name}`} title={t.viewActivity}>
+            <History aria-hidden="true" className="size-4" />
+          </Link>
+        </div>
       </th>
       <td>{roleLabel(user.role, locale)}</td>
       <td><span className="ws-status" data-tone={user.is_active ? 'completed' : 'pending'}><i aria-hidden="true" />{t.statusLabels[user.is_active ? 'active' : 'inactive']}</span></td>

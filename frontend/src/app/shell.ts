@@ -11,7 +11,7 @@ export const SHELL_VARIANT: ShellVariant = 'workspace'
 type MessageKey = keyof AppMessages
 
 export type NavItem = {
-  readonly id: 'home' | 'dashboard' | 'samples' | 'import' | 'export' | 'users' | 'account'
+  readonly id: 'home' | 'dashboard' | 'samples' | 'import' | 'export' | 'users' | 'audit' | 'account'
   readonly path: string
   readonly label: MessageKey
   /** Breadcrumb group shown between "Workspace" and the page; null for top-level pages. */
@@ -32,6 +32,7 @@ export const navItems: readonly NavItem[] = [
   { id: 'import', path: '/samples/import', label: 'importData', section: 'laboratory', actions: ['sample:import_create', 'sample:import_results'], icon: 'M12 15V3m-4 4 4-4 4 4M5 14v6h14v-6' },
   { id: 'export', path: '/samples/export', label: 'exportData', section: 'laboratory', actions: ['sample:export_records'], icon: 'M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4' },
   { id: 'users', path: '/users', label: 'users', section: 'administration', actions: ['user:manage'], icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
+  { id: 'audit', path: '/audit', label: 'activityLog', section: 'administration', actions: ['audit:view'], icon: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l4 2' },
   { id: 'account', path: '/account', label: 'account', section: null, actions: [], icon: 'M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', unlisted: true },
 ]
 

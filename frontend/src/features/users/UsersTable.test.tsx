@@ -117,3 +117,9 @@ it('tells the administrator in Thai to reset when there is no way to sign in, an
   expect(screen.getByText('รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent('1–1 จาก 1 คน')
 })
+
+it('links every account, your own too, to its activity', () => {
+  open()
+  expect(row('Admin').getByRole('link', { name: 'View activity · Admin' })).toHaveAttribute('href', '/audit?user_id=1')
+  expect(row('Bee').getByRole('link', { name: 'View activity · Bee' })).toHaveAttribute('href', '/audit?user_id=2')
+})

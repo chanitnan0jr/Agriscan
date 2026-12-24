@@ -8,12 +8,12 @@ const en = {
   name: 'Name', email: 'Email address', nameAndEmail: 'Name and email', signInState: 'Sign-in', samples: 'Samples', created: 'Created', actions: 'Actions',
   signInPending: 'Temporary password', signInPassword: 'Password set', signInGoogle: 'Google linked', signInBoth: 'Password and Google', signInNone: 'No sign-in method', signInNoneHint: 'Reset the password so they can sign in.',
   edit: 'Edit', resetPassword: 'Reset password', deactivate: 'Deactivate', reactivate: 'Reactivate', delete: 'Delete',
-  myAccount: 'My account', yourAccount: 'you',
+  myAccount: 'My account', viewActivity: 'View activity', yourAccount: 'you',
   loading: 'Loading users…', empty: 'There are no users yet.', noMatches: 'No users match these filters.', resetFilters: 'Reset filters',
   invalidFilters: 'These filters are not valid. Clear them to see the list.',
- retry: 'Try again', signIn: 'Sign in',
- missing: 'This user no longer exists. The list has been refreshed.',
- requestId: 'Request ID',
+
+ signIn: 'Sign in', missing: 'This user no longer exists. The list has been refreshed.',
+
   rangeOf: 'of', page: 'Page', previous: 'Previous', next: 'Next', perPage: 'per page', updating: 'Updating…',
   count: 'Users', listLabel: 'Users list',
   createTitle: 'Add user', editTitle: 'Edit user', required: 'required', create: 'Create user', saveChanges: 'Save changes', saving: 'Saving…',
@@ -61,12 +61,12 @@ export const usersCopy = {
     name: 'ชื่อ', email: 'อีเมล', nameAndEmail: 'ชื่อและอีเมล', signInState: 'การเข้าสู่ระบบ', samples: 'ตัวอย่าง', created: 'สร้างเมื่อ', actions: 'การดำเนินการ',
     signInPending: 'รอตั้งรหัสผ่านใหม่', signInPassword: 'ตั้งรหัสผ่านแล้ว', signInGoogle: 'เชื่อม Google แล้ว', signInBoth: 'รหัสผ่านและ Google', signInNone: 'ไม่มีวิธีเข้าสู่ระบบ', signInNoneHint: 'รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้',
     edit: 'แก้ไข', resetPassword: 'รีเซ็ตรหัสผ่าน', deactivate: 'ปิดการใช้งาน', reactivate: 'เปิดใช้งานอีกครั้ง', delete: 'ลบ',
-    myAccount: 'บัญชีของฉัน', yourAccount: 'คุณ',
+    myAccount: 'บัญชีของฉัน', viewActivity: 'ดูประวัติการใช้งาน', yourAccount: 'คุณ',
     loading: 'กำลังโหลดผู้ใช้…', empty: 'ยังไม่มีผู้ใช้', noMatches: 'ไม่พบผู้ใช้ที่ตรงกับตัวกรอง', resetFilters: 'ล้างตัวกรอง',
     invalidFilters: 'ตัวกรองไม่ถูกต้อง ล้างตัวกรองเพื่อดูรายการ',
- retry: 'ลองอีกครั้ง', signIn: 'เข้าสู่ระบบ',
- missing: 'ไม่มีผู้ใช้นี้แล้ว รีเฟรชรายการให้แล้ว',
- requestId: 'รหัสคำขอ',
+
+ signIn: 'เข้าสู่ระบบ', missing: 'ไม่มีผู้ใช้นี้แล้ว รีเฟรชรายการให้แล้ว',
+
     rangeOf: 'จาก', page: 'หน้า', previous: 'ก่อนหน้า', next: 'ถัดไป', perPage: 'ต่อหน้า', updating: 'กำลังอัปเดต…',
     count: 'คน', listLabel: 'รายการผู้ใช้',
     createTitle: 'เพิ่มผู้ใช้', editTitle: 'แก้ไขผู้ใช้', required: 'จำเป็น', create: 'สร้างผู้ใช้', saveChanges: 'บันทึกการเปลี่ยนแปลง', saving: 'กำลังบันทึก…',

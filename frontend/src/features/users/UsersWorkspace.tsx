@@ -1,9 +1,9 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { ApiError, classifyFailure } from '../../shared/api/client'
 import { failureText, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
+import { RequestAlert } from '../../shared/ui/RequestAlert'
 import type { AuthSession } from '../auth/auth'
 import { TemporaryPasswordDialog } from './TemporaryPasswordDialog'
 import { UserConfirmDialog } from './UserConfirmDialog'
@@ -18,24 +18,6 @@ import { useUserActions } from './useUserActions'
 import './Users.css'
 
 const emptyCriteria = new URLSearchParams()
-
-function ListError({ error, onRetry, onSignIn }: { error: unknown; onRetry: () => void; onSignIn: () => void }) {
-  const { locale } = useLocale()
-  const t = usersCopy[locale]
-  const failure = classifyFailure(error)
-  const requestId = error instanceof ApiError ? error.requestId : null
-  return (
-    <section role="alert" className="ws-alert ws-alert-split">
-      <div className="space-y-1">
-        <p className="ws-alert-title">{failureText(failure.kind, locale)}</p>
-        {requestId && <p className="ws-alert-meta">{t.requestId} {requestId}</p>}
-      </div>
-      {failure.kind === 'expired'
-        ? <button type="button" className="ws-control ws-primary" onClick={onSignIn}>{t.signIn}</button>
-        : <button type="button" className="ws-control" onClick={onRetry}>{t.retry}</button>}
-    </section>
-  )
-}
 
 function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSearchParams }) {
   const { locale } = useLocale()
@@ -98,7 +80,7 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
   if (result.isPending) {
     return <div className="ws-state ws-state-inline"><output className="text-sm font-semibold text-muted">{t.loading}</output></div>
   }
-  if (result.isError) return <ListError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />
+  if (result.isError) return <RequestAlert error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />
   const { data, total, page, page_size } = result.data
   const pages = Math.max(1, Math.ceil(total / page_size))
   if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={userPageUrl(criteria, pages)} replace />

@@ -1,0 +1,144 @@
+import { expect, it } from 'vitest'
+import type { AuditEntry } from './auditApi'
+import { auditFieldCopy } from './auditCopy'
+import { describeMetadata, hasDetails, isFailedSignIn, personName, singleSide, summary } from './auditDescribe'
+
+const entry = (action: string, metadata: Record<string, unknown> = {}, extra: Partial<AuditEntry> = {}): AuditEntry => ({
+  id: 1, created_at: '2026-01-02T03:04:05Z', action, group: 'sample', resource_type: 'sample', resource_id: 'A-1', resource_exists: true, actor: null, target: null,
+  metadata, ...extra,
+})
+
+const rows = (metadata: Record<string, unknown>, locale: 'en' | 'th' = 'en') =>
+  describeMetadata(entry('x', metadata), locale).changes.map((row) => `${row.label}: ${row.from} > ${row.to}`)
+const facts = (metadata: Record<string, unknown>, locale: 'en' | 'th' = 'en') =>
+  describeMetadata(entry('x', metadata), locale).facts.map((fact) => `${fact.label}: ${fact.value}`)
+
+it('names the person, and says why there is none', () => {
+  expect(personName(entry('auth.sign_in', {}, { actor: { id: 1, name: 'Nida', email: 'n@lab.example' } }), 'en')).toBe('Nida')
+  expect(personName(entry('auth.sign_in_failed'), 'en')).toBe('Not signed in')
+  expect(personName(entry('user.create', { source: 'cli' }), 'en')).toBe('Command line')
+  expect(personName(entry('account.update'), 'th')).toBe('ระบบ')
+  expect(isFailedSignIn(entry('auth.sign_in_failed'))).toBe(true)
+  expect(isFailedSignIn(entry('auth.sign_in'))).toBe(false)
+})
+
+it.each([
+  ['auth.sign_in', { method: 'password' }, 'Signed in with password', 'เข้าสู่ระบบด้วยรหัสผ่าน'],
+  ['auth.sign_in', { method: 'google' }, 'Signed in with Google', 'เข้าสู่ระบบด้วย Google'],
+  ['auth.sign_in_failed', { method: 'password', reason: 'wrong_password' }, 'Sign-in with password: wrong password', 'เข้าสู่ระบบด้วยรหัสผ่าน: รหัสผ่านไม่ถูกต้อง'],
+  ['sample.process_step', { process: { from: null, to: 'analyzing' } }, 'Moved a sample to "Analyzing"', 'เลื่อนตัวอย่างไปขั้น "กำลังวิเคราะห์"'],
+  ['sample.process_step', {}, 'Moved a sample to "—"', 'เลื่อนตัวอย่างไปขั้น "—"'],
+  ['sample.export_records', { format: 'csv', row_count: 12 }, 'Exported records as CSV (12 rows)', 'ส่งออกข้อมูลเป็น CSV (12 แถว)'],
+  ['sample.export_records', { format: 'xlsx', row_count: 0, aborted: true }, 'Exported records as XLSX (0 rows) · Stopped early', 'ส่งออกข้อมูลเป็น XLSX (0 แถว) · หยุดก่อนเสร็จ'],
+  ['sample.merge', {}, 'sample.merge', 'sample.merge'],
+])('says what happened for %s', (action, metadata, en, th) => {
+  expect(summary(entry(action, metadata), 'en')).toBe(en)
+  expect(summary(entry(action, metadata), 'th')).toBe(th)
+})
+
+it('shows field and toxin changes as old and new values with readable names', () => {
+  expect(rows({
+    fields: {
+      status: { from: 'pending', to: 'completed' }, sample_type: { from: null, to: 'market' }, purpose: { from: 'research', to: 'customer' },
+      processing_type: { from: 'raw', to: 'dried' }, screening_result: { from: '', to: 'positive' }, collection_date: { from: null, to: '2026-03-04' },
+      moisture: { from: 1, to: 2 },
+    },
+    results: { AFB1: { from: null, to: '<LOD' } },
+  })).toEqual([
+    'Status: Pending > Completed', 'Sample type: — > Market', 'Purpose: Research > Customer', 'Processing type: Raw > Dried',
+    'Screening result: — > Positive', 'Collection date: — > 04/03/2026', 'moisture: 1 > 2', 'AFB1: — > <LOD',
+  ])
+  expect(rows({ results_deleted: { OTA: '0.5' } })).toEqual(['OTA: 0.5 > Deleted'])
+})
+
+it('shows account changes and the process step', () => {
+  expect(rows({
+    name: { from: 'A', to: 'B' }, role: { from: 'researcher', to: 'administrator' }, is_active: { from: true, to: false },
+    process: { from: 'registered', to: 'preparing' },
+  })).toEqual(['Name: A > B', 'Role: Researcher > Administrator', 'Account status: Active > Inactive', 'Process step: Registered > Preparing'])
+  expect(rows({ is_active: { from: false, to: true } }, 'th')).toEqual(['สถานะบัญชี: ปิดการใช้งาน > ใช้งานอยู่'])
+})
+
+it('lists everything else as short facts, skipping empty ones', () => {
+  expect(facts({
+    test_id: '', notes: null, was_temporary: true, google_unlinked: false, expires_at: '2026-01-05T03:04:00Z', source: 'api', by: 'google_sign_in',
+    row_count: 3, data_scope: 'own_samples', format: 'csv',
+    filters: { province: ['Bangkok', 'Nan'], from: '2026-01-01', to: '2026-01-31', search: 'rice', status: 'flagged' },
+  })).toEqual([
+    'Replaced a temporary password: Yes', 'Google link removed: No', 'Temporary password expires: 05/01/2026 10:04', 'Made from: Users page',
+    'Through: Google sign-in', 'Rows: 3', 'Data scope: Own samples', 'File format: CSV', 'Province: Bangkok, Nan', 'Start date: 01/01/2026',
+    'End date: 31/01/2026', 'Search text: rice', 'Status: Flagged',
+  ])
+})
+
+it('falls back to key and value for what it does not know, never to raw JSON', () => {
+  expect(facts({ shape: { size: 2, colour: { main: 'red' } }, tags: ['a', 'b'], fields: 'odd' })).toEqual([
+    'shape: size: 2, colour: main: red', 'tags: a, b', 'fields: odd',
+  ])
+  expect(rows({ fields: { status: 'flagged' }, weight: { from: 1, to: undefined } })).toEqual(['Status: — > Flagged', 'weight: 1 > —'])
+  expect(describeMetadata(entry('auth.sign_out'), 'en')).toEqual({ changes: [], facts: [] })
+})
+
+it('names the changed fields of an edit, three at most', () => {
+  const fields = { additional_info: { from: 'a', to: 'b' }, province: { from: 'Nan', to: 'Phrae' } }
+  expect(summary(entry('sample.update', { fields, results: {} }), 'en')).toBe('Edited a sample: Notes, Province')
+  expect(summary(entry('sample.update', { fields, results: { AFB1: { from: null, to: '1' }, OTA: { from: null, to: '2' }, ZEA: { from: null, to: '3' } } }), 'en'))
+    .toBe('Edited a sample: Notes, Province, AFB1 +2')
+  expect(summary(entry('user.update', { email: { from: 'a', to: 'b' }, google_unlinked: true }), 'en')).toBe('Changed an account: Email address, Google link removed')
+  expect(summary(entry('account.update', { name: { from: 'a', to: 'b' } }), 'th')).toBe('แก้ไขบัญชีของตนเอง: ชื่อ')
+  expect(summary(entry('sample.update', { fields: {} }), 'en')).toBe('Edited a sample')
+})
+
+it('knows which actions have one side only', () => {
+  expect(['sample.create', 'sample.import_create', 'user.delete', 'sample.update'].map((action) => singleSide(entry(action)))).toEqual(['to', 'to', 'from', null])
+})
+
+it('offers details only for what the sentence does not say', () => {
+  expect(hasDetails(entry('auth.sign_in', { method: 'google' }), 'en')).toBe(false)
+  expect(hasDetails(entry('account.password_change', { was_temporary: true }), 'en')).toBe(true)
+  expect(hasDetails(entry('sample.export_records', { format: 'csv', row_count: 1, data_scope: 'own_samples' }), 'en')).toBe(true)
+})
+
+/** Every metadata key the backend writes (samples, ingestion, export with its filters, users, auth). */
+const written = [
+  'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'toxins_count', 'row_number',
+  'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort',
+  'sample_ids_count', 'from', 'to', 'email', 'name', 'role', 'source', 'is_active', 'google_unlinked', 'expires_at', 'method', 'reason', 'by', 'was_temporary',
+  // the fields of a sample
+  'district', 'collection_date', 'purpose', 'sample_type', 'processing_type', 'screening_result', 'collected_by', 'additional_info',
+]
+/** These hold other keys, so they never appear as a label themselves. */
+const containers = new Set(['fields', 'results', 'results_deleted', 'filters'])
+
+it.each(['en', 'th'] as const)('has a label for every metadata field the backend writes (%s)', (locale) => {
+  const labels = written.filter((key) => !containers.has(key))
+  expect(labels.filter((key) => !(key in auditFieldCopy[locale]))).toEqual([])
+})
+
+it('reads every stored code of a known field in Thai', () => {
+  const stored: Record<string, unknown[]> = {
+    status: ['pending', 'in_progress', 'completed', 'flagged', 'in_analysis'],
+    food_feed_type: ['food', 'feed'],
+    region: [['Northern', 'Northeastern', 'Central', 'Eastern', 'Western', 'Southern']],
+    sort: ['received_at', 'collection_date', 'sample_id', 'region', 'province', 'district', 'food_feed_type', 'status'].flatMap((key) => [`${key}_asc`, `${key}_desc`]),
+    purpose: ['research', 'customer'],
+    sample_type: ['field', 'market', 'storage', 'export'],
+    processing_type: ['raw', 'dried', 'milled', 'processed', 'fermented'],
+    screening_result: ['positive', 'negative'],
+    process: ['registered', 'preparing', 'prepared', 'analyzing', 'recorded', 'completed'],
+    role: ['administrator', 'researcher', 'guest'],
+    method: ['password', 'google'],
+    reason: ['wrong_password', 'inactive', 'temporary_password_expired', 'no_password'],
+    by: ['google_sign_in'],
+    source: ['cli', 'api'],
+    data_scope: ['own_samples', 'lab_all_samples'],
+  }
+  for (const [key, values] of Object.entries(stored)) {
+    for (const value of values) {
+      const [fact] = describeMetadata(entry('x', { [key]: value }), 'th').facts
+      // Region names keep the English spelling in brackets; nothing else may show the stored code.
+      expect(fact?.value.replaceAll(/\([^)]*\)/g, ''), `${key} ${String(value)}`).not.toMatch(/[a-z]+_[a-z]+|\b(?:pending|completed|food|feed|raw|field|password|cli|api|researcher|Central)\b/)
+      expect(fact?.value, `${key} ${String(value)}`).toMatch(/[ก-๙]|Google/)
+    }
+  }
+})

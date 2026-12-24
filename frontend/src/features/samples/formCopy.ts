@@ -1,4 +1,7 @@
 import type { Locale } from '../../shared/i18n/locale'
+import { choiceCopy, regionNames } from '../../shared/i18n/sampleLabels'
+
+export { choiceCopy, regionNames }
 
 const en = {
   addTitle: 'Add sample', addSubtitle: 'Register one sample and, if you have them, its laboratory results.',
@@ -90,30 +93,6 @@ export const formCopy = {
     flag: 'ติดธงให้ตรวจสอบ', flagHint: 'ตัวอย่างที่ติดธงจะคงสถานะ "ต้องตรวจสอบ" แม้ขั้นตอนจะเดินหน้าต่อ เอาเครื่องหมายออกเพื่อคืนสถานะตามขั้นตอนล่าสุด',
   },
 } satisfies Record<Locale, FormCopy>
-
-export const choiceCopy = {
-  en: {
-    purpose: { research: 'Research', customer: 'Customer' },
-    sample_type: { field: 'Field', market: 'Market', storage: 'Storage', export: 'Export' },
-    processing_type: { raw: 'Raw', dried: 'Dried', milled: 'Milled', processed: 'Processed', fermented: 'Fermented' },
-    screening_result: { positive: 'Positive', negative: 'Negative' },
-  },
-  th: {
-    purpose: { research: 'งานวิจัย', customer: 'ลูกค้า' },
-    sample_type: { field: 'แปลงเพาะปลูก', market: 'ตลาด', storage: 'คลังเก็บ', export: 'ส่งออก' },
-    processing_type: { raw: 'ดิบ', dried: 'ตากแห้ง', milled: 'สี/บด', processed: 'แปรรูป', fermented: 'หมัก' },
-    screening_result: { positive: 'ผลบวก', negative: 'ผลลบ' },
-  },
-} as const satisfies Record<Locale, Record<'purpose' | 'sample_type' | 'processing_type' | 'screening_result', Record<string, string>>>
-
-/** Region names as the catalog spells them; unknown regions are shown as stored. Thai first, English in brackets. */
-export const regionNames = {
-  en: { Northern: 'Northern', Northeastern: 'Northeastern', Central: 'Central', Eastern: 'Eastern', Western: 'Western', Southern: 'Southern' },
-  th: {
-    Northern: 'ภาคเหนือ (Northern)', Northeastern: 'ภาคตะวันออกเฉียงเหนือ (Northeastern)', Central: 'ภาคกลาง (Central)',
-    Eastern: 'ภาคตะวันออก (Eastern)', Western: 'ภาคตะวันตก (Western)', Southern: 'ภาคใต้ (Southern)',
-  },
-} as const satisfies Record<Locale, Readonly<Record<string, string>>>
 
 /** Localized text for the server's field-level error codes; unknown codes fall back to the server message. */
 export const errorCodeKeys = {

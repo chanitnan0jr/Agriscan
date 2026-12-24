@@ -6,6 +6,9 @@
 .users-filter-select .ws-field, .users-filter-search .ws-field { width: 100%; }
 .users-clear { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-brand); font-size: 0.8125rem; text-decoration: underline; }
 .users-table tbody th { padding-block: 0.45rem; }
+.users-identity { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.users-activity { display: inline-grid; flex: none; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 8px; color: var(--color-muted); }
+.users-activity:hover { background: color-mix(in srgb, var(--color-brand) 8%, transparent); color: var(--color-brand); }
 .users-email { display: block; color: var(--color-muted); font-size: 0.8125rem; font-weight: 400; overflow-wrap: anywhere; }
 .users-table .users-number { font-variant-numeric: tabular-nums; text-align: end; }
 .users-name { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; }

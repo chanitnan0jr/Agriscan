@@ -1,6 +1,7 @@
+import { foodCopy, sortCopy, statusCopy } from '../../shared/i18n/sampleLabels'
 import { formatDate } from '../../shared/i18n/date'
 import type { Locale } from '../../shared/i18n/locale'
-import { sampleFilterFields, type sampleFoodTypes, type SampleSort, type sampleStatuses } from './sampleCriteria'
+import { sampleFilterFields } from './sampleCriteria'
 
 const en = {
   title: 'Samples', detail: 'Sample details', keyInfo: 'Key information', back: 'Back to samples',
@@ -111,15 +112,7 @@ export const sampleCopy = {
   },
 } satisfies Record<Locale, SampleCopy>
 
-export const statusCopy = {
-  en: { pending: 'Pending', in_progress: 'In progress', completed: 'Completed', flagged: 'Flagged' },
-  th: { pending: 'รอดำเนินการ', in_progress: 'กำลังดำเนินการ', completed: 'เสร็จแล้ว', flagged: 'ต้องตรวจสอบ' },
-} satisfies Record<Locale, Record<(typeof sampleStatuses)[number], string>>
-
-export const foodCopy = {
-  en: { food: 'Food', feed: 'Animal feed' },
-  th: { food: 'อาหาร', feed: 'อาหารสัตว์' },
-} satisfies Record<Locale, Record<(typeof sampleFoodTypes)[number], string>>
+export { foodCopy, sortCopy, statusCopy }
 
 export type SampleFilterField = (typeof sampleFilterFields)[number]
 
@@ -144,29 +137,6 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
   }
   return chips
 }
-
-export const sortCopy = {
-  en: {
-    received_at_desc: 'Newest received first', received_at_asc: 'Oldest received first',
-    collection_date_desc: 'Newest collection first', collection_date_asc: 'Oldest collection first',
-    sample_id_asc: 'Sample ID A–Z', sample_id_desc: 'Sample ID Z–A',
-    region_asc: 'Region A–Z', region_desc: 'Region Z–A',
-    province_asc: 'Province A–Z', province_desc: 'Province Z–A',
-    district_asc: 'District A–Z', district_desc: 'District Z–A',
-    food_feed_type_asc: 'Feed, then food', food_feed_type_desc: 'Food, then feed',
-    status_asc: 'Status A–Z', status_desc: 'Status Z–A',
-  },
-  th: {
-    received_at_desc: 'เวลารับล่าสุดก่อน', received_at_asc: 'เวลารับเก่าสุดก่อน',
-    collection_date_desc: 'วันที่เก็บล่าสุดก่อน', collection_date_asc: 'วันที่เก็บเก่าสุดก่อน',
-    sample_id_asc: 'รหัสตัวอย่าง A–Z', sample_id_desc: 'รหัสตัวอย่าง Z–A',
-    region_asc: 'ภูมิภาค ก–ฮ', region_desc: 'ภูมิภาค ฮ–ก',
-    province_asc: 'จังหวัด ก–ฮ', province_desc: 'จังหวัด ฮ–ก',
-    district_asc: 'อำเภอ ก–ฮ', district_desc: 'อำเภอ ฮ–ก',
-    food_feed_type_asc: 'อาหารสัตว์ก่อนอาหาร', food_feed_type_desc: 'อาหารก่อนอาหารสัตว์',
-    status_asc: 'สถานะ ก–ฮ', status_desc: 'สถานะ ฮ–ก',
-  },
-} satisfies Record<Locale, Record<SampleSort, string>>
 
 /** API unit code -> display label; unknown codes fall back to the raw code. */
 const unitLabels: Readonly<Record<string, string>> = { ug_kg: 'µg/kg' }
