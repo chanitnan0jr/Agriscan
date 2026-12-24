@@ -17,7 +17,7 @@ const auditProcessStep = audit.SampleProcessStep
 // transaction appends the log, applies the mapped status (flagged stays) and writes the audit row.
 func (s *PGStore) AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
 	return s.inTx(ctx, "advance process", func(tx pgx.Tx) (string, error) {
-		cur, err := lockSample(ctx, tx, sampleID, scope)
+		cur, err := LockSample(ctx, tx, sampleID, scope)
 		if err != nil {
 			return "", err
 		}
@@ -90,6 +90,6 @@ func insertProcessLog(ctx context.Context, tx pgx.Tx, sampleDBID int64, state, t
 }
 
 // versionMatches compares the locked row version with the client's updated_at at PostgreSQL's microsecond precision.
-func (l lockedSample) versionMatches(expected time.Time) bool {
+func (l LockedSample) versionMatches(expected time.Time) bool {
 	return l.UpdatedAt.Truncate(time.Microsecond).Equal(expected.Truncate(time.Microsecond))
 }

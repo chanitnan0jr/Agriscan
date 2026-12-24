@@ -12,7 +12,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด ค้นรหัสซ้ำเป็นชุด และประมวลผลทีละแถวผ่าน `createCommitter` (`createNewRow`, `skipConfirmedRow`, `overwriteConfirmedRow`) หลังตรวจไฟล์ครบ |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ `pgx.CollectRows`, `FOR UPDATE` row lock, unnest bulk upsert และ `audit_logs` |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ `pgx.CollectRows`, `FOR UPDATE` row lock และ `audit_logs` เขียนฟิลด์และผลตรวจผ่าน [`internal/samples`](../samples/store_write.go) |
 | Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ, แยก `forEachCSVRecord`/`forEachXLSXRecord`, ตรวจหัวตาราง LC-MS/MS (`resolveTwoRowColumnDef`), `applyColumnCell`, UTF-8 และจำนวนช่อง CSV |
 | XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ชีตแรกแบบสตรีม (`resolveCellStyle` สแกน attribute รอบเดียว, `parseTypedXLSXDate`/`parseExcelSerialDate` และ hoisted `xlsxDateLayouts`) |
 | Exact Decimal | [`decimal.go`](./decimal.go) | [`decimal_test.go`](./decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
@@ -88,7 +88,7 @@ flowchart TD
 
 `create` นับแถวที่ผ่านการตรวจไฟล์ใน `valid_rows` รวมรหัสซ้ำ ส่วน `update` นับเฉพาะรหัสที่มีอยู่และอยู่ในขอบเขตของผู้ใช้ Researcher แก้หรือเขียนทับเฉพาะ Sample ของตน Administrator ทำได้ทั้งแล็บ เมื่อรหัสซ้ำเปลี่ยนไประหว่าง Preview และ Commit แถวที่เกี่ยวข้องได้ `DUPLICATE_REQUIRES_CONFIRMATION` และแถวอื่นทำต่อได้ [ตารางสิทธิ์](../rbac/README.md) · [กติกาการยืนยัน](../../../doc/APIContract/README.md#import-confirmation)
 
-ระบบบันทึก audit log ร่วมกับข้อมูลที่เขียนในแต่ละ transaction ส่วนการตั้งเวลาสำรองหลัง Import เป็นงาน MVP ที่ยังรอพัฒนา [Backup](../backup/README.md)
+ระบบบันทึก audit log ร่วมกับข้อมูลที่เขียนในแต่ละ transaction การเขียนทับและการอัปเดตผลใช้ `samples.SaveChanges` จึงเก็บค่าก่อนและหลังของทุกฟิลด์และสารพิษที่เปลี่ยน ส่วนการตั้งเวลาสำรองหลัง Import เป็นงาน MVP ที่ยังรอพัฒนา [Backup](../backup/README.md)
 
 ---
 

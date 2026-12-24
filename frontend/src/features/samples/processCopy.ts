@@ -1,7 +1,7 @@
 import type { Locale } from '../../shared/i18n/locale'
-import { processStateCopy, stateLabel } from '../../shared/i18n/sampleLabels'
+import { noteText, processStateCopy, stateLabel } from '../../shared/i18n/sampleLabels'
 
-export { processStateCopy, stateLabel }
+export { noteText, processStateCopy, stateLabel }
 
 const en = {
   timelineTitle: 'Process timeline', timelineEmpty: 'No process steps have been recorded yet.', timelineLabel: 'Process steps',
@@ -47,21 +47,6 @@ export const processCopy = {
 /** One-line description of a state; empty for a state this app does not know. */
 export function stateDescription(locale: Locale, state: string): string {
   return (processStateCopy[locale] as Readonly<Record<string, { description: string }>>)[state]?.description ?? ''
-}
-
-/** Notes the backend writes itself, as stored; `process.go` and migration 00003 own the English text. */
-const systemNotes: Readonly<Record<string, Readonly<Record<Locale, string>>>> = {
-  'Completed automatically: test results were recorded': {
-    en: 'Completed automatically: test results were recorded', th: 'เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว',
-  },
-  'Backfilled from existing status': {
-    en: 'Added from the status the sample already had', th: 'เพิ่มจากสถานะเดิมของตัวอย่าง',
-  },
-}
-
-/** A step's note: the backend's own notes are localized, what a person typed is shown as is. */
-export function noteText(locale: Locale, note: string): string {
-  return systemNotes[note]?.[locale] ?? note
 }
 
 export function fillCopy(template: string, values: Readonly<Record<string, string>>): string {

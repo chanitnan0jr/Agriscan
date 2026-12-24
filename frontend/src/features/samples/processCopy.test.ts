@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { processStates } from './process'
-import { fillCopy, noteText, processCopy, processStateCopy, stateDescription, stateLabel } from './processCopy'
+import { fillCopy, processCopy, processStateCopy, stateDescription, stateLabel } from './processCopy'
 
 it('keeps every process string available and non-empty in both languages', () => {
   expect(Object.keys(processCopy.th)).toEqual(Object.keys(processCopy.en))
@@ -27,12 +27,4 @@ it('shows a state this app does not know as sent, without a description', () => 
 it('fills placeholders and leaves unknown ones untouched', () => {
   expect(fillCopy('Move {id} to "{state}"', { id: 'A-1', state: 'Prepared' })).toBe('Move A-1 to "Prepared"')
   expect(fillCopy('{id} {other}', { id: 'A-1' })).toBe('A-1 {other}')
-})
-
-it('localizes the notes the backend writes itself and leaves typed notes alone', () => {
-  expect(noteText('en', 'Completed automatically: test results were recorded')).toBe('Completed automatically: test results were recorded')
-  expect(noteText('th', 'Completed automatically: test results were recorded')).toBe('เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว')
-  expect(noteText('en', 'Backfilled from existing status')).toBe('Added from the status the sample already had')
-  expect(noteText('th', 'Backfilled from existing status')).toBe('เพิ่มจากสถานะเดิมของตัวอย่าง')
-  expect(noteText('th', 'Milled twice')).toBe('Milled twice')
 })

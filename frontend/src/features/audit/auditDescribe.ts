@@ -1,7 +1,7 @@
 import { isRecord } from '../../shared/api/client'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { roleLabel, type Locale } from '../../shared/i18n/locale'
-import { choiceCopy, foodCopy, regionNames, sortCopy, stateLabel, statusCopy } from '../../shared/i18n/sampleLabels'
+import { choiceCopy, foodCopy, noteText, regionNames, sortCopy, stateLabel, statusCopy } from '../../shared/i18n/sampleLabels'
 import type { AuditEntry } from './auditApi'
 import { auditActionCopy, auditCodeCopy, auditCopy, auditFieldCopy, translate } from './auditCopy'
 
@@ -28,6 +28,9 @@ const lookup = (table: Readonly<Record<Locale, Readonly<Record<string, string>>>
 const choice = (field: keyof (typeof choiceCopy)['en']): Formatter =>
   (value, locale) => translate(choiceCopy[locale][field], String(value))
 
+/** An account named only by its number, as the copy of a deleted sample does. */
+const accountNumber: Formatter = (value, locale) => auditCopy[locale].userNumber.replace('{id}', String(value))
+
 /** How the stored value of a known field reads; every other field shows the value itself. */
 const formatters: Readonly<Record<string, Formatter>> = {
   // Export filters can also ask for "in_analysis", which no single sample has.
@@ -46,6 +49,11 @@ const formatters: Readonly<Record<string, Formatter>> = {
   from: (value) => formatDate(String(value)),
   to: (value) => formatDate(String(value)),
   expires_at: (value) => formatDateTime(String(value)),
+  received_at: (value) => formatDateTime(String(value)),
+  created_at: (value) => formatDateTime(String(value)),
+  recorded_by_id: accountNumber,
+  conducted_by_id: accountNumber,
+  notes: (value, locale) => noteText(locale, String(value)),
   method: lookup(auditCodeCopy),
   reason: lookup(auditCodeCopy),
   by: lookup(auditCodeCopy),
@@ -87,6 +95,22 @@ function nestedChanges(key: string, value: Record<string, unknown>, locale: Loca
   })
 }
 
+/** What a deleted process step says, in order; the labelled parts would not explain themselves. */
+const stepParts = ['created_at', 'conducted_by_id', 'test_id', 'notes'] as const
+const labelledStepParts: ReadonlySet<string> = new Set(['test_id'])
+
+function stepChanges(steps: readonly unknown[], locale: Locale): Change[] {
+  const labels: Readonly<Record<string, string>> = auditFieldCopy[locale]
+  return steps.filter(isRecord).map((step, index) => {
+    const from = stepParts.filter((part) => step[part] !== undefined && step[part] !== '').map((part) => {
+      const text = formatValue(part, step[part], locale)
+      return labelledStepParts.has(part) ? `${translate(labels, part)}: ${text}` : text
+    }).join(' · ')
+    const label = `${auditFieldCopy[locale].process} · ${formatValue('process', step['state'], locale)}`
+    return { key: `${label} ${index}`, label, from, to: auditCopy[locale].none }
+  })
+}
+
 /** A created or deleted thing has only one side; the panel then shows a single "Value" column of that side. */
 export function singleSide(entry: AuditEntry): 'from' | 'to' | null {
   if (entry.action.endsWith('.delete')) return 'from'
@@ -104,6 +128,7 @@ export function describeMetadata(entry: AuditEntry, locale: Locale): { changes: 
   for (const [key, value] of Object.entries(entry.metadata)) {
     const nested = isRecord(value) && !Array.isArray(value) ? nestedChanges(key, value, locale) : null
     if (nested) changes.push(...nested)
+    else if (key === 'process_logs' && Array.isArray(value)) changes.push(...stepChanges(value, locale))
     // Before the diff test: export filters have `from` and `to` too, and they are a date range, not a change.
     else if (key === 'filters' && isRecord(value)) Object.entries(value).forEach(([name, item]) => fact(name, item))
     else if (isDiff(value)) changes.push(change(key, translate(labels, key), value.from, value.to, locale))

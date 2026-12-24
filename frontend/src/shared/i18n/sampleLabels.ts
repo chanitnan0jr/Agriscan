@@ -47,6 +47,21 @@ export function stateLabel(locale: Locale, state: string): string {
   return (processStateCopy[locale] as Readonly<Record<string, { label: string }>>)[state]?.label ?? state
 }
 
+/** Notes the backend writes itself, as stored; `process.go` and migration 00003 own the English text. */
+const systemNotes: Readonly<Record<string, Readonly<Record<Locale, string>>>> = {
+  'Completed automatically: test results were recorded': {
+    en: 'Completed automatically: test results were recorded', th: 'เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว',
+  },
+  'Backfilled from existing status': {
+    en: 'Added from the status the sample already had', th: 'เพิ่มจากสถานะเดิมของตัวอย่าง',
+  },
+}
+
+/** A step's note: the backend's own notes are localized, what a person typed is shown as is. */
+export function noteText(locale: Locale, note: string): string {
+  return systemNotes[note]?.[locale] ?? note
+}
+
 export const foodCopy = {
   en: { food: 'Food', feed: 'Animal feed' },
   th: { food: 'อาหาร', feed: 'อาหารสัตว์' },

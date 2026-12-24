@@ -549,7 +549,7 @@ func fieldMap(f SampleFields) map[string]any {
 		if p == nil {
 			return nil
 		}
-		return truncateAudit(*p)
+		return *p
 	}
 	var date any
 	if f.CollectionDate != nil {
@@ -571,12 +571,18 @@ func truncateAudit(s string) string {
 }
 
 // diffMaps returns {key: {from, to}} for every key whose value differs; a nil map means "absent".
+// The old value is the last copy, so it stays whole; the new one is stored in the sample, so long text is shortened.
 func diffMaps(before, after map[string]any) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	for k, to := range after {
-		if from := before[k]; from != to {
-			out[k] = map[string]any{"from": from, "to": to}
+		from := before[k]
+		if from == to {
+			continue
 		}
+		if text, ok := to.(string); ok {
+			to = truncateAudit(text)
+		}
+		out[k] = map[string]any{"from": from, "to": to}
 	}
 	for k, from := range before {
 		if _, ok := after[k]; !ok && from != nil {
@@ -584,12 +590,4 @@ func diffMaps(before, after map[string]any) map[string]map[string]any {
 		}
 	}
 	return out
-}
-
-// resultText renders a stored toxin result the way exports do.
-func resultText(value string, belowLOD bool) string {
-	if belowLOD {
-		return "<LOD"
-	}
-	return value
 }

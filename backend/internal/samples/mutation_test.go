@@ -323,20 +323,21 @@ func TestMutationHelpers(t *testing.T) {
 		}
 	}
 
-	long := strings.Repeat("ก", 250)
-	fm := fieldMap(SampleFields{SubType: "S", AdditionalInfo: &long, CollectionDate: &d, Status: "pending"})
-	if got := fm["additional_info"].(string); len([]rune(got)) != 201 || !strings.HasSuffix(got, "…") {
-		t.Errorf("additional_info not truncated: %d runes", len([]rune(got)))
-	}
+	fm := fieldMap(SampleFields{SubType: "S", CollectionDate: &d, Status: "pending"})
 	if fm["collection_date"] != "2024-01-01" || fm["purpose"] != nil {
 		t.Errorf("fieldMap = %v", fm)
 	}
 
 	diff := diffMaps(map[string]any{"a": "1", "b": nil, "c": "3", "gone": "x", "nilgone": nil}, map[string]any{"a": "2", "b": nil, "c": "3", "new": "n"})
-	if len(diff) != 3 || diff["a"]["from"] != "1" || diff["a"]["to"] != "2" || diff["new"]["from"] != nil || diff["gone"]["to"] != nil {
+	if len(diff) != 3 || diff["a"]["from"] != "1" || diff["a"]["to"] != "2" || diff["new"]["from"] != nil || diff["gone"]["from"] != "x" || diff["gone"]["to"] != nil {
 		t.Errorf("diffMaps = %v", diff)
 	}
-	if resultText("5", false) != "5" || resultText("0", true) != "<LOD" {
-		t.Error("resultText mismatch")
+
+	// The old value is the last copy and stays whole; the new one is in the sample, so it is shortened. A change past the cut is still a change.
+	long := strings.Repeat("ก", 250)
+	diff = diffMaps(map[string]any{"notes": long + "1"}, map[string]any{"notes": long + "2"})
+	to, _ := diff["notes"]["to"].(string)
+	if diff["notes"]["from"] != long+"1" || len([]rune(to)) != 201 || !strings.HasSuffix(to, "…") {
+		t.Errorf("long diff = %v", diff)
 	}
 }

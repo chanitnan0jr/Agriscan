@@ -222,7 +222,7 @@ func TestPGStoreWrites(t *testing.T) {
 
 	t.Run("update applies a partial patch, preserves owner, audits the diff and rejects stale versions", func(t *testing.T) {
 		id := ns + "-U1"
-		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "1.5"}}})
+		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "1.5"}, {Code: "DON", Value: "0.00001"}}})
 		if err != nil {
 			t.Fatalf("seed: %v", err)
 		}
@@ -231,7 +231,7 @@ func TestPGStoreWrites(t *testing.T) {
 			Region:            Field[string]{Set: true, Value: strp("North")},
 			Purpose:           Field[string]{Set: true},
 			CollectionDate:    Field[time.Time]{Set: true},
-			Results:           []ToxinResultInput{{Code: "AFB1", Value: "0", IsBelowLOD: true}, {Code: "FB1", Value: "2.25"}},
+			Results:           []ToxinResultInput{{Code: "AFB1", Value: "0", IsBelowLOD: true}, {Code: "DON", Value: "0.00001"}, {Code: "FB1", Value: "2.25"}},
 		}
 		got, err := store.UpdateSample(ctx, id, scopeA, patch)
 		if err != nil {
@@ -245,7 +245,7 @@ func TestPGStoreWrites(t *testing.T) {
 		for _, r := range got.MycotoxinResults {
 			res[r.ToxinCode] = r
 		}
-		if len(res) != 2 || !res["AFB1"].IsBelowLOD || res["FB1"].Value != "2.25" {
+		if len(res) != 3 || !res["AFB1"].IsBelowLOD || res["DON"].Value != "0.00001" || res["FB1"].Value != "2.25" {
 			t.Fatalf("results = %+v", res)
 		}
 		a := audits(id)
@@ -254,9 +254,9 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 		fields := a[1].Metadata["fields"].(map[string]any)
 		results := a[1].Metadata["results"].(map[string]any)
-		if len(fields) != 3 || fields["region"].(map[string]any)["from"] != "Central" || fields["collection_date"].(map[string]any)["to"] != nil ||
+		if len(fields) != 3 || len(results) != 2 || fields["region"].(map[string]any)["from"] != "Central" || fields["collection_date"].(map[string]any)["to"] != nil ||
 			results["AFB1"].(map[string]any)["from"] != "1.5" || results["AFB1"].(map[string]any)["to"] != "<LOD" || results["FB1"].(map[string]any)["from"] != nil {
-			t.Fatalf("audit diff = %s", mustJSON(a[1].Metadata))
+			t.Fatalf("audit diff = %s (the unchanged DON must be omitted)", mustJSON(a[1].Metadata))
 		}
 
 		if _, err := store.UpdateSample(ctx, id, scopeA, patch); !errors.Is(err, ErrVersionConflict) {
@@ -321,7 +321,7 @@ func TestPGStoreWrites(t *testing.T) {
 
 		id, p = fresh("-U5")
 		p.Results = []ToxinResultInput{{Code: "bad\xff", Value: "1"}}
-		if _, err := store.UpdateSample(ctx, id, scopeA, p); err == nil || !strings.Contains(err.Error(), "load sample results") {
+		if _, err := store.UpdateSample(ctx, id, scopeA, p); err == nil || !strings.Contains(err.Error(), "upsert mycotoxin results") {
 			t.Errorf("invalid toxin code err = %v", err)
 		}
 
@@ -360,6 +360,63 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("the delete audit row is a full copy of the sample", func(t *testing.T) {
+		id := ns + "-D2"
+		long := strings.Repeat("ก", 4096)
+		fields := baseFields
+		fields.AdditionalInfo = &long
+		created, err := store.CreateSample(ctx, CreateInput{SampleID: id, Fields: fields, Results: []ToxinResultInput{{Code: "AFB1", Value: "0.00001"}, {Code: "DON", IsBelowLOD: true, Value: "0"}}}, ownerA)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ng_g', notes = 'second run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, created.ID))
+		mustExec(fmt.Sprintf(`INSERT INTO sample_process_logs (sample_id, state, test_id, notes) VALUES (%d, 'completed', 'T-9', 'no account')`, created.ID))
+		if err := store.DeleteSample(ctx, id, scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample: %v", err)
+		}
+
+		meta := audits(id)[1].Metadata
+		from := func(field string) any {
+			entry, _ := meta["fields"].(map[string]any)[field].(map[string]any)
+			return entry["from"]
+		}
+		if from("additional_info") != long || from("recorded_by_id") != float64(ownerA) ||
+			from("received_at") != created.ReceivedAt.UTC().Format(time.RFC3339Nano) || from("created_at") != created.CreatedAt.UTC().Format(time.RFC3339Nano) {
+			t.Fatalf("fields = %s", mustJSON(meta["fields"]))
+		}
+		if _, set := meta["fields"].(map[string]any)["sample_type"]; set {
+			t.Fatalf("unset fields must be left out: %s", mustJSON(meta["fields"]))
+		}
+		if !reflect.DeepEqual(meta["results_deleted"], map[string]any{"AFB1": "0.00001", "DON": "<LOD"}) ||
+			!reflect.DeepEqual(meta["result_units"], map[string]any{"AFB1": "ng_g"}) || !reflect.DeepEqual(meta["result_notes"], map[string]any{"AFB1": "second run"}) {
+			t.Fatalf("results = %s", mustJSON(meta))
+		}
+		logs, _ := meta["process_logs"].([]any)
+		if len(logs) != 3 {
+			t.Fatalf("process_logs = %s, want registered, completed and the inserted step", mustJSON(meta["process_logs"]))
+		}
+		first, last := logs[0].(map[string]any), logs[2].(map[string]any)
+		at, err := time.Parse(time.RFC3339, first["created_at"].(string))
+		if err != nil || !at.Equal(created.ProcessLogs[0].CreatedAt) || first["state"] != "registered" || first["conducted_by_id"] != float64(ownerA) {
+			t.Fatalf("first step = %s err=%v", mustJSON(first), err)
+		}
+		if _, set := last["conducted_by_id"]; set || last["test_id"] != "T-9" || last["notes"] != "no account" {
+			t.Fatalf("last step = %s", mustJSON(last))
+		}
+	})
+
+	t.Run("a deleted sample without results or steps leaves no empty lists", func(t *testing.T) {
+		id := ns + "-D3"
+		seed(id, ownerA)
+		if err := store.DeleteSample(ctx, id, scopeA); err != nil {
+			t.Fatalf("DeleteSample: %v", err)
+		}
+		meta := audits(id)[0].Metadata
+		if len(meta) != 2 || meta["fields"] == nil || !reflect.DeepEqual(meta["results_deleted"], map[string]any{}) {
+			t.Fatalf("metadata = %s", mustJSON(meta))
+		}
+	})
+
 	t.Run("delete failures roll back", func(t *testing.T) {
 		for suffix, wantErr := range map[string]string{"-DF": "delete sample", "-AF-D": "insert audit log", "-CF-D": "commit delete sample tx"} {
 			id := ns + suffix
@@ -377,15 +434,4 @@ func TestPGStoreWrites(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func TestResultChanges(t *testing.T) {
-	t.Parallel()
-	got := resultChanges(
-		map[string]string{"AFB1": "1.5", "DON": "<LOD"},
-		[]ToxinResultInput{{Code: "AFB1", Value: "1.5"}, {Code: "DON", Value: "3"}, {Code: "OTA", Value: "0", IsBelowLOD: true}},
-	)
-	if len(got) != 2 || got["DON"]["from"] != "<LOD" || got["DON"]["to"] != "3" || got["OTA"]["from"] != nil || got["OTA"]["to"] != "<LOD" {
-		t.Fatalf("resultChanges = %v (unchanged AFB1 must be omitted)", got)
-	}
 }

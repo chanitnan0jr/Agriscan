@@ -50,6 +50,7 @@ const fields = {
     source: 'Made from', format: 'File format', data_scope: 'Data scope', row_count: 'Rows', toxin_columns: 'Toxin columns', aborted: 'Stopped early',
     toxins_count: 'Toxin results', row_number: 'Row in the file', search: 'Search text', sort: 'Sort order', sample_ids_count: 'Selected samples',
     from: 'Start date', to: 'End date',
+    recorded_by_id: 'Registered by', received_at: 'Received', created_at: 'Created', result_units: 'Result units', result_notes: 'Result notes',
   },
   th: {
     food_feed_type: 'อาหารหรืออาหารสัตว์', sub_type: 'ชนิดสินค้า / ชนิดย่อย', region: 'ภูมิภาค', province: 'จังหวัด', district: 'อำเภอหรือเขต',
@@ -60,6 +61,7 @@ const fields = {
     source: 'ดำเนินการจาก', format: 'รูปแบบไฟล์', data_scope: 'ขอบเขตข้อมูล', row_count: 'จำนวนแถว', toxin_columns: 'จำนวนคอลัมน์สารพิษ', aborted: 'หยุดก่อนเสร็จ',
     toxins_count: 'จำนวนผลสารพิษ', row_number: 'แถวในไฟล์', search: 'คำค้นหา', sort: 'การเรียงลำดับ', sample_ids_count: 'จำนวนตัวอย่างที่เลือก',
     from: 'วันที่เริ่ม', to: 'วันที่สิ้นสุด',
+    recorded_by_id: 'ผู้ลงทะเบียน', received_at: 'วันที่รับตัวอย่าง', created_at: 'วันที่สร้างรายการ', result_units: 'หน่วยของผล', result_notes: 'หมายเหตุของผล',
   },
 }
 

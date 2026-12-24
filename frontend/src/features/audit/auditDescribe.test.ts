@@ -51,6 +51,44 @@ it('shows field and toxin changes as old and new values with readable names', ()
   expect(rows({ results_deleted: { OTA: '0.5' } })).toEqual(['OTA: 0.5 > Deleted'])
 })
 
+it('shows what an import replaced, and how many results the row had', () => {
+  const metadata = {
+    row_number: 9, toxins_count: 2, fields: { sub_type: { from: 'Rice', to: 'Maize' } }, results: { AFB1: { from: '0.00001', to: '<LOD' }, FB1: { from: null, to: '3' } },
+  }
+  expect(rows(metadata)).toEqual(['Commodity / sub-type: Rice > Maize', 'AFB1: 0.00001 > <LOD', 'FB1: — > 3'])
+  expect(facts(metadata)).toEqual(['Row in the file: 9', 'Toxin results: 2'])
+})
+
+it('reads the full copy of a deleted sample, one line per process step', () => {
+  const metadata = {
+    fields: {
+      recorded_by_id: { from: 7, to: null }, received_at: { from: '2026-01-05T03:04:00Z', to: null }, created_at: { from: '2026-01-05T03:05:00Z', to: null },
+    },
+    results_deleted: { AFB1: '0.00001' }, result_units: { AFB1: 'ng_g' }, result_notes: { AFB1: 'second run' },
+    process_logs: [
+      { state: 'registered', test_id: '', notes: '', conducted_by_id: 7, created_at: '2026-01-05T03:05:00Z' },
+      { state: 'completed', test_id: 'T-9', notes: 'Completed automatically: test results were recorded', created_at: '2026-01-06T03:05:00+00:00' },
+    ],
+  }
+  const deleted = describeMetadata(entry('sample.delete', metadata), 'en')
+  expect(deleted.changes.map((row) => `${row.label}: ${row.from}`)).toEqual([
+    'Registered by: Account #7', 'Received: 05/01/2026 10:04', 'Created: 05/01/2026 10:05', 'AFB1: 0.00001',
+    'Process step · Registered: 05/01/2026 10:05 · Account #7',
+    'Process step · Completed: 06/01/2026 10:05 · Test ID: T-9 · Completed automatically: test results were recorded',
+  ])
+  expect(deleted.facts.map((fact) => `${fact.label}: ${fact.value}`)).toEqual(['Result units: AFB1: ng_g', 'Result notes: AFB1: second run'])
+  expect(describeMetadata(entry('sample.delete', metadata), 'th').changes.at(-1)).toMatchObject({
+    label: 'ขั้นตอน · เสร็จสิ้น', from: '06/01/2026 10:05 · รหัสการทดสอบ: T-9 · เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว',
+  })
+})
+
+it('keeps a row per step even when a state repeats, and skips what is not a step', () => {
+  const step = { state: 'completed', created_at: '2026-01-05T03:05:00Z' }
+  const { changes } = describeMetadata(entry('sample.delete', { process_logs: [step, step, 'odd'] }), 'en')
+  expect(changes.map((row) => row.from)).toEqual(['05/01/2026 10:05', '05/01/2026 10:05'])
+  expect(new Set(changes.map((row) => row.key)).size).toBe(2)
+})
+
 it('shows account changes and the process step', () => {
   expect(rows({
     name: { from: 'A', to: 'B' }, role: { from: 'researcher', to: 'administrator' }, is_active: { from: true, to: false },
@@ -105,10 +143,11 @@ const written = [
   'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort',
   'sample_ids_count', 'from', 'to', 'email', 'name', 'role', 'source', 'is_active', 'google_unlinked', 'expires_at', 'method', 'reason', 'by', 'was_temporary',
   // the fields of a sample
+  'recorded_by_id', 'received_at', 'created_at', 'result_units', 'result_notes', 'process_logs',
   'district', 'collection_date', 'purpose', 'sample_type', 'processing_type', 'screening_result', 'collected_by', 'additional_info',
 ]
 /** These hold other keys, so they never appear as a label themselves. */
-const containers = new Set(['fields', 'results', 'results_deleted', 'filters'])
+const containers = new Set(['fields', 'results', 'results_deleted', 'filters', 'process_logs'])
 
 it.each(['en', 'th'] as const)('has a label for every metadata field the backend writes (%s)', (locale) => {
   const labels = written.filter((key) => !containers.has(key))

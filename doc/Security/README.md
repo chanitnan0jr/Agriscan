@@ -123,7 +123,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 | เหตุการณ์ | `action` | ที่มา |
 |---|---|---|
-| Import แต่ละแถว (ใน transaction เดียวกับการเขียน) | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` | [`ingestion/store.go`](../../backend/internal/ingestion/store.go) |
+| Import แต่ละแถว (ใน transaction เดียวกับการเขียน) | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (สองตัวหลังเก็บค่าก่อนและหลัง) | [`ingestion/store.go`](../../backend/internal/ingestion/store.go) |
 | Export | `sample.export_records` + format, scope, `row_count`, filters, `aborted` (เขียนด้วย context ที่ไม่ถูก cancel, timeout แยก) | [`export/store.go`](../../backend/internal/export/store.go) |
 | บัญชีผู้ใช้ (ใน transaction เดียวกับการเปลี่ยน ไม่มีรหัสผ่านหรือ hash) | `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared` | [`users/store_write.go`](../../backend/internal/users/store_write.go) · [`auth/store.go`](../../backend/internal/auth/store.go) |
 | เข้าสู่ระบบ/ออกจากระบบ/ผูก Google (ไม่เก็บอีเมลที่ไม่รู้จัก, IP หรือ browser) | `auth.sign_in`, `auth.sign_in_failed` (อย่างมากหนึ่งแถวต่อบัญชีต่อนาที), `auth.sign_out`, `account.google_linked` | [`auth/store.go`](../../backend/internal/auth/store.go) · [API Contract §2.3](../APIContract/README.md#accounts) |

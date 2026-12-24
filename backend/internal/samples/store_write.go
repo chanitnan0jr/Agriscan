@@ -19,10 +19,12 @@ const (
 	auditDelete = audit.SampleDelete
 )
 
-// lockedSample is a sample row read FOR UPDATE inside a write transaction.
-type lockedSample struct {
+// LockedSample is a sample row read FOR UPDATE inside a write transaction.
+type LockedSample struct {
 	ID           int64
 	RecordedByID *int64
+	ReceivedAt   time.Time
+	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Fields       SampleFields
 	LatestState  string // latest process step, "" when the sample has none
@@ -61,13 +63,14 @@ func (s *PGStore) CreateSample(ctx context.Context, in CreateInput, actorID int6
 		if err != nil {
 			return "", fmt.Errorf("insert sample: %w", err)
 		}
-		if err := upsertResults(ctx, tx, dbID, in.Results); err != nil {
+		results, err := UpsertResults(ctx, tx, dbID, in.Results)
+		if err != nil {
 			return "", err
 		}
 		if err := RegisterProcess(ctx, tx, dbID, actorID, f.Status); err != nil {
 			return "", err
 		}
-		changes := map[string]any{"fields": diffMaps(nil, fieldMap(f)), "results": resultChanges(nil, in.Results)}
+		changes := map[string]any{"fields": diffMaps(nil, fieldMap(f)), "results": results}
 		return sampleID, writeAudit(ctx, tx, actorID, auditCreate, sampleID, changes)
 	})
 }
@@ -76,45 +79,50 @@ func (s *PGStore) CreateSample(ctx context.Context, in CreateInput, actorID int6
 // and records a before/after diff, all in one transaction. recorded_by_id and received_at never change.
 func (s *PGStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error) {
 	return s.inTx(ctx, "update sample", func(tx pgx.Tx) (string, error) {
-		cur, err := lockSample(ctx, tx, sampleID, scope)
+		cur, err := LockSample(ctx, tx, sampleID, scope)
 		if err != nil {
 			return "", err
 		}
 		if !cur.versionMatches(patch.ExpectedUpdatedAt) {
 			return "", ErrVersionConflict
 		}
-		before, err := loadResults(ctx, tx, cur.ID, codesOf(patch.Results))
+		changes, err := SaveChanges(ctx, tx, cur, patch.Apply(cur.Fields, cur.LatestState), patch.Results, scope.ActorID)
 		if err != nil {
-			return "", err
-		}
-		next := patch.Apply(cur.Fields, cur.LatestState)
-		const updateQ = `
-			UPDATE samples
-			SET food_feed_type = $2, sub_type = $3, region = $4, province = $5, district = $6,
-			    collection_date = $7, purpose = $8, sample_type = $9, processing_type = $10, status = $11,
-			    screening_result = $12, collected_by = $13, additional_info = $14,
-			    updated_by_id = $15, updated_at = NOW()
-			WHERE id = $1
-		`
-		if _, err := tx.Exec(ctx, updateQ,
-			cur.ID, next.FoodFeedType, next.SubType, next.Region, next.Province, next.District,
-			next.CollectionDate, next.Purpose, next.SampleType, next.ProcessingType, next.Status,
-			next.ScreeningResult, next.CollectedBy, next.AdditionalInfo, scope.ActorID,
-		); err != nil {
-			return "", fmt.Errorf("update sample: %w", err)
-		}
-		if err := upsertResults(ctx, tx, cur.ID, patch.Results); err != nil {
 			return "", err
 		}
 		if err := SyncProcessLog(ctx, tx, cur.ID, scope.ActorID, patch.hasOutcome()); err != nil {
 			return "", err
 		}
-		changes := map[string]any{"fields": diffMaps(fieldMap(cur.Fields), fieldMap(next)), "results": resultChanges(before, patch.Results)}
 		return sampleID, writeAudit(ctx, tx, scope.ActorID, auditUpdate, sampleID, changes)
 	})
 }
 
-// DeleteSample removes a sample (toxin results cascade through the FK) and logs its last known values and toxin results.
+// SaveChanges writes next and results over a locked sample and returns the old and new value of everything that
+// differs, as the "fields" and "results" of its audit row. recorded_by_id and received_at never change.
+func SaveChanges(ctx context.Context, tx pgx.Tx, cur LockedSample, next SampleFields, results []ToxinResultInput, actorID int64) (map[string]any, error) {
+	const q = `
+		UPDATE samples
+		SET food_feed_type = $2, sub_type = $3, region = $4, province = $5, district = $6,
+		    collection_date = $7, purpose = $8, sample_type = $9, processing_type = $10, status = $11,
+		    screening_result = $12, collected_by = $13, additional_info = $14,
+		    updated_by_id = $15, updated_at = NOW()
+		WHERE id = $1
+	`
+	if _, err := tx.Exec(ctx, q,
+		cur.ID, next.FoodFeedType, next.SubType, next.Region, next.Province, next.District,
+		next.CollectionDate, next.Purpose, next.SampleType, next.ProcessingType, next.Status,
+		next.ScreeningResult, next.CollectedBy, next.AdditionalInfo, actorID,
+	); err != nil {
+		return nil, fmt.Errorf("update sample: %w", err)
+	}
+	changed, err := UpsertResults(ctx, tx, cur.ID, results)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"fields": diffMaps(fieldMap(cur.Fields), fieldMap(next)), "results": changed}, nil
+}
+
+// DeleteSample removes a sample (toxin results and process steps cascade through the FKs) and logs a full copy of all three.
 func (s *PGStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -122,22 +130,14 @@ func (s *PGStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	cur, err := lockSample(ctx, tx, sampleID, scope)
+	cur, err := LockSample(ctx, tx, sampleID, scope)
 	if err != nil {
 		return err
 	}
-	const deleteQ = `
-		WITH res AS (
-		       SELECT COALESCE(jsonb_object_agg(toxin_code, CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END), '{}'::jsonb) AS r
-		       FROM mycotoxin_results WHERE sample_id = $1),
-		     del AS (DELETE FROM samples WHERE id = $1)
-		SELECT r FROM res
-	`
-	var deleted map[string]string
-	if err := tx.QueryRow(ctx, deleteQ, cur.ID).Scan(&deleted); err != nil {
-		return fmt.Errorf("delete sample: %w", err)
+	changes, err := deleteWithCopy(ctx, tx, cur)
+	if err != nil {
+		return err
 	}
-	changes := map[string]any{"fields": diffMaps(fieldMap(cur.Fields), nil), "results_deleted": deleted}
 	if err := writeAudit(ctx, tx, scope.ActorID, auditDelete, sampleID, changes); err != nil {
 		return err
 	}
@@ -145,6 +145,35 @@ func (s *PGStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.
 		return fmt.Errorf("commit delete sample tx: %w", err)
 	}
 	return nil
+}
+
+// deleteWithCopy deletes the sample and returns what is lost with it. Units, notes and steps appear only when there are any.
+func deleteWithCopy(ctx context.Context, tx pgx.Tx, cur LockedSample) (map[string]any, error) {
+	const q = `
+		WITH res AS (
+			SELECT COALESCE(jsonb_object_agg(toxin_code, CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END), '{}'::jsonb) AS vals,
+			       jsonb_object_agg(toxin_code, unit) FILTER (WHERE unit <> 'ug_kg') AS units,
+			       jsonb_object_agg(toxin_code, notes) FILTER (WHERE notes <> '') AS notes
+			FROM mycotoxin_results WHERE sample_id = $1
+		), steps AS (
+			SELECT jsonb_agg(jsonb_build_object('state', state, 'test_id', test_id, 'notes', notes,
+			                                    'conducted_by_id', conducted_by_id, 'created_at', created_at) ORDER BY id) AS logs
+			FROM sample_process_logs WHERE sample_id = $1
+		), del AS (DELETE FROM samples WHERE id = $1)
+		SELECT jsonb_strip_nulls(jsonb_build_object('results_deleted', vals, 'result_units', units, 'result_notes', notes, 'process_logs', logs))
+		FROM res, steps
+	`
+	var lost map[string]any
+	if err := tx.QueryRow(ctx, q, cur.ID).Scan(&lost); err != nil {
+		return nil, fmt.Errorf("delete sample: %w", err)
+	}
+	fields := fieldMap(cur.Fields)
+	fields["received_at"], fields["created_at"] = cur.ReceivedAt.UTC().Format(time.RFC3339Nano), cur.CreatedAt.UTC().Format(time.RFC3339Nano)
+	if cur.RecordedByID != nil {
+		fields["recorded_by_id"] = *cur.RecordedByID
+	}
+	lost["fields"] = diffMaps(fields, nil)
+	return lost, nil
 }
 
 // inTx runs write inside a transaction, commits, and returns the stored detail of the sample it names.
@@ -188,49 +217,46 @@ func nextSampleID(ctx context.Context, tx pgx.Tx, prefix string) (string, error)
 	return fmt.Sprintf("%s%03d", prefix, maxSeq+1), nil
 }
 
-func lockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.ScopeFilter) (lockedSample, error) {
+// LockSample reads one sample FOR UPDATE and refuses it (ErrNotFound, ErrScopeForbidden) before anything is written.
+func LockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.ScopeFilter) (LockedSample, error) {
 	const q = `
-		SELECT id, recorded_by_id, updated_at,
+		SELECT id, recorded_by_id, received_at, created_at, updated_at,
 		       food_feed_type, sub_type, region, province, district, collection_date,
 		       purpose, sample_type, processing_type, screening_result, collected_by, additional_info, status,
 		       COALESCE((SELECT state FROM sample_process_logs WHERE sample_id = samples.id ORDER BY id DESC LIMIT 1), '')
 		FROM samples WHERE sample_id = $1 FOR UPDATE
 	`
-	var l lockedSample
+	var l LockedSample
 	f := &l.Fields
 	err := tx.QueryRow(ctx, q, sampleID).Scan(
-		&l.ID, &l.RecordedByID, &l.UpdatedAt,
+		&l.ID, &l.RecordedByID, &l.ReceivedAt, &l.CreatedAt, &l.UpdatedAt,
 		&f.FoodFeedType, &f.SubType, &f.Region, &f.Province, &f.District, &f.CollectionDate,
 		&f.Purpose, &f.SampleType, &f.ProcessingType, &f.ScreeningResult, &f.CollectedBy, &f.AdditionalInfo, &f.Status, &l.LatestState,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return lockedSample{}, ErrNotFound
+		return LockedSample{}, ErrNotFound
 	}
 	if err != nil {
-		return lockedSample{}, fmt.Errorf("lock sample: %w", err)
+		return LockedSample{}, fmt.Errorf("lock sample: %w", err)
 	}
 	if !scope.CanAccessOwner(l.RecordedByID) {
-		return lockedSample{}, ErrScopeForbidden
+		return LockedSample{}, ErrScopeForbidden
 	}
 	return l, nil
 }
 
-// loadResults returns the current rendered value ("<LOD" or decimal text) of the given toxin codes.
-func loadResults(ctx context.Context, tx pgx.Tx, dbID int64, codes []string) (map[string]string, error) {
-	const q = `
-		SELECT COALESCE(jsonb_object_agg(toxin_code, CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END), '{}'::jsonb)
-		FROM mycotoxin_results WHERE sample_id = $1 AND toxin_code = ANY($2::varchar[])
-	`
-	var out map[string]string
-	if err := tx.QueryRow(ctx, q, dbID, codes).Scan(&out); err != nil {
-		return nil, fmt.Errorf("load sample results: %w", err)
-	}
-	return out, nil
+// ResultChange is the old and new text of one toxin result ("<LOD" or the exact decimal); From is nil for a new one.
+type ResultChange struct {
+	From *string `json:"from"`
+	To   *string `json:"to"`
 }
 
-func upsertResults(ctx context.Context, tx pgx.Tx, dbID int64, results []ToxinResultInput) error {
+// UpsertResults writes results and returns, by toxin code, those whose text differs from what was stored.
+// Every part of the statement reads the table as it was before it, so the old values need no query of their own.
+func UpsertResults(ctx context.Context, tx pgx.Tx, dbID int64, results []ToxinResultInput) (map[string]ResultChange, error) {
+	changed := map[string]ResultChange{}
 	if len(results) == 0 {
-		return nil
+		return changed, nil
 	}
 	codes := make([]string, len(results))
 	vals := make([]string, len(results))
@@ -239,34 +265,26 @@ func upsertResults(ctx context.Context, tx pgx.Tx, dbID int64, results []ToxinRe
 		codes[i], vals[i], lods[i] = r.Code, r.Value, r.IsBelowLOD
 	}
 	const q = `
-		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod, unit)
-		SELECT $1, t.code, t.val, t.below, 'ug_kg'
-		FROM unnest($2::varchar[], $3::numeric[], $4::boolean[]) AS t(code, val, below)
-		ON CONFLICT (sample_id, toxin_code)
-		DO UPDATE SET value = EXCLUDED.value, is_below_lod = EXCLUDED.is_below_lod, updated_at = NOW()
+		WITH incoming AS (
+			SELECT * FROM unnest($2::varchar[], $3::numeric[], $4::boolean[]) AS t(code, val, below)
+		), written AS (
+			INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod, unit)
+			SELECT $1, code, val, below, 'ug_kg' FROM incoming
+			ON CONFLICT (sample_id, toxin_code)
+			DO UPDATE SET value = EXCLUDED.value, is_below_lod = EXCLUDED.is_below_lod, updated_at = NOW()
+		), compared AS (
+			SELECT i.code,
+			       CASE WHEN old.is_below_lod THEN '<LOD' ELSE old.value::text END AS was,
+			       CASE WHEN i.below THEN '<LOD' ELSE i.val::text END AS now
+			FROM incoming i LEFT JOIN mycotoxin_results old ON old.sample_id = $1 AND old.toxin_code = i.code
+		)
+		SELECT COALESCE(jsonb_object_agg(code, jsonb_build_object('from', was, 'to', now)), '{}'::jsonb)
+		FROM compared WHERE was IS DISTINCT FROM now
 	`
-	if _, err := tx.Exec(ctx, q, dbID, codes, vals, lods); err != nil {
-		return fmt.Errorf("upsert mycotoxin results: %w", err)
+	if err := tx.QueryRow(ctx, q, dbID, codes, vals, lods).Scan(&changed); err != nil {
+		return nil, fmt.Errorf("upsert mycotoxin results: %w", err)
 	}
-	return nil
-}
-
-// resultChanges lists {code: {from, to}} for results whose rendered value differs from before.
-func resultChanges(before map[string]string, after []ToxinResultInput) map[string]map[string]any {
-	out := make(map[string]map[string]any, len(after))
-	for _, r := range after {
-		to := resultText(r.Value, r.IsBelowLOD)
-		from, existed := before[r.Code]
-		if existed && from == to {
-			continue
-		}
-		var fromVal any
-		if existed {
-			fromVal = from
-		}
-		out[r.Code] = map[string]any{"from": fromVal, "to": to}
-	}
-	return out
+	return changed, nil
 }
 
 func writeAudit(ctx context.Context, tx pgx.Tx, actorID int64, action audit.Action, sampleID string, changes map[string]any) error {
