@@ -4,16 +4,20 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,10 +92,15 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // DecodeJSONBody strictly decodes exactly one JSON object of at most maxBytes into dst.
 // Any failure answers 400 VALIDATION_ERROR and returns false.
 func DecodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body is too large or could not be read")
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must be a valid JSON object with known fields: "+err.Error())
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", decodeDetail(body, dst))
 		return false
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
@@ -99,6 +108,28 @@ func DecodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, maxBytes in
 		return false
 	}
 	return true
+}
+
+// decodeDetail says which member of a refused body does not fit dst, whose content no longer matters.
+// The decoder's own error names Go types, and for optional-field wrappers no field at all, so each
+// member is tried on its own.
+func decodeDetail(body []byte, dst any) string {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return "request body must be a valid JSON object"
+	}
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		one, _ := json.Marshal(map[string]json.RawMessage{name: members[name]}) // already parsed once
+		if json.Unmarshal(one, dst) != nil {
+			return fmt.Sprintf("the value of %q has the wrong type or format", name)
+		}
+		dec := json.NewDecoder(bytes.NewReader(one))
+		dec.DisallowUnknownFields()
+		if dec.Decode(dst) != nil {
+			return fmt.Sprintf("unknown field %q", name)
+		}
+	}
+	return "request body has a field of the wrong type" // a repeated member hides the bad value
 }
 
 type requestIDKey struct{}

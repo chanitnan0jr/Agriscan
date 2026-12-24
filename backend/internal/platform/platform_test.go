@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
@@ -344,6 +345,44 @@ func TestParsePositiveInt(t *testing.T) {
 	for _, in := range []string{"0", "-1", "x", "1.5", "99999999999999999999"} {
 		if got, err := platform.ParsePositiveInt(in, "page"); got != 0 || err == nil || err.Error() != "page must be a positive integer" {
 			t.Errorf("ParsePositiveInt(%q) = %d %v", in, got, err)
+		}
+	}
+}
+
+// The detail of a refused body speaks of JSON fields, never of Go types.
+func TestDecodeJSONBody_Detail(t *testing.T) {
+	t.Parallel()
+	type body struct {
+		Name    string            `json:"name"`
+		Active  *bool             `json:"is_active"`
+		At      time.Time         `json:"updated_at"`
+		Results map[string]string `json:"mycotoxin_results"`
+	}
+	wrong := func(field string) string { return `the value of "` + field + `" has the wrong type or format` }
+	for raw, want := range map[string]string{
+		`{"name":5}`:                           wrong("name"),
+		`{"NAME":5}`:                           wrong("NAME"),
+		`{"name":"a","is_active":"yes"}`:       wrong("is_active"),
+		`{"updated_at":"tomorrow"}`:            wrong("updated_at"),
+		`{"mycotoxin_results":{"AFB1":true}}`:  wrong("mycotoxin_results"),
+		`{"other":1,"name":"a"}`:               `unknown field "other"`,
+		`{"other":1}`:                          `unknown field "other"`,
+		`{"name":5,"name":"a"}`:                "request body has a field of the wrong type",
+		`[1]`:                                  "request body must be a valid JSON object",
+		`{"name":`:                             "request body must be a valid JSON object",
+		``:                                     "request body must be a valid JSON object",
+		`{"name":"` + strings.Repeat("x", 300): "request body is too large or could not be read",
+		`{"name":"a"} {"name":"b"}`:            "request body must contain exactly one JSON object",
+	} {
+		rec := httptest.NewRecorder()
+		var got body
+		if platform.DecodeJSONBody(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(raw)), &got, 256) {
+			t.Errorf("%s was accepted", raw)
+			continue
+		}
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || rec.Code != http.StatusBadRequest || prob.Detail != want {
+			t.Errorf("%s: %d %q, want %q", raw, rec.Code, prob.Detail, want)
 		}
 	}
 }
