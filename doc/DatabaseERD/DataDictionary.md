@@ -1,6 +1,6 @@
 # Data Dictionary (AgriScan Pro รุ่น Rewrite MVP)
 
-พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 7 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
+พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 7 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00004_users_temporary_password.sql`](../../backend/db/migrations/00004_users_temporary_password.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
 
 คำย่อ: **W** = ผู้เขียน (module ที่ INSERT/UPDATE) · **R** = ผู้อ่าน · ความหมายที่ยืนยันจากโค้ดไม่ได้ระบุ `NEEDS CONFIRMATION`
 
@@ -32,17 +32,18 @@
 
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
 |---|---|---|---|---|---|---|---|
-| `id` | BIGSERIAL | NO | sequence | PK | รหัสผู้ใช้ (`actor.UserID`) | seed | auth, ingestion, export, samples (JOIN) |
-| `email` | VARCHAR(255) | NO | — | unique `LOWER(email)` | อีเมลล็อกอิน เทียบแบบไม่สนตัวพิมพ์ | seed ([`scripts/seed-dev.sql`](../../scripts/seed-dev.sql)) | `auth` (`GetUserByEmail`, `ResolveGoogleUser`) |
-| `name` | VARCHAR(255) | NO | — | — | ชื่อแสดงผล (ยังใช้เป็นชื่อเจ้าของใน samples/export ผ่าน JOIN) | seed | auth, samples, export |
-| `password_hash` | TEXT | YES | — | — | Argon2id (`$argon2id$v=19$m=65536,t=3,p=4$...`); `NULL` = Google-only; ไม่มี PBKDF2 | seed | auth |
-| `role` | VARCHAR(32) | NO | `'researcher'` | CHECK `administrator`/`researcher` | บทบาทที่ map ไปยัง Role × Action × Data Scope | seed | auth → rbac |
-| `token_version` | INT | NO | `1` | — | รุ่นของ refresh session; เพิ่มทีละ 1 เมื่อ logout/revoke เพื่อทำให้คุกกี้เดิมใช้ไม่ได้ | `auth.IncrementTokenVersion` | auth |
-| `is_active` | BOOLEAN | NO | `TRUE` | — | `FALSE` = ปิดบัญชี (Google login คืน `ErrAccountInactive`) | seed | auth |
-| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้าง | DB default | — |
-| `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาแก้ล่าสุด (อัปเดตเมื่อ bump `token_version`) | auth | — |
+| `id` | BIGSERIAL | NO | sequence | PK | รหัสผู้ใช้ (`actor.UserID`) | users, `create-admin` | auth, users, ingestion, export, samples (JOIN) |
+| `email` | VARCHAR(255) | NO | — | unique `LOWER(email)` | อีเมลล็อกอิน เทียบแบบไม่สนตัวพิมพ์ | users, seed ([`scripts/seed-dev.sql`](../../scripts/seed-dev.sql)) | auth, users |
+| `name` | VARCHAR(255) | NO | — | — | ชื่อแสดงผล (ยังใช้เป็นชื่อเจ้าของใน samples/export ผ่าน JOIN) | users, auth (`UpdateName`) | auth, users, samples, export |
+| `password_hash` | TEXT | YES | — | — | Argon2id (`$argon2id$v=19$m=65536,t=3,p=4$...`); `NULL` = ยังไม่มีรหัสผ่าน (เข้าด้วย Google); ไม่มี PBKDF2 | users (create/reset), auth (เปลี่ยนรหัส, Google sign-in ล้างรหัสชั่วคราว) | auth |
+| `role` | VARCHAR(32) | NO | `'researcher'` | CHECK `administrator`/`researcher` | บทบาทที่ map ไปยัง Role × Action × Data Scope | users | auth → rbac, users |
+| `token_version` | INT | NO | `1` | — | รุ่นของ session; เพิ่มเมื่อ logout, เปลี่ยน/reset รหัสผ่าน หรือเปลี่ยน role/อีเมล/สถานะ เพื่อให้ token เดิมใช้ไม่ได้ | auth, users | auth |
+| `is_active` | BOOLEAN | NO | `TRUE` | — | `FALSE` = ปิดบัญชี (Google login คืน `ErrAccountInactive`) | users | auth, users |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้าง | DB default | auth, users |
+| `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาแก้ล่าสุด ใช้เป็นรุ่นของแถวใน `PATCH /users/{id}` | auth, users | users |
+| `temporary_password_expires_at` | TIMESTAMPTZ | YES | — | — | ไม่เป็น `NULL` = รหัสผ่านปัจจุบันเป็นรหัสชั่วคราวและใช้เข้าสู่ระบบได้ถึงเวลานี้ (มาจาก `00004`) | users (create/reset), auth (ล้าง) | auth, users |
 
-หมายเหตุ: ไม่พบ endpoint หรือ module ที่ INSERT `users` ใน `backend/` — การสร้างผู้ใช้ในโค้ดที่ตรวจพบมีเพียง seed dev; กระบวนการ invite/provision production = `NEEDS CONFIRMATION`
+บัญชีสร้างโดย Administrator (`POST /api/v1/users`) และ Administrator คนแรกสร้างด้วย `agriscan create-admin` · ลบได้เฉพาะบัญชีที่ไม่มีตารางใดอ้างถึง ([`users/store.go`](../../backend/internal/users/store.go) `neverUsed`) บัญชีอื่นใช้ `is_active = FALSE` · บน production `agriscan_app` ได้สิทธิ์ตาม [`db-grants.sql`](../../infra/aws/db-grants.sql)
 
 ---
 
@@ -91,7 +92,7 @@
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้างแถว | DB | — |
 | `updated_at` | TIMESTAMPTZ | NO | `NOW()` | — | แก้ล่าสุด (ตั้งใน SQL ทุก UPDATE; ไม่มี trigger) | ingestion | samples |
 
-Indexes: `idx_samples_owner_date (recorded_by_id, collection_date DESC NULLS LAST)` · `idx_samples_owner_province (recorded_by_id, province)` · `idx_samples_region_province_date (region, province, collection_date)` · `idx_samples_sub_type` · `idx_samples_status` · `idx_samples_owner_received (recorded_by_id, received_at DESC, id DESC)` และ `idx_samples_received_desc (received_at DESC, id DESC)` (สองตัวหลังมาจาก `00002`)
+Indexes: `idx_samples_owner_date (recorded_by_id, collection_date DESC NULLS LAST)` · `idx_samples_owner_province (recorded_by_id, province)` · `idx_samples_region_province_date (region, province, collection_date)` · `idx_samples_sub_type` · `idx_samples_status` · `idx_samples_owner_received (recorded_by_id, received_at DESC, id DESC)` และ `idx_samples_received_desc (received_at DESC, id DESC)` (สองตัวหลังมาจาก `00002`) · `idx_samples_updated_by (updated_by_id)` (`00004`)
 
 ---
 
@@ -135,22 +136,22 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 
 ## 7. `audit_logs`
 
-บันทึกเหตุการณ์ import และ export · PK `id` · FK `actor_id → users(id) ON DELETE SET NULL`
+บันทึกเหตุการณ์ของ Sample และบัญชีผู้ใช้ · PK `id` · FK `actor_id → users(id) ON DELETE SET NULL`
 
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
 |---|---|---|---|---|---|---|---|
 | `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
-| `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ | ingestion, export | ไม่พบ reader ในแอป |
-| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) และ `sample.export_records` (export) | ingestion, export | — |
-| `resource_type` | VARCHAR(64) | NO | — | — | ค่า `'sample'` ที่โค้ดเขียนทุกครั้ง | ingestion, export | — |
-| `resource_id` | VARCHAR(128) | NO | `''` | — | import = `sample_id` ของแถว; export = `''` | ingestion, export | — |
-| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}`; `sample.delete`: `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}}` (อ่านก่อนลบใน transaction เดียวกัน); `sample.process_step`: `{process: {from, to}, test_id, notes, fields}` | ingestion, export | — |
+| `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ (`NULL` = `create-admin` จาก CLI) | ingestion, export, samples, auth, users | users (ตรวจว่าบัญชีเคยใช้งาน) |
+| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) , `sample.export_records` (export), `user.create`, `user.update`, `user.reset_password`, `user.delete` (users) และ `account.update`, `account.password_change`, `account.temporary_password_cleared` (auth) | ingestion, export | — |
+| `resource_type` | VARCHAR(64) | NO | — | — | `'sample'` (ingestion, export, samples) หรือ `'user'` (users รวม `create-admin`, และ auth) | ingestion, export, samples, auth, users | — |
+| `resource_id` | VARCHAR(128) | NO | `''` | — | ingestion และ samples = `sample_id`; export = `''`; auth และ users = `users.id` เป็นข้อความ | ingestion, export, samples, auth, users | — |
+| `metadata` | JSONB | NO | `'{}'` | — | import: `{toxins_count, row_number}`; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}`; `sample.delete`: `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}}` (อ่านก่อนลบใน transaction เดียวกัน); `sample.process_step`: `{process: {from, to}, test_id, notes, fields}`; บัญชี: `user.create` `{email, name, role, source}` (`source` = `api` หรือ `cli`), `user.update`/`account.update` ฟิลด์ที่เปลี่ยนแบบ `{from, to}` (`google_unlinked` เมื่อลบการผูก), `user.reset_password` `{expires_at}` (`create-admin` ที่แทนที่บัญชีค้างเพิ่ม `source: "cli"` ทั้งใน `user.update` และ `user.reset_password`), `user.delete` `{email, name, role}`, `account.password_change` `{was_temporary}`, `account.temporary_password_cleared` `{by}` ไม่มีรหัสผ่านหรือ hash | ingestion, export, samples, auth, users | — |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
 
 - import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน
 - export เขียนหลังสตรีมเสร็จด้วย context แยก timeout 3 วินาที (`defaultAuditTimeout`); ถ้าสตรีมถูกยกเลิกหลังส่งไบต์แล้วจะบันทึก `aborted: true`; ความล้มเหลวของ audit ตอนปกติคืน `ErrAuditLog`
 - Index: `idx_audit_logs_created (created_at DESC)` · `idx_audit_logs_actor_action (actor_id, action, created_at DESC)`
-- ไม่มี API อ่าน audit log ในโค้ดที่ตรวจ (ตารางเป็น write-only ในแอป); นโยบาย retention = `NEEDS CONFIRMATION`
+- ไม่มี API อ่าน audit log (แอปอ่านเฉพาะ `actor_id` เพื่อตัดสินว่าลบบัญชีได้หรือไม่); นโยบาย retention = `NEEDS CONFIRMATION`
 
 ---
 
@@ -168,7 +169,7 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 | `conducted_by_id` | BIGINT | YES | — | FK users SET NULL | บัญชีที่ทำขั้นนั้น | samples, ingestion | samples |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาบันทึก | DB | samples |
 
-Index `idx_sample_process_logs_sample (sample_id, id)` · `00003` เติมประวัติให้ Sample เดิมจาก `status`: ทุกตัวได้ `registered`, `in_progress` ได้ `preparing` เพิ่ม, `completed` (และ `flagged` ที่มีผลตรวจแล้ว) ได้ `completed` เพิ่ม โดยมี `notes` = `Backfilled from existing status`
+Index `idx_sample_process_logs_sample (sample_id, id)` และ `idx_sample_process_logs_conducted_by (conducted_by_id)` (`00004`) · `00003` เติมประวัติให้ Sample เดิมจาก `status`: ทุกตัวได้ `registered`, `in_progress` ได้ `preparing` เพิ่ม, `completed` (และ `flagged` ที่มีผลตรวจแล้ว) ได้ `completed` เพิ่ม โดยมี `notes` = `Backfilled from existing status`
 
 ---
 

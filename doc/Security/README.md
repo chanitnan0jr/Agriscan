@@ -35,17 +35,19 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | Google OIDC | Authorization code flow, scope `openid email profile`, state สุ่มลงใน cookie `ag_oauth_state` (ลงนาม HMAC, 10 นาที, `Path=/api/v1/auth/google`) เทียบ state ด้วย constant-time, ต้อง `email_verified`, **invite-only**: ต้องมี `users` อยู่แล้ว (จับคู่ `provider_user_id` หรืออีเมลเฉพาะ `@gmail.com`/Workspace `hd`) ไม่พบ = `403 ACCOUNT_NOT_INVITED` ไม่สร้างผู้ใช้ใหม่ | `service.go` `FinishGoogleOAuth` · [`google.go`](../../backend/internal/auth/google.go) · `store.go` `ResolveGoogleUser` | IMPLEMENTED |
 | Open redirect | `redirect_to` ยอมเฉพาะ path ภายใน (ขึ้นต้น `/`, ไม่ใช่ `//`, ไม่มี `\` CR LF TAB) ไม่งั้นใช้ `/dashboard` | `token.go` `SanitizeRedirectTo` | IMPLEMENTED |
 | การจำกัดการลองรหัส | login 1 rps burst 5 ต่อ IP | `main.go` L188 | IMPLEMENTED (ดู GAP IP ในข้อ 6) |
+| รหัสผ่านชั่วคราว | สุ่ม 100 บิต แสดงครั้งเดียว เก็บเป็น Argon2id อายุ 72 ชั่วโมง; session ที่ยังใช้รหัสนี้เข้าได้เฉพาะ `/api/v1/auth/` (ตรวจทั้ง escaped path และ path ที่ resolve `..` แล้ว); Google sign-in ล้างรหัสทิ้ง | [`password.go`](../../backend/internal/auth/password.go) · [`handler.go` `underAuthPath`](../../backend/internal/auth/handler.go) · [`users/service.go`](../../backend/internal/users/service.go) | IMPLEMENTED |
+| นโยบายรหัสผ่าน | 12–128 ตัวอักษร, ห้ามมีชื่อ/ส่วนหน้าอีเมล (4 ตัวขึ้นไป) หรือซ้ำรหัสเดิม; `POST /auth/password` ใช้ bucket เดียวกับ login และจบ session อื่นทั้งหมด | [`policy.go`](../../backend/internal/auth/policy.go) · [`store.go` `ChangePassword`](../../backend/internal/auth/store.go) | IMPLEMENTED |
 
 **ข้อสังเกต/ช่องว่างของ session (ตรวจจากโค้ด):**
 - `Refresh` **ไม่หมุน `token_version` และไม่ทำ one-time refresh token**: refresh token ที่รั่วใช้ซ้ำได้จนครบ 7 วันหรือจน logout/ปิดบัญชี (`service.go` `Refresh`) ไม่มี reuse detection
 - Google flow ใช้ access token เรียก userinfo endpoint ไม่ตรวจ ID token/`nonce`/PKCE ใน `google.go` (ความเสี่ยงต่ำเพราะใช้ `client_secret` แบบ server-side + state cookie แต่ไม่ใช่การตรวจ OIDC ID token เต็มรูป)
-- ไม่มี endpoint ตั้ง/เปลี่ยนรหัสผ่านและไม่มี account lockout (มีแต่ rate limit ต่อ IP) การเตรียมบัญชีทำนอก API (ตัวอย่าง hash ใน [`scripts/seed-dev.sql`](../../scripts/seed-dev.sql) สำหรับ dev เท่านั้น)
+- ไม่มี account lockout (มีแต่ rate limit ต่อ IP) และไม่มีการรีเซ็ตรหัสผ่านทางอีเมล Administrator เป็นผู้ออกรหัสชั่วคราว ([API Contract §2.3](../APIContract/README.md#accounts))
 
 ---
 
 ## 3. Authorization (RBAC + DataScope)
 
-- 3 Role × 11 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
+- 3 Role × 12 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
 - `rbac.Require(action)` ตัดสิน Guest (ไม่มี Bearer) ด้วย `401 MISSING_TOKEN` และผู้ล็อกอินที่ไม่มีสิทธิ์ด้วย `403 INSUFFICIENT_PERMISSION` แล้วใส่ `DataScope` ใน context; Role ไม่อยู่ใน DB เป็น `guest` (DB `CHECK` อนุญาตเฉพาะ `administrator`, `researcher`: [`00001_initial_schema.sql` L17](../../backend/db/migrations/00001_initial_schema.sql))
 - `own_samples` บังคับที่ SQL (`recorded_by_id = actor.UserID`) ผ่าน `samples.QueryFilter` ใช้ร่วมกันใน list/detail, dashboard, weather, export และ import (`ScopeFilter.CanAccessOwner`) ตัวกรองซ้ำ `region/province/sub_type` เป็น AND กับ scope เสมอ
 - Export ระบุ `sample_id` นอก scope = `403 SCOPE_FORBIDDEN` ก่อนส่ง byte แรก ([`export/store.go` `checkOwnSampleScope`](../../backend/internal/export/store.go))
@@ -123,7 +125,8 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 |---|---|---|
 | Import แต่ละแถว (ใน transaction เดียวกับการเขียน) | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` | [`ingestion/store.go` L77,106,145,228](../../backend/internal/ingestion/store.go) |
 | Export | `sample.export_records` + format, scope, `row_count`, filters, `aborted` (เขียนด้วย context ที่ไม่ถูก cancel, timeout แยก) | [`export/store.go` L206-L214](../../backend/internal/export/store.go) |
-| **GAP** | ไม่มี audit สำหรับ login สำเร็จ/ล้มเหลว, logout, Google link, การปฏิเสธสิทธิ์ (มีเฉพาะ access log `http_request` ที่ไม่บันทึก actor/body) | ไม่พบ `INSERT INTO audit_logs` ใน `auth` |
+| บัญชีผู้ใช้ (ใน transaction เดียวกับการเปลี่ยน ไม่มีรหัสผ่านหรือ hash) | `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared` | [`users/store_write.go`](../../backend/internal/users/store_write.go) · [`auth/store.go` `WriteAudit`](../../backend/internal/auth/store.go) |
+| **GAP** | ไม่มี audit สำหรับ login สำเร็จ/ล้มเหลว, logout, Google link, การปฏิเสธสิทธิ์ (มีเฉพาะ access log `http_request` ที่ไม่บันทึก actor/body) | ยังไม่มีโค้ดบันทึกเหตุการณ์เหล่านี้ |
 
 ตารางไม่ได้บังคับ append-only ด้วย DB (ไม่พบ trigger/สิทธิ์จำกัดใน migration) และ `actor_id` เป็น `ON DELETE SET NULL` ไม่มีนโยบายเก็บรักษา/ลบ log (`NEEDS CONFIRMATION`) Log ฝั่งแอปเป็น JSON ผ่าน `slog` มี `request_id`; panic ถูกบันทึกโดยไม่ส่งรายละเอียดให้ client (`Recover`)
 

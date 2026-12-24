@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -22,6 +24,7 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/users"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
@@ -70,6 +73,7 @@ func TestHealthAndWiring(t *testing.T) {
 		return appHandlers{
 			auth:      auth.NewHandler(auth.NewService(nil, tokens, nil), false),
 			samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, 20)),
+			users:     users.NewHandler(users.NewService(nil, users.Config{})),
 			ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
 			export:    export.NewHandler(export.NewService(nil, export.Config{})),
 			dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
@@ -189,6 +193,10 @@ func TestRunAndMainCLI(t *testing.T) {
 	}
 	if err := run(ctx, []string{"unknown-cmd"}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Fatalf("expected unknown command error, got %v", err)
+	}
+
+	if err := run(ctx, []string{"create-admin"}); err == nil || err.Error() != createAdminUsage {
+		t.Fatalf("create-admin must be wired to its command, got %v", err)
 	}
 
 	origArgs := os.Args
@@ -394,5 +402,126 @@ func TestResolveBoundedInt(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), "invalid X") {
 			t.Errorf("error should name variable: %v", err)
 		}
+	}
+}
+
+// TestAccountFlowThroughRealMux drives account management through the handler chain that serves production,
+// on a throwaway schema, and checks that no response, log line or audit row carries a password or a hash.
+func TestAccountFlowThroughRealMux(t *testing.T) {
+	pool, _ := newTestSchema(t)
+	ctx := t.Context()
+	signer, err := platform.NewHMACSigner("test-secret-for-account-flow-32-chars")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	var logs bytes.Buffer
+	usersSvc := users.NewService(users.NewPGStore(pool), users.Config{})
+	h := newHandler(pool.Ping, "", slog.New(slog.NewJSONHandler(&logs, nil)), appHandlers{
+		auth:      auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false),
+		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), 20)),
+		users:     users.NewHandler(usersSvc),
+		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
+		export:    export.NewHandler(export.NewService(nil, export.Config{})),
+		dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
+		weather:   weather.NewHandler(weather.NewService(nil, nil, weather.Config{})),
+	})
+
+	// secrets are every password used; bodies are every response except the two that show a temporary password.
+	var secrets, bodies []string
+	requests := 0
+	call := func(method, target, token, body string, wantStatus int, wantCode string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		requests++
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1000", requests) // one login rate-limit bucket per request
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var got map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if rec.Code != wantStatus || (wantCode != "" && got["code"] != wantCode) {
+			t.Fatalf("%s %s = %d %s, want %d %s", method, target, rec.Code, rec.Body.String(), wantStatus, wantCode)
+		}
+		if _, issued := got["temporary_password"]; !issued {
+			bodies = append(bodies, rec.Body.String())
+		}
+		return got
+	}
+	login := func(email, password string) string {
+		t.Helper()
+		got := call("POST", "/api/v1/auth/login", "", fmt.Sprintf(`{"email":%q,"password":%q}`, email, password), 200, "")
+		return got["access_token"].(string)
+	}
+	choose := func(token, current, next string) string {
+		t.Helper()
+		secrets = append(secrets, next)
+		got := call("POST", "/api/v1/auth/password", token, fmt.Sprintf(`{"current_password":%q,"new_password":%q}`, current, next), 200, "")
+		return got["access_token"].(string)
+	}
+
+	first, err := usersSvc.CreateFirstAdmin(ctx, "boss@lab.th", "Boss")
+	if err != nil {
+		t.Fatalf("first admin: %v", err)
+	}
+	secrets = append(secrets, first.TemporaryPassword)
+	admin := choose(login("boss@lab.th", first.TemporaryPassword), first.TemporaryPassword, "admin-own-passphrase-1")
+
+	created := call("POST", "/api/v1/users", admin, `{"email":"new@lab.th","name":"Newcomer","role":"researcher"}`, 201, "")
+	temp := created["temporary_password"].(string)
+	id := int(created["user"].(map[string]any)["id"].(float64))
+	secrets = append(secrets, temp)
+	session := call("POST", "/api/v1/auth/login", "", fmt.Sprintf(`{"email":"new@lab.th","password":%q}`, temp), 200, "")
+	if session["user"].(map[string]any)["must_change_password"] != true {
+		t.Fatalf("session = %v", session["user"])
+	}
+	gated := session["access_token"].(string)
+
+	for _, tc := range []struct{ method, target string }{
+		{"GET", "/api/v1/samples"}, {"GET", "/api/v1/users"}, {"GET", "/api/v1/dashboard/summary"}, {"GET", "/health"},
+		{"GET", "/api/v1/does-not-exist"}, {"GET", "/api/v1/auth"}, {"GET", "/api/v1/authx/me"},
+		{"GET", "/api/v1/auth/../samples"}, {"GET", "/api/v1/auth/%2e%2e/samples"}, {"GET", "/api/v1/auth/..%2Fsamples"},
+		{"GET", "/api/v1/samples/%2E%2E%2Fauth%2Fme"}, {"PATCH", "/api/v1/samples/%2E%2E%2Fauth%2Fme"}, {"GET", "//api/v1/samples"},
+	} {
+		call(tc.method, tc.target, gated, "", 403, "PASSWORD_CHANGE_REQUIRED")
+	}
+	call("GET", "/api/v1/auth/me", gated, "", 200, "")
+	call("GET", "/api/v1/auth/account", gated, "", 200, "")
+	call("PATCH", "/api/v1/auth/account", gated, `{"name":"Newcomer N"}`, 200, "")
+	call("GET", "/api/v1/auth/nothing-here", gated, "", 404, "")
+	call("POST", "/api/v1/auth/password", gated, fmt.Sprintf(`{"current_password":%q,"new_password":"short"}`, temp), 422, "PASSWORD_INVALID")
+
+	own := choose(gated, temp, "newcomer-own-passphrase-2")
+	call("GET", "/api/v1/samples", own, "", 200, "")
+	call("GET", "/api/v1/auth/me", gated, "", 401, "INVALID_TOKEN")
+	call("GET", "/api/v1/users", own, "", 403, "INSUFFICIENT_PERMISSION")
+	call("GET", "/api/v1/users", "", "", 401, "MISSING_TOKEN")
+	call("GET", "/api/v1/users", admin, "", 200, "")
+
+	reset := call("POST", fmt.Sprintf("/api/v1/users/%d/reset-password", id), admin, "", 200, "")
+	secrets = append(secrets, reset["temporary_password"].(string))
+	call("GET", "/api/v1/samples", own, "", 401, "INVALID_TOKEN")
+	updatedAt := reset["user"].(map[string]any)["updated_at"].(string)
+	call("PATCH", fmt.Sprintf("/api/v1/users/%d", id), admin, fmt.Sprintf(`{"updated_at":%q,"is_active":false}`, updatedAt), 200, "")
+
+	var audit string
+	var actions []string
+	err = pool.QueryRow(ctx, `SELECT string_agg(metadata::text || action || resource_id, ' '), array_agg(DISTINCT action) FROM audit_logs`).Scan(&audit, &actions)
+	if err != nil || len(actions) != 5 {
+		t.Fatalf("audit actions = %v err=%v", actions, err)
+	}
+	var hashes []string
+	if err := pool.QueryRow(ctx, `SELECT array_agg(password_hash) FROM users`).Scan(&hashes); err != nil || len(hashes) != 2 {
+		t.Fatalf("hashes = %d err=%v", len(hashes), err)
+	}
+	seen := strings.Join(bodies, "\n") + logs.String() + audit
+	for _, secret := range append(append(secrets, hashes...), "$argon2") {
+		if strings.Contains(seen, secret) {
+			t.Fatalf("a password or hash leaked into a response, log line or audit row: %q", secret)
+		}
+	}
+	if !strings.Contains(logs.String(), "http_request") {
+		t.Fatal("expected request log lines to be checked")
 	}
 }

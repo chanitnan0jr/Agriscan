@@ -23,12 +23,14 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/ingestion"
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/users"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
 type appHandlers struct {
 	auth      *auth.Handler
 	samples   *samples.Handler
+	users     *users.Handler
 	ingestion *ingestion.Handler
 	export    *export.Handler
 	dashboard *dashboard.Handler
@@ -48,7 +50,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agriscan <serve|healthcheck|snapshot>")
+		return errors.New("usage: agriscan <serve|healthcheck|snapshot|create-admin>")
 	}
 	switch args[0] {
 	case "serve":
@@ -57,8 +59,10 @@ func run(ctx context.Context, args []string) error {
 		return runHealthcheck(ctx)
 	case "snapshot":
 		return runSnapshot(ctx, args[1:], os.Stdout)
+	case "create-admin":
+		return runCreateAdmin(ctx, args[1:], os.Stdout, os.Stderr)
 	default:
-		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot)", args[0])
+		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot, create-admin)", args[0])
 	}
 }
 
@@ -133,6 +137,7 @@ func runServe(ctx context.Context) error {
 			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
 		})), secureCookies),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
+		users:     users.NewHandler(users.NewService(users.NewPGStore(pool), users.Config{})),
 		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})),
 		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
 		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
@@ -189,6 +194,7 @@ func newHandler(ping func(context.Context) error, originSecret string, logger *s
 	}
 
 	handlers.samples.Register(mux)
+	handlers.users.Register(mux)
 	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
 	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
 	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))

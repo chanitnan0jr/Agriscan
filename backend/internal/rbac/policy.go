@@ -36,6 +36,7 @@ const (
 	ActionSampleViewList       Action = "sample:view_list_detail"
 	ActionSampleExportRecords  Action = "sample:export_records"
 	ActionDashboardInternal    Action = "dashboard:view_internal"
+	ActionUserManage           Action = "user:manage"
 )
 
 // DataScope bounds the records accessible under an Action.
@@ -47,6 +48,7 @@ const (
 	ScopePublicAggregate DataScope = "public_aggregate"
 	ScopeOwnSamples      DataScope = "own_samples"
 	ScopeLabAllSamples   DataScope = "lab_all_samples"
+	ScopeAllAccounts     DataScope = "all_accounts"
 )
 
 // Permission pairs an Action with its resolved DataScope for /api/v1/auth/me.
@@ -61,6 +63,8 @@ type Identity struct {
 	Email  string
 	Name   string
 	Role   Role
+	// MustChangePassword is true while the account still uses an administrator-issued temporary password.
+	MustChangePassword bool
 }
 
 // ScopeFilter carries the resolved actor and DataScope into service/repository queries.
@@ -109,6 +113,7 @@ var policy = map[Role][]Permission{
 		{ActionSampleViewList, ScopeLabAllSamples},
 		{ActionSampleExportRecords, ScopeLabAllSamples},
 		{ActionDashboardInternal, ScopeLabAllSamples},
+		{ActionUserManage, ScopeAllAccounts},
 	},
 }
 

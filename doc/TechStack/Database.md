@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00003` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00004` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00003` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสามไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00004` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสี่ไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---

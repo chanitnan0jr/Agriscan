@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -180,5 +183,394 @@ func TestPGStoreIntegration(t *testing.T) {
 	}
 	if _, err := store.ResolveGoogleUser(cancelCtx, sub, email, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from ResolveGoogleUser, got %v", err)
+	}
+}
+
+// newSchemaPool applies the real migrations to a throwaway schema, so that failure triggers and locks cannot
+// touch the shared database. It returns a pool and a DSN that both see only that schema.
+func newSchemaPool(t *testing.T) (*pgxpool.Pool, string) {
+	t.Helper()
+	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	ctx := t.Context()
+	admin, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skipf("skipping PG integration test (pool create): %v", err)
+	}
+	t.Cleanup(admin.Close)
+	if err := admin.Ping(ctx); err != nil {
+		t.Skipf("skipping PG integration test (db unreachable): %v", err)
+	}
+	ns := fmt.Sprintf("it_auth_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, `CREATE SCHEMA `+ns); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA `+ns+` CASCADE`) })
+
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	scoped := dsn + sep + "search_path=" + ns
+	pool, err := pgxpool.New(ctx, scoped)
+	if err != nil {
+		t.Fatalf("schema pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	files, err := filepath.Glob("../../db/migrations/*.sql") // sorted, so in migration order
+	if err != nil || len(files) == 0 {
+		t.Fatalf("migrations: %v %v", files, err)
+	}
+	for _, name := range files {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read migration: %v", err)
+		}
+		up, _, _ := strings.Cut(string(raw), "-- +goose Down")
+		mustExec(t, pool, up)
+	}
+	return pool, scoped
+}
+
+func mustExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatalf("exec %s: %v", sql, err)
+	}
+}
+
+// seedUser inserts an account; a non-nil expires makes its password temporary.
+func seedUser(t *testing.T, pool *pgxpool.Pool, email string, hash *string, expires *time.Time) (id int64) {
+	t.Helper()
+	q := `INSERT INTO users (email, name, role, password_hash, temporary_password_expires_at) VALUES ($1, 'Old Name', 'researcher', $2, $3) RETURNING id`
+	if err := pool.QueryRow(t.Context(), q, email, hash, expires).Scan(&id); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return id
+}
+
+// auditRows lists "actor action metadata" of every audit row, oldest first.
+func auditRows(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, _ := pool.Query(t.Context(), `SELECT actor_id::text || ' ' || action || ' ' || resource_type || '/' || resource_id || ' ' || metadata::text FROM audit_logs ORDER BY id`)
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("audit rows: %v", err)
+	}
+	return out
+}
+
+func TestPGStoreOwnAccount(t *testing.T) {
+	pool, _ := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	expires := time.Now().Add(time.Hour).Truncate(time.Microsecond)
+	hash := "old-hash"
+	id := seedUser(t, pool, "me@lab.th", &hash, &expires)
+
+	u, err := store.GetUserByID(ctx, id)
+	if err != nil || !u.MustChangePassword || !u.TemporaryPasswordExpiresAt.Equal(expires) {
+		t.Fatalf("temporary user = %+v err=%v", u, err)
+	}
+	a, err := store.GetAccount(ctx, id)
+	if err != nil || a.Email != "me@lab.th" || a.Name != "Old Name" || a.Role != rbac.RoleResearcher || !a.HasPassword || !a.MustChangePassword || a.GoogleEmail != nil || a.CreatedAt.IsZero() {
+		t.Fatalf("account = %+v err=%v", a, err)
+	}
+
+	a, err = store.UpdateName(ctx, id, "New Name")
+	if err != nil || a.Name != "New Name" {
+		t.Fatalf("update name = %+v err=%v", a, err)
+	}
+	wantAudit := fmt.Sprintf(`%d account.update user/%d {"name": {"to": "New Name", "from": "Old Name"}}`, id, id)
+	if _, err := store.UpdateName(ctx, id, "New Name"); err != nil {
+		t.Fatalf("unchanged name: %v", err)
+	}
+	if got := auditRows(t, pool); len(got) != 1 || got[0] != wantAudit {
+		t.Fatalf("audit = %q, want one %q", got, wantAudit)
+	}
+
+	change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new-hash", WasTemporary: true}
+	for name, bad := range map[string]PasswordChange{
+		"stale version": {UserID: id, ExpectedVersion: 2, ExpectedHash: &hash, NewHash: "x"},
+		"stale hash":    {UserID: id, ExpectedVersion: 1, NewHash: "x"},
+		"unknown user":  {UserID: id + 99, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "x"},
+	} {
+		if _, err := store.ChangePassword(ctx, bad); !errors.Is(err, ErrPasswordChangeConflict) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	u, err = store.ChangePassword(ctx, change)
+	if err != nil || *u.PasswordHash != "new-hash" || u.TokenVersion != 2 || u.MustChangePassword || u.TemporaryPasswordExpiresAt != nil {
+		t.Fatalf("change = %+v err=%v", u, err)
+	}
+	wantAudit = fmt.Sprintf(`%d account.password_change user/%d {"was_temporary": true}`, id, id)
+	if got := auditRows(t, pool); len(got) != 2 || got[1] != wantAudit {
+		t.Fatalf("audit = %q", got)
+	}
+
+	// An account without a password gets its first one; a deactivated account cannot change it.
+	googleOnly := seedUser(t, pool, "g@lab.th", nil, nil)
+	mustExec(t, pool, `INSERT INTO user_auth_providers (user_id, provider, provider_user_id, email) VALUES ($1, 'google', 'sub-g', 'g@lab.th')`, googleOnly)
+	if a, err := store.GetAccount(ctx, googleOnly); err != nil || a.HasPassword || a.MustChangePassword || *a.GoogleEmail != "g@lab.th" {
+		t.Fatalf("google account = %+v err=%v", a, err)
+	}
+	first := PasswordChange{UserID: googleOnly, ExpectedVersion: 1, NewHash: "first-hash"}
+	mustExec(t, pool, `UPDATE users SET is_active = FALSE WHERE id = $1`, googleOnly)
+	if _, err := store.ChangePassword(ctx, first); !errors.Is(err, ErrPasswordChangeConflict) {
+		t.Fatalf("inactive = %v", err)
+	}
+	mustExec(t, pool, `UPDATE users SET is_active = TRUE WHERE id = $1`, googleOnly)
+	if u, err := store.ChangePassword(ctx, first); err != nil || *u.PasswordHash != "first-hash" {
+		t.Fatalf("first password = %+v err=%v", u, err)
+	}
+
+	for name, err := range map[string]error{
+		"account": errOf(store.GetAccount(ctx, id+99)),
+		"name":    errOf(store.UpdateName(ctx, id+99, "x")),
+	} {
+		if !errors.Is(err, ErrUserNotFound) {
+			t.Errorf("unknown %s = %v", name, err)
+		}
+	}
+}
+
+func errOf[T any](_ T, err error) error { return err }
+
+func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
+	pool, _ := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	expires := time.Now().Add(time.Hour)
+	hash := "admin-knows-this"
+	id := seedUser(t, pool, "invited@lab.th", &hash, &expires)
+	seedUser(t, pool, "keeper@lab.th", &hash, nil)
+
+	u, err := store.ResolveGoogleUser(ctx, "sub-invited", "invited@lab.th", true)
+	if err != nil || u.PasswordHash != nil || u.TemporaryPasswordExpiresAt != nil || u.MustChangePassword || u.TokenVersion != 2 {
+		t.Fatalf("sign-in = %+v err=%v", u, err)
+	}
+	stored, err := store.GetUserByID(ctx, id)
+	if err != nil || stored.PasswordHash != nil || stored.TemporaryPasswordExpiresAt != nil || stored.TokenVersion != 2 {
+		t.Fatalf("stored = %+v err=%v", stored, err)
+	}
+	wantAudit := fmt.Sprintf(`%d account.temporary_password_cleared user/%d {"by": "google_sign_in"}`, id, id)
+	if got := auditRows(t, pool); len(got) != 1 || got[0] != wantAudit {
+		t.Fatalf("audit = %q, want %q", got, wantAudit)
+	}
+
+	// A password the user chose is kept, and nothing is recorded.
+	if u, err := store.ResolveGoogleUser(ctx, "sub-keeper", "keeper@lab.th", true); err != nil || u.PasswordHash == nil || u.TokenVersion != 1 {
+		t.Fatalf("own password = %+v err=%v", u, err)
+	}
+	if got := auditRows(t, pool); len(got) != 1 {
+		t.Fatalf("audit = %q", got)
+	}
+}
+
+func TestPGStoreAccountFailuresRollBack(t *testing.T) {
+	pool, dsn := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	hash := "old-hash"
+	expires := time.Now().Add(time.Hour)
+	id := seedUser(t, pool, "me@lab.th", &hash, &expires)
+	mustExec(t, pool, `CREATE FUNCTION fail_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END $$`)
+	mustExec(t, pool, `CREATE FUNCTION vanish_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM users WHERE id::text = NEW.resource_id; RETURN NULL; END $$`)
+
+	writes := map[string]func(*PGStore) error{
+		"name": func(s *PGStore) error { return errOf(s.UpdateName(ctx, id, "Changed")) },
+		"password": func(s *PGStore) error {
+			return errOf(s.ChangePassword(ctx, PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new"}))
+		},
+		"google": func(s *PGStore) error { return errOf(s.ResolveGoogleUser(ctx, "sub", "me@lab.th", true)) },
+	}
+	const (
+		onUsers  = `CREATE TRIGGER broken BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onAudit  = `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onCommit = `CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onReload = `CREATE TRIGGER broken AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION vanish_fn()`
+	)
+	for _, tc := range []struct{ write, table, trigger, want string }{
+		{"name", "users", onUsers, "update name"},
+		{"name", "audit_logs", onAudit, "insert audit log"},
+		{"name", "audit_logs", onCommit, "commit update name tx"},
+		{"name", "audit_logs", onReload, "user not found"},
+		{"password", "users", onUsers, "change password"},
+		{"password", "audit_logs", onAudit, "insert audit log"},
+		{"password", "audit_logs", onCommit, "commit change password tx"},
+		{"google", "users", onUsers, "clear temporary password"},
+		{"google", "audit_logs", onAudit, "insert audit log"},
+	} {
+		mustExec(t, pool, tc.trigger)
+		err := writes[tc.write](store)
+		mustExec(t, pool, `DROP TRIGGER broken ON `+tc.table)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.write, err, tc.want)
+		}
+		var state string
+		q := `SELECT name || password_hash || token_version || (temporary_password_expires_at IS NOT NULL)
+			|| (SELECT COUNT(*) FROM audit_logs) || (SELECT COUNT(*) FROM user_auth_providers) FROM users WHERE id = $1`
+		if err := pool.QueryRow(ctx, q, id).Scan(&state); err != nil || state != "Old Nameold-hash1true00" {
+			t.Errorf("%s (%s) was not rolled back: %q err=%v", tc.write, tc.want, state, err)
+		}
+	}
+
+	closed, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("closed pool: %v", err)
+	}
+	closed.Close()
+	for name, want := range map[string]string{"name": "begin update name tx", "password": "begin change password tx"} {
+		if err := writes[name](NewPGStore(closed)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s on a closed pool = %v", name, err)
+		}
+	}
+	if _, err := NewPGStore(closed).GetAccount(ctx, id); err == nil || !strings.Contains(err.Error(), "query account") {
+		t.Errorf("account on a closed pool = %v", err)
+	}
+
+	impatient, err := pgxpool.New(ctx, dsn+"&lock_timeout=100ms")
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer impatient.Close()
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM users FOR UPDATE`); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if err := writes["name"](NewPGStore(impatient)); err == nil || !strings.Contains(err.Error(), "lock user") {
+		t.Errorf("locked row = %v", err)
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	// The account view reads the provider table; breaking it fails the reload inside the name change.
+	mustExec(t, pool, `ALTER TABLE user_auth_providers RENAME TO providers_hidden`)
+	if err := writes["name"](store); err == nil || !strings.Contains(err.Error(), "query account") {
+		t.Errorf("broken reload = %v", err)
+	}
+}
+
+func TestPGStoreParallelPasswordChanges(t *testing.T) {
+	pool, dsn := newSchemaPool(t)
+	ctx := t.Context()
+	hash := "old-hash"
+	id := seedUser(t, pool, "me@lab.th", &hash, nil)
+
+	app := fmt.Sprintf("it-auth-race-%d", time.Now().UnixNano())
+	racePool, err := pgxpool.New(ctx, dsn+"&application_name="+app)
+	if err != nil {
+		t.Fatalf("race pool: %v", err)
+	}
+	defer racePool.Close()
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM users FOR UPDATE`); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: fmt.Sprintf("new-%d", i)}
+			errs[i] = errOf(NewPGStore(racePool).ChangePassword(ctx, change))
+		})
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for waiting := 0; waiting < len(errs); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d changes reached the row lock", waiting)
+		}
+		q := `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`
+		if err := pool.QueryRow(ctx, q, app).Scan(&waiting); err != nil {
+			t.Fatalf("waiting: %v", err)
+		}
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	wg.Wait()
+
+	won, lost := errs[0], errs[1]
+	if won != nil {
+		won, lost = lost, won
+	}
+	if won != nil || !errors.Is(lost, ErrPasswordChangeConflict) {
+		t.Fatalf("errors = %v, want one success and one ErrPasswordChangeConflict", errs)
+	}
+	if got := auditRows(t, pool); len(got) != 1 {
+		t.Fatalf("audit = %q", got)
+	}
+}
+
+// A sign-in that waits while an administrator moves the account to another email must not put the old Google
+// subject back: the row re-check after a lock wait still sees the provider row that was deleted meanwhile.
+func TestPGStoreGoogleSignInAfterEmailChangeWait(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// takeover is an account that holds the Google address once the administrator has committed.
+		takeover bool
+	}{{"address freed", false}, {"address moved to another account", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool, dsn := newSchemaPool(t)
+			ctx := t.Context()
+			id := seedUser(t, pool, "old@gmail.com", nil, nil)
+			other := seedUser(t, pool, "other@lab.th", nil, nil)
+			mustExec(t, pool, `INSERT INTO user_auth_providers (user_id, provider, provider_user_id) VALUES ($1, 'google', 'sub-old')`, id)
+
+			admin, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+			defer func() { _ = admin.Rollback(context.Background()) }()
+			write := func(sql string, args ...any) {
+				if _, err := admin.Exec(ctx, sql, args...); err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+			}
+			write(`UPDATE users SET email = 'new@lab.th' WHERE id = $1`, id)
+			write(`DELETE FROM user_auth_providers WHERE user_id = $1`, id)
+			if tc.takeover {
+				write(`UPDATE users SET email = 'old@gmail.com' WHERE id = $1`, other)
+			}
+
+			app := fmt.Sprintf("it-google-%d", time.Now().UnixNano())
+			waiting, err := pgxpool.New(ctx, dsn+"&application_name="+app)
+			if err != nil {
+				t.Fatalf("pool: %v", err)
+			}
+			defer waiting.Close()
+			done := make(chan error, 1)
+			go func() {
+				_, err := NewPGStore(waiting).ResolveGoogleUser(ctx, "sub-old", "old@gmail.com", true)
+				done <- err
+			}()
+			deadline := time.Now().Add(10 * time.Second)
+			for n := 0; n == 0; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the sign-in never waited")
+				}
+				q := `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`
+				if err := pool.QueryRow(ctx, q, app).Scan(&n); err != nil {
+					t.Fatalf("waiting: %v", err)
+				}
+			}
+			if err := admin.Commit(ctx); err != nil {
+				t.Fatalf("commit: %v", err)
+			}
+			if err := <-done; !errors.Is(err, ErrAccountNotInvited) {
+				t.Errorf("sign-in = %v, want ErrAccountNotInvited", err)
+			}
+			var links int
+			if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM user_auth_providers`).Scan(&links); err != nil || links != 0 {
+				t.Errorf("google links = %d err=%v, want 0", links, err)
+			}
+		})
 	}
 }

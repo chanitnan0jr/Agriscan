@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -322,5 +323,143 @@ func TestAuthHandlersFlow(t *testing.T) {
 	hNoGoogle.GoogleCallback(recNG2, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback", nil))
 	if recNG2.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d", recNG2.Code)
+	}
+}
+
+func TestOwnAccountHandlers(t *testing.T) {
+	t.Parallel()
+	signer, err := platform.NewHMACSigner("test-jwt-secret-at-least-32-chars!!")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	tm := NewTokenManager(signer)
+	hash := testHashPassword(t, "current-Password-1")
+	later, earlier := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	store := newMemStore(
+		User{ID: 1, Email: "temp@lab.th", Name: "Temp User", Role: rbac.RoleAdministrator, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &later},
+		User{ID: 2, Email: "late@lab.th", Name: "Late User", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &earlier},
+	)
+	svc := NewService(store, tm, nil)
+	mux := http.NewServeMux()
+	NewHandler(svc, false).Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
+	mux.HandleFunc("GET /api/v1/samples/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	srv := platform.RequestID(NewHandler(svc, false).Middleware(mux))
+
+	do := func(method, target, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	login := func(email string) *httptest.ResponseRecorder {
+		return do("POST", "/api/v1/auth/login", "", `{"email":"`+email+`","password":"current-Password-1"}`)
+	}
+	assertProblem(t, login("late@lab.th"), 401, "TEMPORARY_PASSWORD_EXPIRED")
+	assertProblem(t, do("POST", "/api/v1/auth/login", "", `{"email":"late@lab.th","password":"wrong"}`), 401, "INVALID_CREDENTIALS")
+
+	var sess struct {
+		AccessToken string `json:"access_token"`
+		User        struct {
+			MustChangePassword bool `json:"must_change_password"`
+		} `json:"user"`
+	}
+	rec := login("temp@lab.th")
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &sess) != nil || !sess.User.MustChangePassword {
+		t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
+	}
+	token := sess.AccessToken
+
+	t.Run("a session with a temporary password stays inside the auth routes", func(t *testing.T) {
+		for _, target := range []string{
+			"/api/v1/samples/1", "/api/v1/nowhere", "/api/v1/auth", "/api/v1/auth/../samples/1", "/api/v1/auth/%2e%2e/samples/1",
+			"/api/v1/auth/..%2Fsamples", "/api/v1/samples/%2E%2E%2Fauth%2Fme", "//api/v1/samples/1",
+		} {
+			rec := do("GET", target, token, "")
+			if rec.Code != 403 || !strings.Contains(rec.Body.String(), `"PASSWORD_CHANGE_REQUIRED"`) {
+				t.Errorf("%s = %d %s", target, rec.Code, rec.Body.String())
+			}
+		}
+		if rec := do("GET", "/api/v1/auth/me", token, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"must_change_password":true`) {
+			t.Errorf("me = %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	for _, route := range [][2]string{{"GET", "/api/v1/auth/account"}, {"PATCH", "/api/v1/auth/account"}, {"POST", "/api/v1/auth/password"}} {
+		assertProblem(t, do(route[0], route[1], "", `{}`), 401, "MISSING_TOKEN")
+	}
+	// An account removed after its token was checked ends the session.
+	gone := httptest.NewRequest(http.MethodGet, "/api/v1/auth/account", nil)
+	recGone := httptest.NewRecorder()
+	recGone.Header().Set("Cache-Control", "no-store")
+	NewHandler(svc, false).Account(recGone, gone.WithContext(rbac.WithIdentity(gone.Context(), rbac.Identity{UserID: 99})))
+	assertProblem(t, recGone, 401, "INVALID_TOKEN")
+	rec = do("GET", "/api/v1/auth/account", token, "")
+	want := `{"email":"temp@lab.th","name":"Temp User","role":"administrator","has_password":true,"must_change_password":true,"google_email":null,"created_at":"0001-01-01T00:00:00Z"}` + "\n"
+	if rec.Code != 200 || rec.Body.String() != want || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("account = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do("PATCH", "/api/v1/auth/account", token, `{"name":" Renamed "}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Renamed"`) {
+		t.Fatalf("rename = %d %s", rec.Code, rec.Body.String())
+	}
+	assertProblem(t, do("PATCH", "/api/v1/auth/account", token, `{"name":" "}`), 422, "ACCOUNT_INVALID")
+	assertProblem(t, do("PATCH", "/api/v1/auth/account", token, `{"email":"x@lab.th"}`), 400, "VALIDATION_ERROR")
+	assertProblem(t, do("POST", "/api/v1/auth/password", token, `{"new_password":1}`), 400, "VALIDATION_ERROR")
+	rec = do("POST", "/api/v1/auth/password", token, `{"current_password":"wrong","new_password":"short"}`)
+	assertProblem(t, rec, 422, "PASSWORD_INVALID")
+	if body := rec.Body.String(); !strings.Contains(body, "INCORRECT_PASSWORD") || !strings.Contains(body, "PASSWORD_TOO_SHORT") {
+		t.Fatalf("field errors = %s", body)
+	}
+
+	rec = do("POST", "/api/v1/auth/password", token, `{"current_password":"current-Password-1","new_password":"a-brand-new-passphrase"}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &sess) != nil || sess.User.MustChangePassword || sess.AccessToken == token {
+		t.Fatalf("change = %d %s", rec.Code, rec.Body.String())
+	}
+	if c := findCookie(t, rec, RefreshCookieName); c.Value == "" || !c.HttpOnly || c.Path != "/api/v1/auth" {
+		t.Fatalf("cookie = %+v", c)
+	}
+	if strings.Contains(rec.Body.String(), "passphrase") || strings.Contains(rec.Body.String(), "argon2") {
+		t.Fatalf("the response carries a password or hash: %s", rec.Body.String())
+	}
+	assertProblem(t, do("GET", "/api/v1/auth/account", token, ""), 401, "INVALID_TOKEN")
+	if rec := do("GET", "/api/v1/samples/1", sess.AccessToken, ""); rec.Code != http.StatusTeapot {
+		t.Fatalf("after the change the application is open: %d", rec.Code)
+	}
+}
+
+func TestWriteAccountProblem(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{ErrPasswordChangeConflict, 401, "INVALID_TOKEN"},
+		{ErrUserNotFound, 401, "INVALID_TOKEN"},
+		{errors.New("db secret detail"), 503, "SERVICE_UNAVAILABLE"},
+	} {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Cache-Control", "no-store")
+		writeAccountProblem(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/account", nil), tc.err)
+		assertProblem(t, rec, tc.status, tc.code)
+		if strings.Contains(rec.Body.String(), "secret detail") || strings.Contains(rec.Body.String(), "update") {
+			t.Fatalf("body = %s", rec.Body.String())
+		}
+	}
+}
+
+func TestUnderAuthPath(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]bool{
+		"/api/v1/auth/me": true, "/api/v1/auth/google/start?x=1": true,
+		"/api/v1/auth": false, "/api/v1/samples": false, "/api/v1/auth/../samples": false,
+		"/api/v1/auth/%2e%2e/samples": false, "/api/v1/samples/%2e%2e%2fauth%2fme": false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil || underAuthPath(u) != want {
+			t.Errorf("underAuthPath(%q) = %v err=%v, want %v", raw, !want, err, want)
+		}
 	}
 }

@@ -1,6 +1,6 @@
 # `cmd/agriscan` — Single-Binary API Entrypoint & Container Runtime
 
-แพ็กเกจ `main` ของ **AgriScan Pro Backend** รวม Auth, Samples, Import, Export, Dashboard และ Weather เป็นไบนารี `agriscan` สำหรับให้บริการ HTTP API และตรวจสอบการเชื่อมต่อ PostgreSQL
+แพ็กเกจ `main` ของ **AgriScan Pro Backend** รวม Auth, Users, Samples, Import, Export, Dashboard และ Weather เป็นไบนารี `agriscan` สำหรับให้บริการ HTTP API และตรวจสอบการเชื่อมต่อ PostgreSQL
 
 [API Contract](../../../doc/APIContract/README.md) · [Architecture](../../../doc/ArchitectureDiagram/README.md) · [Infrastructure](../../../doc/TechStack/Infrastructure.md)
 
@@ -10,8 +10,9 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck` / `snapshot`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
+| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck` / `snapshot` / `create-admin`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
 | [`snapshot.go`](./snapshot.go) | [`snapshot_test.go`](./snapshot_test.go) | `agriscan snapshot publish` (flags/env, wiring `dashboard.PGStore` + weather + `snapshot.Publisher`) |
+| [`createadmin.go`](./createadmin.go) | [`createadmin_test.go`](./createadmin_test.go) | `agriscan create-admin` สร้าง (หรือแทนที่บัญชีที่ยังไม่มีใครรับไป) Administrator คนแรกผ่าน `users.Service` |
 
 ---
 
@@ -22,12 +23,13 @@
 | `agriscan serve` | เปิด HTTP API Server และเชื่อมต่อ `pgxpool` | รอรับ `SIGINT` / `SIGTERM` เพื่อทำ graceful shutdown ภายใน `25s` และปิด pool อัตโนมัติ |
 | `agriscan snapshot publish --stdout \| --out-dir DIR` | สร้าง Public Snapshot v2 จาก PostgreSQL | `--stdout` พิมพ์เฉพาะ payload (ใช้โดย `infra/aws/publish-snapshot`) `--out-dir` เขียน `versions/<id>.json` แล้ว `manifest.json` สำหรับ dry-run ดู [snapshot](../../internal/snapshot/README.md) |
 | `agriscan healthcheck` | เรียก `GET http://127.0.0.1:<PORT>/health` | ใช้ timeout `3s` และแนบ `X-Origin-Verify` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` ใช้เป็น Docker `HEALTHCHECK` |
+| `agriscan create-admin -email EMAIL -name NAME` | สร้าง Administrator คนแรกของระบบ | ต้องมี `DATABASE_URL` · ปฏิเสธเมื่อมี Administrator ที่เข้าใช้งานจริงแล้ว (รันพร้อมกันเหลือบัญชีที่ใช้งานได้คนเดียว) · พิมพ์รหัสผ่านชั่วคราว (72 ชั่วโมง) ออก stdout ครั้งเดียว ข้อความอธิบายออก stderr |
 
 ### Environment Variables
 
 | ตัวแปร | บังคับ | ค่าเริ่มต้น | รายละเอียด |
 |---|---|---|---|
-| `DATABASE_URL` | ใช่ (`serve`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool.New` |
+| `DATABASE_URL` | ใช่ (`serve`, `snapshot`, `create-admin`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool.New` |
 | `JWT_SECRET` | ใช่ (`serve`) | — | secret อย่างน้อย `32` ไบต์หลังตัดช่องว่างรอบค่า ใช้ลงลายเซ็น HMAC ให้ token ของ [`auth`](../../internal/auth/README.md) และ Import Preview อายุ `15m` |
 | `PORT` | ไม่ | `8080` | พอร์ต TCP (`1..65535`) สำหรับทั้ง `serve` และ `healthcheck` |
 | `COOKIE_SECURE` | ไม่ | `false` | เมื่อเป็น `"true"` จะตั้ง flag `Secure` บน cookies (`ag_refresh`, `ag_oauth_state`) |
@@ -58,13 +60,13 @@ flowchart LR
   - `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 60s`, `IdleTimeout: 120s`, `MaxHeaderBytes: 64 KiB`
   - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
-  - `POST /api/v1/auth/login` ได้ `1 req/s` และ burst `5`
+  - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
   - Refresh, Logout และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
   - Import Preview และ Commit ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
-- **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 17 เส้นทาง `/api/v1` (auth 6, samples 4, import/templates 4, export 1, dashboard 1, weather 1)
+- **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 30 เส้นทาง `/api/v1` (auth 9, users 6, samples 8, import/templates 4, export 1, dashboard 1, weather 1)
 - **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
 - **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง
 
@@ -77,7 +79,7 @@ flowchart LR
 - **Image Footprint & Load Cap Benchmark:** Image `agriscan-rework-api:latest` มีขนาด `53.7 MB` content / `231 MB` disk (เทียบกับ `253 MB` / `1.05 GB` ของ Django V2) และผ่านการทดสอบโหลดแบบจำกัด `1.0` vCPU / `512 MiB` no-swap ที่ **567.1 RPS** (`p95 3.9 ms`, `OOMKilled=false`) ดูรายละเอียดใน [`docker-compose.bench.yml`](../../../docker-compose.bench.yml) และ [`BENCHMARK.md`](../../../BENCHMARK.md)
 - **Local ports** กำหนด `DB_PORT=5436`, `API_PORT=8082` และ `FRONTEND_PORT=5173` ใน `.env` ที่ root ของ repo ให้ `DATABASE_URL` บน host ชี้พอร์ต `5436` ส่วน API ใน Compose ฟังพอร์ต `8080` ภายใน container [ตัวอย่างตัวแปร](../../../.env.example)
 
-เมื่อ PostgreSQL 16 สำหรับโปรเจกต์พร้อม ให้รัน migration จาก `backend/` ด้วย `goose` ก่อนใช้งาน API คำสั่ง `serve` เปิดบริการ HTTP และ `/health` ตรวจการเชื่อมต่อฐานข้อมูล ส่วน migration รันจากคำสั่งด้านล่าง [Initial schema](../../db/migrations/00001_initial_schema.sql) · [Sample indexes](../../db/migrations/00002_samples_received_at_indexes.sql) · [Process logs](../../db/migrations/00003_sample_process_logs.sql)
+เมื่อ PostgreSQL 16 สำหรับโปรเจกต์พร้อม ให้รัน migration จาก `backend/` ด้วย `goose` ก่อนใช้งาน API คำสั่ง `serve` เปิดบริการ HTTP และ `/health` ตรวจการเชื่อมต่อฐานข้อมูล ส่วน migration รันจากคำสั่งด้านล่าง [Initial schema](../../db/migrations/00001_initial_schema.sql) · [Sample indexes](../../db/migrations/00002_samples_received_at_indexes.sql) · [Process logs](../../db/migrations/00003_sample_process_logs.sql) · [Temporary password](../../db/migrations/00004_users_temporary_password.sql)
 
 ```bash
 set -a
@@ -85,6 +87,34 @@ source ../.env
 set +a
 GOOSE_DRIVER=postgres GOOSE_DBSTRING="$DATABASE_URL" goose -dir db/migrations up
 ```
+
+### Administrator คนแรก
+
+รันหลัง migration ส่งรหัสที่ได้ให้เจ้าของบัญชีผ่านช่องทางที่ปลอดภัย รหัสจะไม่แสดงอีก
+
+Administrator ถือว่า **เข้าใช้งานจริงแล้ว** เมื่อบัญชียังใช้งานอยู่ และตั้งรหัสผ่านของตนเองแล้ว (ไม่มีรหัสชั่วคราวค้าง) หรือผูก Google แล้ว ถ้ามีแม้คนเดียว คำสั่งจะปฏิเสธ ถ้ายังไม่มี รันซ้ำเพื่อกู้ได้:
+
+| ปัญหา | วิธีแก้ | ผล |
+|---|---|---|
+| รหัสชั่วคราวหายหรือหมดอายุ | รันอีกครั้งด้วยอีเมลเดิม | บัญชีเดิมได้รหัสใหม่ อายุใหม่ และชื่อตาม `-name` · รหัสเก่าใช้ไม่ได้ |
+| พิมพ์อีเมลผิด | รันอีกครั้งด้วยอีเมลที่ถูก | สร้างบัญชีใหม่ และปิดใช้งานบัญชีค้างเดิม |
+| ต้องการกลับไปใช้อีเมลที่เคยรันก่อนหน้า | รันอีกครั้งด้วยอีเมลนั้น | บัญชีค้างที่ถูกปิดเปิดใช้งานอีกครั้งพร้อมรหัสใหม่ และปิดบัญชีค้างอื่น |
+| อีเมลเป็นของบัญชีอื่น (เช่น researcher หรือ Administrator ที่เคยเข้าใช้งานจริงแล้วถูกปิด) | ใช้อีเมลอื่น | คำสั่งแจ้ง `email is already used` และไม่เปลี่ยนอะไร |
+| Administrator เข้าใช้งานจริงแล้วแต่ลืมรหัส | ให้ Administrator คนอื่น reset จากหน้า Users | CLI ปฏิเสธเสมอ |
+
+เมื่อแทนที่บัญชีค้าง คำสั่งบอกทาง stderr และบันทึก `audit_logs` ด้วย `source: "cli"`
+
+```bash
+# Docker Compose ในเครื่อง (จาก root ของ repo)
+docker compose exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"
+
+# บน EC2 (ผ่าน SSM Session Manager)
+cd /opt/agriscan
+sudo docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec -T api \
+  agriscan create-admin -email admin@lab.example -name "Lab Admin"
+```
+
+หาก Session Manager เก็บ log ของ terminal รหัสชั่วคราวจะอยู่ใน log นั้นด้วย ให้เข้าสู่ระบบและเปลี่ยนรหัสทันที
 
 ---
 

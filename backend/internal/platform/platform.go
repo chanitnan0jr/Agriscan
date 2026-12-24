@@ -85,6 +85,22 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// DecodeJSONBody strictly decodes exactly one JSON object of at most maxBytes into dst.
+// Any failure answers 400 VALIDATION_ERROR and returns false.
+func DecodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must be a valid JSON object with known fields: "+err.Error())
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must contain exactly one JSON object")
+		return false
+	}
+	return true
+}
+
 type requestIDKey struct{}
 
 // RequestIDFromContext returns the correlation ID from ctx, or empty string if absent.
@@ -277,4 +293,24 @@ func forwardedIP(rawHeader string, trustedProxyHops int) string {
 		return ""
 	}
 	return strings.TrimSpace(parts[idx])
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// ContainsPattern returns the ILIKE pattern that finds s literally anywhere; use it with ESCAPE '\'.
+func ContainsPattern(s string) string {
+	return "%" + likeEscaper.Replace(s) + "%"
+}
+
+// ParsePositiveInt reads an optional query value: 0 when blank, an error naming key when it is not a positive integer.
+func ParsePositiveInt(raw, key string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return 0, errors.New(key + " must be a positive integer")
+	}
+	return v, nil
 }

@@ -1,6 +1,6 @@
 # `internal/rbac` — Role-Based Action & DataScope Authorization
 
-แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 11 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 4 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
+แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 12 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
 
 > **เอกสารอ้างอิง:** [Permission Matrix](../../../doc/PermissionMatrix/README.md) · [`internal/platform`](../platform/README.md)
 
@@ -29,10 +29,11 @@
 | `sample:view_list_detail` | — | `own_samples` | `lab_all_samples` |
 | `sample:export_records` | — | `own_samples` | `lab_all_samples` |
 | `dashboard:view_internal` | — | `own_samples` | `lab_all_samples` |
+| `user:manage` | — | — | `all_accounts` |
 
 - `PermissionsFor(role)` คืนสำเนารายการตามลำดับของ policy สำหรับฟิลด์ `permissions` ใน Login, Refresh และ `/api/v1/auth/me`
 - `Resolve(role, action)` คืน `(DataScope, true)` หรือ `("", false)` เมื่อไม่ได้รับอนุญาต
-- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน โดย route ที่เปิดใช้งานแล้วได้แก่ [Samples](../samples/README.md), [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md) และ [Weather](../weather/README.md) ส่วน Public Snapshot อยู่ในงานที่รอพัฒนา [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go#L161-L166)
+- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน โดย route ที่เปิดใช้งานแล้วได้แก่ [Samples](../samples/README.md), [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md) และ [Weather](../weather/README.md) และ [Users](../users/README.md) ส่วน Public Snapshot อยู่ในงานที่รอพัฒนา [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go#L161-L166)
 
 ---
 
@@ -44,6 +45,7 @@
      - Unauthenticated (`Guest`) → `401 Unauthorized` (`code: "MISSING_TOKEN"`)
      - Authenticated ที่ขาดสิทธิ์ → `403 Forbidden` (`code: "INSUFFICIENT_PERMISSION"`)
    - หากผ่านจะฝัง `DataScope` ลง context ตัวช่วย `ScopeFilterFromContext(ctx)` คืนขอบเขตระดับแถวเมื่อมีทั้ง identity และ scope คำขอ Guest ใช้สิทธิ์สาธารณะที่ผ่าน policy ได้โดยไม่มี `ScopeFilter`
+   - `Identity.MustChangePassword` มาจาก `auth` และ [`auth.Middleware`](../auth/README.md) ใช้ปิด route นอก `/api/v1/auth/` ก่อนถึงการตรวจสิทธิ์
 2. **การตรวจเจ้าของแถวด้วย `ScopeFilter.CanAccessOwner(recordedByID)`**
    - `lab_all_samples` → `true`
    - `own_samples` → `true` เฉพาะเมื่อ `recordedByID != nil && ActorID > 0 && *recordedByID == ActorID`

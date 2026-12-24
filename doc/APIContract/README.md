@@ -13,25 +13,34 @@
 - **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
 - **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
-- **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (struct `platform.Problem` ไม่มีฟิลด์ `errors[]` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
+- **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
 - **Middleware chain (นอก → ใน):** `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` (เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` ครอบทุก route รวม `/health`) → `auth.Middleware` → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) `auth.Middleware` ไม่มี `Authorization` = Guest ผ่านต่อ, มี header แต่ผิดรูปแบบหรือ token ใช้ไม่ได้ = `401 INVALID_TOKEN` ทันทีแม้เป็น route สาธารณะ
 - **Server timeouts:** `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB` (`main.go` `runServe`)
 - **Cookie `ag_refresh`:** `httpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` ตาม env `COOKIE_SECURE`, อายุ 7 วัน · Access Token อายุ 15 นาที (`expires_in = 900`) ([`auth/token.go`](../../backend/internal/auth/token.go))
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (22 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (31 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 6 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่า 18 ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
 | **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
-| **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` |
+| **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role, must_change_password }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` · รหัสผ่านชั่วคราวที่ถูกต้องแต่หมดอายุ `401 TEMPORARY_PASSWORD_EXPIRED` (รหัสผิดได้ `INVALID_CREDENTIALS` เสมอ) |
 | **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
 | **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
 | **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
 | **Auth** | `GET /api/v1/auth/me` | Authenticated (ไม่ผ่าน `rbac.Require` ตรวจ identity ใน handler, ไม่มี rate limit) | `200 { user, permissions: [{ action, data_scope }] }` (ไม่มี `access_token`) สำหรับ FE `can(action)` · Guest `401 MISSING_TOKEN` |
+| **Account** | `GET /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ (บัญชีของตนเท่านั้น) ดูหัวข้อ [2.3](#accounts) | `200 { email, name, role, has_password, must_change_password, google_email: string\|null, created_at }` |
+| **Account** | `PATCH /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ | `{ name }` → body เดียวกับ `GET` · ชื่อไม่ผ่าน `422 ACCOUNT_INVALID` |
+| **Account** | `POST /api/v1/auth/password` | ผู้ใช้ที่เข้าสู่ระบบ + rate limit (bucket เดียวกับ login) | `{ current_password?, new_password }` → `200` session ใหม่ (body และ cookie เหมือน login) · `422 PASSWORD_INVALID` |
+| **Users** | `GET /api/v1/users` | `user:manage` (`all_accounts`, เฉพาะ Administrator) | Query: `search`, `role`, `status=active\|inactive`, `page`, `page_size` → `{ data: User[], total, page, page_size }` เรียงตามชื่อแล้ว `id` |
+| **Users** | `POST /api/v1/users` | `user:manage` | `{ email, name, role }` → `201 { user, temporary_password, temporary_password_expires_at }` |
+| **Users** | `GET /api/v1/users/{id}` | `user:manage` | `200 { user }` · `404 USER_NOT_FOUND` |
+| **Users** | `PATCH /api/v1/users/{id}` | `user:manage` | `{ updated_at, email?, name?, role?, is_active? }` → `200 { user }` · `409 VERSION_CONFLICT` |
+| **Users** | `POST /api/v1/users/{id}/reset-password` | `user:manage` | ไม่มี body → `200 { user, temporary_password, temporary_password_expires_at }` |
+| **Users** | `DELETE /api/v1/users/{id}` | `user:manage` | `204` เฉพาะบัญชีที่ไม่เคยใช้งาน ไม่งั้น `409 USER_HAS_ACTIVITY` |
 | **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search` (ILIKE บน `sample_id`/`sub_type`/`province`), `region`, `province`, `sub_type` (ทั้งสามซ้ำได้ ดูกติกา Multi-value Filter ด้านล่าง), `food_feed_type` (`food\|feed`), `status` (`pending\|in_progress\|completed\|flagged\|in_analysis`), `from`, `to` (`YYYY-MM-DD` กรองที่ `collection_date`), `sort` (ดูรายการค่าด้านล่าง) → `{ data, total, status_counts: { pending, in_progress, completed, flagged }, page, page_size }` โดย `status_counts` นับจากชุดข้อมูลเดียวกับ `total` (scope + ทุก filter รวม `status`) ครบทั้งสี่คีย์และเป็น `0` เมื่อไม่มี รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม แต่ละแถวใน `data[]` คือ `SampleSummary` (`id, sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, status, screening_result, collected_by, recorded_by_id, recorded_by_name, updated_by_id, received_at, updated_at, tested_toxin_count, positive_toxin_count`) ค่าที่ไม่รองรับของ enum/`sort`/วันที่/`from > to` → `400 VALIDATION_ERROR` |
 | **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `{ locations[], sub_types[], toxins[], provinces[] }` โดย `provinces[]` คือ catalog จังหวัดกลาง 77 จังหวัดจาก `internal/locations` เรียงตามภูมิภาค (เหนือลงใต้ตามลำดับด้านล่าง) แล้วตามชื่ออังกฤษ แต่ละรายการ `{ province, province_th, region, districts[] }` (`province` คือชื่อ canonical ภาษาอังกฤษที่ระบบเก็บ, `region` เป็นหนึ่งในหกภูมิภาค `Northern`/`Northeastern`/`Central`/`Eastern`/`Western`/`Southern`, `districts[]` เป็นข้อเสนอแนะอำเภอจากข้อมูลเดิม 38 จังหวัด อีก 39 จังหวัดเป็น `[]` และไม่ถูกตรวจ) ค่าชุดเดียวกันทุก scope และไม่ขึ้นกับข้อมูลใน DB ส่วน `toxins[]` คือ `{ code, label }` ของสารพิษที่เขียนได้ (catalog เดียวกับ `internal/samples/toxins.go` เรียงตามลำดับ catalog ไม่รวม `UNKNOWN` ซึ่ง `POST`/`PATCH` ปฏิเสธด้วย `INVALID_TOXIN_CODE`) ฟอร์มเพิ่ม/แก้ไขใช้สร้างช่องกรอกผล และ `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง และ `sub_types[]` เป็นค่า `sub_type` ที่ไม่ซ้ำ ตัดช่องว่างหัวท้ายและไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) จากข้อมูลใน scope เดียวกัน ตอบ `[]` ทั้งสองฟิลด์เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
 | **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample (`SampleSummary` + `additional_info`, `created_at`, `mycotoxin_results[]`, `process_logs[]`) ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403 SCOPE_FORBIDDEN` ถ้านอกขอบเขต — ตรวจหลังโหลดแถวจึงรหัสของคนอื่นได้ `403` ไม่ใช่ `404`, `404 RESOURCE_NOT_FOUND` ถ้าไม่พบ) |
@@ -49,6 +58,38 @@
 | **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` หรือวันเก็บล่าสุดในชุดที่กรอง หรือวันนี้ UTC) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
 
 ขีดจำกัดอัปโหลด 20 MB (`DefaultMaxFileBytes`) ใช้กับเนื้อหาของ multipart field `file` ส่วนเพดานคำขอรวมคือ `MaxFileBytes + 2 MiB` (`MaxBytesReader` ใน `ingestion/handler.go`) เกินแล้วได้ `413 FILE_TOO_LARGE` ส่วน multipart ที่อ่านไม่ได้หรือไม่มี field `file` ได้ `400 VALIDATION_ERROR` นามสกุลที่ไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง หรือขาดหัวคอลัมน์บังคับได้ `422 INVALID_FILE_FORMAT`
+
+<a id="accounts"></a>
+
+### 2.3 บัญชีผู้ใช้ (บัญชีของตน และการจัดการโดย Administrator)
+
+ระบบเป็นแบบเชิญเท่านั้น: Administrator สร้างบัญชี ระบบไม่ส่งอีเมล แต่คืน **รหัสผ่านชั่วคราว** ครั้งเดียวให้ผู้ดูแลส่งต่อเอง (ใช้เข้าสู่ระบบได้ 72 ชั่วโมง) ทุก route ในหัวข้อนี้ตอบ `Cache-Control: no-store`
+
+**รหัสผ่านชั่วคราว**
+- Session (`login`, `refresh`, `me`) มี `user.must_change_password` ขณะเป็น `true` ทุก route นอก `/api/v1/auth/` (รวมเส้นทางที่ไม่มีจริงและ `/health` เมื่อส่ง Bearer นั้น) ตอบ `403 PASSWORD_CHANGE_REQUIRED` บังคับใน `auth.Middleware`
+- `refresh` ของรหัสชั่วคราวที่หมดอายุแล้วได้ `401 INVALID_TOKEN`
+- การเข้าสู่ระบบด้วย Google ล้างรหัสชั่วคราวที่ค้างอยู่ (hash และวันหมดอายุเป็น `NULL`) จบ session ที่เปิดด้วยรหัสนั้น และเขียน audit `account.temporary_password_cleared`
+
+**เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` ทำให้ session อื่นทั้งหมดจบ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
+
+`422 PASSWORD_INVALID` มี `errors[]`: `current_password` → `MISSING_REQUIRED_FIELD` / `INCORRECT_PASSWORD`; `new_password` → `MISSING_REQUIRED_FIELD` / `PASSWORD_TOO_SHORT` (น้อยกว่า 12 ตัวอักษร) / `PASSWORD_TOO_LONG` (เกิน 128) / `PASSWORD_TOO_SIMILAR` (มีส่วนหน้า `@` ของอีเมลหรือชื่อที่ยาว 4 ตัวอักษรขึ้นไป หรือเท่ากับรหัสเดิม) ไม่มีกติกาบังคับชนิดอักขระ
+
+**User** (รายการใน `data[]` และ `user`): `{ id, email, name, role, is_active, must_change_password, has_password, google_linked, sample_count, deletable, created_at, updated_at }`
+
+**กติกาการจัดการ**
+- `422 USER_INVALID`: `MISSING_REQUIRED_FIELD`, `INVALID_EMAIL`, `DUPLICATE_EMAIL` (ไม่สนตัวพิมพ์), `INVALID_ENUM` (`role` ต้องเป็น `administrator`/`researcher`), `VALIDATION_ERROR` (ชื่อเกิน 255 หรือมีอักขระควบคุม), `NO_UPDATABLE_FIELDS`
+- `PATCH` ที่ไม่มี `updated_at` ได้ `400 VALIDATION_ERROR` ค่าเก่าได้ `409 VERSION_CONFLICT` ค่าที่เท่าเดิมทุกฟิลด์ไม่เขียนอะไร
+- เปลี่ยนอีเมลเป็นที่อยู่อื่นจะลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน `role`/`email`/`is_active` หรือ reset จะเพิ่ม `token_version`
+- แถวของตนเอง: แก้ชื่อได้ แต่เปลี่ยน role, email, สถานะ, reset และลบได้ `409 SELF_CHANGE_FORBIDDEN`
+- การเขียนทุกแบบ (สร้าง แก้ไข reset ลบ) ตรวจซ้ำภายใต้ lock ว่าผู้ทำยังเป็น Administrator ที่ใช้งานอยู่ ถ้าถูกลดสิทธิ์หรือปิดบัญชีระหว่างรอได้ `401 INVALID_TOKEN`
+- จึงมี Administrator ที่ใช้งานอยู่เหลืออย่างน้อยหนึ่งคนเสมอ สองคนที่ลดสิทธิ์กันพร้อมกันสำเร็จคนเดียว อีกคนได้ `401 INVALID_TOKEN`
+- `has_password: false` พร้อม `google_linked: false` หมายถึงบัญชีไม่มีวิธีเข้าสู่ระบบ ให้ reset รหัสผ่าน
+- การเข้าสู่ระบบด้วย Google ที่ต้องรอการแก้บัญชี จะค้นบัญชีใหม่หลังได้ lock ถ้าอีเมลถูกเปลี่ยนไปแล้วจะไม่ผูกกลับ
+- ลบได้เฉพาะบัญชีที่ไม่เคยใช้งาน (ไม่มี sample, ขั้นตอน, audit ที่ตนทำ หรือการผูก Google) บัญชีอื่นให้ปิดใช้งาน · ไม่พบ `id` ได้ `404 USER_NOT_FOUND`
+
+**Audit** (`resource_type = 'user'`, ใน transaction เดียวกับการเปลี่ยน, ไม่เก็บรหัสผ่านหรือ hash): `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared`
+
+**Administrator คนแรก** สร้างด้วย CLI `agriscan create-admin -email … -name …` รันซ้ำได้จนกว่าจะมี Administrator ที่เข้าใช้งานจริงแล้ว ([README ของ CLI](../../backend/cmd/agriscan/README.md))
 
 <a id="sample-writes"></a>
 
@@ -135,7 +176,7 @@
 
 | กลุ่ม route | rps | burst | แหล่ง |
 |---|---|---|---|
-| `POST /auth/login` | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
+| `POST /auth/login`, `POST /auth/password` (bucket เดียวกัน) | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
 | `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
 | `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
@@ -225,12 +266,17 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `401` | `MISSING_TOKEN` | Guest เรียก route ที่ต้องมีสิทธิ์ (`rbac.Require`/service) หรือ refresh ไม่มี cookie |
 | `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุหรือ `token_version` ไม่ตรง |
 | `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ผ่าน |
+| `401` | `TEMPORARY_PASSWORD_EXPIRED` | รหัสผ่านชั่วคราวถูกต้องแต่เกิน 72 ชั่วโมง ให้ Administrator reset |
+| `403` | `PASSWORD_CHANGE_REQUIRED` | session ที่ยังใช้รหัสชั่วคราวเรียก route นอก `/api/v1/auth/` |
 | `403` | `INSUFFICIENT_PERMISSION` | เข้าสู่ระบบแล้วแต่ไม่มี Action (`rbac.Require` หรือโหมด Import ที่ไม่มีสิทธิ์) รวม `POST /import-templates` ที่มีรหัสนอกขอบเขตหรือไม่พบ |
 | `403` | `SCOPE_FORBIDDEN` | Sample detail/Export/filter-options นอกขอบเขต `own_samples` (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
 | `403` | `FORBIDDEN` | **ใช้เฉพาะ `GET /dashboard` และ `/dashboard/weather`** เมื่อ scope ใช้ไม่ได้ (ชื่อ code ต่างจาก `SCOPE_FORBIDDEN` ในโมดูลอื่น — ความไม่สอดคล้องในโค้ด `dashboard/handler.go`, `weather/handler.go`) |
 | `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
 | `409` | `DUPLICATE_SAMPLE_ID`, `VERSION_CONFLICT`, `PROCESS_STEP_OUT_OF_ORDER`, `PROCESS_COMPLETE` | `POST /samples` ใช้ `sample_id` ที่มีอยู่แล้ว · `PATCH /samples/{sample_id}` หรือ `POST …/process-steps` ส่ง `updated_at` ที่ไม่ตรงกับปัจจุบัน · `POST …/process-steps` ขอขั้นที่ไม่ใช่ขั้นถัดไป หรือครบทุกขั้นแล้ว |
 | `422` | `SAMPLE_INVALID` | ค่าใน `POST`/`PATCH /samples` ไม่ผ่านการตรวจ มี `errors[]` ระดับฟิลด์ เช่น `INVALID_ENUM` (จังหวัดไม่รู้จัก), `REGION_MISMATCH` (ภูมิภาคไม่ตรงจังหวัด หรือส่ง `region` อย่างเดียวใน `PATCH`) (ดู 2.2) |
+| `404` | `USER_NOT_FOUND` | ไม่พบบัญชีตาม `id` |
+| `409` | `SELF_CHANGE_FORBIDDEN`, `USER_HAS_ACTIVITY` | กติกาจัดการบัญชี (ดู [2.3](#accounts)) · `VERSION_CONFLICT` ใช้กับ `PATCH /users/{id}` ด้วย |
+| `422` | `ACCOUNT_INVALID`, `PASSWORD_INVALID`, `USER_INVALID` | ค่าบัญชีไม่ผ่านการตรวจ มี `errors[] { field, code, message }` |
 | `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · ตัวกรอง Export ได้ 0 แถว |
 | `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
 | `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `region`, `province`) |

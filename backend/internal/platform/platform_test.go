@@ -288,3 +288,62 @@ func TestWriteFieldProblem(t *testing.T) {
 		t.Fatalf("plain problems must omit errors: %s", rec.Body.String())
 	}
 }
+
+func TestDecodeJSONBody(t *testing.T) {
+	t.Parallel()
+	type body struct {
+		Name string `json:"name"`
+	}
+	for _, tc := range []struct {
+		name, raw string
+		maxBytes  int64
+		ok        bool
+		wantName  string
+	}{
+		{"valid object", `{"name":"a"}`, 64, true, "a"},
+		{"unknown field", `{"other":1}`, 64, false, ""},
+		{"not an object", `[1]`, 64, false, ""},
+		{"trailing second object", `{"name":"a"}{"name":"b"}`, 64, false, ""},
+		{"over the size cap", `{"name":"` + strings.Repeat("x", 80) + `"}`, 64, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(tc.raw))
+			var got body
+			ok := platform.DecodeJSONBody(rec, req, &got, tc.maxBytes)
+			if ok != tc.ok || (tc.ok && got.Name != tc.wantName) { // a rejected body may have filled dst partly
+				t.Fatalf("ok=%v body=%+v, want ok=%v name=%q", ok, got, tc.ok, tc.wantName)
+			}
+			if !tc.ok {
+				var prob platform.Problem
+				if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code != "VALIDATION_ERROR" {
+					t.Fatalf("status=%d problem=%+v", rec.Code, prob)
+				}
+			}
+		})
+	}
+}
+
+func TestContainsPattern(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"": "%%", "rice": "%rice%", `50%_\ off`: `%50\%\_\\ off%`} {
+		if got := platform.ContainsPattern(in); got != want {
+			t.Errorf("ContainsPattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestParsePositiveInt(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]int{"": 0, "  ": 0, "1": 1, " 25 ": 25} {
+		if got, err := platform.ParsePositiveInt(in, "page"); err != nil || got != want {
+			t.Errorf("ParsePositiveInt(%q) = %d %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0", "-1", "x", "1.5", "99999999999999999999"} {
+		if got, err := platform.ParsePositiveInt(in, "page"); got != 0 || err == nil || err.Error() != "page must be a positive integer" {
+			t.Errorf("ParsePositiveInt(%q) = %d %v", in, got, err)
+		}
+	}
+}

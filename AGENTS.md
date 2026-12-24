@@ -65,7 +65,7 @@
 ## 3. กติกาโดเมนและข้อมูล (Domain Invariants จาก `doc/`)
 
 - **RBAC & Data Scope (`internal/rbac`)**:
-  - 3 Roles (`guest`, `researcher`, `administrator`) × 11 Actions
+  - 3 Roles (`guest`, `researcher`, `administrator`) × 12 Actions
   - `researcher` ถูกจำกัดด้วย `own_samples` (`recorded_by_id = actor.UserID`) ในทั้ง 4 งาน: Samples List/Detail, Import Overwrite/Update, Export และ Internal Dashboard
 - **ความแม่นยำตัวเลขและ `<LOD`**:
   - ห้ามแปลงความเข้มข้นสารพิษผ่าน `float64` ระหว่างอ่าน/เขียนไฟล์ (ต้องรักษาค่าทศนิยมแม่นยำ เช่น `0.00001` µg/kg)

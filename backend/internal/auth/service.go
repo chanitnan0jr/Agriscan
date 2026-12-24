@@ -18,6 +18,13 @@ var (
 	ErrOAuthUnconfigured = errors.New("google oidc not configured")
 	// ErrInvalidOAuthState indicates a missing, expired, or mismatched OAuth state parameter.
 	ErrInvalidOAuthState = errors.New("invalid oauth state")
+	// ErrTemporaryPasswordExpired indicates the correct administrator-issued password is past its expiry.
+	ErrTemporaryPasswordExpired = errors.New("temporary password expired")
+)
+
+const (
+	codePasswordInvalid = "PASSWORD_INVALID"
+	codeAccountInvalid  = "ACCOUNT_INVALID"
 )
 
 // Session holds the tokens, user profile, and resolved RBAC permissions for an authenticated user.
@@ -34,16 +41,17 @@ type Service struct {
 	store  Store
 	tokens *TokenManager
 	google GoogleExchanger
+	now    func() time.Time
 }
 
 // NewService constructs an authentication Service.
 func NewService(store Store, tokens *TokenManager, google GoogleExchanger) *Service {
-	return &Service{store: store, tokens: tokens, google: google}
+	return &Service{store: store, tokens: tokens, google: google, now: time.Now}
 }
 
 // AuthenticateToken returns the authenticated identity and the validated session version.
 func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.Identity, int, error) {
-	claims, err := s.tokens.parse(rawToken, claimKindAccess, time.Now())
+	claims, err := s.tokens.parse(rawToken, claimKindAccess, s.now())
 	if err != nil {
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
@@ -51,7 +59,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.
 	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion {
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
-	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role}, claims.TokenVersion, nil
+	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, MustChangePassword: u.MustChangePassword}, claims.TokenVersion, nil
 }
 
 // Login authenticates a user with email and Argon2id password and issues a new Session.
@@ -64,17 +72,22 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	if !VerifyPassword(password, *u.PasswordHash) {
 		return Session{}, ErrInvalidCredentials
 	}
+	// Only a verified password may learn that it expired; a wrong one is always invalid credentials.
+	if u.temporaryPasswordExpired(s.now()) {
+		return Session{}, ErrTemporaryPasswordExpired
+	}
 	return s.newSession(u), nil
 }
 
 // Refresh validates a refresh token against users.token_version and issues fresh access and refresh tokens.
 func (s *Service) Refresh(ctx context.Context, rawRefreshToken string) (Session, error) {
-	claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, time.Now())
+	claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, s.now())
 	if err != nil {
 		return Session{}, ErrInvalidToken
 	}
 	u, err := s.store.GetUserByID(ctx, claims.UserID)
-	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion {
+	// A session opened with a temporary password cannot be renewed past that password's expiry.
+	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion || u.temporaryPasswordExpired(s.now()) {
 		return Session{}, ErrInvalidToken
 	}
 	return s.newSession(u), nil
@@ -82,7 +95,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken string) (Session,
 
 // Logout revokes the session generation identified by the refresh cookie or authenticated Bearer token.
 func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID int64, tokenVersion int) error {
-	if claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, time.Now()); err == nil {
+	if claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, s.now()); err == nil {
 		userID, tokenVersion = claims.UserID, claims.TokenVersion
 	}
 	if userID <= 0 || tokenVersion <= 0 {
@@ -94,7 +107,7 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID int
 // Profile builds the /api/v1/auth/me response payload from an authenticated rbac.Identity.
 func (s *Service) Profile(id rbac.Identity) Session {
 	return Session{
-		User:        User{ID: id.UserID, Email: id.Email, Name: id.Name, Role: id.Role},
+		User:        User{ID: id.UserID, Email: id.Email, Name: id.Name, Role: id.Role, MustChangePassword: id.MustChangePassword},
 		Permissions: rbac.PermissionsFor(id.Role),
 	}
 }
@@ -105,7 +118,7 @@ func (s *Service) StartGoogleOAuth(redirectTo string) (authURL, stateToken strin
 		return "", "", ErrOAuthUnconfigured
 	}
 	state := rand.Text()
-	stateTok := s.tokens.issueOAuthState(state, redirectTo, time.Now())
+	stateTok := s.tokens.issueOAuthState(state, redirectTo, s.now())
 	return s.google.AuthCodeURL(state), stateTok, nil
 }
 
@@ -115,7 +128,7 @@ func (s *Service) FinishGoogleOAuth(ctx context.Context, stateCookieTok, statePa
 	if s.google == nil {
 		return "", "", ErrOAuthUnconfigured
 	}
-	c, err := s.tokens.parse(stateCookieTok, claimKindOAuthState, time.Now())
+	c, err := s.tokens.parse(stateCookieTok, claimKindOAuthState, s.now())
 	if err != nil {
 		return "", "", ErrInvalidOAuthState
 	}
@@ -138,11 +151,11 @@ func (s *Service) FinishGoogleOAuth(ctx context.Context, stateCookieTok, statePa
 		return "", "", err
 	}
 
-	return s.tokens.issueUserToken(u, claimKindRefresh, defaultRefreshTTL, time.Now()), SanitizeRedirectTo(c.RedirectTo), nil
+	return s.tokens.issueUserToken(u, claimKindRefresh, defaultRefreshTTL, s.now()), SanitizeRedirectTo(c.RedirectTo), nil
 }
 
 func (s *Service) newSession(u User) Session {
-	now := time.Now()
+	now := s.now()
 	return Session{
 		AccessToken:  s.tokens.issueUserToken(u, claimKindAccess, defaultAccessTTL, now),
 		ExpiresIn:    accessTTLSeconds,
@@ -150,4 +163,64 @@ func (s *Service) newSession(u User) Session {
 		User:         u,
 		Permissions:  rbac.PermissionsFor(u.Role),
 	}
+}
+
+// Account returns the signed-in user's own account page payload.
+func (s *Service) Account(ctx context.Context, userID int64) (Account, error) {
+	return s.store.GetAccount(ctx, userID)
+}
+
+// UpdateAccount changes the signed-in user's display name.
+func (s *Service) UpdateAccount(ctx context.Context, userID int64, rawName string) (Account, error) {
+	name, issue := ValidateName(rawName)
+	if issue != nil {
+		return Account{}, &InvalidError{Code: codeAccountInvalid, Issues: []FieldIssue{*issue}}
+	}
+	return s.store.UpdateName(ctx, userID, name)
+}
+
+// ChangePassword replaces the signed-in user's password and returns a fresh session; every other session ends.
+// currentPassword is required, and verified, only when the account has a password. All Argon2id work
+// happens here, before the store takes any row lock.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, currentPassword, newPassword string) (Session, error) {
+	u, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return Session{}, err
+	}
+	if issues := passwordIssues(u, currentPassword, newPassword); len(issues) > 0 {
+		return Session{}, &InvalidError{Code: codePasswordInvalid, Issues: issues}
+	}
+	updated, err := s.store.ChangePassword(ctx, PasswordChange{
+		UserID:          u.ID,
+		ExpectedVersion: u.TokenVersion,
+		ExpectedHash:    u.PasswordHash,
+		NewHash:         HashPassword(newPassword),
+		WasTemporary:    u.MustChangePassword,
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	return s.newSession(updated), nil
+}
+
+func passwordIssues(u User, currentPassword, newPassword string) []FieldIssue {
+	var issues []FieldIssue
+	compareTo := ""
+	if u.PasswordHash != nil {
+		compareTo = currentPassword
+		switch {
+		case currentPassword == "":
+			issues = append(issues, FieldIssue{Field: "current_password", Code: CodeMissingRequired, Message: "current_password is required"})
+		case !VerifyPassword(currentPassword, *u.PasswordHash):
+			issues = append(issues, FieldIssue{Field: "current_password", Code: CodeIncorrectPassword, Message: "current_password is incorrect"})
+		}
+	}
+	if issue := CheckPassword(newPassword, compareTo, u.Email, u.Name); issue != nil {
+		issues = append(issues, *issue)
+	}
+	return issues
+}
+
+func (u User) temporaryPasswordExpired(now time.Time) bool {
+	return u.TemporaryPasswordExpiresAt != nil && !now.Before(*u.TemporaryPasswordExpiresAt)
 }

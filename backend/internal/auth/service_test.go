@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type memStore struct {
 	googleUsers map[string]int64
 	forceErr    error
 	logoutErr   error
+	changes     []PasswordChange
 }
 
 func newMemStore(users ...User) *memStore {
@@ -53,6 +55,44 @@ func (m *memStore) IncrementTokenVersion(_ context.Context, userID int64, expect
 		m.users[userID] = u
 	}
 	return nil
+}
+
+func (m *memStore) GetAccount(ctx context.Context, id int64) (Account, error) {
+	u, err := m.GetUserByID(ctx, id)
+	if err != nil {
+		return Account{}, err
+	}
+	return Account{Email: u.Email, Name: u.Name, Role: u.Role, HasPassword: u.PasswordHash != nil, MustChangePassword: u.MustChangePassword}, nil
+}
+
+func (m *memStore) UpdateName(ctx context.Context, id int64, name string) (Account, error) {
+	if m.forceErr != nil {
+		return Account{}, m.forceErr
+	}
+	u, err := m.GetUserByID(ctx, id)
+	if err != nil {
+		return Account{}, err
+	}
+	u.Name = name
+	m.users[id] = u
+	return m.GetAccount(ctx, id)
+}
+
+// ChangePassword mirrors the conditional UPDATE of PGStore.
+func (m *memStore) ChangePassword(_ context.Context, c PasswordChange) (User, error) {
+	if m.forceErr != nil {
+		return User{}, m.forceErr
+	}
+	u, ok := m.users[c.UserID]
+	sameHash := (u.PasswordHash == nil && c.ExpectedHash == nil) || (u.PasswordHash != nil && c.ExpectedHash != nil && *u.PasswordHash == *c.ExpectedHash)
+	if !ok || !u.IsActive || u.TokenVersion != c.ExpectedVersion || !sameHash {
+		return User{}, ErrPasswordChangeConflict
+	}
+	u.PasswordHash, u.TemporaryPasswordExpiresAt, u.MustChangePassword = &c.NewHash, nil, false
+	u.TokenVersion++
+	m.users[c.UserID] = u
+	m.changes = append(m.changes, c)
+	return u, nil
 }
 
 func (m *memStore) ResolveGoogleUser(ctx context.Context, sub, email string, linkByEmail bool) (User, error) {
@@ -292,4 +332,199 @@ func TestGoogleSignInUsesAuthoritativeEmailForFirstLink(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newTestService(t *testing.T, store Store) (*Service, *TokenManager) {
+	t.Helper()
+	signer, err := platform.NewHMACSigner("test-jwt-secret-at-least-32-chars!!")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	tm := NewTokenManager(signer)
+	return NewService(store, tm, nil), tm
+}
+
+func TestServiceTemporaryPassword(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	hash := testHashPassword(t, "Temp-PASS-2345")
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	future, past := now.Add(time.Hour), now.Add(-time.Hour)
+	store := newMemStore(
+		User{ID: 1, Email: "fresh@lab.th", Name: "Fresh", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &future},
+		User{ID: 2, Email: "stale@lab.th", Name: "Stale", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &past},
+	)
+	svc, tm := newTestService(t, store)
+	svc.now = func() time.Time { return now }
+
+	sess, err := svc.Login(ctx, "fresh@lab.th", "Temp-PASS-2345")
+	if err != nil || !sess.User.MustChangePassword {
+		t.Fatalf("temporary password sign-in: %+v err=%v", sess, err)
+	}
+	raw, _ := json.Marshal(sess)
+	if !strings.Contains(string(raw), `"must_change_password":true`) || strings.Contains(string(raw), "temporary_password_expires_at") {
+		t.Fatalf("session JSON = %s", raw)
+	}
+	if _, err := svc.Login(ctx, "stale@lab.th", "Temp-PASS-2345"); !errors.Is(err, ErrTemporaryPasswordExpired) {
+		t.Fatalf("expired temporary password with the right password: %v", err)
+	}
+	// A wrong password never reveals that the temporary password expired.
+	if _, err := svc.Login(ctx, "stale@lab.th", "wrong-password"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expired temporary password with a wrong password: %v", err)
+	}
+
+	id, _, err := svc.AuthenticateToken(ctx, sess.AccessToken)
+	if err != nil || !id.MustChangePassword || !svc.Profile(id).User.MustChangePassword {
+		t.Fatalf("identity must carry must_change_password: %+v err=%v", id, err)
+	}
+	if _, err := svc.Refresh(ctx, sess.RefreshToken); err != nil {
+		t.Fatalf("refresh before expiry: %v", err)
+	}
+	staleRefresh := tm.issueUserToken(store.users[2], claimKindRefresh, defaultRefreshTTL, now)
+	if _, err := svc.Refresh(ctx, staleRefresh); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("a session cannot be renewed past the temporary password expiry: %v", err)
+	}
+	// The boundary instant is already expired.
+	svc.now = func() time.Time { return future }
+	if _, err := svc.Login(ctx, "fresh@lab.th", "Temp-PASS-2345"); !errors.Is(err, ErrTemporaryPasswordExpired) {
+		t.Fatalf("expiry boundary: %v", err)
+	}
+}
+
+func TestServiceAccount(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	hash := testHashPassword(t, "current-Password-1")
+	store := newMemStore(
+		User{ID: 1, Email: "somchai@lab.th", Name: "Somchai Jaidee", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+		User{ID: 2, Email: "google@lab.th", Name: "Google User", Role: rbac.RoleResearcher, TokenVersion: 3, IsActive: true},
+	)
+	svc, _ := newTestService(t, store)
+
+	acct, err := svc.Account(ctx, 1)
+	if err != nil || acct.Email != "somchai@lab.th" || !acct.HasPassword {
+		t.Fatalf("Account: %+v err=%v", acct, err)
+	}
+	if _, err := svc.Account(ctx, 99); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("Account of an unknown user: %v", err)
+	}
+
+	acct, err = svc.UpdateAccount(ctx, 1, "  Somchai J.  ")
+	if err != nil || acct.Name != "Somchai J." || store.users[1].Name != "Somchai J." {
+		t.Fatalf("UpdateAccount: %+v err=%v", acct, err)
+	}
+	for raw, code := range map[string]string{"   ": CodeMissingRequired, strings.Repeat("ก", 256): CodeValidation, "bad\x07name": CodeValidation} {
+		_, err := svc.UpdateAccount(ctx, 1, raw)
+		invalid, ok := errors.AsType[*InvalidError](err)
+		if !ok || invalid.Code != "ACCOUNT_INVALID" || len(invalid.Issues) != 1 || invalid.Issues[0].Field != "name" || invalid.Issues[0].Code != code {
+			t.Errorf("UpdateAccount(%q) = %v", raw, err)
+		}
+	}
+	if store.users[1].Name != "Somchai J." {
+		t.Fatal("an invalid name was stored")
+	}
+}
+
+func TestServiceChangePassword(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	hash := testHashPassword(t, "current-Password-1")
+	expires := time.Now().Add(time.Hour)
+	newStore := func() *memStore {
+		return newMemStore(
+			User{ID: 1, Email: "somchai@lab.th", Name: "Somchai Jaidee", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+			User{ID: 2, Email: "google@lab.th", Name: "Google User", Role: rbac.RoleResearcher, TokenVersion: 3, IsActive: true},
+			User{ID: 3, Email: "temp@lab.th", Name: "Temp User", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &expires},
+		)
+	}
+
+	for _, tc := range []struct {
+		name          string
+		userID        int64
+		current, next string
+		wantIssues    []string // "field:code"
+	}{
+		{"missing both", 1, "", "", []string{"current_password:MISSING_REQUIRED_FIELD", "new_password:MISSING_REQUIRED_FIELD"}},
+		{"incorrect current", 1, "not-the-password", "a-brand-new-passphrase", []string{"current_password:INCORRECT_PASSWORD"}},
+		{"too short 11", 1, "current-Password-1", "elevenchars", []string{"new_password:PASSWORD_TOO_SHORT"}},
+		{"too long", 1, "current-Password-1", strings.Repeat("x", 129), []string{"new_password:PASSWORD_TOO_LONG"}},
+		{"contains email local part", 1, "current-Password-1", "my-SOMCHAI-secret", []string{"new_password:PASSWORD_TOO_SIMILAR"}},
+		{"contains the name", 1, "current-Password-1", "xx-somchai jaidee-xx", []string{"new_password:PASSWORD_TOO_SIMILAR"}},
+		{"equals current", 1, "current-Password-1", "current-Password-1", []string{"new_password:PASSWORD_TOO_SIMILAR"}},
+		{"wrong current and weak new", 1, "nope", "short", []string{"current_password:INCORRECT_PASSWORD", "new_password:PASSWORD_TOO_SHORT"}},
+		{"no password yet needs no current", 2, "", "a-brand-new-passphrase", nil},
+		{"unknown user", 99, "", "a-brand-new-passphrase", []string{"unknown"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newStore()
+			svc, _ := newTestService(t, store)
+			before := store.users[tc.userID].TokenVersion
+			sess, err := svc.ChangePassword(ctx, tc.userID, tc.current, tc.next)
+			switch {
+			case len(tc.wantIssues) == 0:
+				if err != nil || sess.AccessToken == "" || sess.RefreshToken == "" || sess.User.MustChangePassword {
+					t.Fatalf("want a fresh session, got %+v err=%v", sess, err)
+				}
+				u := store.users[tc.userID]
+				if u.TokenVersion != before+1 || !VerifyPassword(tc.next, *u.PasswordHash) {
+					t.Fatalf("stored user = %+v", u)
+				}
+			case tc.wantIssues[0] == "unknown":
+				if !errors.Is(err, ErrUserNotFound) {
+					t.Fatalf("err = %v", err)
+				}
+			default:
+				invalid, ok := errors.AsType[*InvalidError](err)
+				if !ok || invalid.Code != "PASSWORD_INVALID" || len(store.changes) != 0 {
+					t.Fatalf("err = %v changes=%d", err, len(store.changes))
+				}
+				var got []string
+				for _, is := range invalid.Issues {
+					got = append(got, is.Field+":"+is.Code)
+				}
+				if !slices.Equal(got, tc.wantIssues) {
+					t.Fatalf("issues = %v, want %v", got, tc.wantIssues)
+				}
+			}
+		})
+	}
+
+	t.Run("a temporary password is replaced and recorded as such", func(t *testing.T) {
+		t.Parallel()
+		store := newStore()
+		svc, _ := newTestService(t, store)
+		if _, err := svc.ChangePassword(ctx, 3, "current-Password-1", "my-own-passphrase-9"); err != nil {
+			t.Fatal(err)
+		}
+		if c := store.changes[0]; !c.WasTemporary || c.ExpectedVersion != 1 || *c.ExpectedHash != hash || strings.Contains(c.NewHash, "my-own") {
+			t.Fatalf("change = %+v", c)
+		}
+	})
+
+	t.Run("a lost race surfaces the conflict and a store error passes through", func(t *testing.T) {
+		t.Parallel()
+		store := newStore()
+		svc, _ := newTestService(t, store)
+		racing := &racingStore{memStore: store}
+		svc.store = racing
+		if _, err := svc.ChangePassword(ctx, 1, "current-Password-1", "a-brand-new-passphrase"); !errors.Is(err, ErrPasswordChangeConflict) {
+			t.Fatalf("err = %v", err)
+		}
+		store.forceErr = errors.New("db down")
+		svc.store = store
+		if _, err := svc.ChangePassword(ctx, 2, "", "a-brand-new-passphrase"); !errors.Is(err, store.forceErr) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+// racingStore lets a competing change win between the service's read and its write.
+type racingStore struct{ *memStore }
+
+func (r *racingStore) ChangePassword(ctx context.Context, c PasswordChange) (User, error) {
+	u := r.users[c.UserID]
+	u.TokenVersion++
+	r.users[c.UserID] = u
+	return r.memStore.ChangePassword(ctx, c)
 }

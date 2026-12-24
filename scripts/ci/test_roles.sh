@@ -12,6 +12,16 @@ SET ROLE agriscan_app;
 BEGIN;
 SELECT id FROM users FOR UPDATE;
 UPDATE users SET token_version = token_version + 1;
+INSERT INTO users (email, name, role, password_hash, temporary_password_expires_at) VALUES ('ci-perms@example.test', 'CI Perms', 'researcher', 'x', NOW());
+UPDATE users SET name = 'CI Renamed', role = 'administrator', is_active = FALSE, email = 'ci-perms2@example.test', password_hash = NULL, temporary_password_expires_at = NULL, updated_at = NOW() WHERE email = 'ci-perms@example.test';
+INSERT INTO user_auth_providers (user_id, provider, provider_user_id) SELECT id, 'google', 'ci-perms' FROM users WHERE email = 'ci-perms2@example.test';
+DELETE FROM user_auth_providers WHERE provider_user_id = 'ci-perms';
+INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) SELECT id, 'user.create', 'user', id::text FROM users WHERE email = 'ci-perms2@example.test';
+-- The "never used" check of the user list and of user deletion reads who acted in the audit log, and nothing else of it.
+SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM sample_process_logs l WHERE l.conducted_by_id = u.id);
+DELETE FROM users WHERE email = 'ci-perms2@example.test';
 INSERT INTO samples (sample_id, sub_type, region, province) VALUES ('CI-PERMS', 'rice', 'Central', 'Bangkok');
 INSERT INTO mycotoxin_results (sample_id, toxin_code, value) SELECT id, 'AFB1', 1 FROM samples WHERE sample_id = 'CI-PERMS';
 INSERT INTO sample_process_logs (sample_id, state) SELECT id, 'registered' FROM samples WHERE sample_id = 'CI-PERMS';
@@ -25,7 +35,11 @@ BEGIN
              AND (rolsuper OR rolcreatedb OR rolcreaterole))
      OR has_schema_privilege('agriscan_app','public','CREATE')
      OR has_table_privilege('agriscan_app','goose_db_version','UPDATE')
-     OR has_column_privilege('agriscan_app','users','role','UPDATE')
+     OR has_column_privilege('agriscan_app','users','id','UPDATE')
+     OR has_column_privilege('agriscan_app','users','created_at','UPDATE')
+     OR has_column_privilege('agriscan_app','audit_logs','metadata','SELECT')
+     OR has_table_privilege('agriscan_app','audit_logs','UPDATE')
+     OR has_table_privilege('agriscan_app','audit_logs','DELETE')
      OR has_table_privilege('agriscan_backup','samples','INSERT')
      OR NOT has_table_privilege('agriscan_backup','samples','SELECT') THEN
     RAISE EXCEPTION 'Unexpected role privileges';

@@ -1,13 +1,9 @@
 package samples
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -113,32 +109,20 @@ func parseListFilter(r *http.Request, sf rbac.ScopeFilter) (ListFilter, error) {
 	if err != nil {
 		return ListFilter{}, err
 	}
-	page, err := parsePositiveIntParam(q, "page")
+	page, err := platform.ParsePositiveInt(q.Get("page"), "page")
 	if err != nil {
 		return ListFilter{}, err
 	}
-	pageSize, err := parsePositiveIntParam(q, "page_size")
+	pageSize, err := platform.ParsePositiveInt(q.Get("page_size"), "page_size")
 	if err != nil {
 		return ListFilter{}, err
 	}
 	return ListFilter{QueryFilter: qf, Page: page, PageSize: pageSize}, nil
 }
 
-func parsePositiveIntParam(q url.Values, key string) (int, error) {
-	raw := strings.TrimSpace(q.Get(key))
-	if raw == "" {
-		return 0, nil
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < 1 {
-		return 0, errors.New(key + " must be a positive integer")
-	}
-	return v, nil
-}
-
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	var req CreateRequest
-	if !decodeBody(w, r, &req) {
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
 		return
 	}
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
@@ -153,7 +137,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	var req PatchRequest
-	if !decodeBody(w, r, &req) {
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
 		return
 	}
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
@@ -167,7 +151,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) advanceProcess(w http.ResponseWriter, r *http.Request) {
 	var req ProcessStepRequest
-	if !decodeBody(w, r, &req) {
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
 		return
 	}
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
@@ -186,21 +170,6 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// decodeBody strictly decodes one JSON object into dst, answering 400 VALIDATION_ERROR on any failure.
-func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWriteBodyBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must be a valid JSON object with known fields: "+err.Error())
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must contain exactly one JSON object")
-		return false
-	}
-	return true
 }
 
 func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {

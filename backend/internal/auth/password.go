@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
@@ -17,6 +18,19 @@ const (
 	maxArgonThreads uint8  = 8
 	maxArgonKeyLen         = 64
 	argonVersionTag        = "v=19"
+
+	// Production Argon2id cost (OWASP profile) for newly hashed passwords; VerifyPassword reads the cost from each hash.
+	argonMemory  uint32 = 64 * 1024
+	argonTime    uint32 = 3
+	argonThreads uint8  = 4
+	argonSaltLen        = 16
+	argonKeyLen  uint32 = 32
+	argonHashFmt        = "$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s"
+
+	// A temporary password is 5 groups of 4 characters from a 32-symbol alphabet: 100 bits, easy to read aloud.
+	tempPasswordAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" // no 0 O 1 I, so 5 random bits pick one symbol without bias
+	tempPasswordGroups   = 5
+	tempPasswordGroupLen = 4
 
 	// dummyArgon2Hash matches production cost parameters so failed logins for
 	// nonexistent, disabled, or passwordless accounts incur constant-magnitude latency.
@@ -60,4 +74,43 @@ func VerifyPassword(password, encodedHash string) bool {
 
 	derived := deriveArgon2id(password, salt, iterations, memory, parallelism, uint32(len(expectedKey)))
 	return subtle.ConstantTimeCompare(derived, expectedKey) == 1
+}
+
+// HashPassword returns the Argon2id PHC hash of password with a fresh random salt.
+// It is CPU and memory heavy: call it outside database transactions and never while holding row locks.
+func HashPassword(password string) string {
+	salt := make([]byte, argonSaltLen)
+	_, _ = rand.Read(salt)
+	key := deriveArgon2id(password, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	return fmt.Sprintf(argonHashFmt, argonMemory, argonTime, argonThreads,
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
+}
+
+// NewTemporaryPassword returns a random temporary password such as "7KQ2-MXH9-4TBW-C8DP-RNZ3"
+// that satisfies the password policy for the account with the given email and name.
+func NewTemporaryPassword(email, name string) string {
+	return temporaryPassword(email, name, randomTemporaryPassword)
+}
+
+// temporaryPassword draws from gen until the result passes the policy; a draw only fails it by
+// containing the email's local part or the name by chance.
+func temporaryPassword(email, name string, gen func() string) string {
+	for {
+		if pw := gen(); CheckPassword(pw, "", email, name) == nil {
+			return pw
+		}
+	}
+}
+
+func randomTemporaryPassword() string {
+	raw := make([]byte, tempPasswordGroups*tempPasswordGroupLen)
+	_, _ = rand.Read(raw)
+	var b strings.Builder
+	for i, v := range raw {
+		if i > 0 && i%tempPasswordGroupLen == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(tempPasswordAlphabet[v&31])
+	}
+	return b.String()
 }
