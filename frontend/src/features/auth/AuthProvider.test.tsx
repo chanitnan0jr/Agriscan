@@ -2,13 +2,14 @@ import { StrictMode } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { apiRequest } from '../../shared/api/client'
 import { useAuth } from './auth'
 import { AuthProvider } from './AuthProvider'
 
 const sampleSession = {
   access_token: 'access-1',
   expires_in: 900,
-  user: { id: 1, email: 'researcher@tu.ac.th', name: 'Nida', role: 'researcher' },
+  user: { id: 1, email: 'researcher@tu.ac.th', name: 'Nida', role: 'researcher', must_change_password: false },
   permissions: [
     { action: 'sample:view_list_detail', data_scope: 'own_samples' },
     { action: 'dashboard:view_internal', data_scope: 'own_samples' },
@@ -253,4 +254,79 @@ describe('AuthProvider', () => {
     expect(screen.getByTestId('user')).toHaveTextContent('guest')
     expect(screen.getByTestId('can-view')).toHaveTextContent('false')
   })
+})
+
+function ForcedHarness() {
+  const { session, logout, replaceSession, renameUser } = useAuth()
+  const user = session?.user
+  return (
+    <div>
+      <p>{user ? `${user.name} ${user.must_change_password ? 'must change' : 'free'}` : 'guest'}</p>
+      <button type="button" onClick={() => void apiRequest('/api/v1/samples').catch(() => undefined)}>load</button>
+      <button type="button" onClick={() => { if (session) replaceSession({ ...session, user: { ...session.user, name: 'Renamed' } }) }}>rename</button>
+      <button type="button" onClick={() => { if (session) replaceSession({ ...session, user: { ...session.user, id: 99, name: 'Someone' } }) }}>other</button>
+      <button type="button" onClick={() => void logout()}>out</button>
+      <button type="button" onClick={() => renameUser(user?.id ?? 0, 'Kit')}>name only</button>
+      <button type="button" onClick={() => renameUser(99, 'Someone')}>name another</button>
+    </div>
+  )
+}
+
+describe('AuthProvider accounts', () => {
+  it('flags the session when any request answers PASSWORD_CHANGE_REQUIRED, and only for that code', async () => {
+    const user = userEvent.setup()
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(sampleSession))
+      .mockResolvedValueOnce(Response.json({ code: 'SCOPE_FORBIDDEN' }, { status: 403 }))
+      .mockImplementation(async () => Response.json({ code: 'PASSWORD_CHANGE_REQUIRED' }, { status: 403 }))
+    render(<AuthProvider><ForcedHarness /></AuthProvider>)
+    expect(await screen.findByText('Nida free')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load' }))
+    expect(screen.getByText('Nida free')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load' }))
+    expect(await screen.findByText('Nida must change')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load' }))
+    expect(screen.getByText('Nida must change')).toBeVisible()
+    expect(request).toHaveBeenCalledTimes(4)
+  })
+
+  it('stays guest when a guest request is told to change the password', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ code: 'PASSWORD_CHANGE_REQUIRED' }, { status: 403 }))
+    render(<AuthProvider><ForcedHarness /></AuthProvider>)
+    await userEvent.click(screen.getByRole('button', { name: 'load' }))
+    expect(screen.getByText('guest')).toBeVisible()
+  })
+
+  it('replaces the session of the same user only, and never signs someone back in', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(sampleSession))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    render(<AuthProvider><ForcedHarness /></AuthProvider>)
+    expect(await screen.findByText('Nida free')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'other' }))
+    expect(screen.getByText('Nida free')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'rename' }))
+    expect(screen.getByText('Renamed free')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'out' }))
+    expect(await screen.findByText('guest')).toBeVisible()
+  })
+})
+
+it('renames the signed-in user only, keeping the rest of the current session', async () => {
+  const user = userEvent.setup()
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(sampleSession))
+    .mockImplementation(async () => Response.json({}))
+  render(<AuthProvider><ForcedHarness /></AuthProvider>)
+  expect(await screen.findByText('Nida free')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'name another' }))
+  expect(screen.getByText('Nida free')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'name only' }))
+  expect(screen.getByText('Kit free')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'out' }))
+  expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout', expect.objectContaining({ headers: { Authorization: `Bearer ${sampleSession.access_token}` } }))
+  // A late answer after sign-out must not sign anyone back in.
+  await user.click(screen.getByRole('button', { name: 'name only' }))
+  expect(screen.getByText('guest')).toBeVisible()
 })

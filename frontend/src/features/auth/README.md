@@ -10,9 +10,10 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`auth.ts`](./auth.ts) | [`auth.test.tsx`](./auth.test.tsx) | ชนิดข้อมูล (`AuthSession`, `AuthContextValue` รวม `forgetSession`), `AuthContext`, `useAuth()` และ runtime validator (`parseAuthSession`, `parseUser`, `parsePermissions`, `isNonBlankString`) โดยใช้ `isRecord` ร่วมจาก `shared/api/client.ts` |
-| [`AuthProvider.tsx`](./AuthProvider.tsx) | [`AuthProvider.test.tsx`](./AuthProvider.test.tsx) | จัดการ `session` + `initializing`, ยิง boot refresh (`POST /api/v1/auth/refresh`) พร้อม `AbortController` (รองรับ React 19 Strict Mode double-effect), กัน race condition ด้วย `prev ?? parseAuthSession(body)`, expose `login`, `logout`, `forgetSession` และ memoize `allowedActions` (`Set`) ให้ `can(action)` เป็น `O(1)` |
-| [`SignInDialog.tsx`](./SignInDialog.tsx) | [`SignInDialog.test.tsx`](./SignInDialog.test.tsx) | `<dialog>` รองรับ TH/EN, ใช้ `runAction()` รวม `try/catch`/pending/close ไว้จุดเดียว, `readCredentials()` ตรวจ `FormData`, ลิงก์ Google SSO แนบ `?redirect_to=<pathname+search>`, ป้องกัน double-submit และใส่ `aria-labelledby` บนทั้ง `<dialog>` และ `<form>` |
+| [`auth.ts`](./auth.ts) | [`auth.test.tsx`](./auth.test.tsx) | ชนิดข้อมูล (`AuthSession`, `AuthContextValue` รวม `forgetSession`, `replaceSession`, `renameUser`; `user.must_change_password`), `AuthContext`, `useAuth()` และ runtime validator (`parseAuthSession`, `parseUser`, `parsePermissions`, `isNonBlankString`) โดยใช้ `isRecord` ร่วมจาก `shared/api/client.ts` |
+| [`AuthProvider.tsx`](./AuthProvider.tsx) | [`AuthProvider.test.tsx`](./AuthProvider.test.tsx) | จัดการ `session` + `initializing`, ยิง boot refresh (`POST /api/v1/auth/refresh`) พร้อม `AbortController` (รองรับ React 19 Strict Mode double-effect), กัน race condition ด้วย `prev ?? parseAuthSession(body)`, expose `login`, `logout`, `forgetSession`, `replaceSession` (รับเฉพาะผู้ใช้คนเดิมที่ยังล็อกอินอยู่), `renameUser` (แก้เฉพาะชื่อบนเซสชันปัจจุบัน), ตั้ง `must_change_password` เมื่อ request ใดได้ `403 PASSWORD_CHANGE_REQUIRED` และ memoize `allowedActions` (`Set`) ให้ `can(action)` เป็น `O(1)` |
+| [`SignInDialog.tsx`](./SignInDialog.tsx) | [`SignInDialog.test.tsx`](./SignInDialog.test.tsx) | `<dialog>` รองรับ TH/EN, ใช้ `runAction()` รวม `try/catch`/pending/close ไว้จุดเดียว, `readCredentials()` ตรวจ `FormData`, ลิงก์ Google SSO แนบ `?redirect_to=<pathname+search>`, ป้องกัน double-submit, แสดงข้อความเฉพาะเมื่อ `TEMPORARY_PASSWORD_EXPIRED`, มีลิงก์ `My account` ข้างปุ่มออกจากระบบ และใส่ `aria-labelledby` บนทั้ง `<dialog>` และ `<form>` |
+| [`AuthGate.tsx`](./AuthGate.tsx) | [`AuthGate.test.tsx`](./AuthGate.test.tsx) | ด่านของหน้าที่ต้องล็อกอิน (และสิทธิ์ `action` ถ้ากำหนด): loading, ชวนเข้าสู่ระบบ หรือปฏิเสธสิทธิ์ ไม่ redirect เงียบ ๆ |
 
 ---
 

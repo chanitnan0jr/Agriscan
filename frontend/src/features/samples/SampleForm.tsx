@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
+import { FormField } from '../../shared/ui/FormField'
 import { foodCopy, sampleCopy } from './copy'
 import { choiceCopy, errorCodeKeys, formCopy, regionNames } from './formCopy'
 import {
@@ -27,28 +28,17 @@ function errorText(error: FieldError, t: Copy): string {
   return key ? t[key] : error.message
 }
 
-type ControlProps = { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined; 'aria-required': true | undefined }
+type ControlProps = Parameters<ComponentProps<typeof FormField>['children']>[0]
 
 export function Field({ label, required, hint, error, className, children }: {
   label: string; required?: boolean | undefined; hint?: string | undefined; error?: string | undefined; className?: string
   children: (props: ControlProps) => ReactNode
 }) {
   const { locale } = useLocale()
-  const id = useId()
-  const hintId = `${id}-hint`
-  const errorId = `${id}-error`
-  const describedBy = [hint ? hintId : '', error ? errorId : ''].filter(Boolean).join(' ')
   return (
-    <div className={className ? `sample-field ${className}` : 'sample-field'}>
-      <label htmlFor={id}>
-        {label}
-        {required && <span aria-hidden="true"> *</span>}
-        {required && <span className="sr-only"> ({formCopy[locale].required})</span>}
-      </label>
-      {children({ id, 'aria-describedby': describedBy || undefined, 'aria-invalid': error ? true : undefined, 'aria-required': required ? true : undefined })}
-      {hint && <p id={hintId} className="ws-section-note">{hint}</p>}
-      {error && <p id={errorId} className="sample-field-error">{error}</p>}
-    </div>
+    <FormField label={label} requiredLabel={formCopy[locale].required} required={required} hint={hint} error={error} {...(className ? { className } : {})}>
+      {children}
+    </FormField>
   )
 }
 
@@ -141,7 +131,7 @@ function RegionField({ value }: { value: string }) {
   const t = formCopy[locale]
   return (
     <Field label={t.region} hint={t.regionHint}>
-      {(props) => <input {...props} className="ws-field sample-field-derived" name="region" value={value === '' ? '' : regionLabel(locale, value)} readOnly />}
+      {(props) => <input {...props} className="ws-field ws-field-readonly" name="region" value={value === '' ? '' : regionLabel(locale, value)} readOnly />}
     </Field>
   )
 }
@@ -152,7 +142,7 @@ function FlagField({ checked, onChange }: { checked: boolean; onChange: (flagged
   const t = formCopy[locale]
   const id = useId()
   return (
-    <div className="sample-field sample-field-check">
+    <div className="ws-form-field sample-field-check">
       <label htmlFor={id}>
         <input id={id} type="checkbox" name="flagged" checked={checked} aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.currentTarget.checked)} />
         {t.flag}
@@ -401,11 +391,11 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
       </Section>
       <Section title={t.sectionCollection}>
         <div className="sample-form-grid">
-          <div className="sample-field">
-            <DateField className="sample-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
+          <div className="ws-form-field">
+            <DateField className="ws-form-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
               aria-invalid={dateError !== undefined} aria-describedby="sample-date-hint"
               onChange={(value) => change('collection_date', value)} />
-            <p id="sample-date-hint" className={dateError ? 'sample-field-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
+            <p id="sample-date-hint" className={dateError ? 'ws-form-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
           </div>
           <TextField name="collected_by" label={t.collectedBy} value={values.collected_by} maxLength={255}
             error={errorFor('collected_by')} onChange={(value) => change('collected_by', value)} />

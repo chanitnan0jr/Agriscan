@@ -10,7 +10,7 @@ import { activeNavItem, navItems, type NavItem, type ShellVariant } from './shel
 const signedInSession: AuthSession = {
   accessToken: 'tok',
   expiresIn: 900,
-  user: { id: 1, email: 'nida@tu.ac.th', name: 'Dr. Nida', role: 'researcher' },
+  user: { id: 1, email: 'nida@tu.ac.th', name: 'Dr. Nida', role: 'researcher', must_change_password: false },
   permissions: [],
 }
 
@@ -37,7 +37,7 @@ function renderHeader(options: {
             session: options.session ?? null,
             initializing: options.initializing ?? false,
             login: async () => undefined,
-            forgetSession: () => undefined,
+            forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined,
             logout: async () => undefined,
             can: () => false,
           }}
@@ -169,7 +169,7 @@ describe('AppHeader (workspace)', () => {
       items: labItems,
       path: '/samples/import',
       homeSectionPrefix: '/',
-      session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator' } },
+      session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator', must_change_password: false } },
     })
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
     const nav = within(navigation)
@@ -212,7 +212,7 @@ describe('AppHeader (workspace)', () => {
     render(
       <MemoryRouter initialEntries={['/dashboard']}>
         <LocaleProvider>
-          <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, logout: async () => undefined, can: () => false }}>
+          <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can: () => false }}>
             <AppHeader variant="workspace" items={[topLevel]} active={topLevel} dark={false} onToggleDark={vi.fn()} onOpenSignIn={vi.fn()} homeSectionPrefix="/" />
           </AuthContext>
         </LocaleProvider>

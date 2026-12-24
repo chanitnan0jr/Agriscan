@@ -42,6 +42,12 @@ export function ConfirmDialog({ open, tone = 'danger', title, description, confi
         event.preventDefault()
         if (!pending) onCancel()
       }}
+      onClose={(event) => {
+        // Browsers may close on a repeated Escape although cancel was prevented: put the dialog back, then treat it as Cancel.
+        if (!open || event.currentTarget.open) return
+        event.currentTarget.showModal()
+        if (!pending) onCancel()
+      }}
     >
       <h2 id={titleId} className="ws-section-title">{title}</h2>
       <p id={descriptionId} className="ws-section-note">{description}</p>

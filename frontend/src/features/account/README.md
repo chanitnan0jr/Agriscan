@@ -1,0 +1,24 @@
+# `src/features/account` — บัญชีของฉัน
+
+`/account` สำหรับผู้ใช้ที่ล็อกอินทุกคน และหน้าบังคับ "ตั้งรหัสผ่านของคุณเอง" ระหว่างใช้รหัสผ่านชั่วคราว
+
+> **อ้างอิง:** [API Contract](../../../../doc/APIContract/README.md) · [Auth Feature](../auth/README.md) · [Users Feature](../users/README.md)
+
+## โครงสร้างไฟล์ (1:1 Test Pairing)
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| [`AccountPage.tsx`](./AccountPage.tsx) | โปรไฟล์, รหัสผ่าน, สถานะ Google, การตั้งค่า; บันทึกชื่อแล้วอัปเดตชื่อใน header |
+| [`ForcedPasswordPage.tsx`](./ForcedPasswordPage.tsx) | หน้าจอเดียวที่ใช้ได้ขณะ `must_change_password`: ฟอร์มรหัสผ่าน ภาษา ธีม ออกจากระบบ |
+| [`ProfileForm.tsx`](./ProfileForm.tsx) | แก้ชื่อ (อีเมลและบทบาทอ่านอย่างเดียว) |
+| [`PasswordForm.tsx`](./PasswordForm.tsx) | เปลี่ยนหรือตั้งรหัสผ่าน ตรวจความยาวก่อนส่ง วาง error จากเซิร์ฟเวอร์ตามช่อง |
+| [`Preferences.tsx`](./Preferences.tsx) | ภาษาและธีม ใช้ state ชุดเดียวกับ header |
+| [`GeneralAlert.tsx`](./GeneralAlert.tsx) | error ที่ไม่ผูกกับช่อง พร้อมปุ่มเข้าสู่ระบบเมื่อเซสชันหมดอายุ |
+| [`useAccount.ts`](./useAccount.ts) | โหลด `GET /auth/account`; ถ้าโหลดซ้ำเบื้องหลังล้มเหลว ข้อมูลเดิมยังอยู่ |
+| [`accountApi.ts`](./accountApi.ts), [`accountCopy.ts`](./accountCopy.ts), [`accountProblem.ts`](./accountProblem.ts) | เรียก API พร้อมตรวจชนิด, ข้อความ TH/EN, แปลง field error เป็นข้อความตามภาษาปัจจุบัน |
+
+## กติกา
+
+- เปลี่ยนรหัสผ่านสำเร็จแล้วใช้เซสชันใหม่ที่เซิร์ฟเวอร์ส่งมา (`replaceSession`) ผู้ใช้ไม่หลุดออกจากระบบ
+- บันทึกชื่อใช้ `renameUser` ซึ่งแก้เฉพาะชื่อบนเซสชันปัจจุบัน ห้าม spread เซสชันที่จับไว้ (token เก่าที่ถูกเพิกถอนจะกลับมา)
+- ข้อความและ error เก็บเป็นคีย์/รหัส แล้วแปลตอน render เพื่อให้สลับภาษาแล้วเปลี่ยนตาม

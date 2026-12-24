@@ -126,13 +126,7 @@
 /* Add / edit sample form shares the Samples workspace: ws-* surfaces plus the layout rules below. */
 .sample-form { max-width: 70rem; }
 .sample-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin-top: 0.75rem; }
-.sample-field { display: grid; align-content: start; gap: 0.25rem; min-width: 0; }
-.sample-field > label, .sample-field label { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
 .sample-field-wide { grid-column: 1 / -1; }
-.sample-field-error { color: var(--color-danger); font-size: 0.8125rem; }
-.ws-page .sample-field .sample-field-derived { border-style: dashed; background: color-mix(in srgb, var(--color-body) 6%, var(--color-surface)); color: var(--color-muted); cursor: default; }
-.sample-field [aria-invalid="true"] { border-color: var(--color-danger); }
-.sample-field textarea.ws-field { resize: vertical; }
 .sample-toxin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem 1rem; margin-top: 0.75rem; }
 .sample-toxin-input { display: flex; align-items: center; gap: 0.5rem; }
 .sample-toxin-input .ws-field { flex: 1; }
@@ -142,7 +136,6 @@
 .sample-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; }
 .sample-form-actions > p { flex-basis: 100%; text-align: end; }
 @media (width < 640px) {
-  .ws-page .sample-field .ws-field { font-size: 1rem; }
   .sample-form-actions > * { flex: 1 1 auto; }
 }
 .sample-toxin-stored { display: grid; gap: 0.5rem; margin-top: 1rem; }
@@ -163,8 +156,8 @@
 .process-transition { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
 .process-done { font-weight: 700; color: var(--color-success); }
 .process-approve-form { display: grid; gap: 0.75rem; max-width: 36rem; }
-.sample-field-check label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; color: var(--color-body); font-size: 0.9375rem; }
-.sample-field-check input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--color-brand); }
+.ws-form-field.sample-field-check label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; color: var(--color-body); font-size: 0.9375rem; }
+.ws-form-field.sample-field-check input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--color-brand); }
 @media (width < 640px) {
   .process-approve-form { max-width: none; }
 }

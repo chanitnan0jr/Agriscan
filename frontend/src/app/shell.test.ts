@@ -21,7 +21,13 @@ describe('shell catalog', () => {
     expect(visibleNavItems(() => false).map(({ id }) => id)).toEqual(['home', 'dashboard'])
     expect(visibleNavItems((action) => action === 'sample:import_results').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import'])
     expect(visibleNavItems((action) => action === 'sample:import_create').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import'])
-    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'import', 'export'])
+    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'import', 'export', 'users'])
+  })
+
+  it('keeps the account page out of the menu but in the breadcrumb, and lists users for user:manage only', () => {
+    expect(visibleNavItems((action) => action === 'user:manage').map(({ id }) => id)).toEqual(['home', 'dashboard', 'users'])
+    expect(activeNavItem('/account')).toMatchObject({ id: 'account', label: 'account', section: null })
+    expect(activeNavItem('/users')).toMatchObject({ id: 'users', section: 'administration' })
   })
 
   it.each([

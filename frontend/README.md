@@ -11,7 +11,11 @@
 ```mermaid
 flowchart LR
     MAIN["main.tsx -> App.tsx (BrowserRouter)"] --> APP["src/app/ (AppRoutes, AppLayout, AppHeader, AppFooter, useTheme)"]
-    APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, auth.ts)"]
+    APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, AuthGate, auth.ts)"]
+    APP --> ACCOUNT["src/features/account/ (AccountPage, ForcedPasswordPage)"]
+    APP --> USERS["src/features/users/ (UsersPage)"]
+    ACCOUNT --> SHARED
+    USERS --> SHARED
     APP --> HOME["src/features/homepage/ (HomePage, Hero, Highlights, Stories, PartnerNetwork)"]
     APP --> SAMPLES["src/features/samples/ (SamplesBoundary, SamplesPage, SampleDetailPage, Filters)"]
     APP --> DASH["src/features/dashboard/ (DashboardPage, PublicDashboardPage, snapshotApi, riskSummary)"]
@@ -28,6 +32,8 @@ flowchart LR
 |---|---|---|
 | **App Shell & Router** | [`src/app/README.md`](./src/app/README.md) | `AppRoutes` (React Router v7), `AppLayout` (`mainRef` focus), `AppHeader`/`AppFooter` (SPA `<Link>`), `useTheme` (`.app-dark`) |
 | **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (Strict Mode safe refresh + `forgetSession` + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` |
+| **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม) และหน้าบังคับตั้งรหัสผ่านเอง |
+| **Users Feature** | [`src/features/users/README.md`](./src/features/users/README.md) | `/users` สำหรับ `user:manage`: ค้นหา/กรอง, สร้าง, แก้ไข, รีเซ็ตรหัสผ่าน, ปิด/เปิดใช้งาน, ลบ |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
 | **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples`, `/samples/detail`, `/samples/import` (Preview → ถามซ้ำ → Commit), `/samples/export` (CSV/XLSX) ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | **Dashboard Feature** | [`src/features/dashboard/README.md`](./src/features/dashboard/README.md) | `/dashboard`: `dashboard:view_internal` → Internal (ตัวกรองหลายค่า, แผนที่ Leaflet, Recharts, NASA POWER) ไม่มีสิทธิ์ → Public Snapshot v2 (อ่าน `VITE_SNAPSHOT_URL`) |
@@ -36,7 +42,7 @@ flowchart LR
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
 - **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard ฝั่งอ่านพร้อม แต่ตัวเผยแพร่ Snapshot v2 ใน backend ยัง `PLANNED` และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
-- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export`, `*` (404)
+- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export`, `/account`, `/users`, `*` (404)
 
 ---
 
@@ -68,7 +74,7 @@ bun install --frozen-lockfile
 | `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config คือ `8082` แต่ `.env.example` ตั้งตัวอย่างเป็น `8080` ให้ตั้งเป็น `8082` ตามพอร์ตโปรเจกต์) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ตาม [`.oxlintrc.json`](./.oxlintrc.json) (`correctness`/`perf` เป็น error + plugin `jsx-a11y`) (`0 errors, 0 warnings`) |
-| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`76` ไฟล์ `*.test.ts(x)` ใน `src/`, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
+| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`112` ไฟล์ `*.test.ts(x)` ใน `src/`, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
 | `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย [`stryker.config.mjs`](./stryker.config.mjs) (gate `>= 90%`, ปิด TS checker เพราะ TS 7 native ไม่มี JS API `parseConfigFileTextToJson` โดยแยกตรวจผ่าน `typecheck`) |
 | `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build static assets ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |

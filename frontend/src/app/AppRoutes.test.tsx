@@ -1,8 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AuthContext, type AuthContextValue } from '../features/auth/auth'
+import { AuthContext, type AuthContextValue, type AuthSession } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
@@ -12,7 +13,7 @@ const signedIn: AuthContextValue = {
   session: {
     accessToken: 'access',
     expiresIn: 60,
-    user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+    user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
     permissions: [permission],
   },
   initializing: false,
@@ -20,6 +21,7 @@ const signedIn: AuthContextValue = {
   logout: vi.fn(async () => undefined),
   can: (action) => action === permission.action,
   forgetSession: vi.fn(),
+  replaceSession: () => undefined, renameUser: () => undefined,
 }
 
 function open(path: string, auth: AuthContextValue) {
@@ -334,4 +336,86 @@ it.each([
   denied.unmount()
   open(path, { ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] }, can: (value) => value === action })
   expect(await screen.findByRole('heading', { level: 1, name: page }, { timeout: 4000 })).toBeVisible()
+})
+
+const pageTimeout = { timeout: 4000 }
+const temporary: AuthContextValue = {
+  ...signedIn,
+  session: { accessToken: 'access', expiresIn: 60, permissions: [permission], user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: true } },
+  can: () => true,
+}
+
+it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/account', '/nowhere'])(
+  'shows only the set-password screen at %s while the password is temporary, and asks the API for nothing', async (path) => {
+    const request = vi.spyOn(globalThis, 'fetch')
+    open(path, temporary)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Set your own password' }, pageTimeout)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveFocus()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+it('opens the account page and the users page on their routes', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 500 }))
+  const account = open('/account', signedIn)
+  expect(await screen.findByRole('heading', { level: 1, name: 'My account' }, pageTimeout)).toBeVisible()
+  account.unmount()
+  open('/users', signedIn)
+  expect(await screen.findByRole('heading', { name: 'Only administrators can manage users.' }, pageTimeout)).toBeVisible()
+})
+
+/** The app around a session that really changes when the password is saved. */
+function Unlocking({ path }: { path: string }) {
+  const [current, setCurrent] = useState<AuthSession | null>(temporary.session)
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <AuthContext value={{ ...temporary, session: current, replaceSession: setCurrent }}>
+          <AppRoutes />
+        </AuthContext>
+      </LocaleProvider>
+    </MemoryRouter>
+  )
+}
+
+it.each(['/', '/nowhere'])('announces the new password and focuses the content after unlocking %s', async (path) => {
+  const session = temporary.session
+  if (!session) throw new Error('Expected the temporary test session')
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    access_token: 'fresh', expires_in: 60, permissions: [permission], user: { ...session.user, must_change_password: false },
+  }))
+  const view = render(<Unlocking path={path} />)
+  await screen.findByRole('heading', { level: 1, name: 'Set your own password' }, pageTimeout)
+  // The live region is already there, so that text arriving in it is announced.
+  const live = view.container.querySelector('[aria-live="polite"]')
+  expect(live).toBeEmptyDOMElement()
+  await userEvent.type(screen.getByLabelText(/^Current password/), 'temporary-pass')
+  await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+  const message = await screen.findByText(/^Your password was changed\./)
+  expect(message).toBeVisible()
+  expect(live).toContainElement(message)
+  expect(screen.queryByRole('heading', { name: 'Set your own password' })).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/^Your password was changed\./)).not.toBeInTheDocument()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
+it('drops the notice once the user moves on', async () => {
+  const session = temporary.session
+  if (!session) throw new Error('Expected the temporary test session')
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    access_token: 'fresh', expires_in: 60, permissions: [permission], user: { ...session.user, must_change_password: false },
+  }))
+  render(<Unlocking path="/nowhere" />)
+  await userEvent.type(await screen.findByLabelText(/^Current password/, {}, pageTimeout), 'temporary-pass')
+  await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+  await screen.findByText(/^Your password was changed\./)
+  await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Home' }))
+  expect(screen.queryByText(/^Your password was changed\./)).not.toBeInTheDocument()
 })

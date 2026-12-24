@@ -24,13 +24,14 @@ function makeAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
     session: {
       accessToken: 'access-1',
       expiresIn: 900,
-      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
       permissions: [{ action: VIEW_SAMPLES_ACTION, data_scope: 'own_samples' }],
     },
     initializing: false,
     login: vi.fn(async () => undefined),
     logout: vi.fn(async () => undefined),
     forgetSession: vi.fn(),
+    replaceSession: () => undefined, renameUser: () => undefined,
     can: (action) => action === VIEW_SAMPLES_ACTION,
     ...overrides,
   }

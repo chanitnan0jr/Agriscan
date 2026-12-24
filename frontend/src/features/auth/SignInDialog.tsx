@@ -1,4 +1,6 @@
 import { useId, useState, type ComponentProps, type FormEvent, type RefObject } from 'react'
+import { Link } from 'react-router'
+import { ApiError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { useAuth } from './auth'
 
@@ -10,6 +12,8 @@ const en = {
   working: 'Please wait…',
   error: 'The request failed. Check your credentials or try again.',
   signOut: 'Sign out',
+  myAccount: 'My account',
+  temporaryExpired: 'Your temporary password has expired. Ask an administrator for a new one.',
   google: 'Continue with Google',
 } as const
 
@@ -25,11 +29,15 @@ const text = {
     working: 'กรุณารอสักครู่…',
     error: 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่',
     signOut: 'ออกจากระบบ',
+    myAccount: 'บัญชีของฉัน',
+    temporaryExpired: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
     google: 'เข้าสู่ระบบด้วย Google',
   },
 } as const satisfies Record<Locale, DialogText>
 
-type SubmitState = 'idle' | 'pending' | 'failed'
+type SubmitState = 'idle' | 'pending' | 'failed' | 'temporaryExpired'
+
+const secondaryAction = 'inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10'
 
 function readCredentials(form: HTMLFormElement): { readonly email: string; readonly password: string } | null {
   const credentials = new FormData(form)
@@ -55,8 +63,8 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
       await action()
       setSubmitState('idle')
       dialog.current?.close()
-    } catch {
-      setSubmitState('failed')
+    } catch (error) {
+      setSubmitState(error instanceof ApiError && error.code === 'TEMPORARY_PASSWORD_EXPIRED' ? 'temporaryExpired' : 'failed')
     }
   }
 
@@ -106,14 +114,18 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
           </>
         )}
         {submitState === 'failed' && <p role="alert" className="text-sm text-brand">{labels.error}</p>}
+        {submitState === 'temporaryExpired' && <p role="alert" className="text-sm text-brand">{labels.temporaryExpired}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={pending} className="w-fit cursor-pointer rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">
             {submitLabel}
           </button>
+          {session && !session.user.must_change_password && (
+            <Link to="/account" onClick={() => dialog.current?.close()} className={secondaryAction}>{labels.myAccount}</Link>
+          )}
           {!session && (
             <a
               href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
-              className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10"
+              className={secondaryAction}
             >
               {labels.google}
             </a>

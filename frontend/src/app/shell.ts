@@ -11,7 +11,7 @@ export const SHELL_VARIANT: ShellVariant = 'workspace'
 type MessageKey = keyof AppMessages
 
 export type NavItem = {
-  readonly id: 'home' | 'dashboard' | 'samples' | 'import' | 'export'
+  readonly id: 'home' | 'dashboard' | 'samples' | 'import' | 'export' | 'users' | 'account'
   readonly path: string
   readonly label: MessageKey
   /** Breadcrumb group shown between "Workspace" and the page; null for top-level pages. */
@@ -20,6 +20,8 @@ export type NavItem = {
   readonly actions: readonly string[]
   /** SVG path data for the 24×24 rail icon. */
   readonly icon: string
+  /** Reachable and shown in the breadcrumb, but not listed in the header menu or rail (the account page opens from the avatar). */
+  readonly unlisted?: true
 }
 
 /** Single source of truth for navigation: header links, mobile menu, rail and breadcrumb all read this. */
@@ -29,10 +31,12 @@ export const navItems: readonly NavItem[] = [
   { id: 'samples', path: '/samples', label: 'samples', section: 'laboratory', actions: ['sample:view_list_detail'], icon: 'M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8' },
   { id: 'import', path: '/samples/import', label: 'importData', section: 'laboratory', actions: ['sample:import_create', 'sample:import_results'], icon: 'M12 15V3m-4 4 4-4 4 4M5 14v6h14v-6' },
   { id: 'export', path: '/samples/export', label: 'exportData', section: 'laboratory', actions: ['sample:export_records'], icon: 'M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4' },
+  { id: 'users', path: '/users', label: 'users', section: 'administration', actions: ['user:manage'], icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
+  { id: 'account', path: '/account', label: 'account', section: null, actions: [], icon: 'M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', unlisted: true },
 ]
 
 export function visibleNavItems(can: (action: string) => boolean): NavItem[] {
-  return navItems.filter(({ actions }) => actions.length === 0 || actions.some(can))
+  return navItems.filter(({ actions, unlisted }) => !unlisted && (actions.length === 0 || actions.some(can)))
 }
 
 /** Longest path prefix wins, so /samples/import is "import" and /samples/detail is "samples". */

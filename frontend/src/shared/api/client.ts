@@ -40,7 +40,25 @@ function parseFieldErrors(value: unknown): FieldError[] {
   return errors
 }
 
+const passwordChangeListeners = new Set<() => void>()
+
+/** Called once for every 403 PASSWORD_CHANGE_REQUIRED, whichever request caused it. Returns the unsubscribe function. */
+export function onPasswordChangeRequired(listener: () => void): () => void {
+  passwordChangeListeners.add(listener)
+  return () => {
+    passwordChangeListeners.delete(listener)
+  }
+}
+
 function parseProblem(body: unknown, status: number, headerRequestId: string | null): ApiError {
+  const problem = readProblem(body, status, headerRequestId)
+  if (status === 403 && problem.code === 'PASSWORD_CHANGE_REQUIRED') {
+    for (const listener of passwordChangeListeners) listener()
+  }
+  return problem
+}
+
+function readProblem(body: unknown, status: number, headerRequestId: string | null): ApiError {
   const fallbackId = nonEmptyString(headerRequestId)
   if (isRecord(body)) {
     const code = nonEmptyString(body['code']) ?? `HTTP_${status}`
@@ -102,4 +120,21 @@ export async function apiDownload(path: string, options: RequestOptions): Promis
   if (response.ok) return response
   const body: unknown = await response.json().catch(() => null)
   throw parseProblem(body, response.status, response.headers.get('X-Request-ID'))
+}
+
+/** What a failed request means for the person using the page; `invalid` carries the server's field errors (422). */
+export type RequestFailure =
+  | { readonly kind: 'invalid'; readonly errors: readonly FieldError[] }
+  | { readonly kind: 'expired' | 'denied' | 'missing' | 'rate' | 'failed' }
+
+export function classifyFailure(error: unknown): RequestFailure {
+  if (!(error instanceof ApiError)) return { kind: 'failed' }
+  if (error.status === 422 && error.fieldErrors.length > 0) return { kind: 'invalid', errors: error.fieldErrors }
+  switch (error.status) {
+    case 401: return { kind: 'expired' }
+    case 403: return { kind: 'denied' }
+    case 404: return { kind: 'missing' }
+    case 429: return { kind: 'rate' }
+    default: return { kind: 'failed' }
+  }
 }

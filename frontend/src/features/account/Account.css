@@ -1,0 +1,15 @@
+/* Account page and the forced "set your own password" screen */
+.account-sections { max-width: 40rem; }
+.account-form { display: grid; gap: 1rem; margin-top: 0.75rem; }
+.account-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.account-show { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; width: fit-content; cursor: pointer; }
+.account-show input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--color-brand); }
+.ws-surface-body > .account-form:first-child { margin-top: 0; }
+.account-google { margin-top: 0.5rem; font-weight: 600; }
+.account-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-top: 0.75rem; }
+.account-pref-row { display: inline-flex; align-items: center; gap: 0.75rem; }
+.account-forced-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; }
+.account-forced-tools .account-prefs { margin-top: 0; }
+@media (width < 640px) {
+  .account-actions > * { flex: 1 1 auto; }
+}

@@ -1,0 +1,32 @@
+/* User management */
+.users-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem; margin-bottom: 0.75rem; }
+.users-filter-search { flex: 1 1 14rem; min-width: 0; }
+.users-filter-select { flex: 0 1 12rem; min-width: 0; }
+.ws-notice + .users-filters { margin-top: 0.75rem; }
+.users-filter-select .ws-field, .users-filter-search .ws-field { width: 100%; }
+.users-clear { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-brand); font-size: 0.8125rem; text-decoration: underline; }
+.users-table tbody th { padding-block: 0.45rem; }
+.users-email { display: block; color: var(--color-muted); font-size: 0.8125rem; font-weight: 400; overflow-wrap: anywhere; }
+.users-table .users-number { font-variant-numeric: tabular-nums; text-align: end; }
+.users-name { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+/* Wide enough for the three usual actions on one line, so rows stay one button high. */
+.users-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 19rem; }
+.users-dialog { width: min(92vw, 30rem); }
+.users-form { display: grid; gap: 1rem; margin-top: 0.75rem; }
+.users-alert { display: grid; justify-items: start; }
+.users-error-list { padding-inline-start: 1.25rem; list-style: disc; font-size: 0.875rem; }
+.users-secret { display: grid; gap: 0.25rem; color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
+.users-secret .ws-field { font-size: 1rem; letter-spacing: 0.03em; color: var(--color-body); }
+.users-once { display: block; }
+.users-copy-state { display: block; font-size: 0.8125rem; }
+.users-copy-state:not(:empty) { margin-top: 0.75rem; }
+/* Below this the table scrolls sideways anyway, so every action stays on one line. */
+@media (width < 1024px) {
+  .users-actions { flex-wrap: nowrap; }
+}
+@media (width < 640px) {
+  .users-filter-select { flex: 1 1 8rem; }
+  .users-dialog .ws-dialog-actions > * { flex: 1 1 auto; }
+}
+
+.users-signin-hint { display: block; max-width: 14rem; margin-block-start: 0.25rem; color: var(--color-muted); font-size: 0.75rem; white-space: normal; }

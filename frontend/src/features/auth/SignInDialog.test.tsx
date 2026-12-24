@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { ApiError } from '../../shared/api/client'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuthContext, type AuthContextValue, type AuthSession } from './auth'
 import { SignInDialog } from './SignInDialog'
@@ -9,7 +11,7 @@ import { SignInDialog } from './SignInDialog'
 const mockSession: AuthSession = {
   accessToken: 'tok',
   expiresIn: 900,
-  user: { id: 1, email: 'nida@tu.ac.th', name: 'Nida', role: 'researcher' },
+  user: { id: 1, email: 'nida@tu.ac.th', name: 'Nida', role: 'researcher', must_change_password: false },
   permissions: [],
 }
 
@@ -25,13 +27,14 @@ function renderDialog(options: {
   function Wrapper() {
     const dialogRef = useRef<HTMLDialogElement>(null)
     return (
-      <LocaleContext value={{ locale: options.locale ?? 'en', setLocale: () => undefined }}>
+      <MemoryRouter><LocaleContext value={{ locale: options.locale ?? 'en', setLocale: () => undefined }}>
         <AuthContext
           value={{
             session: options.session ?? null,
             initializing: false,
             login,
             forgetSession: () => undefined,
+            replaceSession: () => undefined, renameUser: () => undefined,
             logout,
             can: () => false,
           }}
@@ -41,7 +44,7 @@ function renderDialog(options: {
           </button>
           <SignInDialog dialog={dialogRef} />
         </AuthContext>
-      </LocaleContext>
+      </LocaleContext></MemoryRouter>
     )
   }
 
@@ -192,5 +195,46 @@ describe('SignInDialog', () => {
     expect(screen.getByRole('button', { name: 'Please wait…' })).toBeDisabled()
     resolveLogout()
     await waitFor(() => expect(screen.getByRole('dialog', { hidden: true })).not.toHaveAttribute('open'))
+  })
+})
+
+describe('SignInDialog accounts', () => {
+  it.each([
+    ['en', 'Your temporary password has expired. Ask an administrator for a new one.', 'Sign in', 'Email address', 'Password'],
+    ['th', 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ', 'เข้าสู่ระบบ', 'อีเมล', 'รหัสผ่าน'],
+  ] as const)('tells an expired temporary password apart from wrong credentials (%s)', async (locale, message, signIn, email, password) => {
+    const user = userEvent.setup()
+    const login = vi.fn()
+      .mockRejectedValueOnce(new ApiError(401, 'TEMPORARY_PASSWORD_EXPIRED', 'expired'))
+      .mockRejectedValueOnce(new ApiError(401, 'INVALID_CREDENTIALS', 'invalid'))
+    renderDialog({ locale, login })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText(email), 'a@example.invalid')
+    await user.type(screen.getByLabelText(password), 'temporary-pass')
+    const form = within(screen.getByRole('form'))
+    await user.click(form.getByRole('button', { name: signIn }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    await user.click(form.getByRole('button', { name: signIn }))
+    await waitFor(() => expect(screen.getByRole('alert')).not.toHaveTextContent(message))
+  })
+
+  it('links a signed-in user to the account page next to sign out, and closes', async () => {
+    const user = userEvent.setup()
+    renderDialog({ session: mockSession })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    const link = screen.getByRole('link', { name: 'My account' })
+    expect(link).toHaveAttribute('href', '/account')
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await user.click(link)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a guest', null],
+    ['a temporary password session', { ...mockSession, user: { ...mockSession.user, must_change_password: true } }],
+  ])('has no account link for %s', async (_, session) => {
+    renderDialog({ session })
+    await userEvent.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.queryByRole('link', { name: 'My account' })).not.toBeInTheDocument()
   })
 })

@@ -7,7 +7,8 @@ import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppLayout } from './AppLayout'
 import type { ShellVariant } from './shell'
 
-function renderLayout({ variant, path = '/', can = () => false }: {
+function renderLayout({ variant, path = '/', can = () => false, locked = false }: {
+  locked?: boolean
   variant?: ShellVariant
   path?: string
   can?: (action: string) => boolean
@@ -15,8 +16,8 @@ function renderLayout({ variant, path = '/', can = () => false }: {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleProvider>
-        <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, logout: async () => undefined, can }}>
-          <AppLayout {...(variant ? { variant } : {})}>
+        <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can }}>
+          <AppLayout locked={locked} {...(variant ? { variant } : {})}>
             <div>page body</div>
           </AppLayout>
         </AuthContext>
@@ -70,4 +71,15 @@ describe('AppLayout', () => {
     expect(screen.getByRole('banner')).toHaveClass('shadow-header')
     expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
   })
+})
+
+it('hides the rail, menu links and page crumb while locked', () => {
+  renderLayout({ path: '/samples/export', can: () => true, locked: true })
+  expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  const crumbs = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })
+  expect(within(crumbs).getAllByRole('link')).toHaveLength(1)
+  expect(screen.queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Samples' })).not.toBeInTheDocument()
+  expect(screen.getByRole('main')).not.toHaveClass('sm:ml-16')
+  expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('sm:ml-16')
 })

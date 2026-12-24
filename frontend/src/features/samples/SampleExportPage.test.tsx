@@ -11,12 +11,12 @@ function open(query = '', canView = true) {
   const auth: AuthContextValue = {
     session: {
       accessToken: 'export-token', expiresIn: 100,
-      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
       permissions: canView
         ? [{ action: EXPORT_SAMPLES_ACTION, data_scope: 'lab_all_samples' }, { action: VIEW_SAMPLES_ACTION, data_scope: 'lab_all_samples' }]
         : [{ action: EXPORT_SAMPLES_ACTION, data_scope: 'own_samples' }],
     },
-    initializing: false, login: vi.fn(), logout: vi.fn(), forgetSession: vi.fn(),
+    initializing: false, login: vi.fn(), logout: vi.fn(), forgetSession: vi.fn(), replaceSession: () => undefined, renameUser: () => undefined,
     can: (action) => action === EXPORT_SAMPLES_ACTION || (canView && action === VIEW_SAMPLES_ACTION),
   }
   return render(

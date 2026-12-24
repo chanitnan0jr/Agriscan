@@ -113,6 +113,7 @@
 .ws-page .ws-field:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .ws-control { display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.35rem 0.65rem; border: 1px solid var(--ws-border); border-radius: 6px; background: var(--color-surface); color: var(--color-body); font-size: 0.8125rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .ws-control:hover { background: var(--color-canvas); }
+.ws-control.text-danger { color: var(--color-danger); }
 .ws-pill { display: inline-flex; height: 2.25rem; min-height: 0; align-items: center; justify-content: center; gap: 0.5rem; padding: 0 0.875rem; border: 1px solid var(--ws-border); border-radius: 9999px; background: var(--color-surface); color: var(--color-body); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ws-pill:hover { background: var(--color-canvas); }
 .ws-pill:disabled { cursor: wait; opacity: 0.6; }
@@ -225,3 +226,13 @@
 .ws-control.ws-danger:hover { background: color-mix(in srgb, var(--color-danger) 88%, black); }
 .ws-control.ws-danger:disabled { opacity: 0.55; }
 .ws-notice { display: block; padding: 0.75rem 1rem; border: 1px solid var(--ws-border); border-inline-start: 3px solid var(--color-success); border-radius: 8px; background: var(--color-surface); color: var(--color-body); font-weight: 600; overflow-wrap: anywhere; }
+/* Labelled form field (FormField): label, control, hint and inline error */
+.ws-form-field { display: grid; align-content: start; gap: 0.25rem; min-width: 0; }
+.ws-form-field label { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
+.ws-form-field [aria-invalid="true"] { border-color: var(--color-danger); }
+.ws-form-field textarea.ws-field { resize: vertical; }
+.ws-page .ws-field.ws-field-readonly { border-style: dashed; background: color-mix(in srgb, var(--color-body) 6%, var(--color-surface)); color: var(--color-muted); cursor: default; }
+.ws-form-error { color: var(--color-danger); font-size: 0.8125rem; }
+@media (width < 640px) {
+  .ws-page .ws-form-field .ws-field { font-size: 1rem; }
+}

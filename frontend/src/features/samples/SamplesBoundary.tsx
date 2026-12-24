@@ -1,7 +1,8 @@
-import { Suspense, useState, type ReactNode } from 'react'
+import { Suspense, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Outlet } from 'react-router'
 import { appCopy, useLocale, type AppMessages } from '../../shared/i18n/locale'
+import { GateLoading, GateMessage } from '../../shared/ui/GateState'
 import { useAuth } from '../auth/auth'
 import './Samples.css'
 
@@ -55,42 +56,13 @@ function findSampleScope(
   return scope === 'own_samples' || scope === 'lab_all_samples' ? scope : null
 }
 
-function BoundaryMessage({ title, action }: { title: string; action?: ReactNode }) {
-  return (
-    <section className="mx-auto max-w-[1440px] px-4 pt-28 pb-20 sm:px-10 lg:px-12">
-      <div className="ws-state mx-auto max-w-xl">
-        <span className="ws-state-icon">
-          <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="11" width="18" height="11" rx="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-          </svg>
-        </span>
-        <h1 className="ws-state-title text-xl">{title}</h1>
-        {action}
-      </div>
-    </section>
-  )
-}
-
-function LoadingStatus() {
-  const { locale } = useLocale()
-  return (
-    <section className="mx-auto flex min-h-[60vh] max-w-[1440px] flex-col items-center justify-center gap-3 px-4 pt-24 pb-20 text-center">
-      <svg viewBox="0 0 24 24" className="ws-spinner size-8 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
-      </svg>
-      <output className="text-sm font-bold text-editorial">{appCopy[locale].loading}</output>
-    </section>
-  )
-}
-
 function SamplesSession(context: SamplesOutletContext) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }),
   )
   return (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<LoadingStatus />}>
+      <Suspense fallback={<GateLoading />}>
         <Outlet context={context} />
       </Suspense>
     </QueryClientProvider>
@@ -107,10 +79,10 @@ export function SamplesBoundary({
   const signInTitle = t[guardCopy[action].signIn]
   const accessDenied = t[guardCopy[action].denied]
 
-  if (initializing) return <LoadingStatus />
+  if (initializing) return <GateLoading />
   if (!session) {
     return (
-      <BoundaryMessage
+      <GateMessage
         title={signInTitle}
         action={(
           <button
@@ -129,7 +101,7 @@ export function SamplesBoundary({
   const updateScope = findSampleScope(session.permissions, UPDATE_SAMPLES_ACTION)
   const viewScope = findSampleScope(session.permissions, VIEW_SAMPLES_ACTION)
   const scope = action === 'import' ? updateScope ?? createScope : findSampleScope(session.permissions, action)
-  if (!scope) return <BoundaryMessage title={accessDenied} />
+  if (!scope) return <GateMessage title={accessDenied} />
 
   function signInAgain() {
     forgetSession()

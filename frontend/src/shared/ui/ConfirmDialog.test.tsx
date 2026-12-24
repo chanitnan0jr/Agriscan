@@ -68,3 +68,23 @@ it('puts the focus back on Cancel when a pending attempt fails', () => {
   rerender(<ConfirmDialog open error="Could not delete." {...props} />)
   expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
 })
+
+function browserCloses(dialog: HTMLElement) {
+  dialog.removeAttribute('open')
+  fireEvent(dialog, new Event('close'))
+}
+
+it('comes back and asks the owner to cancel when the browser closes it anyway', () => {
+  const { onCancel, rerender } = renderDialog({ open: true })
+  const dialog = screen.getByRole('dialog')
+  browserCloses(dialog)
+  expect(dialog).toHaveAttribute('open')
+  expect(onCancel).toHaveBeenCalledOnce()
+  rerender(<ConfirmDialog open pending title="t" description="d" confirmLabel="Delete" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={onCancel} />)
+  browserCloses(dialog)
+  expect(dialog).toHaveAttribute('open')
+  expect(onCancel).toHaveBeenCalledOnce()
+  // A stale close event for a dialog that is open again changes nothing.
+  fireEvent(dialog, new Event('close'))
+  expect(onCancel).toHaveBeenCalledOnce()
+})

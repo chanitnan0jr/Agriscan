@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useAuth, type AuthSession } from '../features/auth/auth'
 import { DevAccountSwitcher } from '../features/dev-accounts/DevAccountSwitcher'
 import emblem from '../shared/assets/thammasat-emblem.webp'
-import { appCopy, useLocale, type AppMessages } from '../shared/i18n/locale'
+import { appCopy, useLocale, type AppMessages, roleLabel } from '../shared/i18n/locale'
 import { LanguageSwitch } from '../shared/ui/LanguageSwitch'
 import type { NavItem, ShellVariant } from './shell'
 
@@ -166,17 +166,18 @@ function ProfileButton({ session, initializing, messages, onOpen }: {
   messages: AppMessages
   onOpen: () => void
 }) {
+  const { locale } = useLocale()
   const busy = { disabled: initializing, 'aria-busy': initializing, onClick: onOpen } as const
   if (!session) {
     return <button type="button" {...busy} className="ws-pill">{messages.signIn}</button>
   }
   const { name, role } = session.user
-  const roleLabel = role === 'administrator' ? messages.administrator : messages.researcher
+  const roleName = roleLabel(role, locale)
   return (
     <button
       type="button"
       {...busy}
-      aria-label={`${name} — ${roleLabel}`}
+      aria-label={`${name} — ${roleName}`}
       className="grid size-9 cursor-pointer place-items-center rounded-full bg-success/12 text-sm font-semibold text-success disabled:cursor-wait disabled:opacity-60"
     >
       {Array.from(name.trim())[0]?.toUpperCase() ?? '?'}
