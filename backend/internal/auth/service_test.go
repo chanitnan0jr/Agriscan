@@ -214,7 +214,7 @@ func TestServiceAuthLifecycle(t *testing.T) {
 		t.Fatalf("expected ErrInvalidToken for bad token, got %v", err)
 	}
 	prof := svc.Profile(id)
-	if prof.AccessToken != "" || prof.User.ID != 1 || prof.User.Email != "a@lab.th" || prof.User.Name != "Researcher A" ||
+	if prof.User.ID != 1 || prof.User.Email != "a@lab.th" || prof.User.Name != "Researcher A" ||
 		prof.User.Role != rbac.RoleResearcher || !slices.Equal(prof.Permissions, rbac.PermissionsFor(rbac.RoleResearcher)) {
 		t.Fatalf("Profile mismatch: %+v", prof)
 	}

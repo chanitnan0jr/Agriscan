@@ -49,11 +49,17 @@ const (
 
 // Session holds the tokens, user profile, and resolved RBAC permissions for an authenticated user.
 type Session struct {
-	AccessToken  string            `json:"access_token,omitempty"`
-	ExpiresIn    int               `json:"expires_in,omitempty"`
+	AccessToken  string            `json:"access_token"`
+	ExpiresIn    int               `json:"expires_in"`
 	RefreshToken string            `json:"-"`
 	User         User              `json:"user"`
 	Permissions  []rbac.Permission `json:"permissions"`
+}
+
+// Profile is the signed-in user with their permissions; unlike a Session it carries no token.
+type Profile struct {
+	User        User              `json:"user"`
+	Permissions []rbac.Permission `json:"permissions"`
 }
 
 // Service implements the core authentication business logic independent of HTTP transport.
@@ -167,8 +173,8 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID int
 }
 
 // Profile builds the /api/v1/auth/me response payload from an authenticated rbac.Identity.
-func (s *Service) Profile(id rbac.Identity) Session {
-	return Session{
+func (s *Service) Profile(id rbac.Identity) Profile {
+	return Profile{
 		User:        User{ID: id.UserID, Email: id.Email, Name: id.Name, Role: id.Role, MustChangePassword: id.MustChangePassword},
 		Permissions: rbac.PermissionsFor(id.Role),
 	}

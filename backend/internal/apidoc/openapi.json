@@ -1,0 +1,3983 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AgriScan Pro API",
+    "version": "1.0.0",
+    "x-summary-th": "API ของ AgriScan Pro",
+    "description": "JSON over HTTPS. Sign in, then send the access token as Authorization: Bearer <token>. Errors use application/problem+json; every answer carries X-Request-ID. Rate limits are per client address. Times are RFC 3339; dates are YYYY-MM-DD.",
+    "x-description-th": "รับส่ง JSON ผ่าน HTTPS เข้าสู่ระบบแล้วส่ง access token ใน Authorization: Bearer ข้อผิดพลาดใช้ application/problem+json ทุกคำตอบมี X-Request-ID จำกัดความถี่ตามที่อยู่ของผู้เรียก"
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "x-summary-th": "สถานะระบบ",
+      "description": "Whether the service can reach its database.",
+      "x-description-th": "ตรวจว่าระบบเชื่อมต่อฐานข้อมูลได้"
+    },
+    {
+      "name": "Auth",
+      "x-summary-th": "การเข้าสู่ระบบ",
+      "description": "Sign in and out. The access token lasts 15 minutes; the refresh cookie 7 days.",
+      "x-description-th": "เข้าสู่ระบบและออกจากระบบ access token มีอายุ 15 นาที คุกกี้สำหรับต่ออายุมีอายุ 7 วัน"
+    },
+    {
+      "name": "Account",
+      "x-summary-th": "บัญชีของฉัน",
+      "description": "Your own profile and password.",
+      "x-description-th": "ข้อมูลและรหัสผ่านของตนเอง"
+    },
+    {
+      "name": "Users",
+      "x-summary-th": "จัดการผู้ใช้",
+      "description": "Accounts, managed by an administrator. There is no self-registration.",
+      "x-description-th": "บัญชีผู้ใช้ที่ผู้ดูแลระบบจัดการ ไม่มีการสมัครสมาชิกเอง"
+    },
+    {"name": "Audit", "x-summary-th": "ประวัติการใช้งาน", "description": "Who did what, and when.", "x-description-th": "ใครทำอะไร เมื่อไร"},
+    {
+      "name": "Samples",
+      "x-summary-th": "ตัวอย่าง",
+      "description": "Samples and their mycotoxin results.",
+      "x-description-th": "ตัวอย่างและผลตรวจสารพิษ"
+    },
+    {
+      "name": "Import",
+      "x-summary-th": "นำเข้าข้อมูล",
+      "description": "Load samples or results from CSV/XLSX: download a template, preview, then commit.",
+      "x-description-th": "นำเข้าจาก CSV/XLSX: ดาวน์โหลดแม่แบบ ตรวจไฟล์ แล้วบันทึก"
+    },
+    {
+      "name": "Export",
+      "x-summary-th": "ส่งออกข้อมูล",
+      "description": "Download samples as CSV or XLSX.",
+      "x-description-th": "ดาวน์โหลดตัวอย่างเป็น CSV หรือ XLSX"
+    },
+    {
+      "name": "Dashboard",
+      "x-summary-th": "แดชบอร์ด",
+      "description": "Totals within your data scope, and weather around the sampled province.",
+      "x-description-th": "ยอดสรุปตามขอบเขตข้อมูล และสภาพอากาศของจังหวัด"
+    },
+    {"name": "Reference", "x-summary-th": "เอกสาร API", "description": "This description.", "x-description-th": "เอกสารฉบับนี้"}
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "getHealth",
+        "summary": "Check the service",
+        "x-summary-th": "ตรวจสถานะระบบ",
+        "description": "Pings the database with a 2 second timeout.",
+        "x-description-th": "ตรวจการเชื่อมต่อฐานข้อมูล รอไม่เกิน 2 วินาที",
+        "x-access": "public",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The service is up.",
+            "x-description-th": "ระบบทำงาน",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}, "example": {"status": "ok"}}}
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "login",
+        "summary": "Sign in with a password",
+        "x-summary-th": "เข้าสู่ระบบด้วยรหัสผ่าน",
+        "description": "Returns an access token and sets the refresh cookie. A temporary password works for 72 hours; the session it opens has must_change_password true. Both a success and a refusal are written to the activity log.",
+        "x-description-th": "ได้ access token และคุกกี้สำหรับต่ออายุ รหัสผ่านชั่วคราวใช้ได้ 72 ชั่วโมง และเซสชันที่ได้จะมี must_change_password เป็น true ระบบบันทึกทั้งการเข้าสู่ระบบที่สำเร็จและไม่สำเร็จ",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 1, "burst": 5, "bucket": "login"},
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/LoginRequest"},
+              "example": {"email": "researcher@example.test", "password": "<password>"}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "x-description-th": "เข้าสู่ระบบแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Session"},
+                "example": {
+                  "access_token": "<access token>",
+                  "expires_in": 900,
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false
+                  },
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets or clears the httpOnly ag_refresh cookie (path /api/v1/auth).",
+                "x-description-th": "ตั้งหรือล้างคุกกี้ ag_refresh แบบ httpOnly"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_CREDENTIALS", "TEMPORARY_PASSWORD_EXPIRED", "INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "refreshSession",
+        "summary": "Get a new access token",
+        "x-summary-th": "ต่ออายุเซสชัน",
+        "description": "Uses the refresh cookie. A session opened with a temporary password cannot be renewed after that password expires. A refused cookie is cleared.",
+        "x-description-th": "ใช้คุกกี้เพื่อขอ access token ใหม่ เซสชันที่เปิดด้วยรหัสผ่านชั่วคราวจะต่ออายุไม่ได้หลังรหัสหมดอายุ คุกกี้ที่ถูกปฏิเสธจะถูกล้าง",
+        "x-access": "refresh_cookie",
+        "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
+        "security": [{"refreshCookie": []}],
+        "responses": {
+          "200": {
+            "description": "A new session.",
+            "x-description-th": "เซสชันใหม่",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Session"},
+                "example": {
+                  "access_token": "<access token>",
+                  "expires_in": 900,
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false
+                  },
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets or clears the httpOnly ag_refresh cookie (path /api/v1/auth).",
+                "x-description-th": "ตั้งหรือล้างคุกกี้ ag_refresh แบบ httpOnly"
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["MISSING_TOKEN", "INVALID_TOKEN"],
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Clears the ag_refresh cookie when the answer is INVALID_TOKEN.",
+                "x-description-th": "ล้างคุกกี้ ag_refresh เมื่อคำตอบเป็น INVALID_TOKEN"
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "logout",
+        "summary": "Sign out",
+        "x-summary-th": "ออกจากระบบ",
+        "description": "Ends every session of the account. It accepts the refresh cookie or the access token, and answers 204 even when there is nothing to end.",
+        "x-description-th": "จบทุกเซสชันของบัญชี ใช้คุกกี้หรือ access token ก็ได้ และตอบ 204 แม้ไม่มีเซสชันให้จบ",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
+        "security": [{}, {"refreshCookie": []}, {"bearerAuth": []}],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "x-description-th": "ออกจากระบบแล้ว",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets or clears the httpOnly ag_refresh cookie (path /api/v1/auth).",
+                "x-description-th": "ตั้งหรือล้างคุกกี้ ag_refresh แบบ httpOnly"
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "getProfile",
+        "summary": "Who am I",
+        "x-summary-th": "ข้อมูลผู้ใช้ปัจจุบัน",
+        "description": "The signed-in user and their permissions. No token is returned.",
+        "x-description-th": "ผู้ใช้ปัจจุบันและสิทธิ์ ไม่คืน token",
+        "x-access": "signed_in",
+        "security": [{"bearerAuth": []}],
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "x-description-th": "ข้อมูลผู้ใช้",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Profile"},
+                "example": {
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false
+                  },
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "startGoogleSignIn",
+        "summary": "Start Google sign-in",
+        "x-summary-th": "เริ่มเข้าสู่ระบบด้วย Google",
+        "description": "Redirects to Google. Open it in the browser, not with fetch. Answers 503 when the server has no Google client configured.",
+        "x-description-th": "พาไปยังหน้าของ Google ให้เปิดในเบราว์เซอร์โดยตรง ไม่ใช่เรียกด้วย fetch ตอบ 503 ถ้าเซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Google",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
+        "security": [],
+        "parameters": [
+          {
+            "name": "redirect_to",
+            "in": "query",
+            "schema": {"type": "string"},
+            "description": "Local path to open afterwards. Anything that is not a local path becomes /dashboard.",
+            "x-description-th": "path ในระบบที่จะเปิดหลังเข้าสู่ระบบ ค่าอื่นจะเป็น /dashboard",
+            "example": "/samples"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Google.",
+            "x-description-th": "ไปหน้า Google",
+            "headers": {
+              "Location": {"schema": {"type": "string"}, "description": "Google sign-in page.", "x-description-th": "หน้าเข้าสู่ระบบของ Google"},
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets the httpOnly ag_oauth_state cookie (path /api/v1/auth/google, 10 minutes) that the callback checks.",
+                "x-description-th": "ตั้งคุกกี้ ag_oauth_state แบบ httpOnly (path /api/v1/auth/google อายุ 10 นาที) ไว้ให้ callback ตรวจ"
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "finishGoogleSignIn",
+        "summary": "Google sign-in callback",
+        "x-summary-th": "รับผลจาก Google",
+        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Every answer clears the ag_oauth_state cookie.",
+        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว ทุกคำตอบจะล้างคุกกี้ ag_oauth_state",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {"type": "string"},
+            "description": "Value returned by Google.",
+            "x-description-th": "ค่าที่ Google ส่งกลับ",
+            "required": true
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {"type": "string"},
+            "description": "Authorization code from Google.",
+            "x-description-th": "รหัสจาก Google",
+            "required": true
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Signed in; redirect to the requested page.",
+            "x-description-th": "เข้าสู่ระบบแล้ว ไปหน้าที่ขอไว้",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets the ag_refresh cookie and clears ag_oauth_state.",
+                "x-description-th": "ตั้งคุกกี้ ag_refresh และล้าง ag_oauth_state"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_CREDENTIALS", "INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ACCOUNT_NOT_INVITED", "ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/account": {
+      "get": {
+        "tags": ["Account"],
+        "operationId": "getAccount",
+        "summary": "Read my account",
+        "x-summary-th": "ดูบัญชีของฉัน",
+        "description": "Your own account only.",
+        "x-description-th": "เฉพาะบัญชีของตนเอง",
+        "x-access": "signed_in",
+        "security": [{"bearerAuth": []}],
+        "responses": {
+          "200": {
+            "description": "The account.",
+            "x-description-th": "ข้อมูลบัญชี",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Account"},
+                "example": {
+                  "email": "researcher@example.test",
+                  "name": "Example Researcher",
+                  "role": "researcher",
+                  "has_password": true,
+                  "must_change_password": false,
+                  "google_email": null,
+                  "created_at": "2026-01-15T02:00:00Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Account"],
+        "operationId": "updateAccount",
+        "summary": "Change my name",
+        "x-summary-th": "แก้ชื่อของฉัน",
+        "description": "Only the name can be changed here.",
+        "x-description-th": "แก้ได้เฉพาะชื่อ",
+        "x-access": "signed_in",
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/UpdateAccountRequest"}, "example": {"name": "Example Researcher"}}
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The updated account.",
+            "x-description-th": "บัญชีหลังแก้",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Account"},
+                "example": {
+                  "email": "researcher@example.test",
+                  "name": "Example Researcher",
+                  "role": "researcher",
+                  "has_password": true,
+                  "must_change_password": false,
+                  "google_email": null,
+                  "created_at": "2026-01-15T02:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ACCOUNT_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "tags": ["Account"],
+        "operationId": "changePassword",
+        "summary": "Change my password",
+        "x-summary-th": "เปลี่ยนรหัสผ่าน",
+        "description": "Ends every other session and returns a new one. current_password is required unless the account has no password yet. It shares its rate limit with sign-in.",
+        "x-description-th": "จบเซสชันอื่นทั้งหมดและคืนเซสชันใหม่ ต้องส่ง current_password เว้นแต่บัญชียังไม่มีรหัสผ่าน ใช้โควตาร่วมกับการเข้าสู่ระบบ",
+        "x-access": "signed_in",
+        "x-rate-limit": {"requests_per_second": 1, "burst": 5, "bucket": "login"},
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ChangePasswordRequest"},
+              "example": {"current_password": "<current password>", "new_password": "<new password, 12 characters or more>"}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed; a new session.",
+            "x-description-th": "เปลี่ยนแล้ว ได้เซสชันใหม่",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Session"},
+                "example": {
+                  "access_token": "<access token>",
+                  "expires_in": 900,
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false
+                  },
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets or clears the httpOnly ag_refresh cookie (path /api/v1/auth).",
+                "x-description-th": "ตั้งหรือล้างคุกกี้ ag_refresh แบบ httpOnly"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["PASSWORD_INVALID"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "tags": ["Users"],
+        "operationId": "listUsers",
+        "summary": "List accounts",
+        "x-summary-th": "รายการบัญชี",
+        "description": "Ordered by name.",
+        "x-description-th": "เรียงตามชื่อ",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {"type": "string"},
+            "description": "Text to find in the name or email.",
+            "x-description-th": "ค้นในชื่อหรืออีเมล",
+            "example": "example"
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["administrator", "researcher"]},
+            "description": "Only this role.",
+            "x-description-th": "เฉพาะบทบาทนี้"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["active", "inactive"]},
+            "description": "Only active or switched-off accounts.",
+            "x-description-th": "เฉพาะบัญชีที่เปิดหรือปิดการใช้งาน"
+          },
+          {"$ref": "#/components/parameters/page"},
+          {"$ref": "#/components/parameters/page_size"}
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of accounts.",
+            "x-description-th": "บัญชีหนึ่งหน้า",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/UserList"},
+                "example": {
+                  "data": [
+                    {
+                      "id": 7,
+                      "email": "researcher@example.test",
+                      "name": "Example Researcher",
+                      "role": "researcher",
+                      "must_change_password": false,
+                      "is_active": true,
+                      "has_password": true,
+                      "google_linked": false,
+                      "sample_count": 3,
+                      "deletable": false,
+                      "created_at": "2026-01-15T02:00:00Z",
+                      "updated_at": "2026-01-16T02:00:00Z"
+                    }
+                  ],
+                  "total": 1,
+                  "page": 1,
+                  "page_size": 25
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "post": {
+        "tags": ["Users"],
+        "operationId": "createUser",
+        "summary": "Create an account",
+        "x-summary-th": "สร้างบัญชี",
+        "description": "No email is sent. The answer holds a temporary password, shown only once, valid for 72 hours.",
+        "x-description-th": "ระบบไม่ส่งอีเมล คืนรหัสผ่านชั่วคราวครั้งเดียว ใช้ได้ 72 ชั่วโมง",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/CreateUserRequest"},
+              "example": {"email": "new.person@example.test", "name": "New Person", "role": "researcher"}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "x-description-th": "สร้างแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/IssuedUser"},
+                "example": {
+                  "user": {
+                    "id": 8,
+                    "email": "new.person@example.test",
+                    "name": "New Person",
+                    "role": "researcher",
+                    "must_change_password": true,
+                    "is_active": true,
+                    "has_password": true,
+                    "google_linked": false,
+                    "sample_count": 0,
+                    "deletable": true,
+                    "created_at": "2026-01-15T02:00:00Z",
+                    "updated_at": "2026-01-15T02:00:00Z"
+                  },
+                  "temporary_password": "<shown once>",
+                  "temporary_password_expires_at": "2026-01-18T02:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "get": {
+        "tags": ["Users"],
+        "operationId": "getUser",
+        "summary": "Read an account",
+        "x-summary-th": "ดูบัญชี",
+        "description": "One account by id.",
+        "x-description-th": "บัญชีหนึ่งรายการตาม id",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/userId"}],
+        "responses": {
+          "200": {
+            "description": "The account.",
+            "x-description-th": "ข้อมูลบัญชี",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/UserResponse"},
+                "example": {
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false,
+                    "is_active": true,
+                    "has_password": true,
+                    "google_linked": false,
+                    "sample_count": 3,
+                    "deletable": false,
+                    "created_at": "2026-01-15T02:00:00Z",
+                    "updated_at": "2026-01-16T02:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_NOT_FOUND"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Users"],
+        "operationId": "updateUser",
+        "summary": "Edit or switch off an account",
+        "x-summary-th": "แก้ไขหรือปิดการใช้งานบัญชี",
+        "description": "Send updated_at as you read it, plus what changes. Changing the role, email or active state ends the account's sessions; a new email address removes the Google link.",
+        "x-description-th": "ส่ง updated_at ที่อ่านมาพร้อมค่าที่แก้ การเปลี่ยนบทบาท อีเมล หรือสถานะจะจบเซสชัน และการเปลี่ยนอีเมลจะยกเลิกการเชื่อมบัญชี Google",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/userId"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PatchUserRequest"},
+              "example": {"updated_at": "2026-01-16T02:00:00Z", "is_active": false}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The updated account.",
+            "x-description-th": "บัญชีหลังแก้",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/UserResponse"},
+                "example": {
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": false,
+                    "is_active": false,
+                    "has_password": true,
+                    "google_linked": false,
+                    "sample_count": 3,
+                    "deletable": false,
+                    "created_at": "2026-01-15T02:00:00Z",
+                    "updated_at": "2026-01-17T02:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VERSION_CONFLICT", "SELF_CHANGE_FORBIDDEN"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Users"],
+        "operationId": "deleteUser",
+        "summary": "Delete an unused account",
+        "x-summary-th": "ลบบัญชีที่ไม่เคยใช้",
+        "description": "Only an account that never signed in, recorded nothing and has no Google link. Otherwise switch it off.",
+        "x-description-th": "ลบได้เฉพาะบัญชีที่ไม่เคยเข้าสู่ระบบ ไม่เคยบันทึกข้อมูล และไม่ได้เชื่อมบัญชี Google กรณีอื่นให้ปิดการใช้งาน",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/userId"}],
+        "responses": {
+          "204": {"description": "Deleted.", "x-description-th": "ลบแล้ว"},
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SELF_CHANGE_FORBIDDEN", "USER_HAS_ACTIVITY"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/reset-password": {
+      "post": {
+        "tags": ["Users"],
+        "operationId": "resetPassword",
+        "summary": "Issue a new temporary password",
+        "x-summary-th": "ออกรหัสผ่านชั่วคราวใหม่",
+        "description": "Ends the account's sessions. No request body.",
+        "x-description-th": "จบเซสชันของบัญชีนั้น ไม่ต้องส่ง body",
+        "x-access": "permission",
+        "x-rbac-actions": ["user:manage"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/userId"}],
+        "responses": {
+          "200": {
+            "description": "The new temporary password, shown once.",
+            "x-description-th": "รหัสผ่านชั่วคราวใหม่ แสดงครั้งเดียว",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/IssuedUser"},
+                "example": {
+                  "user": {
+                    "id": 7,
+                    "email": "researcher@example.test",
+                    "name": "Example Researcher",
+                    "role": "researcher",
+                    "must_change_password": true,
+                    "is_active": true,
+                    "has_password": true,
+                    "google_linked": false,
+                    "sample_count": 3,
+                    "deletable": false,
+                    "created_at": "2026-01-15T02:00:00Z",
+                    "updated_at": "2026-01-20T02:00:00Z"
+                  },
+                  "temporary_password": "<shown once>",
+                  "temporary_password_expires_at": "2026-01-23T02:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["USER_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SELF_CHANGE_FORBIDDEN"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/audit-logs": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "listAuditLogs",
+        "summary": "Read the activity log",
+        "x-summary-th": "อ่านประวัติการใช้งาน",
+        "description": "Newest first. Pass next_before back as before to read older rows. There is no total. An unknown filter value is refused.",
+        "x-description-th": "ใหม่สุดก่อน ส่ง next_before กลับมาเป็น before เพื่ออ่านรายการเก่ากว่า ไม่มียอดรวม ค่าตัวกรองที่ไม่รู้จักถูกปฏิเสธ",
+        "x-access": "permission",
+        "x-rbac-actions": ["audit:view"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {"type": "array", "items": {"type": "string", "enum": ["sign_in", "account", "user", "sample", "import", "export"]}},
+            "description": "Kinds of action. Repeat for several.",
+            "x-description-th": "กลุ่มของการกระทำ ส่งซ้ำได้",
+            "example": ["sign_in"],
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1},
+            "description": "What this person did, and what was done to their account.",
+            "x-description-th": "สิ่งที่ผู้ใช้คนนั้นทำ และสิ่งที่ทำกับบัญชีของผู้ใช้คนนั้น"
+          },
+          {
+            "name": "resource_type",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["sample", "user"]},
+            "description": "Send together with resource_id.",
+            "x-description-th": "ส่งคู่กับ resource_id"
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "schema": {"type": "string", "maxLength": 128},
+            "description": "Sample ID or account id. Send together with resource_type.",
+            "x-description-th": "รหัสตัวอย่างหรือรหัสบัญชี ส่งคู่กับ resource_type"
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "schema": {"type": "string", "format": "date"},
+            "description": "First day, whole days in Asia/Bangkok.",
+            "x-description-th": "วันแรก นับตามวันเวลาไทย"
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "schema": {"type": "string", "format": "date"},
+            "description": "Last day, included.",
+            "x-description-th": "วันสุดท้าย (รวมวันนั้น)"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1},
+            "description": "Only rows with a smaller id.",
+            "x-description-th": "เฉพาะรายการที่ id น้อยกว่านี้"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "default": 50, "maximum": 100},
+            "description": "Rows per page. Larger values are cut to 100.",
+            "x-description-th": "จำนวนต่อหน้า เกิน 100 ถูกตัดเหลือ 100"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of rows.",
+            "x-description-th": "หนึ่งหน้า",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AuditPage"},
+                "example": {
+                  "data": [
+                    {
+                      "id": 42,
+                      "created_at": "2026-03-02T03:00:00Z",
+                      "action": "user.create",
+                      "group": "user",
+                      "resource_type": "user",
+                      "resource_id": "7",
+                      "actor": {"id": 1, "name": "Example Admin", "email": "admin@example.test"},
+                      "target": {"id": 7, "name": "Example Researcher", "email": "researcher@example.test"},
+                      "resource_exists": true,
+                      "metadata": {"source": "api"}
+                    }
+                  ],
+                  "next_before": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/samples": {
+      "get": {
+        "tags": ["Samples"],
+        "operationId": "listSamples",
+        "summary": "List samples",
+        "x-summary-th": "รายการตัวอย่าง",
+        "description": "A researcher sees only their own samples. All filters combine with AND.",
+        "x-description-th": "นักวิจัยเห็นเฉพาะตัวอย่างของตน เมื่อใช้ตัวกรองหลายชนิด ผลต้องตรงครบทุกชนิด",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:view_list_detail"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"$ref": "#/components/parameters/search"},
+          {"$ref": "#/components/parameters/region"},
+          {"$ref": "#/components/parameters/province"},
+          {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/food_feed_type"},
+          {"$ref": "#/components/parameters/status"},
+          {"$ref": "#/components/parameters/from"},
+          {"$ref": "#/components/parameters/to"},
+          {"$ref": "#/components/parameters/sort"},
+          {"$ref": "#/components/parameters/page"},
+          {"$ref": "#/components/parameters/page_size"}
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of samples with status totals.",
+            "x-description-th": "หนึ่งหน้าพร้อมยอดตามสถานะ",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleList"},
+                "example": {
+                  "data": [
+                    {
+                      "id": 12,
+                      "sample_id": "DEMO-2026-001",
+                      "food_feed_type": "feed",
+                      "sub_type": "Maize",
+                      "region": "Central",
+                      "province": "Bangkok",
+                      "district": "",
+                      "collection_date": "2026-03-01",
+                      "purpose": null,
+                      "sample_type": null,
+                      "processing_type": null,
+                      "status": "completed",
+                      "screening_result": null,
+                      "collected_by": null,
+                      "recorded_by_id": 7,
+                      "recorded_by_name": "Example Researcher",
+                      "updated_by_id": null,
+                      "received_at": "2026-03-02T03:00:00Z",
+                      "updated_at": "2026-03-02T03:00:00Z",
+                      "tested_toxin_count": 2,
+                      "positive_toxin_count": 1
+                    }
+                  ],
+                  "total": 1,
+                  "status_counts": {"pending": 0, "in_progress": 0, "completed": 1, "flagged": 0},
+                  "page": 1,
+                  "page_size": 25
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "post": {
+        "tags": ["Samples"],
+        "operationId": "createSample",
+        "summary": "Register a sample",
+        "x-summary-th": "ลงทะเบียนตัวอย่าง",
+        "description": "You become its owner. Leave sample_id out to get one like MAI-2026-001. Results or a screening result make it completed.",
+        "x-description-th": "คุณจะเป็นเจ้าของตัวอย่าง ถ้าไม่ส่ง sample_id ระบบจะออกรหัสให้ ถ้าส่งผลตรวจมาด้วย สถานะจะเป็น completed",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:create"],
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/CreateSampleRequest"},
+              "example": {
+                "sample_id": "DEMO-2026-001",
+                "food_feed_type": "feed",
+                "sub_type": "Maize",
+                "region": "Central",
+                "province": "Bangkok",
+                "collection_date": "2026-03-01",
+                "mycotoxin_results": {"AFB1": "0.00001", "DON": "<LOD"}
+              }
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "x-description-th": "สร้างแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 12,
+                  "sample_id": "DEMO-2026-001",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "completed",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": null,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-02T03:00:00Z",
+                  "tested_toxin_count": 2,
+                  "positive_toxin_count": 1,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [
+                    {
+                      "toxin_code": "AFB1",
+                      "label": "Aflatoxin B1",
+                      "value": "0.00001",
+                      "is_below_lod": false,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    },
+                    {
+                      "toxin_code": "DON",
+                      "label": "Deoxynivalenol",
+                      "value": "0",
+                      "is_below_lod": true,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    }
+                  ],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {
+                      "state": "completed",
+                      "test_id": "",
+                      "notes": "Completed automatically: test results were recorded",
+                      "conducted_by": "Example Researcher",
+                      "created_at": "2026-03-02T03:00:00Z"
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {"Location": {"schema": {"type": "string"}, "description": "Where to read it.", "x-description-th": "ที่อยู่สำหรับอ่าน"}}
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["DUPLICATE_SAMPLE_ID"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SAMPLE_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/sample-filter-options": {
+      "get": {
+        "tags": ["Samples"],
+        "operationId": "getSampleFilterOptions",
+        "summary": "Choices for filters and forms",
+        "x-summary-th": "ตัวเลือกสำหรับตัวกรองและฟอร์ม",
+        "description": "Places and commodities in your data scope, plus the toxin and province catalogs.",
+        "x-description-th": "จังหวัดและชนิดสินค้า / ชนิดย่อยที่มีในขอบเขตข้อมูลของคุณ พร้อมรายการสารพิษและจังหวัดทั้งหมด",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:view_list_detail"],
+        "security": [{"bearerAuth": []}],
+        "responses": {
+          "200": {
+            "description": "The choices.",
+            "x-description-th": "ตัวเลือก",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleFilterOptions"},
+                "example": {
+                  "locations": [{"region": "Central", "province": "Bangkok"}],
+                  "sub_types": ["Maize"],
+                  "toxins": [{"code": "AFB1", "label": "Aflatoxin B1"}],
+                  "provinces": [{"province": "Bangkok", "province_th": "กรุงเทพมหานคร", "region": "Central", "districts": []}]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/samples/{sample_id}": {
+      "get": {
+        "tags": ["Samples"],
+        "operationId": "getSample",
+        "summary": "Read a sample",
+        "x-summary-th": "ดูรายละเอียดตัวอย่าง",
+        "description": "For an ID that contains a slash use /api/v1/sample-details.",
+        "x-description-th": "ถ้ารหัสมีเครื่องหมาย / ให้ใช้ /api/v1/sample-details",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:view_list_detail"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/sampleId"}],
+        "responses": {
+          "200": {
+            "description": "The sample with its results and process steps.",
+            "x-description-th": "ตัวอย่างพร้อมผลตรวจและขั้นตอน",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 12,
+                  "sample_id": "DEMO-2026-001",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "completed",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": null,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-02T03:00:00Z",
+                  "tested_toxin_count": 2,
+                  "positive_toxin_count": 1,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [
+                    {
+                      "toxin_code": "AFB1",
+                      "label": "Aflatoxin B1",
+                      "value": "0.00001",
+                      "is_below_lod": false,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    },
+                    {
+                      "toxin_code": "DON",
+                      "label": "Deoxynivalenol",
+                      "value": "0",
+                      "is_below_lod": true,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    }
+                  ],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {
+                      "state": "completed",
+                      "test_id": "",
+                      "notes": "Completed automatically: test results were recorded",
+                      "conducted_by": "Example Researcher",
+                      "created_at": "2026-03-02T03:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SCOPE_FORBIDDEN", "ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Samples"],
+        "operationId": "updateSample",
+        "summary": "Edit a sample",
+        "x-summary-th": "แก้ไขตัวอย่าง",
+        "description": "Send updated_at as you read it, plus what changes. null clears an optional field; sub_type, region and province cannot be cleared, and a region goes with its province. A researcher edits only their own samples.",
+        "x-description-th": "ส่ง updated_at ตามที่อ่านมา พร้อมค่าที่ต้องการแก้ ค่า null คือการล้างฟิลด์ที่ไม่บังคับ ส่วน sub_type, region และ province ล้างไม่ได้ และ region ต้องส่งคู่กับ province นักวิจัยแก้ได้เฉพาะตัวอย่างของตน",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:edit"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/sampleId"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PatchSampleRequest"},
+              "example": {"updated_at": "2026-03-02T03:00:00Z", "district": "Example District", "mycotoxin_results": {"DON": "0"}}
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The updated sample.",
+            "x-description-th": "ตัวอย่างหลังแก้",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 12,
+                  "sample_id": "DEMO-2026-001",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "Example District",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "completed",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": 7,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-03T04:00:00Z",
+                  "tested_toxin_count": 2,
+                  "positive_toxin_count": 1,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [
+                    {
+                      "toxin_code": "AFB1",
+                      "label": "Aflatoxin B1",
+                      "value": "0.00001",
+                      "is_below_lod": false,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    },
+                    {
+                      "toxin_code": "DON",
+                      "label": "Deoxynivalenol",
+                      "value": "0",
+                      "is_below_lod": false,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-03T04:00:00Z"
+                    }
+                  ],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {
+                      "state": "completed",
+                      "test_id": "",
+                      "notes": "Completed automatically: test results were recorded",
+                      "conducted_by": "Example Researcher",
+                      "created_at": "2026-03-02T03:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SCOPE_FORBIDDEN", "ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VERSION_CONFLICT"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SAMPLE_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Samples"],
+        "operationId": "deleteSample",
+        "summary": "Delete a sample",
+        "x-summary-th": "ลบตัวอย่าง",
+        "description": "Removes the sample and its results for good.",
+        "x-description-th": "ลบตัวอย่างและผลตรวจถาวร",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:delete"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/sampleId"}],
+        "responses": {
+          "204": {"description": "Deleted.", "x-description-th": "ลบแล้ว"},
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/sample-details": {
+      "get": {
+        "tags": ["Samples"],
+        "operationId": "getSampleDetails",
+        "summary": "Read a sample by query",
+        "x-summary-th": "ดูรายละเอียดตัวอย่างด้วย query",
+        "description": "The same answer as reading by path; works for every ID.",
+        "x-description-th": "ได้ผลเหมือนการอ่านด้วย path และใช้ได้กับทุกรหัส",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:view_list_detail"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "sample_id",
+            "in": "query",
+            "schema": {"type": "string", "maxLength": 64},
+            "description": "Exactly one sample ID.",
+            "x-description-th": "รหัสตัวอย่างหนึ่งค่า",
+            "required": true,
+            "example": "DEMO-2026-001"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sample with its results and process steps.",
+            "x-description-th": "ตัวอย่างพร้อมผลตรวจและขั้นตอน",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 12,
+                  "sample_id": "DEMO-2026-001",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "completed",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": null,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-02T03:00:00Z",
+                  "tested_toxin_count": 2,
+                  "positive_toxin_count": 1,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [
+                    {
+                      "toxin_code": "AFB1",
+                      "label": "Aflatoxin B1",
+                      "value": "0.00001",
+                      "is_below_lod": false,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    },
+                    {
+                      "toxin_code": "DON",
+                      "label": "Deoxynivalenol",
+                      "value": "0",
+                      "is_below_lod": true,
+                      "unit": "ug/kg",
+                      "updated_at": "2026-03-02T03:00:00Z"
+                    }
+                  ],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {
+                      "state": "completed",
+                      "test_id": "",
+                      "notes": "Completed automatically: test results were recorded",
+                      "conducted_by": "Example Researcher",
+                      "created_at": "2026-03-02T03:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SCOPE_FORBIDDEN", "ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/samples/{sample_id}/process-steps": {
+      "post": {
+        "tags": ["Samples"],
+        "operationId": "advanceProcess",
+        "summary": "Approve the next process step",
+        "x-summary-th": "อนุมัติขั้นตอนถัดไป",
+        "description": "Steps in order: registered, preparing, prepared, analyzing, recorded, completed. state names the step being approved.",
+        "x-description-th": "ลำดับขั้น registered, preparing, prepared, analyzing, recorded, completed โดย state คือขั้นที่อนุมัติ",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:advance_process"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "sample_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64},
+            "description": "Sample ID.",
+            "x-description-th": "รหัสตัวอย่าง",
+            "example": "DEMO-2026-002"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ProcessStepRequest"},
+              "example": {"state": "preparing", "test_id": "", "notes": "Sample received in the laboratory", "updated_at": "2026-03-02T03:00:00Z"}
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The sample after the step.",
+            "x-description-th": "ตัวอย่างหลังอนุมัติ",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 13,
+                  "sample_id": "DEMO-2026-002",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "in_progress",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": 7,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-03T04:00:00Z",
+                  "tested_toxin_count": 0,
+                  "positive_toxin_count": 0,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {
+                      "state": "preparing",
+                      "test_id": "",
+                      "notes": "Sample received in the laboratory",
+                      "conducted_by": "Example Researcher",
+                      "created_at": "2026-03-03T04:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VERSION_CONFLICT", "PROCESS_STEP_OUT_OF_ORDER", "PROCESS_COMPLETE"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SAMPLE_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/import-templates": {
+      "get": {
+        "tags": ["Import"],
+        "operationId": "getImportTemplate",
+        "summary": "Download a template",
+        "x-summary-th": "ดาวน์โหลดแม่แบบ",
+        "description": "A CSV or XLSX file with the standard headers. format=columns (update only) lists the columns you may choose.",
+        "x-description-th": "ไฟล์ CSV หรือ XLSX ที่มีหัวคอลัมน์มาตรฐาน format=columns (เฉพาะ update) คืนรายชื่อคอลัมน์ที่เลือกได้",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_create", "sample:import_results"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["create", "update"]},
+            "description": "create registers new samples; update adds results to existing ones. create needs sample:import_create, update needs sample:import_results.",
+            "x-description-th": "create ลงทะเบียนตัวอย่างใหม่ update เพิ่มผลให้ตัวอย่างเดิม ใช้สิทธิ์ต่างกัน",
+            "required": true,
+            "example": "create"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["csv", "xlsx", "columns"]},
+            "description": "File type.",
+            "x-description-th": "ชนิดไฟล์",
+            "required": true,
+            "example": "xlsx"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, sent as an attachment.",
+            "x-description-th": "ไฟล์แนบสำหรับดาวน์โหลด",
+            "content": {
+              "text/csv": {"schema": {"type": "string", "format": "binary"}},
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {"schema": {"type": "string", "format": "binary"}},
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/TemplateColumns"},
+                "example": {"columns": ["screening_result", "AFB1", "DON"]}
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "schema": {"type": "string"},
+                "description": "attachment with the file name.",
+                "x-description-th": "ชื่อไฟล์แนบ"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "post": {
+        "tags": ["Import"],
+        "operationId": "createPrefilledTemplate",
+        "summary": "Template for chosen samples",
+        "x-summary-th": "แม่แบบสำหรับตัวอย่างที่เลือก",
+        "description": "An XLSX update template with the sample IDs filled in. You must be able to view and update every one; an unknown ID is refused the same way as one outside your scope.",
+        "x-description-th": "แม่แบบ XLSX ที่ใส่รหัสให้แล้ว ต้องดูและแก้ได้ทุกรายการ รหัสที่ไม่มีจะถูกปฏิเสธเหมือนรหัสนอกขอบเขต",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_results"],
+        "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PrefillRequest"},
+              "example": {"sample_ids": ["DEMO-2026-001"], "columns": ["AFB1", "DON"]}
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The file, sent as an attachment.",
+            "x-description-th": "ไฟล์แนบสำหรับดาวน์โหลด",
+            "content": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {"schema": {"type": "string", "format": "binary"}}},
+            "headers": {
+              "Content-Disposition": {
+                "schema": {"type": "string"},
+                "description": "attachment with the file name.",
+                "x-description-th": "ชื่อไฟล์แนบ"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/imports/preview": {
+      "post": {
+        "tags": ["Import"],
+        "operationId": "previewImport",
+        "summary": "Check a file",
+        "x-summary-th": "ตรวจไฟล์ก่อนนำเข้า",
+        "description": "Writes nothing. Lists duplicate and unmatched IDs and bad rows. In create mode it returns the preview_token that commit needs, valid for 15 minutes. One upload is processed at a time.",
+        "x-description-th": "ยังไม่บันทึกข้อมูล แสดงรหัสซ้ำ รหัสที่ไม่พบ และแถวที่มีข้อผิดพลาด โหมด create คืน preview_token อายุ 15 นาที ประมวลผลครั้งละหนึ่งไฟล์",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_create", "sample:import_results"],
+        "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {"schema": {"$ref": "#/components/schemas/PreviewUpload"}, "example": {"mode": "create", "file": "samples.csv"}}
+          },
+          "description": "A .csv or .xlsx file of at most 20 MiB in the field file.",
+          "x-description-th": "ไฟล์ .csv หรือ .xlsx ไม่เกิน 20 MiB ในฟิลด์ file"
+        },
+        "responses": {
+          "200": {
+            "description": "What a commit would do.",
+            "x-description-th": "ผลการตรวจ",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/PreviewResponse"},
+                "example": {
+                  "total_rows": 2,
+                  "valid_rows": 2,
+                  "duplicate_sample_ids": ["DEMO-2026-001"],
+                  "unmatched_sample_ids": [],
+                  "failed_rows": [],
+                  "preview_token": "<preview token>"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "413": {
+            "description": "Too large.",
+            "x-description-th": "ใหญ่เกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["FILE_TOO_LARGE"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_FILE_FORMAT"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/imports": {
+      "post": {
+        "tags": ["Import"],
+        "operationId": "commitImport",
+        "summary": "Import a file",
+        "x-summary-th": "นำเข้าข้อมูล",
+        "description": "Each row is saved on its own, so some can fail while others succeed. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
+        "x-description-th": "บันทึกทีละแถว บางแถวอาจไม่สำเร็จ โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_create", "sample:import_results"],
+        "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {"$ref": "#/components/schemas/CommitUpload"},
+              "example": {
+                "mode": "create",
+                "file": "samples.csv",
+                "preview_token": "<preview token>",
+                "duplicate_policy": "skip",
+                "confirmed_duplicate_ids": "[\"DEMO-2026-001\"]"
+              }
+            }
+          },
+          "description": "A .csv or .xlsx file of at most 20 MiB in the field file.",
+          "x-description-th": "ไฟล์ .csv หรือ .xlsx ไม่เกิน 20 MiB ในฟิลด์ file"
+        },
+        "responses": {
+          "200": {
+            "description": "What happened.",
+            "x-description-th": "ผลการนำเข้า",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/CommitResponse"},
+                "example": {
+                  "created_count": 1,
+                  "overwritten_count": 0,
+                  "updated_count": 0,
+                  "skipped_count": 1,
+                  "unmatched_sample_ids": [],
+                  "failed_rows": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "413": {
+            "description": "Too large.",
+            "x-description-th": "ใหญ่เกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["FILE_TOO_LARGE"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_FILE_FORMAT", "PREVIEW_INVALID"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/samples/export": {
+      "get": {
+        "tags": ["Export"],
+        "operationId": "exportSamples",
+        "summary": "Export samples",
+        "x-summary-th": "ส่งออกตัวอย่าง",
+        "description": "All samples in your scope, or those matching the filters or IDs. Below-detection results appear as <LOD. At most 2 exports run at once. A CSV is sent while it is being read, so it can break off after the 200: treat a download that does not finish cleanly as incomplete and run it again.",
+        "x-description-th": "ตัวอย่างทั้งหมดในขอบเขต หรือเฉพาะที่ตรงตัวกรองหรือรหัส ค่าต่ำกว่าขีดจำกัดการตรวจวัดแสดงเป็น <LOD ส่งออกพร้อมกันได้ 2 งาน ไฟล์ CSV ถูกส่งไประหว่างที่อ่านข้อมูล จึงอาจขาดกลางทางหลังได้ 200 แล้ว ถ้าดาวน์โหลดไม่จบสมบูรณ์ ให้ถือว่าข้อมูลไม่ครบและส่งออกใหม่",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:export_records"],
+        "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "export"},
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["csv", "xlsx"]},
+            "description": "File type. XLSX holds at most 10000 rows.",
+            "x-description-th": "ชนิดไฟล์ XLSX ได้ไม่เกิน 10000 แถว",
+            "required": true,
+            "example": "csv"
+          },
+          {
+            "name": "sample_id",
+            "in": "query",
+            "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 1000},
+            "description": "Only these samples. Repeat for several. Do not send with sample_ids.",
+            "x-description-th": "เฉพาะรหัสเหล่านี้ ส่งซ้ำได้ ห้ามส่งพร้อม sample_ids",
+            "example": ["DEMO-2026-001"],
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "sample_ids",
+            "in": "query",
+            "schema": {"type": "string"},
+            "description": "The same as sample_id, as one comma-separated value of at most 1000 IDs.",
+            "x-description-th": "เหมือน sample_id แต่คั่นด้วยจุลภาค ไม่เกิน 1000 รหัส"
+          },
+          {"$ref": "#/components/parameters/search"},
+          {"$ref": "#/components/parameters/region"},
+          {"$ref": "#/components/parameters/province"},
+          {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/food_feed_type"},
+          {"$ref": "#/components/parameters/status"},
+          {"$ref": "#/components/parameters/from"},
+          {"$ref": "#/components/parameters/to"},
+          {"$ref": "#/components/parameters/sort"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, sent as an attachment.",
+            "x-description-th": "ไฟล์แนบสำหรับดาวน์โหลด",
+            "content": {
+              "text/csv": {"schema": {"type": "string", "format": "binary"}},
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {"schema": {"type": "string", "format": "binary"}}
+            },
+            "headers": {
+              "Content-Disposition": {
+                "schema": {"type": "string"},
+                "description": "attachment with the file name.",
+                "x-description-th": "ชื่อไฟล์แนบ"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SCOPE_FORBIDDEN", "ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["NO_RECORDS_TO_EXPORT"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": ["Dashboard"],
+        "operationId": "getDashboard",
+        "summary": "Dashboard totals",
+        "x-summary-th": "ยอดสรุปแดชบอร์ด",
+        "description": "A sample is positive when any toxin is above zero and not below detection.",
+        "x-description-th": "นับตัวอย่างว่าตรวจพบ เมื่อมีสารพิษอย่างน้อยหนึ่งชนิดมีค่ามากกว่าศูนย์และไม่ต่ำกว่าขีดจำกัดการตรวจวัด",
+        "x-access": "permission",
+        "x-rbac-actions": ["dashboard:view_internal"],
+        "x-rate-limit": {"requests_per_second": 5, "burst": 10, "bucket": "dashboard"},
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"$ref": "#/components/parameters/search"},
+          {"$ref": "#/components/parameters/region"},
+          {"$ref": "#/components/parameters/province"},
+          {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/food_feed_type"},
+          {"$ref": "#/components/parameters/status"},
+          {"$ref": "#/components/parameters/from"},
+          {"$ref": "#/components/parameters/to"},
+          {"$ref": "#/components/parameters/sort"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals.",
+            "x-description-th": "ยอดสรุป",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DashboardResponse"},
+                "example": {
+                  "schema_version": 2,
+                  "data_scope": "own_samples",
+                  "sections": {
+                    "filter_options": {
+                      "commodities": ["Maize"],
+                      "regions": ["Central"],
+                      "provinces": ["Bangkok"],
+                      "date_range": {"from": "2026-01-01", "to": "2026-03-01"}
+                    },
+                    "kpis": {"total_samples": 12, "positive_samples": 4, "positive_pct": 33.3, "provinces_covered": 2, "active_toxins_detected": 1},
+                    "regional": {"provinces": [], "regions": [], "suppressed_count": 0},
+                    "commodities": {"distribution": [], "suppressed_count": 0},
+                    "toxins": {
+                      "distribution": [{"toxin_code": "AFB1", "label": "Aflatoxin B1", "tested_count": 12, "positive_count": 4, "positive_pct": 33.3}]
+                    },
+                    "heatmap": {"cells": [], "regions": [], "commodities": []},
+                    "co_contamination": {
+                      "summary": {"avg_toxins_per_sample": 0.3, "pct_two_plus": 0, "pct_three_plus": 0, "most_common_pair": "None"},
+                      "toxins_per_sample": {"0": 8, "1": 4},
+                      "intersections": [],
+                      "network": {"nodes": [], "links": []}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION", "SCOPE_FORBIDDEN"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/weather": {
+      "get": {
+        "tags": ["Dashboard"],
+        "operationId": "getDashboardWeather",
+        "summary": "Weather for the filtered samples",
+        "x-summary-th": "สภาพอากาศของพื้นที่ที่กรอง",
+        "description": "NASA POWER data for the single province filtered, otherwise the province with most samples. The window is at most 30 days unless configured otherwise. status is stale or unavailable when NASA cannot be reached.",
+        "x-description-th": "ข้อมูล NASA POWER ของจังหวัดที่กรอง (เมื่อกรองจังหวัดเดียว) ไม่เช่นนั้นใช้จังหวัดที่มีตัวอย่างมากที่สุด ช่วงเวลาไม่เกิน 30 วัน เว้นแต่ตั้งค่าไว้อย่างอื่น status เป็น stale หรือ unavailable เมื่อติดต่อ NASA ไม่ได้",
+        "x-access": "permission",
+        "x-rbac-actions": ["dashboard:view_internal"],
+        "x-rate-limit": {"requests_per_second": 5, "burst": 10, "bucket": "weather"},
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"$ref": "#/components/parameters/search"},
+          {"$ref": "#/components/parameters/region"},
+          {"$ref": "#/components/parameters/province"},
+          {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/food_feed_type"},
+          {"$ref": "#/components/parameters/status"},
+          {"$ref": "#/components/parameters/from"},
+          {"$ref": "#/components/parameters/to"},
+          {"$ref": "#/components/parameters/sort"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The weather.",
+            "x-description-th": "ข้อมูลสภาพอากาศ",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/WeatherResponse"},
+                "example": {
+                  "status": "fresh",
+                  "data": {
+                    "location": {"label": "Bangkok", "latitude": 13.75, "longitude": 100.5},
+                    "summary": {
+                      "temperature_c": 29.1,
+                      "relative_humidity_pct": 72.4,
+                      "precipitation_mm_hour": 0.2,
+                      "precipitation_total_mm": 4.8,
+                      "soil_temperature_c": 28.3
+                    },
+                    "points": [
+                      {
+                        "date": "2026-03-01",
+                        "temperature_c": 29.1,
+                        "relative_humidity_pct": 72.4,
+                        "precipitation_mm_hour": 0.2,
+                        "soil_temperature_c": null
+                      }
+                    ],
+                    "window": {"start": "2026-02-01", "end": "2026-03-02", "max_days": 30, "capped": false}
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION", "SCOPE_FORBIDDEN"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": ["Reference"],
+        "operationId": "getOpenAPI",
+        "summary": "This API description",
+        "x-summary-th": "เอกสาร API ฉบับนี้",
+        "description": "OpenAPI 3.1. Send If-None-Match with the ETag you hold to get 304 when nothing changed.",
+        "x-description-th": "OpenAPI 3.1 ส่ง If-None-Match ด้วย ETag เดิมเพื่อรับ 304 เมื่อไม่เปลี่ยน",
+        "x-access": "signed_in",
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {"type": "string"},
+            "description": "ETag of the copy you hold.",
+            "x-description-th": "ETag ของสำเนาที่มี"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "x-description-th": "เอกสาร",
+            "content": {"application/json": {"schema": {"type": "object"}}},
+            "headers": {"ETag": {"schema": {"type": "string"}, "description": "Version of the document.", "x-description-th": "รุ่นของเอกสาร"}}
+          },
+          "304": {"description": "Your copy is current.", "x-description-th": "สำเนาของคุณเป็นปัจจุบัน"},
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The access token from sign-in or refresh.",
+        "x-description-th": "access token จากการเข้าสู่ระบบ"
+      },
+      "refreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "ag_refresh",
+        "description": "Set by sign-in. The browser sends it by itself.",
+        "x-description-th": "ตั้งตอนเข้าสู่ระบบ เบราว์เซอร์ส่งให้เอง"
+      }
+    },
+    "parameters": {
+      "search": {
+        "name": "search",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Text to find in sample_id, sub_type or province.",
+        "x-description-th": "ค้นใน sample_id, ชนิดสินค้า / ชนิดย่อย (sub_type) หรือจังหวัด",
+        "example": "maize"
+      },
+      "region": {
+        "name": "region",
+        "in": "query",
+        "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+        "description": "Region name. Repeat the parameter for several values (any of them matches). At most 20 distinct values unless the server is configured otherwise.",
+        "x-description-th": "ชื่อภูมิภาค ส่งซ้ำได้หลายค่า (ตรงค่าใดก็ได้) ไม่เกิน 20 ค่า เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น",
+        "example": ["Central"],
+        "style": "form",
+        "explode": true
+      },
+      "province": {
+        "name": "province",
+        "in": "query",
+        "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+        "description": "Province name in English. Repeat the parameter for several values (any of them matches). At most 20 distinct values unless the server is configured otherwise.",
+        "x-description-th": "ชื่อจังหวัดภาษาอังกฤษ ส่งซ้ำได้หลายค่า (ตรงค่าใดก็ได้) ไม่เกิน 20 ค่า เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น",
+        "example": ["Bangkok"],
+        "style": "form",
+        "explode": true
+      },
+      "sub_type": {
+        "name": "sub_type",
+        "in": "query",
+        "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+        "description": "Commodity. Repeat the parameter for several values (any of them matches). At most 20 distinct values unless the server is configured otherwise.",
+        "x-description-th": "ชนิดสินค้า / ชนิดย่อย ส่งซ้ำได้หลายค่า (ตรงค่าใดก็ได้) ไม่เกิน 20 ค่า เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น",
+        "example": ["Maize"],
+        "style": "form",
+        "explode": true
+      },
+      "food_feed_type": {
+        "name": "food_feed_type",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["food", "feed"]},
+        "description": "Food or feed.",
+        "x-description-th": "อาหารหรืออาหารสัตว์"
+      },
+      "status": {
+        "name": "status",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["pending", "in_progress", "completed", "flagged", "in_analysis"]},
+        "description": "Status. in_analysis means pending or in_progress.",
+        "x-description-th": "สถานะ in_analysis หมายถึง pending หรือ in_progress"
+      },
+      "from": {
+        "name": "from",
+        "in": "query",
+        "schema": {"type": "string", "format": "date"},
+        "description": "Earliest collection date, included.",
+        "x-description-th": "วันที่เก็บตัวอย่างเริ่มต้น (รวมวันนั้น)",
+        "example": "2026-01-01"
+      },
+      "to": {
+        "name": "to",
+        "in": "query",
+        "schema": {"type": "string", "format": "date"},
+        "description": "Latest collection date, included.",
+        "x-description-th": "วันที่เก็บตัวอย่างสุดท้าย (รวมวันนั้น)",
+        "example": "2026-12-31"
+      },
+      "sort": {
+        "name": "sort",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "received_at_desc",
+            "received_at_asc",
+            "collection_date_desc",
+            "collection_date_asc",
+            "sample_id_asc",
+            "sample_id_desc",
+            "region_asc",
+            "region_desc",
+            "province_asc",
+            "province_desc",
+            "district_asc",
+            "district_desc",
+            "food_feed_type_asc",
+            "food_feed_type_desc",
+            "status_asc",
+            "status_desc"
+          ],
+          "default": "received_at_desc"
+        },
+        "description": "Order of the rows. The dashboard routes check it but do not use it.",
+        "x-description-th": "ลำดับของรายการ เส้นทางแดชบอร์ดตรวจความถูกต้องของค่านี้แต่ไม่ได้ใช้"
+      },
+      "page": {
+        "name": "page",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 1, "default": 1},
+        "description": "Page number.",
+        "x-description-th": "เลขหน้า"
+      },
+      "page_size": {
+        "name": "page_size",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 1, "default": 25, "maximum": 100},
+        "description": "Rows per page. Larger values are cut to 100.",
+        "x-description-th": "จำนวนต่อหน้า เกิน 100 ถูกตัดเหลือ 100"
+      },
+      "userId": {
+        "name": "id",
+        "in": "path",
+        "schema": {"type": "integer", "minimum": 1},
+        "description": "Account id.",
+        "x-description-th": "รหัสบัญชี",
+        "required": true,
+        "example": 7
+      },
+      "sampleId": {
+        "name": "sample_id",
+        "in": "path",
+        "schema": {"type": "string", "maxLength": 64},
+        "description": "Sample ID.",
+        "x-description-th": "รหัสตัวอย่าง",
+        "required": true,
+        "example": "DEMO-2026-001"
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {"type": "string"},
+          "title": {"type": "string"},
+          "status": {"type": "integer"},
+          "code": {"type": "string"},
+          "detail": {"type": "string"},
+          "request_id": {"type": "string"},
+          "errors": {"type": "array", "items": {"$ref": "#/components/schemas/FieldError"}}
+        },
+        "required": ["type", "title", "status", "code", "detail"]
+      },
+      "FieldError": {
+        "type": "object",
+        "properties": {"field": {"type": "string"}, "code": {"type": "string"}, "message": {"type": "string"}},
+        "required": ["field", "code", "message"]
+      },
+      "Health": {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]},
+      "Permission": {
+        "type": "object",
+        "properties": {
+          "action": {"type": "string"},
+          "data_scope": {"type": "string", "enum": ["public", "public_aggregate", "own_samples", "lab_all_samples", "all_accounts"]}
+        },
+        "required": ["action", "data_scope"]
+      },
+      "SessionUser": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "email": {"type": "string"},
+          "name": {"type": "string"},
+          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "must_change_password": {"type": "boolean"}
+        },
+        "required": ["id", "email", "name", "role", "must_change_password"]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "access_token": {"type": "string"},
+          "expires_in": {"type": "integer"},
+          "user": {"$ref": "#/components/schemas/SessionUser"},
+          "permissions": {"type": "array", "items": {"$ref": "#/components/schemas/Permission"}}
+        },
+        "required": ["access_token", "expires_in", "user", "permissions"]
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "email": {"type": "string"},
+          "name": {"type": "string"},
+          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "has_password": {"type": "boolean"},
+          "must_change_password": {"type": "boolean"},
+          "google_email": {"type": ["string", "null"]},
+          "created_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["email", "name", "role", "has_password", "must_change_password", "google_email", "created_at"]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {"email": {"type": "string"}, "password": {"type": "string"}},
+        "required": ["email", "password"]
+      },
+      "UpdateAccountRequest": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 255}}, "required": ["name"]},
+      "ChangePasswordRequest": {
+        "type": "object",
+        "properties": {"current_password": {"type": "string"}, "new_password": {"type": "string", "minLength": 12, "maxLength": 128}},
+        "required": ["new_password"]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "email": {"type": "string"},
+          "name": {"type": "string"},
+          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "is_active": {"type": "boolean"},
+          "must_change_password": {"type": "boolean"},
+          "has_password": {"type": "boolean"},
+          "google_linked": {"type": "boolean"},
+          "sample_count": {"type": "integer"},
+          "deletable": {"type": "boolean"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "is_active",
+          "must_change_password",
+          "has_password",
+          "google_linked",
+          "sample_count",
+          "deletable",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "UserList": {
+        "type": "object",
+        "properties": {
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/User"}},
+          "total": {"type": "integer"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"}
+        },
+        "required": ["data", "total", "page", "page_size"]
+      },
+      "UserResponse": {"type": "object", "properties": {"user": {"$ref": "#/components/schemas/User"}}, "required": ["user"]},
+      "IssuedUser": {
+        "type": "object",
+        "properties": {
+          "user": {"$ref": "#/components/schemas/User"},
+          "temporary_password": {"type": "string"},
+          "temporary_password_expires_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["user", "temporary_password", "temporary_password_expires_at"]
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "properties": {
+          "email": {"type": "string", "maxLength": 255},
+          "name": {"type": "string", "maxLength": 255},
+          "role": {"type": "string", "enum": ["administrator", "researcher"]}
+        },
+        "required": ["email", "name", "role"]
+      },
+      "PatchUserRequest": {
+        "type": "object",
+        "properties": {
+          "updated_at": {"type": "string", "format": "date-time"},
+          "email": {"type": ["string", "null"], "maxLength": 255},
+          "name": {"type": ["string", "null"], "maxLength": 255},
+          "role": {"type": ["string", "null"], "enum": ["administrator", "researcher", null]},
+          "is_active": {"type": ["boolean", "null"]}
+        },
+        "required": ["updated_at"]
+      },
+      "AuditPerson": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "name": {"type": "string"}, "email": {"type": "string"}},
+        "required": ["id", "name", "email"]
+      },
+      "AuditItem": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "action": {"type": "string"},
+          "group": {"type": "string", "enum": ["sign_in", "account", "user", "sample", "import", "export", "other"]},
+          "resource_type": {"type": "string"},
+          "resource_id": {"type": "string"},
+          "actor": {"anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}]},
+          "target": {"anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}]},
+          "resource_exists": {"type": "boolean"},
+          "metadata": {"type": "object"}
+        },
+        "required": ["id", "created_at", "action", "group", "resource_type", "resource_id", "actor", "target", "resource_exists", "metadata"]
+      },
+      "AuditPage": {
+        "type": "object",
+        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/AuditItem"}}, "next_before": {"type": ["integer", "null"]}},
+        "required": ["data", "next_before"]
+      },
+      "SampleSummary": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "sample_id": {"type": "string"},
+          "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
+          "sub_type": {"type": "string"},
+          "region": {"type": "string"},
+          "province": {"type": "string"},
+          "district": {"type": "string"},
+          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
+          "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
+          "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
+          "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "flagged"]},
+          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "collected_by": {"type": ["string", "null"]},
+          "recorded_by_id": {"type": ["integer", "null"]},
+          "recorded_by_name": {"type": ["string", "null"]},
+          "updated_by_id": {"type": ["integer", "null"]},
+          "received_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "tested_toxin_count": {"type": "integer"},
+          "positive_toxin_count": {"type": "integer"}
+        },
+        "required": [
+          "id",
+          "sample_id",
+          "food_feed_type",
+          "sub_type",
+          "region",
+          "province",
+          "district",
+          "collection_date",
+          "purpose",
+          "sample_type",
+          "processing_type",
+          "status",
+          "screening_result",
+          "collected_by",
+          "recorded_by_id",
+          "recorded_by_name",
+          "updated_by_id",
+          "received_at",
+          "updated_at",
+          "tested_toxin_count",
+          "positive_toxin_count"
+        ]
+      },
+      "SampleDetail": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "sample_id": {"type": "string"},
+          "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
+          "sub_type": {"type": "string"},
+          "region": {"type": "string"},
+          "province": {"type": "string"},
+          "district": {"type": "string"},
+          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
+          "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
+          "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
+          "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "flagged"]},
+          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "collected_by": {"type": ["string", "null"]},
+          "recorded_by_id": {"type": ["integer", "null"]},
+          "recorded_by_name": {"type": ["string", "null"]},
+          "updated_by_id": {"type": ["integer", "null"]},
+          "received_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "tested_toxin_count": {"type": "integer"},
+          "positive_toxin_count": {"type": "integer"},
+          "additional_info": {"type": ["string", "null"]},
+          "created_at": {"type": "string", "format": "date-time"},
+          "mycotoxin_results": {"type": "array", "items": {"$ref": "#/components/schemas/MycotoxinResult"}},
+          "process_logs": {"type": "array", "items": {"$ref": "#/components/schemas/ProcessLog"}}
+        },
+        "required": [
+          "id",
+          "sample_id",
+          "food_feed_type",
+          "sub_type",
+          "region",
+          "province",
+          "district",
+          "collection_date",
+          "purpose",
+          "sample_type",
+          "processing_type",
+          "status",
+          "screening_result",
+          "collected_by",
+          "recorded_by_id",
+          "recorded_by_name",
+          "updated_by_id",
+          "received_at",
+          "updated_at",
+          "tested_toxin_count",
+          "positive_toxin_count",
+          "additional_info",
+          "created_at",
+          "mycotoxin_results",
+          "process_logs"
+        ]
+      },
+      "MycotoxinResult": {
+        "type": "object",
+        "properties": {
+          "toxin_code": {"type": "string"},
+          "label": {"type": "string"},
+          "value": {"type": "string"},
+          "is_below_lod": {"type": "boolean"},
+          "unit": {"type": "string"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["toxin_code", "label", "value", "is_below_lod", "unit", "updated_at"]
+      },
+      "ProcessLog": {
+        "type": "object",
+        "properties": {
+          "state": {"type": "string", "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"]},
+          "test_id": {"type": "string"},
+          "notes": {"type": "string"},
+          "conducted_by": {"type": ["string", "null"]},
+          "created_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["state", "test_id", "notes", "conducted_by", "created_at"]
+      },
+      "SampleList": {
+        "type": "object",
+        "properties": {
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/SampleSummary"}},
+          "total": {"type": "integer"},
+          "status_counts": {"$ref": "#/components/schemas/StatusCounts"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"}
+        },
+        "required": ["data", "total", "status_counts", "page", "page_size"]
+      },
+      "StatusCounts": {
+        "type": "object",
+        "properties": {
+          "pending": {"type": "integer"},
+          "in_progress": {"type": "integer"},
+          "completed": {"type": "integer"},
+          "flagged": {"type": "integer"}
+        },
+        "required": ["pending", "in_progress", "completed", "flagged"]
+      },
+      "SampleLocation": {
+        "type": "object",
+        "properties": {"region": {"type": "string"}, "province": {"type": "string"}},
+        "required": ["region", "province"]
+      },
+      "Toxin": {"type": "object", "properties": {"code": {"type": "string"}, "label": {"type": "string"}}, "required": ["code", "label"]},
+      "ProvinceOption": {
+        "type": "object",
+        "properties": {
+          "province": {"type": "string"},
+          "province_th": {"type": "string"},
+          "region": {"type": "string"},
+          "districts": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["province", "province_th", "region", "districts"]
+      },
+      "SampleFilterOptions": {
+        "type": "object",
+        "properties": {
+          "locations": {"type": "array", "items": {"$ref": "#/components/schemas/SampleLocation"}},
+          "sub_types": {"type": "array", "items": {"type": "string"}},
+          "toxins": {"type": "array", "items": {"$ref": "#/components/schemas/Toxin"}},
+          "provinces": {"type": "array", "items": {"$ref": "#/components/schemas/ProvinceOption"}}
+        },
+        "required": ["locations", "sub_types", "toxins", "provinces"]
+      },
+      "ToxinInput": {
+        "type": ["string", "number", "null"],
+        "description": "A concentration in ug/kg kept as exact text. Blank, null, LOD, <LOD, ND, BDL or <x mean below the limit of detection.",
+        "x-description-th": "ค่าความเข้มข้น (ug/kg) เก็บเป็นข้อความเพื่อไม่ให้ปัดเศษ ค่าว่าง null LOD <LOD ND BDL หรือ <x หมายถึงต่ำกว่าขีดจำกัดการตรวจวัด"
+      },
+      "CreateSampleRequest": {
+        "type": "object",
+        "properties": {
+          "sample_id": {"type": "string", "maxLength": 64},
+          "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
+          "sub_type": {"type": "string", "maxLength": 100},
+          "region": {"type": "string", "maxLength": 100},
+          "province": {"type": "string", "maxLength": 100},
+          "district": {"type": "string", "maxLength": 100},
+          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
+          "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
+          "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
+          "collected_by": {"type": ["string", "null"], "maxLength": 255},
+          "additional_info": {"type": ["string", "null"], "maxLength": 4096},
+          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "mycotoxin_results": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"}}
+        },
+        "required": ["sub_type", "region", "province"]
+      },
+      "PatchSampleRequest": {
+        "type": "object",
+        "properties": {
+          "updated_at": {"type": "string", "format": "date-time"},
+          "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
+          "sub_type": {"type": "string", "maxLength": 100},
+          "region": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Send it only together with province, otherwise REGION_MISMATCH.",
+            "x-description-th": "ส่งได้เมื่อส่ง province มาด้วยเท่านั้น ไม่เช่นนั้นได้ REGION_MISMATCH"
+          },
+          "province": {"type": "string", "maxLength": 100},
+          "district": {"type": ["string", "null"], "maxLength": 100},
+          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
+          "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
+          "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
+          "collected_by": {"type": ["string", "null"], "maxLength": 255},
+          "additional_info": {"type": ["string", "null"], "maxLength": 4096},
+          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "flagged": {"type": ["boolean", "null"]},
+          "mycotoxin_results": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"}}
+        },
+        "required": ["updated_at"]
+      },
+      "ProcessStepRequest": {
+        "type": "object",
+        "properties": {
+          "state": {"type": "string", "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"]},
+          "test_id": {"type": "string", "maxLength": 100},
+          "notes": {"type": "string", "maxLength": 4096},
+          "updated_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["state", "updated_at"]
+      },
+      "PrefillRequest": {
+        "type": "object",
+        "properties": {
+          "sample_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100},
+          "columns": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+        },
+        "required": ["sample_ids", "columns"]
+      },
+      "TemplateColumns": {"type": "object", "properties": {"columns": {"type": "array", "items": {"type": "string"}}}, "required": ["columns"]},
+      "FailedRow": {
+        "type": "object",
+        "properties": {
+          "row_number": {"type": "integer"},
+          "sample_id": {"type": "string"},
+          "code": {"type": "string"},
+          "import_error": {"type": "string"},
+          "raw_row": {"type": "object", "additionalProperties": {"type": "string"}}
+        },
+        "required": ["row_number", "sample_id", "code", "import_error", "raw_row"]
+      },
+      "PreviewResponse": {
+        "type": "object",
+        "properties": {
+          "total_rows": {"type": "integer"},
+          "valid_rows": {"type": "integer"},
+          "duplicate_sample_ids": {"type": "array", "items": {"type": "string"}},
+          "unmatched_sample_ids": {"type": "array", "items": {"type": "string"}},
+          "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}},
+          "preview_token": {"type": "string"}
+        },
+        "required": ["total_rows", "valid_rows", "duplicate_sample_ids", "unmatched_sample_ids", "failed_rows"]
+      },
+      "CommitResponse": {
+        "type": "object",
+        "properties": {
+          "created_count": {"type": "integer"},
+          "overwritten_count": {"type": "integer"},
+          "updated_count": {"type": "integer"},
+          "skipped_count": {"type": "integer"},
+          "unmatched_sample_ids": {"type": "array", "items": {"type": "string"}},
+          "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}}
+        },
+        "required": ["created_count", "overwritten_count", "updated_count", "skipped_count", "unmatched_sample_ids", "failed_rows"]
+      },
+      "PreviewUpload": {
+        "type": "object",
+        "properties": {"mode": {"type": "string", "enum": ["create", "update"]}, "file": {"type": "string", "format": "binary"}},
+        "required": ["mode", "file"]
+      },
+      "CommitUpload": {
+        "type": "object",
+        "properties": {
+          "mode": {"type": "string", "enum": ["create", "update"]},
+          "file": {"type": "string", "format": "binary"},
+          "preview_token": {"type": "string"},
+          "duplicate_policy": {"type": "string", "enum": ["skip", "overwrite"]},
+          "confirmed_duplicate_ids": {"type": "string"}
+        },
+        "required": ["mode", "file"]
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "properties": {
+          "schema_version": {"type": "integer"},
+          "data_scope": {"type": "string", "enum": ["own_samples", "lab_all_samples"]},
+          "sections": {"$ref": "#/components/schemas/DashboardSections"}
+        },
+        "required": ["schema_version", "data_scope", "sections"]
+      },
+      "DashboardSections": {
+        "type": "object",
+        "properties": {
+          "filter_options": {"$ref": "#/components/schemas/DashboardFilterOptions"},
+          "kpis": {"$ref": "#/components/schemas/KPIs"},
+          "regional": {"$ref": "#/components/schemas/RegionalSection"},
+          "commodities": {"$ref": "#/components/schemas/CommoditiesSection"},
+          "toxins": {"$ref": "#/components/schemas/ToxinsSection"},
+          "heatmap": {"$ref": "#/components/schemas/HeatmapSection"},
+          "co_contamination": {"$ref": "#/components/schemas/CoContaminationSection"}
+        },
+        "required": ["filter_options", "kpis", "regional", "commodities", "toxins", "heatmap", "co_contamination"]
+      },
+      "DateRange": {
+        "type": "object",
+        "properties": {"from": {"type": "string", "format": "date"}, "to": {"type": "string", "format": "date"}},
+        "required": ["from", "to"]
+      },
+      "DashboardFilterOptions": {
+        "type": "object",
+        "properties": {
+          "commodities": {"type": "array", "items": {"type": "string"}},
+          "regions": {"type": "array", "items": {"type": "string"}},
+          "provinces": {"type": "array", "items": {"type": "string"}},
+          "date_range": {"anyOf": [{"$ref": "#/components/schemas/DateRange"}, {"type": "null"}]}
+        },
+        "required": ["commodities", "regions", "provinces", "date_range"]
+      },
+      "KPIs": {
+        "type": "object",
+        "properties": {
+          "total_samples": {"type": "integer"},
+          "positive_samples": {"type": "integer"},
+          "positive_pct": {"type": "number"},
+          "provinces_covered": {"type": "integer"},
+          "active_toxins_detected": {"type": "integer"}
+        },
+        "required": ["total_samples", "positive_samples", "positive_pct", "provinces_covered", "active_toxins_detected"]
+      },
+      "ProvinceStat": {
+        "type": "object",
+        "properties": {
+          "province": {"type": "string"},
+          "region": {"type": "string"},
+          "sample_count": {"type": "integer"},
+          "positive_count": {"type": "integer"},
+          "positive_pct": {"type": "number"},
+          "dominant_toxin": {"type": "string"},
+          "dominant_commodity": {"type": "string"}
+        },
+        "required": ["province", "region", "sample_count", "positive_count", "positive_pct", "dominant_toxin", "dominant_commodity"]
+      },
+      "RegionStat": {
+        "type": "object",
+        "properties": {
+          "region": {"type": "string"},
+          "sample_count": {"type": "integer"},
+          "positive_count": {"type": "integer"},
+          "positive_pct": {"type": "number"}
+        },
+        "required": ["region", "sample_count", "positive_count", "positive_pct"]
+      },
+      "RegionalSection": {
+        "type": "object",
+        "properties": {
+          "provinces": {"type": "array", "items": {"$ref": "#/components/schemas/ProvinceStat"}},
+          "regions": {"type": "array", "items": {"$ref": "#/components/schemas/RegionStat"}},
+          "suppressed_count": {"type": "integer"}
+        },
+        "required": ["provinces", "regions", "suppressed_count"]
+      },
+      "CommodityStat": {
+        "type": "object",
+        "properties": {
+          "commodity": {"type": "string"},
+          "sample_count": {"type": "integer"},
+          "positive_count": {"type": "integer"},
+          "positive_pct": {"type": "number"}
+        },
+        "required": ["commodity", "sample_count", "positive_count", "positive_pct"]
+      },
+      "CommoditiesSection": {
+        "type": "object",
+        "properties": {
+          "distribution": {"type": "array", "items": {"$ref": "#/components/schemas/CommodityStat"}},
+          "suppressed_count": {"type": "integer"}
+        },
+        "required": ["distribution", "suppressed_count"]
+      },
+      "ToxinStat": {
+        "type": "object",
+        "properties": {
+          "toxin_code": {"type": "string"},
+          "label": {"type": "string"},
+          "tested_count": {"type": "integer"},
+          "positive_count": {"type": "integer"},
+          "positive_pct": {"type": "number"}
+        },
+        "required": ["toxin_code", "label", "tested_count", "positive_count", "positive_pct"]
+      },
+      "ToxinsSection": {
+        "type": "object",
+        "properties": {"distribution": {"type": "array", "items": {"$ref": "#/components/schemas/ToxinStat"}}},
+        "required": ["distribution"]
+      },
+      "HeatmapCell": {
+        "type": "object",
+        "properties": {
+          "region": {"type": "string"},
+          "commodity": {"type": "string"},
+          "sample_count": {"type": "integer"},
+          "positive_count": {"type": "integer"},
+          "positive_pct": {"type": "number"}
+        },
+        "required": ["region", "commodity", "sample_count", "positive_count", "positive_pct"]
+      },
+      "HeatmapSection": {
+        "type": "object",
+        "properties": {
+          "cells": {"type": "array", "items": {"$ref": "#/components/schemas/HeatmapCell"}},
+          "regions": {"type": "array", "items": {"type": "string"}},
+          "commodities": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["cells", "regions", "commodities"]
+      },
+      "CoContaminationSummary": {
+        "type": "object",
+        "properties": {
+          "avg_toxins_per_sample": {"type": "number"},
+          "pct_two_plus": {"type": "number"},
+          "pct_three_plus": {"type": "number"},
+          "most_common_pair": {"type": "string"}
+        },
+        "required": ["avg_toxins_per_sample", "pct_two_plus", "pct_three_plus", "most_common_pair"]
+      },
+      "ToxinIntersection": {
+        "type": "object",
+        "properties": {"toxins": {"type": "array", "items": {"type": "string"}}, "sample_count": {"type": "integer"}, "pct": {"type": "number"}},
+        "required": ["toxins", "sample_count", "pct"]
+      },
+      "NetworkNode": {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "label": {"type": "string"}, "frequency": {"type": "integer"}},
+        "required": ["id", "label", "frequency"]
+      },
+      "NetworkLink": {
+        "type": "object",
+        "properties": {"source": {"type": "string"}, "target": {"type": "string"}, "value": {"type": "integer"}},
+        "required": ["source", "target", "value"]
+      },
+      "NetworkGraph": {
+        "type": "object",
+        "properties": {
+          "nodes": {"type": "array", "items": {"$ref": "#/components/schemas/NetworkNode"}},
+          "links": {"type": "array", "items": {"$ref": "#/components/schemas/NetworkLink"}}
+        },
+        "required": ["nodes", "links"]
+      },
+      "CoContaminationSection": {
+        "type": "object",
+        "properties": {
+          "summary": {"$ref": "#/components/schemas/CoContaminationSummary"},
+          "toxins_per_sample": {"type": "object", "additionalProperties": {"type": "integer"}},
+          "intersections": {"type": "array", "items": {"$ref": "#/components/schemas/ToxinIntersection"}},
+          "network": {"$ref": "#/components/schemas/NetworkGraph"}
+        },
+        "required": ["summary", "toxins_per_sample", "intersections", "network"]
+      },
+      "WeatherResponse": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "string", "enum": ["fresh", "stale", "unavailable"]},
+          "data": {"anyOf": [{"$ref": "#/components/schemas/WeatherData"}, {"type": "null"}]}
+        },
+        "required": ["status", "data"]
+      },
+      "WeatherData": {
+        "type": "object",
+        "properties": {
+          "location": {"$ref": "#/components/schemas/WeatherLocation"},
+          "summary": {"$ref": "#/components/schemas/WeatherSummary"},
+          "points": {"type": "array", "items": {"$ref": "#/components/schemas/DailyPoint"}},
+          "window": {"$ref": "#/components/schemas/WeatherWindow"}
+        },
+        "required": ["location", "summary", "points", "window"]
+      },
+      "WeatherLocation": {
+        "type": "object",
+        "properties": {"label": {"type": "string"}, "latitude": {"type": "number"}, "longitude": {"type": "number"}},
+        "required": ["label", "latitude", "longitude"]
+      },
+      "WeatherSummary": {
+        "type": "object",
+        "properties": {
+          "temperature_c": {"type": ["number", "null"]},
+          "relative_humidity_pct": {"type": ["number", "null"]},
+          "precipitation_mm_hour": {"type": ["number", "null"]},
+          "precipitation_total_mm": {"type": "number"},
+          "soil_temperature_c": {"type": ["number", "null"]}
+        },
+        "required": ["temperature_c", "relative_humidity_pct", "precipitation_mm_hour", "precipitation_total_mm", "soil_temperature_c"]
+      },
+      "DailyPoint": {
+        "type": "object",
+        "properties": {
+          "date": {"type": "string", "format": "date"},
+          "temperature_c": {"type": ["number", "null"]},
+          "relative_humidity_pct": {"type": ["number", "null"]},
+          "precipitation_mm_hour": {"type": ["number", "null"]},
+          "soil_temperature_c": {"type": ["number", "null"]}
+        },
+        "required": ["date", "temperature_c", "relative_humidity_pct", "precipitation_mm_hour", "soil_temperature_c"]
+      },
+      "WeatherWindow": {
+        "type": "object",
+        "properties": {
+          "start": {"type": "string", "format": "date"},
+          "end": {"type": "string", "format": "date"},
+          "max_days": {"type": "integer"},
+          "capped": {"type": "boolean"}
+        },
+        "required": ["start", "end", "max_days", "capped"]
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "user": {"$ref": "#/components/schemas/SessionUser"},
+          "permissions": {"type": "array", "items": {"$ref": "#/components/schemas/Permission"}}
+        },
+        "required": ["user", "permissions"]
+      }
+    }
+  },
+  "x-error-codes": {
+    "VALIDATION_ERROR": {
+      "status": [400],
+      "description": "The request is malformed: bad JSON, an unknown field, or a parameter outside its allowed values.",
+      "x-description-th": "คำขอผิดรูปแบบ เช่น JSON ผิด มีฟิลด์ที่ไม่รู้จัก หรือค่าพารามิเตอร์ไม่ถูกต้อง"
+    },
+    "MISSING_TOKEN": {
+      "status": [401],
+      "description": "Sign-in is required and no access token (or refresh cookie) was sent.",
+      "x-description-th": "ต้องเข้าสู่ระบบ แต่ไม่ได้ส่ง access token หรือคุกกี้"
+    },
+    "INVALID_TOKEN": {
+      "status": [401],
+      "description": "The token is malformed, expired or revoked, or the session no longer allows this request.",
+      "x-description-th": "token ผิดรูปแบบ หมดอายุ ถูกเพิกถอน หรือเซสชันไม่มีสิทธิ์ทำรายการนี้แล้ว"
+    },
+    "INVALID_CREDENTIALS": {
+      "status": [401],
+      "description": "The email or password is wrong, or the Google identity could not be verified.",
+      "x-description-th": "อีเมลหรือรหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ได้"
+    },
+    "TEMPORARY_PASSWORD_EXPIRED": {
+      "status": [401],
+      "description": "The temporary password is correct but has expired. An administrator must reset it.",
+      "x-description-th": "รหัสผ่านชั่วคราวถูกต้องแต่หมดอายุแล้ว ต้องให้ผู้ดูแลระบบออกรหัสใหม่"
+    },
+    "PASSWORD_CHANGE_REQUIRED": {
+      "status": [403],
+      "description": "The account still uses a temporary password. Only the routes under /api/v1/auth/ are open until it is changed.",
+      "x-description-th": "บัญชียังใช้รหัสผ่านชั่วคราว ใช้ได้เฉพาะเส้นทางใต้ /api/v1/auth/ จนกว่าจะเปลี่ยนรหัส"
+    },
+    "ORIGIN_VERIFY_FAILED": {
+      "status": [403],
+      "description": "The request did not come through the public address of the service. Call that address, not the server directly.",
+      "x-description-th": "คำขอไม่ได้เข้ามาทางที่อยู่สาธารณะของระบบ ให้เรียกผ่านที่อยู่นั้น ไม่เรียกเซิร์ฟเวอร์โดยตรง"
+    },
+    "INSUFFICIENT_PERMISSION": {
+      "status": [403],
+      "description": "Your role does not have the permission this request needs.",
+      "x-description-th": "บทบาทของคุณไม่มีสิทธิ์ทำรายการนี้"
+    },
+    "SCOPE_FORBIDDEN": {
+      "status": [403],
+      "description": "What you asked for is outside your data scope (a researcher reaches only their own samples).",
+      "x-description-th": "สิ่งที่ขออยู่นอกขอบเขตข้อมูลของคุณ (นักวิจัยเข้าถึงได้เฉพาะตัวอย่างของตน)"
+    },
+    "ACCOUNT_NOT_INVITED": {
+      "status": [403],
+      "description": "This Google account has not been invited, or the account is switched off.",
+      "x-description-th": "บัญชี Google นี้ไม่ได้รับเชิญ หรือบัญชีถูกปิดการใช้งาน"
+    },
+    "RESOURCE_NOT_FOUND": {"status": [404], "description": "No sample has this ID.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้"},
+    "USER_NOT_FOUND": {"status": [404], "description": "No account has this id.", "x-description-th": "ไม่พบบัญชีนี้"},
+    "NO_RECORDS_TO_EXPORT": {
+      "status": [404],
+      "description": "Nothing in your data scope matches the export filters.",
+      "x-description-th": "ไม่มีข้อมูลในขอบเขตของคุณที่ตรงตัวกรอง"
+    },
+    "DUPLICATE_SAMPLE_ID": {
+      "status": [409],
+      "description": "Another sample already has this sample_id.",
+      "x-description-th": "มีตัวอย่างรหัสนี้อยู่แล้ว"
+    },
+    "VERSION_CONFLICT": {
+      "status": [409],
+      "description": "The record changed after you read it. Read it again and retry with the new updated_at.",
+      "x-description-th": "ข้อมูลถูกแก้หลังจากที่คุณอ่าน ให้อ่านใหม่แล้วส่ง updated_at ล่าสุด"
+    },
+    "PROCESS_STEP_OUT_OF_ORDER": {
+      "status": [409],
+      "description": "Only the next process step can be approved.",
+      "x-description-th": "อนุมัติได้เฉพาะขั้นตอนถัดไป"
+    },
+    "PROCESS_COMPLETE": {"status": [409], "description": "Every process step is already done.", "x-description-th": "ทำครบทุกขั้นตอนแล้ว"},
+    "SELF_CHANGE_FORBIDDEN": {
+      "status": [409],
+      "description": "You cannot change your own role, email or active state, reset your own password, or delete yourself here.",
+      "x-description-th": "เปลี่ยนบทบาท อีเมล สถานะ หรือรหัสผ่านของตนเอง หรือลบตนเองจากหน้านี้ไม่ได้"
+    },
+    "USER_HAS_ACTIVITY": {
+      "status": [409],
+      "description": "The account has been used, so it can only be switched off.",
+      "x-description-th": "บัญชีเคยใช้งานแล้ว ปิดการใช้งานได้อย่างเดียว"
+    },
+    "FILE_TOO_LARGE": {
+      "status": [413],
+      "description": "The upload is over 20 MiB, or its rows would make a report too large to return. Split the file.",
+      "x-description-th": "ไฟล์เกิน 20 MiB หรือรายงานข้อผิดพลาดจะใหญ่เกินไป ให้แบ่งไฟล์"
+    },
+    "INVALID_FILE_FORMAT": {
+      "status": [422],
+      "description": "Not a readable .csv or .xlsx file with the expected headers.",
+      "x-description-th": "ไม่ใช่ไฟล์ .csv หรือ .xlsx ที่อ่านได้และมีหัวคอลัมน์ครบ"
+    },
+    "PREVIEW_INVALID": {
+      "status": [422],
+      "description": "preview_token is missing, expired, or belongs to another user, file or duplicate set. Preview again.",
+      "x-description-th": "preview_token ไม่มี หมดอายุ หรือไม่ตรงกับผู้ใช้ ไฟล์ หรือรายการซ้ำ ให้ตรวจไฟล์ใหม่"
+    },
+    "SAMPLE_INVALID": {
+      "status": [422],
+      "description": "One or more sample fields are invalid. errors[] lists each one.",
+      "x-description-th": "ข้อมูลตัวอย่างบางช่องไม่ถูกต้อง ดูรายการใน errors[]"
+    },
+    "USER_INVALID": {
+      "status": [422],
+      "description": "One or more account fields are invalid. errors[] lists each one.",
+      "x-description-th": "ข้อมูลบัญชีบางช่องไม่ถูกต้อง ดูรายการใน errors[]"
+    },
+    "ACCOUNT_INVALID": {
+      "status": [422],
+      "description": "The account name is invalid. errors[] gives the reason.",
+      "x-description-th": "ชื่อบัญชีไม่ถูกต้อง ดูเหตุผลใน errors[]"
+    },
+    "PASSWORD_INVALID": {
+      "status": [422],
+      "description": "The password change was refused. errors[] gives the reason.",
+      "x-description-th": "เปลี่ยนรหัสผ่านไม่ได้ ดูเหตุผลใน errors[]"
+    },
+    "RATE_LIMIT_EXCEEDED": {
+      "status": [429],
+      "description": "Too many requests from your address, or too many heavy jobs running. Wait for Retry-After seconds.",
+      "x-description-th": "ส่งคำขอมากเกินไป หรือมีงานหนักค้างอยู่ รอตามค่า Retry-After"
+    },
+    "INTERNAL_ERROR": {
+      "status": [500],
+      "description": "An unexpected server error. Quote request_id when reporting it.",
+      "x-description-th": "เซิร์ฟเวอร์ผิดพลาดโดยไม่คาดคิด แจ้ง request_id เมื่อรายงานปัญหา"
+    },
+    "SERVICE_UNAVAILABLE": {
+      "status": [503],
+      "description": "The database or another service could not complete the request. Try again.",
+      "x-description-th": "ฐานข้อมูลหรือบริการที่เกี่ยวข้องทำรายการไม่สำเร็จ ลองใหม่"
+    }
+  },
+  "x-field-error-codes": {
+    "MISSING_REQUIRED_FIELD": {"description": "A required value is missing.", "x-description-th": "ไม่ได้กรอกค่าที่จำเป็น"},
+    "VALIDATION_ERROR": {
+      "description": "The value is too long or has characters that are not allowed.",
+      "x-description-th": "ค่ายาวเกินไปหรือมีอักขระที่ไม่อนุญาต"
+    },
+    "INVALID_TEXT": {"description": "The text is not valid UTF-8 or contains a NUL byte.", "x-description-th": "ข้อความไม่ใช่ UTF-8 ที่ถูกต้อง"},
+    "INVALID_ENUM": {"description": "The value is not one of the allowed choices.", "x-description-th": "ค่าไม่อยู่ในตัวเลือกที่กำหนด"},
+    "INVALID_DATE": {"description": "A date must be YYYY-MM-DD.", "x-description-th": "วันที่ต้องเป็นรูปแบบ YYYY-MM-DD"},
+    "RESERVED_SAMPLE_ID": {"description": "Sample IDs starting with TEST- are reserved.", "x-description-th": "รหัสที่ขึ้นต้นด้วย TEST- ถูกสงวนไว้"},
+    "INVALID_TOXIN_CODE": {"description": "Unknown toxin code or name.", "x-description-th": "ไม่รู้จักรหัสสารพิษ"},
+    "DUPLICATE_TOXIN": {"description": "The same toxin appears twice.", "x-description-th": "ระบุสารพิษซ้ำ"},
+    "INVALID_TOXIN_VALUE": {
+      "description": "The concentration is not a non-negative number or a below-detection marker.",
+      "x-description-th": "ค่าความเข้มข้นต้องเป็นตัวเลขไม่ติดลบหรือเครื่องหมายต่ำกว่าขีดจำกัดการตรวจวัด"
+    },
+    "REGION_MISMATCH": {
+      "description": "The province does not belong to the region, or a region was sent without a province.",
+      "x-description-th": "จังหวัดไม่อยู่ในภูมิภาคที่ระบุ หรือส่งภูมิภาคโดยไม่ส่งจังหวัด"
+    },
+    "NO_UPDATABLE_FIELDS": {"description": "The body has no field to update.", "x-description-th": "ไม่ได้ส่งฟิลด์ที่จะแก้ไข"},
+    "INVALID_EMAIL": {"description": "Not a single plain email address.", "x-description-th": "ไม่ใช่อีเมลที่ถูกต้อง"},
+    "DUPLICATE_EMAIL": {"description": "Another account already uses this email.", "x-description-th": "อีเมลนี้มีบัญชีอื่นใช้แล้ว"},
+    "INCORRECT_PASSWORD": {"description": "The current password is wrong.", "x-description-th": "รหัสผ่านปัจจุบันไม่ถูกต้อง"},
+    "PASSWORD_TOO_SHORT": {"description": "Fewer than 12 characters.", "x-description-th": "สั้นกว่า 12 ตัวอักษร"},
+    "PASSWORD_TOO_LONG": {"description": "More than 128 characters.", "x-description-th": "ยาวเกิน 128 ตัวอักษร"},
+    "PASSWORD_TOO_SIMILAR": {
+      "description": "Contains the email name or account name, or equals the current password.",
+      "x-description-th": "มีชื่ออีเมลหรือชื่อบัญชีปนอยู่ หรือซ้ำกับรหัสเดิม"
+    }
+  },
+  "x-row-error-codes": {
+    "MISSING_REQUIRED_FIELD": {"description": "A required column is empty.", "x-description-th": "คอลัมน์ที่จำเป็นว่าง"},
+    "VALIDATION_ERROR": {"description": "A value is too long.", "x-description-th": "ค่ายาวเกินไป"},
+    "INVALID_TEXT": {"description": "A cell is not valid text.", "x-description-th": "ข้อความในช่องไม่ถูกต้อง"},
+    "INVALID_COLUMN_COUNT": {
+      "description": "The row does not have as many cells as the header.",
+      "x-description-th": "จำนวนช่องในแถวไม่ตรงกับหัวตาราง"
+    },
+    "INVALID_DATE": {"description": "collection_date is not a date.", "x-description-th": "collection_date ไม่ใช่วันที่"},
+    "INVALID_ENUM": {"description": "A value is not one of the allowed choices.", "x-description-th": "ค่าไม่อยู่ในตัวเลือก"},
+    "INVALID_TOXIN_VALUE": {"description": "A concentration cannot be read.", "x-description-th": "อ่านค่าความเข้มข้นไม่ได้"},
+    "REGION_MISMATCH": {"description": "The province does not belong to the region.", "x-description-th": "จังหวัดไม่อยู่ในภูมิภาคที่ระบุ"},
+    "RESERVED_SAMPLE_ID": {"description": "Sample IDs starting with TEST- are reserved.", "x-description-th": "รหัสที่ขึ้นต้นด้วย TEST- ถูกสงวนไว้"},
+    "DUPLICATE_IN_FILE": {"description": "The same sample_id appears earlier in the file.", "x-description-th": "รหัสตัวอย่างซ้ำกับแถวก่อนหน้าในไฟล์"},
+    "NO_UPDATABLE_FIELDS": {
+      "description": "An update file needs screening_result or at least one toxin column.",
+      "x-description-th": "ไฟล์อัปเดตต้องมี screening_result หรือคอลัมน์สารพิษอย่างน้อยหนึ่งคอลัมน์"
+    },
+    "SCOPE_FORBIDDEN": {"description": "The sample is outside your data scope.", "x-description-th": "ตัวอย่างอยู่นอกขอบเขตของคุณ"},
+    "DUPLICATE_REQUIRES_CONFIRMATION": {
+      "description": "The ID appeared or disappeared after the preview. Preview again.",
+      "x-description-th": "รหัสเพิ่งถูกสร้างหรือลบหลังตรวจไฟล์ ให้ตรวจใหม่"
+    },
+    "INTERNAL_ERROR": {"description": "This row could not be saved.", "x-description-th": "บันทึกแถวนี้ไม่สำเร็จ"}
+  }
+}

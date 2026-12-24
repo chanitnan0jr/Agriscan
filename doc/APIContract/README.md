@@ -1,8 +1,8 @@
 # API Contract & CSV/XLSX File Specification (AgriScan Pro รุ่น Rewrite MVP)
 
-เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — ตัด OpenAPI YAML แบบเขียนมือออกเพื่อไม่ให้เอกสารเพี้ยนจากโค้ด และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
+เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — รายละเอียดระดับฟิลด์ (พารามิเตอร์, request/response, error code ของแต่ละเส้นทาง) อยู่ใน [`openapi.json`](../../backend/internal/apidoc/openapi.json) ซึ่งเทสใน backend บังคับให้ตรงกับ route และ DTO ส่วนหน้านี้เก็บกติกาการทำงาน และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
 
-**สถานะเอกสาร:** ตรวจเทียบกับโค้ดที่ `backend/cmd/agriscan/main.go` และ `backend/internal/*/handler.go` ณ commit `8929e77` สถานะที่ใช้: **IMPLEMENTED** (มี route และทดสอบในโค้ด) · **PLANNED** (ยังไม่มีโค้ด/route) ไม่มี OpenAPI YAML เขียนมือโดยตั้งใจ ให้ถือโค้ดและ DTO struct ใน `internal/*` เป็นแหล่งจริง
+**สถานะเอกสาร:** ตรวจเทียบกับโค้ดที่ `backend/cmd/agriscan/main.go` และ `backend/internal/*/handler.go` ณ commit `8929e77` สถานะที่ใช้: **IMPLEMENTED** (มี route และทดสอบในโค้ด) · **PLANNED** (ยังไม่มีโค้ด/route) ถ้าตารางด้านล่างกับ `openapi.json` ต่างกันในชื่อหรือชนิดของฟิลด์ ให้ถือ `openapi.json` และโค้ดเป็นหลัก
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Versioning & URIs:** ใช้ prefix **`/api/v1/`** + คำนามพหูพจน์/kebab-case ยกเว้น `GET /health`
 - **Naming:** **`snake_case` 100%** ทุก JSON field และ query parameter (ไม่มี `camelCase` ปนเหมือนระบบเดิม)
-- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
+- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store` ยกเว้นคำตอบสำเร็จของ `GET /api/v1/openapi.json` (`private, no-cache` + `ETag`)
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
 - **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
 - **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
@@ -20,13 +20,14 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (32 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (33 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
 | **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
+| **Reference** | `GET /api/v1/openapi.json` | ผู้ใช้ที่เข้าสู่ระบบ (ทุกบทบาท) ไม่มี rate limit | OpenAPI 3.1 พร้อม `ETag` · `If-None-Match` ตรงได้ `304` · Guest `401 MISSING_TOKEN` · รหัสผ่านชั่วคราว `403 PASSWORD_CHANGE_REQUIRED` ([`internal/apidoc`](../../backend/internal/apidoc/README.md)) |
 | **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role, must_change_password }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` · รหัสผ่านชั่วคราวที่ถูกต้องแต่หมดอายุ `401 TEMPORARY_PASSWORD_EXPIRED` (รหัสผิดได้ `INVALID_CREDENTIALS` เสมอ) |
 | **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
 | **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
@@ -224,7 +225,7 @@
 | `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
-| ไม่มี rate limit | — | — | `GET /health`, `GET /auth/me`, `GET /import-templates`, `GET /samples*`, `GET /sample-*` |
+| ไม่มี rate limit | — | — | เส้นทางที่เหลือ: `GET /health`, `GET /auth/me`, `GET`/`PATCH /auth/account`, `/users*`, `GET /audit-logs`, `GET /import-templates`, `/samples*` (ยกเว้น `/samples/export`), `GET /sample-*`, `GET /openapi.json` |
 
 เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 1 งาน (`MaxConcurrentUploads` ค่าเริ่มต้น) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
 
@@ -312,8 +313,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `401` | `TEMPORARY_PASSWORD_EXPIRED` | รหัสผ่านชั่วคราวถูกต้องแต่เกิน 72 ชั่วโมง ให้ Administrator reset |
 | `403` | `PASSWORD_CHANGE_REQUIRED` | session ที่ยังใช้รหัสชั่วคราวเรียก route นอก `/api/v1/auth/` |
 | `403` | `INSUFFICIENT_PERMISSION` | เข้าสู่ระบบแล้วแต่ไม่มี Action (`rbac.Require` หรือโหมด Import ที่ไม่มีสิทธิ์) รวม `POST /import-templates` ที่มีรหัสนอกขอบเขตหรือไม่พบ |
-| `403` | `SCOPE_FORBIDDEN` | Sample detail/Export/filter-options นอกขอบเขต `own_samples` (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
-| `403` | `FORBIDDEN` | **ใช้เฉพาะ `GET /dashboard` และ `/dashboard/weather`** เมื่อ scope ใช้ไม่ได้ (ชื่อ code ต่างจาก `SCOPE_FORBIDDEN` ในโมดูลอื่น — ความไม่สอดคล้องในโค้ด `dashboard/handler.go`, `weather/handler.go`) |
+| `403` | `SCOPE_FORBIDDEN` | Sample detail/`PATCH`/Export นอกขอบเขต `own_samples` รวมถึง `GET /dashboard` และ `/dashboard/weather` เมื่อ scope ใช้ไม่ได้ (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
 | `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
 | `409` | `DUPLICATE_SAMPLE_ID`, `VERSION_CONFLICT`, `PROCESS_STEP_OUT_OF_ORDER`, `PROCESS_COMPLETE` | `POST /samples` ใช้ `sample_id` ที่มีอยู่แล้ว · `PATCH /samples/{sample_id}` หรือ `POST …/process-steps` ส่ง `updated_at` ที่ไม่ตรงกับปัจจุบัน · `POST …/process-steps` ขอขั้นที่ไม่ใช่ขั้นถัดไป หรือครบทุกขั้นแล้ว |
 | `422` | `SAMPLE_INVALID` | ค่าใน `POST`/`PATCH /samples` ไม่ผ่านการตรวจ มี `errors[]` ระดับฟิลด์ เช่น `INVALID_ENUM` (จังหวัดไม่รู้จัก), `REGION_MISMATCH` (ภูมิภาคไม่ตรงจังหวัด หรือส่ง `region` อย่างเดียวใน `PATCH`) (ดู 2.2) |

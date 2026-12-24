@@ -32,7 +32,7 @@
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
 | ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 7 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
-| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 31 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
+| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 32 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
 | ตรวจผล Load Benchmark และขีดจำกัด `t3.medium` | ผลทดสอบ `k6` ภายใต้ cgroup `1.0` vCPU / `512 MiB` RAM (Go `567.1 RPS` vs Django V2 `12.0 RPS`), concurrent CSV/XLSX OOM/tmpfs bounds และขนาด container image [Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml) |
 
 ## สรุปการตัดสินใจของทีม (Q1–Q7)

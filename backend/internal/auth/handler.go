@@ -84,15 +84,27 @@ func underAuthPath(u *url.URL) bool {
 	return strings.HasPrefix(u.EscapedPath(), authPathPrefix) && strings.HasPrefix(path.Clean(u.Path), authPathPrefix)
 }
 
-type loginRequest struct {
+// LoginRequest is the body of POST /api/v1/auth/login.
+type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// UpdateAccountRequest is the body of PATCH /api/v1/auth/account.
+type UpdateAccountRequest struct {
+	Name string `json:"name"`
+}
+
+// ChangePasswordRequest is the body of POST /api/v1/auth/password.
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 // Login handles POST /api/v1/auth/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	var req loginRequest
+	var req LoginRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" || req.Password == "" {
@@ -188,9 +200,7 @@ func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Name string `json:"name"`
-	}
+	var req UpdateAccountRequest
 	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
 		return
 	}
@@ -208,10 +218,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		CurrentPassword string `json:"current_password"`
-		NewPassword     string `json:"new_password"`
-	}
+	var req ChangePasswordRequest
 	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
 		return
 	}

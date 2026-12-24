@@ -93,15 +93,18 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	writeUser(w, r, u, err)
 }
 
+// UserResponse wraps one account.
+type UserResponse struct {
+	User User `json:"user"`
+}
+
 // writeUser answers { user } or the problem for err.
 func writeUser(w http.ResponseWriter, r *http.Request, u User, err error) {
 	if err != nil {
 		writeProblem(w, r, err)
 		return
 	}
-	platform.WriteJSON(w, http.StatusOK, struct {
-		User User `json:"user"`
-	}{u})
+	platform.WriteJSON(w, http.StatusOK, UserResponse{User: u})
 }
 
 func (h *Handler) resetPassword(w http.ResponseWriter, r *http.Request) {

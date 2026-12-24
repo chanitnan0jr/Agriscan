@@ -47,6 +47,7 @@ backend/
 │   ├── platform/            # [IMPLEMENTED] RFC 9457, slog, SecurityHeaders, OriginVerify, IPRateLimiter, HMACSigner
 │   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie (token_version), /me
 │   ├── rbac/                # [IMPLEMENTED] Action + DataScope policy map & Require(action) middleware
+│   ├── apidoc/              # [IMPLEMENTED] GET /api/v1/openapi.json: OpenAPI 3.1 เขียนมือ embed ใน binary, ETag, เทสเทียบ route/DTO
 │   ├── audit/               # [IMPLEMENTED] Activity log: action catalog, audit_logs writer, GET /api/v1/audit-logs
 │   ├── samples/             # [IMPLEMENTED] List/Detail (own/lab scope), embedded 41-toxin catalog (toxins.go)
 │   ├── ingestion/           # [IMPLEMENTED] Templates CSV/XLSX + Stateless preview + Streaming commit (Overwrite/Skip + <LOD)

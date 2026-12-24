@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/apidoc"
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/auth"
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
@@ -178,32 +179,7 @@ func runServe(ctx context.Context) error {
 }
 
 func newHandler(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		w.Header().Set("Cache-Control", "no-store")
-		if err := ping(ctx); err != nil {
-			logger.Warn("health ping failed", "error", err)
-			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database unavailable")
-			return
-		}
-		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	trustedHops := 0
-	if strings.TrimSpace(originSecret) != "" {
-		trustedHops = 1
-	}
-
-	handlers.samples.Register(mux)
-	handlers.users.Register(mux)
-	handlers.audit.Register(mux)
-	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
-	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
-	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
-	handlers.weather.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
-	handlers.auth.Register(mux, platform.NewIPRateLimiter(1, 5, trustedHops), platform.NewIPRateLimiter(10, 20, trustedHops))
+	mux := newMux(ping, originSecret, logger, handlers)
 
 	h := handlers.auth.Middleware(mux)
 	h = platform.OriginVerify(originSecret)(h)
@@ -238,4 +214,36 @@ func runHealthcheck(ctx context.Context) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// newMux registers every route. It is apart from the middleware so that tests can ask it which pattern serves a request.
+func newMux(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if err := ping(ctx); err != nil {
+			logger.Warn("health ping failed", "error", err)
+			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database unavailable")
+			return
+		}
+		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	trustedHops := 0
+	if strings.TrimSpace(originSecret) != "" {
+		trustedHops = 1
+	}
+
+	handlers.samples.Register(mux)
+	handlers.users.Register(mux)
+	handlers.audit.Register(mux)
+	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.weather.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.auth.Register(mux, platform.NewIPRateLimiter(1, 5, trustedHops), platform.NewIPRateLimiter(10, 20, trustedHops))
+	apidoc.Register(mux)
+	return mux
 }

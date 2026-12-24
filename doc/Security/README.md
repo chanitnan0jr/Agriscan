@@ -63,7 +63,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | ฝั่ง browser | `AuthProvider` เรียก `POST /api/v1/auth/refresh` ตอนเริ่มแอป เก็บ access token ในหน่วยความจำ |
 | หมดอายุ | access 15 นาที, refresh 7 วัน, OAuth state 10 นาที, preview_token 15 นาที ([`token.go`](../../backend/internal/auth/token.go), [`ingestion/token.go`](../../backend/internal/ingestion/token.go)) |
 | ยกเลิก | `logout` (เพิ่ม `token_version`), `is_active=false`, ปรับ role/สิทธิ์มีผลทันทีเพราะอ่านจาก DB ทุก request |
-| Cache | ทุก route สำคัญตอบ `Cache-Control: no-store` ผ่าน `platform.NoStore` และ `WriteProblem` |
+| Cache | ทุก route สำคัญตอบ `Cache-Control: no-store` ผ่าน `platform.NoStore` และ `WriteProblem` ยกเว้น `GET /api/v1/openapi.json` ที่ตอบ `private, no-cache` + `ETag` เพราะเป็นเอกสาร API เดียวกันทุกผู้ใช้ ไม่มีข้อมูลของใคร (ต้องเข้าสู่ระบบจึงอ่านได้) |
 | CSRF | API ใช้ Bearer header ไม่ใช่ cookie; cookie refresh เป็น `SameSite=Lax` + `Path` แคบ ไม่มี CSRF token แยก (`NEEDS CONFIRMATION` ว่ายอมรับความเสี่ยงของ `POST /auth/refresh`/`logout` ข้ามไซต์แบบ Lax) |
 
 ---

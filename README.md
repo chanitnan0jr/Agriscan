@@ -23,6 +23,7 @@
   - Auth & Invite-Only Google OIDC ([`internal/auth`](./backend/internal/auth/README.md))
   - บัญชีของตนและการจัดการผู้ใช้โดย Administrator ([`internal/users`](./backend/internal/users/README.md))
   - Activity log และเหตุการณ์เข้าสู่ระบบ ([`internal/audit`](./backend/internal/audit/README.md))
+  - เอกสาร API แบบ OpenAPI 3.1 สองภาษา ([`internal/apidoc`](./backend/internal/apidoc/README.md))
   - Samples List/Detail & 41-Toxin Catalog ([`internal/samples`](./backend/internal/samples/README.md))
   - Streaming CSV/XLSX Import & Templates ([`internal/ingestion`](./backend/internal/ingestion/README.md))
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
@@ -155,6 +156,7 @@ git apply /path/to/fixes.patch
 | [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh` (`token_version`), Bearer middleware, Google OIDC |
 | [`internal/users`](./backend/internal/users/README.md) | จัดการบัญชีโดย Administrator (`user:manage`), รหัสผ่านชั่วคราว, Administrator คนแรก, `audit_logs` |
 | [`internal/audit`](./backend/internal/audit/README.md) | Activity log: catalog ของ action, ตัวเขียน `audit_logs` ตัวเดียว, `GET /api/v1/audit-logs` (`audit:view`) |
+| [`internal/apidoc`](./backend/internal/apidoc/README.md) | `GET /api/v1/openapi.json` (OpenAPI 3.1) สำหรับผู้ใช้ที่เข้าสู่ระบบ |
 | [`internal/samples`](./backend/internal/samples/README.md) | Sample list/detail (`own_samples` / `lab_all_samples`), single-pass lateral counts, 41 toxins |
 | [`internal/ingestion`](./backend/internal/ingestion/README.md) | Templates CSV/XLSX, Stateless Preview, Signed Token, Streaming Parser, Exact Decimal & `<LOD` |
 | [`internal/export`](./backend/internal/export/README.md) | Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX, `REPEATABLE READ` snapshot, Exact Decimal/`<LOD` & `audit_logs` |
