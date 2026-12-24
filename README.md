@@ -5,7 +5,7 @@
 | ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
 |---|---|---|
 | **Backend Runtime** | Go `1.27.5` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
-| **Database** | PostgreSQL 16 (7 ตารางหลัก, `goose` SQL migrations `00001`–`00004`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
+| **Database** | PostgreSQL 16 (7 ตารางหลัก, `goose` SQL migrations `00001`–`00005`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
 | **Quality gates** | Backend และ Frontend ต้องผ่าน coverage `100%`, lint และ mutation score `>= 90%` ตรวจ Go เพิ่มด้วย race detector และ govulncheck | [สคริปต์ตรวจสอบ](scripts/verify.sh) · [CI](.github/workflows/ci.yml) |
 | **Load & Resource Benchmark** | จำลอง One-Box EC2 `t3.medium` (`1.0` vCPU + `512 MiB` RAM/container, no swap): Go API **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX upload storm `OOMKilled=false` (`RAM <= 133.0 MiB`), Go API image `53.7 MB` content / `231 MB` disk | [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) |
@@ -22,6 +22,7 @@
   - Action + DataScope RBAC ([`internal/rbac`](./backend/internal/rbac/README.md))
   - Auth & Invite-Only Google OIDC ([`internal/auth`](./backend/internal/auth/README.md))
   - บัญชีของตนและการจัดการผู้ใช้โดย Administrator ([`internal/users`](./backend/internal/users/README.md))
+  - Activity log และเหตุการณ์เข้าสู่ระบบ ([`internal/audit`](./backend/internal/audit/README.md))
   - Samples List/Detail & 41-Toxin Catalog ([`internal/samples`](./backend/internal/samples/README.md))
   - Streaming CSV/XLSX Import & Templates ([`internal/ingestion`](./backend/internal/ingestion/README.md))
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
@@ -59,7 +60,7 @@
    docker compose up -d --build db api
    ```
 
-3. รัน SQL migrations (`00001`–`00004`) ด้วย `goose`:
+3. รัน SQL migrations (`00001`–`00005`) ด้วย `goose`:
 
    ```bash
    set -a && source .env && set +a
@@ -150,9 +151,10 @@ git apply /path/to/fixes.patch
 |---|---|
 | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck` / `snapshot` / `create-admin`), wiring routes, timeouts, rate limiters, Docker runtime |
 | [`internal/platform`](./backend/internal/platform/README.md) | RFC 9457 `WriteProblem`, `SecurityHeaders`, `OriginVerify`, `IPRateLimiter`, `HMACSigner` |
-| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 3 Roles × 12 Actions, `ScopeFilter`, Middleware `Require(action)` |
+| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 3 Roles × 13 Actions, `ScopeFilter`, Middleware `Require(action)` |
 | [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh` (`token_version`), Bearer middleware, Google OIDC |
 | [`internal/users`](./backend/internal/users/README.md) | จัดการบัญชีโดย Administrator (`user:manage`), รหัสผ่านชั่วคราว, Administrator คนแรก, `audit_logs` |
+| [`internal/audit`](./backend/internal/audit/README.md) | Activity log: catalog ของ action, ตัวเขียน `audit_logs` ตัวเดียว, `GET /api/v1/audit-logs` (`audit:view`) |
 | [`internal/samples`](./backend/internal/samples/README.md) | Sample list/detail (`own_samples` / `lab_all_samples`), single-pass lateral counts, 41 toxins |
 | [`internal/ingestion`](./backend/internal/ingestion/README.md) | Templates CSV/XLSX, Stateless Preview, Signed Token, Streaming Parser, Exact Decimal & `<LOD` |
 | [`internal/export`](./backend/internal/export/README.md) | Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX, `REPEATABLE READ` snapshot, Exact Decimal/`<LOD` & `audit_logs` |

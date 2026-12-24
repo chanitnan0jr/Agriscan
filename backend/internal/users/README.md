@@ -25,6 +25,7 @@
 - `create-admin` ใช้ advisory transaction lock แล้วล็อกแถว Administrator ก่อนอ่านสถานะในคำสั่งถัดไป ผู้ที่ตั้งรหัสหรือผูก Google ทันก่อนจึงชนะ
 - งาน Argon2id ทำก่อนเปิด transaction ไม่ทำขณะถือ row lock
 - เปลี่ยนอีเมลเป็นที่อยู่อื่นลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน role/อีเมล/สถานะ หรือ reset เพิ่ม `token_version`
+- การเข้าสู่ระบบสำเร็จเขียน audit ในชื่อเจ้าของบัญชี จึงทำให้ลบไม่ได้ ส่วนการเข้าสู่ระบบไม่สำเร็จ (`actor_id` ว่าง) ไม่นับ · ตาราง `audit_logs` โตตามการเข้าสู่ระบบ จึงอ่านเพียงหนึ่งรายการจาก index แทนการนับ
 - ลบได้เฉพาะบัญชีที่ไม่มีตารางใดอ้างถึง `neverUsed` ใช้ `COUNT(*) = 0` ไม่ใช้ `NOT EXISTS` เพื่อให้ planner ใช้ index (หน้า 100 บัญชีกับ 50,000 Sample: ราว 1.2 วินาที เหลือ 40 มิลลิวินาที) เมื่อ migration เพิ่ม foreign key ไป `users(id)` ต้องเพิ่มใน `neverUsed` (`TestEveryUserForeignKeyIsCovered` จะ fail) และเพิ่มสิทธิ์ `SELECT` ของคอลัมน์นั้นให้ `agriscan_app` ใน [`db-grants.sql`](../../../infra/aws/db-grants.sql)
 
 ## 3. การทดสอบ

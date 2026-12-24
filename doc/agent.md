@@ -1,5 +1,7 @@
 # AgriScan Pro — บันทึกส่งต่องาน Rewrite
 
+**ความคืบหน้า 24 ธันวาคม 2026** เพิ่ม activity log ([`internal/audit`](../backend/internal/audit/README.md), `GET /api/v1/audit-logs`, action `audit:view`) บันทึกการเข้าสู่ระบบ ออกจากระบบ และการผูก Google เพิ่ม migration `00005` (รวม 13 actions) [สัญญา API](APIContract/README.md#audit-log)
+
 **ความคืบหน้า 19 ธันวาคม 2026** ตัวกรอง `region`/`province`/`sub_type` ส่งซ้ำได้ (OR ในฟิลด์ AND ข้ามฟิลด์ AND `own_samples`, จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES`) ครอบ samples, export, dashboard และ weather; ช่วงสภาพอากาศกำหนดด้วย `WEATHER_MAX_WINDOW_DAYS` (`data.window`); Dashboard ปรับ layout ให้ตรง legacy พร้อม `positive_count` ใน heatmap; `scripts/verify.sh` ผ่านทั้ง backend/frontend ([Testing](Testing/README.md))
 
 **ความคืบหน้า 18 ธันวาคม 2026** เพิ่ม CloudFormation, production Compose และ [CI/CD บน GitHub Actions](TechStack/CICD.md) รอทดสอบสร้าง stack และกู้ข้อมูลจริง [คู่มือ AWS](../infra/aws/README.md)
@@ -24,13 +26,13 @@
 |---|---|
 | ตรวจเป้าหมาย เกณฑ์รับงาน และมติ Q1–Q7 | เริ่มที่สารบัญ 12 User Story (10 เรื่องในรุ่นแรก + 2 เรื่องที่เลื่อนไปหลังรุ่นแรก) แล้วเปิด Story ของงานนั้น เก็บป้าย `[ทีมยืนยัน]`, `[พบในระบบเดิม]`, `[ข้อเสนอรอยืนยัน]` และ `[เลื่อนไปหลังรุ่นแรก]` ไว้เมื่ออ้างกติกา [สารบัญ User Story](UserStory/USER_STORIES.md) |
 | ดูว่าใครทำอะไรและเงื่อนไขใดเป็นทางเลือก | Use Case ทั้ง 12 กรณีแบ่งเป็นสามภาพและจับคู่กับ Story ตามรหัส เช่น `UC-EXP-01` คู่กับ `US-EXP-01` วงรีสีฟ้าคืองานรุ่นแรก วงรีเส้นประคืองานที่เลื่อนไปหลังรุ่นแรก มีไฟล์สำหรับแก้แผนภาพทั้งสามหน้า [Use Case และภาพ SVG](UseCaseDiagram/README.md) · [ต้นฉบับ draw.io](UseCaseDiagram/AgriScan-Use-Cases.drawio) |
-| ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 11 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
+| ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 13 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
 | ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.27.5 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
 | ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) |
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
 | ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 7 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
-| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 30 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
+| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 31 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
 | ตรวจผล Load Benchmark และขีดจำกัด `t3.medium` | ผลทดสอบ `k6` ภายใต้ cgroup `1.0` vCPU / `512 MiB` RAM (Go `567.1 RPS` vs Django V2 `12.0 RPS`), concurrent CSV/XLSX OOM/tmpfs bounds และขนาด container image [Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml) |
 
 ## สรุปการตัดสินใจของทีม (Q1–Q7)

@@ -165,12 +165,23 @@ func TestPGStoreListAndGet(t *testing.T) {
 		"updated a sample": `UPDATE samples SET updated_by_id = $1 WHERE sample_id = 'S1'`,
 		"approved a step":  `INSERT INTO sample_process_logs (sample_id, state, conducted_by_id) SELECT id, 'registered', $1 FROM samples LIMIT 1`,
 		"acted in audit":   `INSERT INTO audit_logs (actor_id, action, resource_type) VALUES ($1, 'x', 'user')`,
+		"signed in":        `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) VALUES ($1, 'auth.sign_in', 'user', $1::bigint::text)`,
 	} {
 		id := db.seed(t, fmt.Sprintf("used-%d@lab.th", time.Now().UnixNano()), name, rbac.RoleResearcher)
 		db.exec(t, sql, id)
 		if u, err := store.Get(ctx, id); err != nil || u.Deletable {
 			t.Errorf("%s: deletable = %v err=%v", name, u.Deletable, err)
 		}
+	}
+
+	// A refused sign-in names the account but nobody acted: it does not count as use.
+	tried := db.seed(t, "tried@lab.th", "Tried", rbac.RoleResearcher)
+	db.exec(t, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) VALUES (NULL, 'auth.sign_in_failed', 'user', $1::bigint::text)`, tried)
+	if u, err := store.Get(ctx, tried); err != nil || !u.Deletable {
+		t.Errorf("failed sign-in only: deletable = %v err=%v", u.Deletable, err)
+	}
+	if err := store.Delete(ctx, tried, boss); err != nil {
+		t.Errorf("delete after failed sign-ins: %v", err)
 	}
 
 	if _, _, err := closedStore(t, db.dsn).List(ctx, ListFilter{Page: 1, PageSize: 1}); err == nil || !strings.Contains(err.Error(), "count users") {
@@ -200,9 +211,10 @@ func TestEveryUserForeignKeyIsCovered(t *testing.T) {
 		t.Fatalf("foreign keys: %v", err)
 	}
 	var covered []string
+	// ">= u.id" is half of the range form of an equality, used on the audit log.
 	for _, sub := range regexp.MustCompile(`FROM (\w+) (\w+) WHERE ([^)]*)\)`).FindAllStringSubmatch(neverUsed, -1) {
 		table, alias, where := sub[1], sub[2], sub[3]
-		for _, col := range regexp.MustCompile(`\b`+alias+`\.(\w+) = u\.id`).FindAllStringSubmatch(where, -1) {
+		for _, col := range regexp.MustCompile(`\b`+alias+`\.(\w+) >?= u\.id`).FindAllStringSubmatch(where, -1) {
 			covered = append(covered, table+"."+col[1])
 		}
 	}

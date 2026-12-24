@@ -1,7 +1,7 @@
 -- =============================================================================
 -- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
 -- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql + 00003_sample_process_logs.sql
---   + 00004_users_temporary_password.sql
+--   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql
 -- This file is the byte-for-byte concatenation of all goose files (each with its own
 -- "+goose Up/Down" markers), in order. Run migrations with:
 --   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
@@ -193,3 +193,20 @@ CREATE INDEX idx_sample_process_logs_conducted_by ON sample_process_logs (conduc
 DROP INDEX idx_sample_process_logs_conducted_by;
 DROP INDEX idx_samples_updated_by;
 ALTER TABLE users DROP COLUMN temporary_password_expires_at;
+
+-- ##### 00005_audit_log_indexes.sql #####
+-- +goose Up
+-- The activity log page reads newest first (by id), filtered by item, person or kind of action.
+CREATE INDEX idx_audit_logs_resource ON audit_logs (resource_type, resource_id, id DESC);
+CREATE INDEX idx_audit_logs_actor_id ON audit_logs (actor_id, id DESC);
+CREATE INDEX idx_audit_logs_action_id ON audit_logs (action, id DESC);
+-- At most one failed sign-in row per account and minute, so nobody can fill the table from outside.
+CREATE UNIQUE INDEX uq_audit_logs_sign_in_failed_minute
+    ON audit_logs (resource_id, (date_trunc('minute', created_at AT TIME ZONE 'UTC')))
+    WHERE action = 'auth.sign_in_failed';
+
+-- +goose Down
+DROP INDEX uq_audit_logs_sign_in_failed_minute;
+DROP INDEX idx_audit_logs_action_id;
+DROP INDEX idx_audit_logs_actor_id;
+DROP INDEX idx_audit_logs_resource;

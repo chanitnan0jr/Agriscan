@@ -105,6 +105,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		platform.WriteProblem(w, r, http.StatusUnauthorized, "TEMPORARY_PASSWORD_EXPIRED", "the temporary password has expired; ask an administrator for a new one")
 		return
 	}
+	if errors.Is(err, ErrSignInNotRecorded) {
+		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to sign in; try again")
+		return
+	}
 	if err != nil {
 		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid email or password")
 		return

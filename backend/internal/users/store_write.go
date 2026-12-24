@@ -10,15 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/agriscan-pro/agriscan/backend/internal/auth"
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
 const (
-	auditCreate        = "user.create"
-	auditUpdate        = "user.update"
-	auditResetPassword = "user.reset_password"
-	auditDelete        = "user.delete"
+	auditCreate        = audit.UserCreate
+	auditUpdate        = audit.UserUpdate
+	auditResetPassword = audit.UserResetPassword
+	auditDelete        = audit.UserDelete
 
 	pgerrUniqueViolation = "23505"
 	// firstAdminLockKey serializes concurrent create-admin runs through one advisory transaction lock.
@@ -117,7 +117,7 @@ func insertUser(ctx context.Context, tx pgx.Tx, in CreateInput, source string) (
 		return 0, fmt.Errorf("insert user: %w", err)
 	}
 	changes := map[string]any{"email": in.Email, "name": in.Name, "role": in.Role, "source": source}
-	return id, auth.WriteAudit(ctx, tx, in.ActorID, auditCreate, id, changes)
+	return id, audit.WriteUser(ctx, tx, in.ActorID, auditCreate, id, changes)
 }
 
 // Create inserts an account and its audit row in one transaction, if the actor is still an administrator.
@@ -163,7 +163,7 @@ func (s *PGStore) Update(ctx context.Context, id int64, in UpdateInput) (User, e
 				return 0, err
 			}
 		}
-		return id, auth.WriteAudit(ctx, tx, &in.ActorID, auditUpdate, id, changes)
+		return id, audit.WriteUser(ctx, tx, &in.ActorID, auditUpdate, id, changes)
 	})
 }
 
@@ -242,7 +242,7 @@ func (s *PGStore) ResetPassword(ctx context.Context, id int64, in ResetInput) (U
 		if _, err := tx.Exec(ctx, q, id, in.PasswordHash, in.ExpiresAt); err != nil {
 			return 0, fmt.Errorf("reset password: %w", err)
 		}
-		return id, auth.WriteAudit(ctx, tx, &in.ActorID, auditResetPassword, id, map[string]any{"expires_at": in.ExpiresAt})
+		return id, audit.WriteUser(ctx, tx, &in.ActorID, auditResetPassword, id, map[string]any{"expires_at": in.ExpiresAt})
 	})
 }
 
@@ -274,7 +274,7 @@ func (s *PGStore) Delete(ctx context.Context, id, actorID int64) error {
 		return ErrUserHasActivity
 	}
 	changes := map[string]any{"email": cur.Email, "name": cur.Name, "role": cur.Role}
-	if err := auth.WriteAudit(ctx, tx, &actorID, auditDelete, id, changes); err != nil {
+	if err := audit.WriteUser(ctx, tx, &actorID, auditDelete, id, changes); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

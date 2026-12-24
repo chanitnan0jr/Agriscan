@@ -1,12 +1,12 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 7 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00004)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 7 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00005)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
 ## 1. Entity-Relationship Diagram (7 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งสี่ตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งห้าตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
 > **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจให้ตรงกับ `00001`–`00003` เมื่อ 22 ธันวาคม 2026 ยังไม่มีคอลัมน์ `users.temporary_password_expires_at` จาก `00004` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
@@ -119,7 +119,7 @@ erDiagram
 | `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
 | `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | ใช้ `POST /api/v1/imports/preview` (Stateless) + `POST /api/v1/imports` (Sync commit) แทน ไม่ต้องเก็บ staging JSONB และไม่ต้องมี cleanup job |
 | `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วยคอลัมน์เดียว `users.token_version INT` + signed `httpOnly` cookie สำหรับเพิกถอน session ทันที |
-| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 12 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
+| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
 
 ### 2.2 คอลัมน์เดิมที่ปรับเพื่อลดหนี้ทางเทคนิค
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/auth"
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 	"github.com/agriscan-pro/agriscan/backend/internal/export"
@@ -31,6 +32,7 @@ type appHandlers struct {
 	auth      *auth.Handler
 	samples   *samples.Handler
 	users     *users.Handler
+	audit     *audit.Handler
 	ingestion *ingestion.Handler
 	export    *export.Handler
 	dashboard *dashboard.Handler
@@ -138,6 +140,7 @@ func runServe(ctx context.Context) error {
 		})), secureCookies),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
 		users:     users.NewHandler(users.NewService(users.NewPGStore(pool), users.Config{})),
+		audit:     audit.NewHandler(audit.NewService(audit.NewPGStore(pool))),
 		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})),
 		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
 		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
@@ -195,6 +198,7 @@ func newHandler(ping func(context.Context) error, originSecret string, logger *s
 
 	handlers.samples.Register(mux)
 	handlers.users.Register(mux)
+	handlers.audit.Register(mux)
 	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
 	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
 	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))

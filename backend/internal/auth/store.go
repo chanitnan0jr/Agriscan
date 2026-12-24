@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
@@ -66,11 +66,15 @@ type PasswordChange struct {
 type Store interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
-	IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) error
+	// IncrementTokenVersion reports whether it revoked a session; a repeated or stale request revokes nothing.
+	IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) (bool, error)
+	RecordSignOut(ctx context.Context, userID int64) error
 	GetAccount(ctx context.Context, id int64) (Account, error)
 	UpdateName(ctx context.Context, id int64, name string) (Account, error)
 	ChangePassword(ctx context.Context, change PasswordChange) (User, error)
 	ResolveGoogleUser(ctx context.Context, providerUserID, email string, linkByEmail bool) (User, error)
+	RecordSignIn(ctx context.Context, userID int64, method string) error
+	RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error
 }
 
 // PGStore implements Store backed by a PostgreSQL 16 pgxpool.Pool.
@@ -114,17 +118,36 @@ func (s *PGStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	return s.queryUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
 }
 
-// IncrementTokenVersion revokes the matching session generation. Already-revoked sessions are a no-op.
-func (s *PGStore) IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) error {
-	_, err := s.pool.Exec(ctx, `
+// IncrementTokenVersion revokes the matching session generation.
+func (s *PGStore) IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE users
 		SET token_version = token_version + 1, updated_at = NOW()
 		WHERE id = $1 AND token_version = $2
 	`, userID, expectedVersion)
 	if err != nil {
-		return fmt.Errorf("increment token version: %w", err)
+		return false, fmt.Errorf("increment token version: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
+}
+
+// RecordSignOut records that the person ended their sessions.
+func (s *PGStore) RecordSignOut(ctx context.Context, userID int64) error {
+	return audit.WriteUser(ctx, s.pool, &userID, audit.SignOut, userID, map[string]any{})
+}
+
+// RecordSignIn records a successful sign-in that changes nothing else.
+func (s *PGStore) RecordSignIn(ctx context.Context, userID int64, method string) error {
+	return writeSignIn(ctx, s.pool, userID, method)
+}
+
+func writeSignIn(ctx context.Context, db audit.Execer, userID int64, method string) error {
+	return audit.WriteUser(ctx, db, &userID, audit.SignIn, userID, map[string]any{"method": method})
+}
+
+// RecordSignInFailure records a refused sign-in; userID 0 (no such account) writes nothing.
+func (s *PGStore) RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error {
+	return audit.WriteSignInFailure(ctx, s.pool, userID, method, reason)
 }
 
 // ResolveGoogleUser finds a linked Google subject or uses an authoritative email to link an invite.
@@ -141,31 +164,48 @@ func (s *PGStore) ResolveGoogleUser(ctx context.Context, providerUserID, email s
 		return User{}, err
 	}
 	if !u.IsActive {
-		return User{}, ErrAccountInactive
+		return User{ID: u.ID}, ErrAccountInactive // the id lets the refusal be recorded against the account
 	}
-	const upsertProviderQ = `
+	if err := linkGoogle(ctx, tx, u.ID, providerUserID, cleanEmail); err != nil {
+		return User{}, err
+	}
+	if u, err = clearTemporaryPassword(ctx, tx, u); err != nil {
+		return User{}, err
+	}
+
+	if err := writeSignIn(ctx, tx, u.ID, MethodGoogle); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return User{}, fmt.Errorf("commit google auth tx: %w", err)
+	}
+	return u, nil
+}
+
+// linkGoogle stores or refreshes the account's Google link; a first link is recorded in the audit log.
+func linkGoogle(ctx context.Context, tx pgx.Tx, userID int64, providerUserID, email string) error {
+	// xmax is 0 on a freshly inserted row and set on one the conflict clause updated.
+	const q = `
 		INSERT INTO user_auth_providers (user_id, provider, provider_user_id, email, last_used_at)
 		VALUES ($1, 'google', $2, $3, NOW())
 		ON CONFLICT (user_id, provider)
 		DO UPDATE SET email = EXCLUDED.email,
 		              last_used_at = NOW()
 		WHERE user_auth_providers.provider_user_id = EXCLUDED.provider_user_id
+		RETURNING xmax = 0
 	`
-	tag, err := tx.Exec(ctx, upsertProviderQ, u.ID, providerUserID, cleanEmail)
+	var created bool
+	err := tx.QueryRow(ctx, q, userID, providerUserID, email).Scan(&created)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrProviderMismatch
+	}
 	if err != nil {
-		return User{}, fmt.Errorf("upsert user_auth_providers: %w", err)
+		return fmt.Errorf("upsert user_auth_providers: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return User{}, ErrProviderMismatch
+	if !created {
+		return nil
 	}
-	if u, err = clearTemporaryPassword(ctx, tx, u); err != nil {
-		return User{}, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return User{}, fmt.Errorf("commit google auth tx: %w", err)
-	}
-	return u, nil
+	return audit.WriteUser(ctx, tx, &userID, audit.AccountGoogleLinked, userID, map[string]any{})
 }
 
 // lockGoogleUser locks and returns the account a verified Google identity signs in to. It looks the account up twice:
@@ -216,7 +256,7 @@ func clearTemporaryPassword(ctx context.Context, tx pgx.Tx, u User) (User, error
 	if err := tx.QueryRow(ctx, q, u.ID).Scan(&u.TokenVersion); err != nil {
 		return User{}, fmt.Errorf("clear temporary password: %w", err)
 	}
-	if err := WriteAudit(ctx, tx, &u.ID, AuditAccountTemporaryPasswordCleared, u.ID, map[string]any{"by": "google_sign_in"}); err != nil {
+	if err := audit.WriteUser(ctx, tx, &u.ID, audit.AccountTemporaryPasswordCleared, u.ID, map[string]any{"by": "google_sign_in"}); err != nil {
 		return User{}, err
 	}
 	u.PasswordHash, u.TemporaryPasswordExpiresAt, u.MustChangePassword = nil, nil, false
@@ -272,7 +312,7 @@ func (s *PGStore) UpdateName(ctx context.Context, id int64, name string) (Accoun
 			return Account{}, fmt.Errorf("update name: %w", err)
 		}
 		changes := map[string]any{"name": map[string]string{"from": old, "to": name}}
-		if err := WriteAudit(ctx, tx, &id, AuditAccountUpdate, id, changes); err != nil {
+		if err := audit.WriteUser(ctx, tx, &id, audit.AccountUpdate, id, changes); err != nil {
 			return Account{}, err
 		}
 	}
@@ -307,32 +347,11 @@ func (s *PGStore) ChangePassword(ctx context.Context, c PasswordChange) (User, e
 	if err != nil {
 		return User{}, fmt.Errorf("change password: %w", err)
 	}
-	if err := WriteAudit(ctx, tx, &c.UserID, AuditAccountPasswordChange, c.UserID, map[string]any{"was_temporary": c.WasTemporary}); err != nil {
+	if err := audit.WriteUser(ctx, tx, &c.UserID, audit.AccountPasswordChange, c.UserID, map[string]any{"was_temporary": c.WasTemporary}); err != nil {
 		return User{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return User{}, fmt.Errorf("commit change password tx: %w", err)
 	}
 	return u, nil
-}
-
-// Audit actions written by this package; resource_type is always "user".
-const (
-	AuditAccountUpdate                   = "account.update"
-	AuditAccountPasswordChange           = "account.password_change"
-	AuditAccountTemporaryPasswordCleared = "account.temporary_password_cleared"
-)
-
-// WriteAudit appends one audit_logs row about a user inside tx. actorID is nil for actions with no signed-in actor
-// (the create-admin command). changes must never contain a password or a hash.
-func WriteAudit(ctx context.Context, tx pgx.Tx, actorID *int64, action string, userID int64, changes any) error {
-	meta, _ := json.Marshal(changes) // callers pass only maps of strings, bools and times, which always encode
-	const q = `
-		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
-		VALUES ($1, $2, 'user', $3, $4::jsonb)
-	`
-	if _, err := tx.Exec(ctx, q, actorID, action, fmt.Sprint(userID), meta); err != nil {
-		return fmt.Errorf("insert audit log: %w", err)
-	}
-	return nil
 }

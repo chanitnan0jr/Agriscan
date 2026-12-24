@@ -5,9 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
@@ -21,6 +24,23 @@ var (
 	// ErrTemporaryPasswordExpired indicates the correct administrator-issued password is past its expiry.
 	ErrTemporaryPasswordExpired = errors.New("temporary password expired")
 )
+
+// Sign-in methods and the reasons a sign-in is refused, as stored in the audit log.
+const (
+	MethodPassword = "password"
+	MethodGoogle   = "google"
+
+	reasonWrongPassword = "wrong_password"
+	reasonInactive      = "inactive"
+	reasonExpired       = "temporary_password_expired"
+	reasonNoPassword    = "no_password"
+
+	// auditWriteTimeout bounds the audit write of a refused sign-in.
+	auditWriteTimeout = 2 * time.Second
+)
+
+// ErrSignInNotRecorded indicates a correct sign-in that could not be written to the audit log (503).
+var ErrSignInNotRecorded = errors.New("sign-in could not be recorded")
 
 const (
 	codePasswordInvalid = "PASSWORD_INVALID"
@@ -62,21 +82,53 @@ func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.
 	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, MustChangePassword: u.MustChangePassword}, claims.TokenVersion, nil
 }
 
-// Login authenticates a user with email and Argon2id password and issues a new Session.
+// Login authenticates a user with email and Argon2id password and issues a new Session. Every refusal is
+// recorded; a sign-in that cannot be recorded fails.
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
 	u, err := s.store.GetUserByEmail(ctx, strings.TrimSpace(email))
-	if err != nil || !u.IsActive || u.PasswordHash == nil {
-		VerifyPassword(password, dummyArgon2Hash)
+	if reason := refusal(u, err, password, s.now()); reason != "" {
+		if errors.Is(err, ErrUserNotFound) {
+			slog.WarnContext(ctx, "sign-in failed for an unknown email", "request_id", platform.RequestIDFromContext(ctx))
+		}
+		s.recordFailure(ctx, u.ID, MethodPassword, reason)
+		// Only a verified password may learn that it expired; a wrong one is always invalid credentials.
+		if reason == reasonExpired {
+			return Session{}, ErrTemporaryPasswordExpired
+		}
 		return Session{}, ErrInvalidCredentials
 	}
-	if !VerifyPassword(password, *u.PasswordHash) {
-		return Session{}, ErrInvalidCredentials
-	}
-	// Only a verified password may learn that it expired; a wrong one is always invalid credentials.
-	if u.temporaryPasswordExpired(s.now()) {
-		return Session{}, ErrTemporaryPasswordExpired
+	if err := s.store.RecordSignIn(ctx, u.ID, MethodPassword); err != nil {
+		return Session{}, fmt.Errorf("%w: %w", ErrSignInNotRecorded, err)
 	}
 	return s.newSession(u), nil
+}
+
+// refusal returns why a password sign-in is refused, or "". Every path verifies exactly one Argon2id hash.
+func refusal(u User, lookupErr error, password string, now time.Time) string {
+	if lookupErr != nil || !u.IsActive || u.PasswordHash == nil {
+		VerifyPassword(password, dummyArgon2Hash)
+		if lookupErr == nil && !u.IsActive {
+			return reasonInactive
+		}
+		return reasonNoPassword
+	}
+	if !VerifyPassword(password, *u.PasswordHash) {
+		return reasonWrongPassword
+	}
+	if u.temporaryPasswordExpired(now) {
+		return reasonExpired
+	}
+	return ""
+}
+
+// recordFailure writes the refusal; userID 0 runs the same statement and writes nothing. It outlives a client that
+// hangs up, and a failure is only logged: the answer to the caller never changes.
+func (s *Service) recordFailure(ctx context.Context, userID int64, method, reason string) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWriteTimeout)
+	defer cancel()
+	if err := s.store.RecordSignInFailure(writeCtx, userID, method, reason); err != nil {
+		slog.ErrorContext(ctx, "sign-in failure was not recorded", "request_id", platform.RequestIDFromContext(ctx), "error", err)
+	}
 }
 
 // Refresh validates a refresh token against users.token_version and issues fresh access and refresh tokens.
@@ -101,7 +153,17 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID int
 	if userID <= 0 || tokenVersion <= 0 {
 		return nil
 	}
-	return s.store.IncrementTokenVersion(ctx, userID, tokenVersion)
+	revoked, err := s.store.IncrementTokenVersion(ctx, userID, tokenVersion)
+	if err != nil || !revoked {
+		return err
+	}
+	// The session is gone whatever happens to its row, so a failed write is only logged.
+	rowCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWriteTimeout)
+	defer cancel()
+	if err := s.store.RecordSignOut(rowCtx, userID); err != nil {
+		slog.ErrorContext(ctx, "failed to record sign-out", "error", err, "user_id", userID, "request_id", platform.RequestIDFromContext(ctx))
+	}
+	return nil
 }
 
 // Profile builds the /api/v1/auth/me response payload from an authenticated rbac.Identity.
@@ -147,6 +209,9 @@ func (s *Service) FinishGoogleOAuth(ctx context.Context, stateCookieTok, statePa
 	// Google is authoritative for verified Gmail and Google Workspace addresses.
 	linkByEmail := strings.HasSuffix(strings.ToLower(email), "@gmail.com") || strings.TrimSpace(gid.HostedDomain) != ""
 	u, err := s.store.ResolveGoogleUser(ctx, gid.Sub, email, linkByEmail)
+	if errors.Is(err, ErrAccountInactive) {
+		s.recordFailure(ctx, u.ID, MethodGoogle, reasonInactive)
+	}
 	if err != nil {
 		return "", "", err
 	}

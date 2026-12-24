@@ -22,6 +22,7 @@
 | ส่งออกข้อมูลรายตัวอย่าง `sample:export_records` | — | ตน | แล็บ |
 | ดู Dashboard ภายในและกรองยอดสรุป `dashboard:view_internal` | — | ตน | แล็บ |
 | จัดการบัญชีผู้ใช้ `user:manage` | — | — | ทุกบัญชี |
+| ดู activity log `audit:view` | — | — | ทุกบัญชี |
 
 - **Guest** คือผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ (เดิมเรียก `Public Visitor`) คำขอที่ไม่มีการยืนยันตัวตนได้สิทธิ์ชุดนี้ จึงไม่ต้องมีบัญชี
 - **ตน** (`own_samples`) หมายถึง Sample ที่บัญชีนั้นลงทะเบียน การอัปเดตผลหรือเขียนทับคง `recorded_by_id` และ `received_at` ของเดิม ผู้ทำรายการล่าสุดอยู่ใน `updated_by_id`
@@ -51,6 +52,7 @@
 | `sample:delete` | `DELETE /api/v1/samples/{sample_id}` | `rbac.Require(ActionSampleDelete)` (เฉพาะ Administrator ตาม legacy `IsAdmin`) | `lockSample` เช่นเดียวกัน |
 | `sample:advance_process` | `POST /api/v1/samples/{sample_id}/process-steps` | `rbac.Require(ActionSampleAdvanceProcess)` (เฉพาะ Administrator) | `AdvanceProcess` ใน [`samples/store_process.go`](../../backend/internal/samples/store_process.go) ใช้ `lockSample` เดียวกัน |
 | `user:manage` | `GET`/`POST /api/v1/users`, `GET`/`PATCH`/`DELETE /api/v1/users/{id}`, `POST /api/v1/users/{id}/reset-password` | `rbac.Require(ActionUserManage)` ใน [`users/handler.go`](../../backend/internal/users/handler.go) (เฉพาะ Administrator) | ไม่มีตัวกรองแถว · กติกาแถวของตนเอง (`SELF_CHANGE_FORBIDDEN`) และการตรวจซ้ำว่าผู้ทำยังเป็น Administrator (`401`) อยู่ใน [`users/store_write.go`](../../backend/internal/users/store_write.go) ภายใต้ row lock |
+| `audit:view` | `GET /api/v1/audit-logs` | `rbac.Require(ActionAuditView)` ใน [`audit/handler.go`](../../backend/internal/audit/handler.go) | ไม่มี scope รายแถว เห็นทั้งแล็บ |
 | `homepage:view_public`, `dashboard:view_public` | ไม่มี route ใน Go | ปรากฏใน `policy` และใน `permissions[]` ของ `/auth/me` เท่านั้น | Public Dashboard เป็นไฟล์ snapshot ที่ฝั่ง backend สร้างโดย [`internal/snapshot`](../../backend/internal/snapshot/README.md) (publisher ปกปิดกลุ่ม `< 5` + complementary suppression ในไฟล์ JSON) — ไม่มี HTTP route สำหรับ Public Snapshot |
 
 กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) บัญชีที่ยังใช้รหัสผ่านชั่วคราวถูกปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` นอก `/api/v1/auth/` ก่อนถึงการตรวจสิทธิ์ → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `users.token_version` (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`

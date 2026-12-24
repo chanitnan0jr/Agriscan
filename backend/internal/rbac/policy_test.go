@@ -57,6 +57,8 @@ func TestResolvePolicyMatrix(t *testing.T) {
 		{"guest denied user management", rbac.RoleGuest, rbac.ActionUserManage, "", false},
 		{"researcher denied user management", rbac.RoleResearcher, rbac.ActionUserManage, "", false},
 		{"admin manages all accounts", rbac.RoleAdministrator, rbac.ActionUserManage, rbac.ScopeAllAccounts, true},
+		{"researcher denied audit log", rbac.RoleResearcher, rbac.ActionAuditView, "", false},
+		{"admin reads the audit log", rbac.RoleAdministrator, rbac.ActionAuditView, rbac.ScopeAllAccounts, true},
 		{"unknown role denied", rbac.Role("custom_empty"), rbac.ActionSampleExportRecords, "", false},
 		{"unknown action denied", rbac.RoleAdministrator, rbac.Action("unknown:action"), "", false},
 	}
@@ -120,6 +122,7 @@ func TestPermissionsForAndScopeFilter(t *testing.T) {
 		{rbac.ActionSampleExportRecords, rbac.ScopeLabAllSamples},
 		{rbac.ActionDashboardInternal, rbac.ScopeLabAllSamples},
 		{rbac.ActionUserManage, rbac.ScopeAllAccounts},
+		{rbac.ActionAuditView, rbac.ScopeAllAccounts},
 	}
 	if got := rbac.PermissionsFor(rbac.RoleAdministrator); !slices.Equal(got, wantAdmin) {
 		t.Fatalf("admin permissions = %+v, want %+v", got, wantAdmin)

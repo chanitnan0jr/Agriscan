@@ -1,6 +1,6 @@
 # `internal/rbac` — Role-Based Action & DataScope Authorization
 
-แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 12 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
+แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 13 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
 
 > **เอกสารอ้างอิง:** [Permission Matrix](../../../doc/PermissionMatrix/README.md) · [`internal/platform`](../platform/README.md)
 
@@ -30,6 +30,7 @@
 | `sample:export_records` | — | `own_samples` | `lab_all_samples` |
 | `dashboard:view_internal` | — | `own_samples` | `lab_all_samples` |
 | `user:manage` | — | — | `all_accounts` |
+| `audit:view` | — | — | `all_accounts` |
 
 - `PermissionsFor(role)` คืนสำเนารายการตามลำดับของ policy สำหรับฟิลด์ `permissions` ใน Login, Refresh และ `/api/v1/auth/me`
 - `Resolve(role, action)` คืน `(DataScope, true)` หรือ `("", false)` เมื่อไม่ได้รับอนุญาต

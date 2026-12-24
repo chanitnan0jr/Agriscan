@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/agriscan-pro/agriscan/backend/internal/auth"
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 )
 
 // cliAdmin is an administrator row, active or not, as create-admin sees it under lock.
@@ -84,7 +84,7 @@ func deactivatePendingAdmin(ctx context.Context, tx pgx.Tx, id int64) error {
 		return fmt.Errorf("deactivate pending administrator: %w", err)
 	}
 	changes := map[string]any{"is_active": map[string]any{"from": true, "to": false}, "source": "cli"}
-	return auth.WriteAudit(ctx, tx, nil, auditUpdate, id, changes)
+	return audit.WriteUser(ctx, tx, nil, auditUpdate, id, changes)
 }
 
 // reissuePendingAdmin gives the pending administrator a new temporary password and the name of this run, and
@@ -108,9 +108,9 @@ func reissuePendingAdmin(ctx context.Context, tx pgx.Tx, a cliAdmin, in CreateIn
 	}
 	if len(changes) > 0 {
 		changes["source"] = "cli"
-		if err := auth.WriteAudit(ctx, tx, nil, auditUpdate, a.ID, changes); err != nil {
+		if err := audit.WriteUser(ctx, tx, nil, auditUpdate, a.ID, changes); err != nil {
 			return err
 		}
 	}
-	return auth.WriteAudit(ctx, tx, nil, auditResetPassword, a.ID, map[string]any{"expires_at": in.ExpiresAt, "source": "cli"})
+	return audit.WriteUser(ctx, tx, nil, auditResetPassword, a.ID, map[string]any{"expires_at": in.ExpiresAt, "source": "cli"})
 }

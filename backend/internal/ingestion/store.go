@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
@@ -75,7 +76,7 @@ func (s *PGStore) FindExistingBySampleIDs(ctx context.Context, sampleIDs []strin
 
 // CreateSampleRow atomically inserts a new sample, its mycotoxin results, and an audit log entry.
 func (s *PGStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error {
-	return s.withSampleTx(ctx, "create sample", "sample.import_create", actorID, row, func(tx pgx.Tx) (int64, error) {
+	return s.withSampleTx(ctx, "create sample", audit.ImportCreate, actorID, row, func(tx pgx.Tx) (int64, error) {
 		const insertQ = `
 			INSERT INTO samples (
 				sample_id, food_feed_type, sub_type, region, province, district,
@@ -105,7 +106,7 @@ func (s *PGStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID in
 // OverwriteSampleRow locks an existing sample FOR UPDATE, verifies ownership scope,
 // preserves recorded_by_id and received_at, updates metadata and results, and logs an audit row.
 func (s *PGStore) OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.withSampleTx(ctx, "overwrite sample", "sample.import_overwrite", actorID, row, func(tx pgx.Tx) (int64, error) {
+	return s.withSampleTx(ctx, "overwrite sample", audit.ImportOverwrite, actorID, row, func(tx pgx.Tx) (int64, error) {
 		existing, err := lockSampleForMutation(ctx, tx, row.SampleID, ErrDuplicateRace, scope)
 		if err != nil {
 			return 0, err
@@ -144,7 +145,7 @@ func (s *PGStore) OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID
 // updates screening/status/updated_by_id (preserving recorded_by_id, received_at, and flagged status),
 // upserts only the mycotoxin columns present in row, and writes an audit log.
 func (s *PGStore) UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.withSampleTx(ctx, "update results", "sample.import_results", actorID, row, func(tx pgx.Tx) (int64, error) {
+	return s.withSampleTx(ctx, "update results", audit.ImportResults, actorID, row, func(tx pgx.Tx) (int64, error) {
 		existing, err := lockSampleForMutation(ctx, tx, row.SampleID, ErrSampleNotFound, scope)
 		if err != nil {
 			return 0, err
@@ -164,7 +165,7 @@ func (s *PGStore) UpdateResultsRow(ctx context.Context, row ParsedRow, actorID i
 	})
 }
 
-func (s *PGStore) withSampleTx(ctx context.Context, op, action string, actorID int64, row ParsedRow, writeSample func(pgx.Tx) (int64, error)) error {
+func (s *PGStore) withSampleTx(ctx context.Context, op string, action audit.Action, actorID int64, row ParsedRow, writeSample func(pgx.Tx) (int64, error)) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin %s tx: %w", op, err)
@@ -202,7 +203,7 @@ func lockSampleForMutation(ctx context.Context, tx pgx.Tx, sampleID string, notF
 	return existing, nil
 }
 
-func upsertResultsAndAudit(ctx context.Context, tx pgx.Tx, sampleDBID, actorID int64, action string, row ParsedRow) error {
+func upsertResultsAndAudit(ctx context.Context, tx pgx.Tx, sampleDBID, actorID int64, action audit.Action, row ParsedRow) error {
 	if len(row.Results) > 0 {
 		codes := make([]string, len(row.Results))
 		vals := make([]string, len(row.Results))
@@ -226,14 +227,10 @@ func upsertResultsAndAudit(ctx context.Context, tx pgx.Tx, sampleDBID, actorID i
 		}
 	}
 
-	const auditQ = `
-		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
-		VALUES ($1, $2, 'sample', $3, jsonb_build_object('toxins_count', $4::int, 'row_number', $5::int))
-	`
-	if _, err := tx.Exec(ctx, auditQ, actorID, action, row.SampleID, len(row.Results), row.RowNumber); err != nil {
-		return fmt.Errorf("insert audit log: %w", err)
-	}
-	return nil
+	return audit.Write(ctx, tx, audit.Entry{
+		ActorID: &actorID, Action: action, ResourceType: audit.ResourceSample, ResourceID: row.SampleID,
+		Metadata: map[string]int{"toxins_count": len(row.Results), "row_number": row.RowNumber},
+	})
 }
 
 func computeStatus(current string, row ParsedRow) string {

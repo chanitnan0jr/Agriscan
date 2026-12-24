@@ -103,10 +103,13 @@ func NewPGStore(pool *pgxpool.Pool) *PGStore {
 // and by Delete. It lists every foreign key that references users(id); TestEveryUserForeignKeyIsCovered
 // fails when a migration adds another one. It counts instead of using NOT EXISTS: the planner assumes any id has many
 // rows and picks a sequential scan "until the first match", which for an unused account reads the whole table.
+// The audit log is the exception: it grows with every sign-in, so counting one person's rows is too slow. The range
+// form of the equality and the matching ORDER BY make the planner read one index entry instead.
 const neverUsed = `
 	(SELECT COUNT(*) FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id) = 0
 	AND (SELECT COUNT(*) FROM sample_process_logs l WHERE l.conducted_by_id = u.id) = 0
-	AND (SELECT COUNT(*) FROM audit_logs a WHERE a.actor_id = u.id) = 0
+	AND (SELECT a.id FROM audit_logs a WHERE a.actor_id >= u.id AND a.actor_id <= u.id
+	     ORDER BY a.actor_id, a.id DESC LIMIT 1) IS NULL
 	AND (SELECT COUNT(*) FROM user_auth_providers p WHERE p.user_id = u.id) = 0`
 
 const userSelect = `

@@ -2,7 +2,6 @@ package samples
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -10,13 +9,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
 const (
-	auditCreate = "sample.create"
-	auditUpdate = "sample.update"
-	auditDelete = "sample.delete"
+	auditCreate = audit.SampleCreate
+	auditUpdate = audit.SampleUpdate
+	auditDelete = audit.SampleDelete
 )
 
 // lockedSample is a sample row read FOR UPDATE inside a write transaction.
@@ -269,14 +269,6 @@ func resultChanges(before map[string]string, after []ToxinResultInput) map[strin
 	return out
 }
 
-func writeAudit(ctx context.Context, tx pgx.Tx, actorID int64, action, sampleID string, changes map[string]any) error {
-	meta, _ := json.Marshal(changes) // changes holds only strings, nil and nested maps, which always encode
-	const q = `
-		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
-		VALUES ($1, $2, 'sample', $3, $4::jsonb)
-	`
-	if _, err := tx.Exec(ctx, q, actorID, action, sampleID, meta); err != nil {
-		return fmt.Errorf("insert audit log: %w", err)
-	}
-	return nil
+func writeAudit(ctx context.Context, tx pgx.Tx, actorID int64, action audit.Action, sampleID string, changes map[string]any) error {
+	return audit.Write(ctx, tx, audit.Entry{ActorID: &actorID, Action: action, ResourceType: audit.ResourceSample, ResourceID: sampleID, Metadata: changes})
 }

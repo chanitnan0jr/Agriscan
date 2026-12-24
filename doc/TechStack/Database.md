@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00004` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00005` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00004` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสี่ไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00005` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสี่ไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
@@ -28,7 +28,7 @@
 | `mycotoxin_results` | `sample_id FK`, `toxin_code`, `value NUMERIC NOT NULL`, `is_below_lod`, `unit`, `notes`, `updated_at`, `UNIQUE (sample_id, toxin_code)` | รับค่า finite ที่ไม่ติดลบโดยไม่บังคับ scale รักษา `0.00001` ตลอด Import → Export และใช้ flag บอก `<LOD` ซึ่งมีค่าเป็นศูนย์ [ข้อจำกัด SQL](../DatabaseERD/schema.sql) |
 | `sample_process_logs` | `id`, `sample_id FK`, `state` (CHECK 6 ขั้น), `test_id`, `notes`, `conducted_by_id FK`, `created_at` | ประวัติขั้นตอนแบบเพิ่มอย่างเดียว ขั้นล่าสุดกำหนด `samples.status` เซิร์ฟเวอร์บังคับลำดับและบันทึกผู้ทำจากบัญชีจริง (ระบบเดิมรับชื่อที่พิมพ์เอง) |
 | `external_weather_cache` | `id`, `source`, `cache_key`, `payload JSONB`, `fetched_at`, `expires_at`, `UNIQUE (source, cache_key)` | แคชข้อมูล NASA POWER (`T2M`, `RH2M`, `PRECTOTCORR`, `TS`) คงแถวหมดอายุไว้ทำ stale fallback (`ON CONFLICT DO UPDATE`) |
-| `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite, Update Results และ Export (`US-EXP-02`) — ตารางเป็น write-only ในแอป ไม่พบ API อ่าน |
+| `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite, Update Results และ Export (`US-EXP-02`) — บันทึกการเข้าสู่ระบบและการจัดการบัญชีด้วย อ่านผ่าน `GET /api/v1/audit-logs` (`audit:view`) |
 
 ---
 
@@ -58,6 +58,10 @@ CREATE INDEX idx_results_positive_toxin
 CREATE INDEX idx_weather_cache_source_expires ON external_weather_cache (source, expires_at);
 CREATE INDEX idx_audit_logs_created ON audit_logs (created_at DESC);
 CREATE INDEX idx_audit_logs_actor_action ON audit_logs (actor_id, action, created_at DESC);
+-- 00005: activity log
+CREATE INDEX idx_audit_logs_resource ON audit_logs (resource_type, resource_id, id DESC);
+CREATE INDEX idx_audit_logs_actor_id ON audit_logs (actor_id, id DESC);
+CREATE INDEX idx_audit_logs_action_id ON audit_logs (action, id DESC);
 
 -- 5. อื่น ๆ ใน 00001: idx_samples_status ON samples (status) และ uq_users_email_ci ON users (LOWER(email))
 --    idx_samples_owner_received / idx_samples_received_desc มาจาก 00002

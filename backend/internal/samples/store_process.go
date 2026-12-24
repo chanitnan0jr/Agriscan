@@ -7,10 +7,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
-const auditProcessStep = "sample.process_step"
+const auditProcessStep = audit.SampleProcessStep
 
 // AdvanceProcess locks the sample, enforces scope, optimistic concurrency and step order, then in one
 // transaction appends the log, applies the mapped status (flagged stays) and writes the audit row.

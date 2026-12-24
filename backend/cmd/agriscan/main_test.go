@@ -508,7 +508,7 @@ func TestAccountFlowThroughRealMux(t *testing.T) {
 	var audit string
 	var actions []string
 	err = pool.QueryRow(ctx, `SELECT string_agg(metadata::text || action || resource_id, ' '), array_agg(DISTINCT action) FROM audit_logs`).Scan(&audit, &actions)
-	if err != nil || len(actions) != 5 {
+	if err != nil || len(actions) != 6 {
 		t.Fatalf("audit actions = %v err=%v", actions, err)
 	}
 	var hashes []string

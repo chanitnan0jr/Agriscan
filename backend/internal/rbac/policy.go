@@ -37,6 +37,7 @@ const (
 	ActionSampleExportRecords  Action = "sample:export_records"
 	ActionDashboardInternal    Action = "dashboard:view_internal"
 	ActionUserManage           Action = "user:manage"
+	ActionAuditView            Action = "audit:view"
 )
 
 // DataScope bounds the records accessible under an Action.
@@ -114,6 +115,7 @@ var policy = map[Role][]Permission{
 		{ActionSampleExportRecords, ScopeLabAllSamples},
 		{ActionDashboardInternal, ScopeLabAllSamples},
 		{ActionUserManage, ScopeAllAccounts},
+		{ActionAuditView, ScopeAllAccounts},
 	},
 }
 

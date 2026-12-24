@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +21,12 @@ type memStore struct {
 	forceErr    error
 	logoutErr   error
 	changes     []PasswordChange
+
+	recorded    []string // "userID method [reason]" of every sign-in written
+	signInErr   error
+	failureErr  error
+	signOutErr  error
+	failureCtxs []context.Context
 }
 
 func newMemStore(users ...User) *memStore {
@@ -46,15 +54,25 @@ func (m *memStore) GetUserByID(_ context.Context, id int64) (User, error) {
 	return u, nil
 }
 
-func (m *memStore) IncrementTokenVersion(_ context.Context, userID int64, expectedVersion int) error {
+func (m *memStore) IncrementTokenVersion(_ context.Context, userID int64, expectedVersion int) (bool, error) {
 	if m.logoutErr != nil {
-		return m.logoutErr
+		return false, m.logoutErr
 	}
-	if u, ok := m.users[userID]; ok && u.TokenVersion == expectedVersion {
-		u.TokenVersion++
-		m.users[userID] = u
+	u, ok := m.users[userID]
+	if !ok || u.TokenVersion != expectedVersion {
+		return false, nil
 	}
-	return nil
+	u.TokenVersion++
+	m.users[userID] = u
+	return true, nil
+}
+
+func (m *memStore) RecordSignOut(ctx context.Context, userID int64) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	m.recorded = append(m.recorded, fmt.Sprintf("%d sign_out", userID))
+	return m.signOutErr
 }
 
 func (m *memStore) GetAccount(ctx context.Context, id int64) (Account, error) {
@@ -114,10 +132,27 @@ func (m *memStore) ResolveGoogleUser(ctx context.Context, sub, email string, lin
 		return User{}, ErrAccountNotInvited
 	}
 	if !u.IsActive {
-		return User{}, ErrAccountInactive
+		return User{ID: u.ID}, ErrAccountInactive
 	}
 	m.googleUsers[sub] = u.ID
 	return u, nil
+}
+
+func (m *memStore) RecordSignIn(_ context.Context, userID int64, method string) error {
+	if m.signInErr != nil {
+		return m.signInErr
+	}
+	m.recorded = append(m.recorded, fmt.Sprintf("%d %s", userID, method))
+	return nil
+}
+
+func (m *memStore) RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error {
+	m.failureCtxs = append(m.failureCtxs, context.WithoutCancel(ctx))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	m.recorded = append(m.recorded, fmt.Sprintf("%d %s %s", userID, method, reason))
+	return m.failureErr
 }
 
 type stubGoogle struct {
@@ -527,4 +562,126 @@ func (r *racingStore) ChangePassword(ctx context.Context, c PasswordChange) (Use
 	u.TokenVersion++
 	r.users[c.UserID] = u
 	return r.memStore.ChangePassword(ctx, c)
+}
+
+// Every password attempt leaves one record naming the account and why it was refused; the caller cannot tell the
+// refusals apart. It is not parallel: it captures the default logger.
+func TestServiceRecordsSignIns(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	hash := testHashPassword(t, "right-password")
+	past := time.Now().Add(-time.Hour)
+	user := func(id int64, email string, hash *string, active bool, expires *time.Time) User {
+		return User{ID: id, Email: email, Role: rbac.RoleResearcher, PasswordHash: hash, TokenVersion: 1, IsActive: active, TemporaryPasswordExpiresAt: expires}
+	}
+	store := newMemStore(
+		user(1, "ok@lab.th", &hash, true, nil),
+		user(2, "off@lab.th", &hash, false, nil),
+		user(3, "google@lab.th", nil, true, nil),
+		user(4, "stale@lab.th", &hash, true, &past),
+	)
+	svc, _ := newTestService(t, store)
+	const typed = "Sup3r-secret-typed-into-email-field"
+	for _, tc := range []struct {
+		email, password, record string
+		want                    error
+	}{
+		{"ok@lab.th", "right-password", "1 password", nil},
+		{"ok@lab.th", "wrong", "1 password wrong_password", ErrInvalidCredentials},
+		{"off@lab.th", "right-password", "2 password inactive", ErrInvalidCredentials},
+		{"google@lab.th", "right-password", "3 password no_password", ErrInvalidCredentials},
+		{"stale@lab.th", "right-password", "4 password temporary_password_expired", ErrTemporaryPasswordExpired},
+		{"stale@lab.th", "wrong", "4 password wrong_password", ErrInvalidCredentials},
+		{typed, "right-password", "0 password no_password", ErrInvalidCredentials},
+	} {
+		store.recorded = nil
+		sess, err := svc.Login(t.Context(), tc.email, tc.password)
+		if !errors.Is(err, tc.want) || (err == nil) != (sess.AccessToken != "") {
+			t.Errorf("%s: err = %v, want %v", tc.email, err, tc.want)
+		}
+		if !slices.Equal(store.recorded, []string{tc.record}) {
+			t.Errorf("%s: recorded %q, want %q", tc.email, store.recorded, tc.record)
+		}
+	}
+	if !strings.Contains(logs.String(), "unknown email") || strings.Contains(logs.String(), typed) || strings.Count(logs.String(), "unknown email") != 1 {
+		t.Errorf("unknown email log = %s", logs.String())
+	}
+
+	// A broken audit write is logged and leaves the answer as it was.
+	logs.Reset()
+	store.failureErr = errors.New("audit table is gone")
+	if _, err := svc.Login(t.Context(), "ok@lab.th", "wrong"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("broken failure write = %v", err)
+	}
+	if _, err := svc.Login(t.Context(), "stale@lab.th", "right-password"); !errors.Is(err, ErrTemporaryPasswordExpired) {
+		t.Errorf("broken failure write = %v", err)
+	}
+	if !strings.Contains(logs.String(), "audit table is gone") {
+		t.Errorf("log = %s", logs.String())
+	}
+
+	// A client that hangs up cannot keep its failed attempt out of the log.
+	store.failureErr, store.recorded = nil, nil
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _ = svc.Login(gone, "ok@lab.th", "wrong")
+	if !slices.Equal(store.recorded, []string{"1 password wrong_password"}) {
+		t.Errorf("cancelled request recorded %q", store.recorded)
+	}
+
+	// A correct sign-in that cannot be written fails.
+	store.signInErr = errors.New("disk full")
+	if sess, err := svc.Login(t.Context(), "ok@lab.th", "right-password"); !errors.Is(err, ErrSignInNotRecorded) || sess.AccessToken != "" {
+		t.Errorf("unrecorded sign-in = %v", err)
+	}
+}
+
+func TestServiceRecordsInactiveGoogleSignIn(t *testing.T) {
+	t.Parallel()
+	store := newMemStore(User{ID: 2, Email: "off@gmail.com", TokenVersion: 1})
+	svc, tm := newTestService(t, store)
+	svc.google = stubGoogle{id: GoogleIdentity{Sub: "s", Email: "off@gmail.com", EmailVerified: true}}
+	_, _, err := svc.FinishGoogleOAuth(t.Context(), tm.issueOAuthState("state", "/", time.Now()), "state", "code")
+	if !errors.Is(err, ErrAccountInactive) || !slices.Equal(store.recorded, []string{"2 google inactive"}) {
+		t.Fatalf("err = %v recorded = %q", err, store.recorded)
+	}
+}
+
+// Signing out revokes first: the row is written only for a session that really ended, and losing it changes nothing.
+// It is not parallel: it captures the default logger.
+func TestServiceRecordsSignOut(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	store := newMemStore(User{ID: 1, TokenVersion: 1, IsActive: true})
+	svc, _ := newTestService(t, store)
+	for range 2 {
+		if err := svc.Logout(t.Context(), "", 1, 1); err != nil {
+			t.Fatalf("logout: %v", err)
+		}
+	}
+	if !slices.Equal(store.recorded, []string{"1 sign_out"}) || logs.Len() != 0 {
+		t.Fatalf("recorded %q logs %s", store.recorded, logs.String())
+	}
+
+	// A client that hangs up after the revocation still gets its row.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	store.recorded = nil
+	if err := svc.Logout(gone, "", 1, 2); err != nil || !slices.Equal(store.recorded, []string{"1 sign_out"}) {
+		t.Fatalf("cancelled: err=%v recorded=%q", err, store.recorded)
+	}
+
+	store.signOutErr = errors.New("audit table is gone")
+	if err := svc.Logout(t.Context(), "", 1, 3); err != nil || store.users[1].TokenVersion != 4 {
+		t.Fatalf("broken write: err=%v version=%d", err, store.users[1].TokenVersion)
+	}
+	if !strings.Contains(logs.String(), "audit table is gone") {
+		t.Errorf("log = %s", logs.String())
+	}
 }

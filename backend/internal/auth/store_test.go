@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("insert test user: %v", err)
 	}
 	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1::bigint::text`, userID)
 		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
 	})
 
@@ -57,11 +59,11 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("GetUserByEmail mismatch: u=%+v err=%v", u, err)
 	}
 
-	if err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil {
-		t.Fatalf("IncrementTokenVersion: %v", err)
+	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || !revoked {
+		t.Fatalf("IncrementTokenVersion: revoked=%v err=%v", revoked, err)
 	}
-	if err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil {
-		t.Fatalf("retry IncrementTokenVersion with a revoked version: %v", err)
+	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || revoked {
+		t.Fatalf("retry IncrementTokenVersion with a revoked version: revoked=%v err=%v", revoked, err)
 	}
 	uAfter, err := store.GetUserByID(ctx, userID)
 	if err != nil || uAfter.TokenVersion != 2 || uAfter.Email != email {
@@ -123,6 +125,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("insert second test user: %v", err)
 	}
 	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1::bigint::text`, user2ID)
 		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, user2ID)
 	})
 
@@ -178,7 +181,7 @@ func TestPGStoreIntegration(t *testing.T) {
 	if _, err := store.GetUserByEmail(cancelCtx, email); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from GetUserByEmail, got %v", err)
 	}
-	if err := store.IncrementTokenVersion(cancelCtx, userID, uAfter.TokenVersion); !errors.Is(err, context.Canceled) {
+	if _, err := store.IncrementTokenVersion(cancelCtx, userID, uAfter.TokenVersion); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from IncrementTokenVersion, got %v", err)
 	}
 	if _, err := store.ResolveGoogleUser(cancelCtx, sub, email, true); !errors.Is(err, context.Canceled) {
@@ -352,17 +355,129 @@ func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 	if err != nil || stored.PasswordHash != nil || stored.TemporaryPasswordExpiresAt != nil || stored.TokenVersion != 2 {
 		t.Fatalf("stored = %+v err=%v", stored, err)
 	}
-	wantAudit := fmt.Sprintf(`%d account.temporary_password_cleared user/%d {"by": "google_sign_in"}`, id, id)
-	if got := auditRows(t, pool); len(got) != 1 || got[0] != wantAudit {
-		t.Fatalf("audit = %q, want %q", got, wantAudit)
+	row := func(id int64, action, meta string) string {
+		return fmt.Sprintf(`%d %s user/%d %s`, id, action, id, meta)
+	}
+	want := []string{
+		row(id, "account.google_linked", "{}"),
+		row(id, "account.temporary_password_cleared", `{"by": "google_sign_in"}`),
+		row(id, "auth.sign_in", `{"method": "google"}`),
+	}
+	if got := auditRows(t, pool); !slices.Equal(got, want) {
+		t.Fatalf("audit = %q, want %q", got, want)
 	}
 
-	// A password the user chose is kept, and nothing is recorded.
-	if u, err := store.ResolveGoogleUser(ctx, "sub-keeper", "keeper@lab.th", true); err != nil || u.PasswordHash == nil || u.TokenVersion != 1 {
-		t.Fatalf("own password = %+v err=%v", u, err)
+	// A password the user chose is kept. Signing in again records the sign-in, not another link.
+	for range 2 {
+		if u, err := store.ResolveGoogleUser(ctx, "sub-keeper", "keeper@lab.th", true); err != nil || u.PasswordHash == nil || u.TokenVersion != 1 {
+			t.Fatalf("own password = %+v err=%v", u, err)
+		}
 	}
-	if got := auditRows(t, pool); len(got) != 1 {
-		t.Fatalf("audit = %q", got)
+	keeper := id + 1
+	want = append(want, row(keeper, "account.google_linked", "{}"), row(keeper, "auth.sign_in", `{"method": "google"}`), row(keeper, "auth.sign_in", `{"method": "google"}`))
+	if got := auditRows(t, pool); !slices.Equal(got, want) {
+		t.Fatalf("audit = %q, want %q", got, want)
+	}
+}
+
+func TestPGStoreSignInRecords(t *testing.T) {
+	pool, dsn := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	id := seedUser(t, pool, "me@lab.th", nil, nil)
+
+	if err := store.RecordSignIn(ctx, id, MethodPassword); err != nil {
+		t.Fatalf("sign in: %v", err)
+	}
+	if revoked, err := store.IncrementTokenVersion(ctx, id, 1); err != nil || !revoked {
+		t.Fatalf("sign out: revoked=%v err=%v", revoked, err)
+	}
+	if err := store.RecordSignOut(ctx, id); err != nil {
+		t.Fatalf("record sign out: %v", err)
+	}
+	for _, unknown := range []int64{0, id + 1000} {
+		if err := store.RecordSignInFailure(ctx, unknown, MethodPassword, reasonNoPassword); err != nil {
+			t.Fatalf("unknown account: %v", err)
+		}
+	}
+	if err := store.RecordSignInFailure(ctx, id, MethodPassword, reasonWrongPassword); err != nil {
+		t.Fatalf("failure: %v", err)
+	}
+	want := []string{
+		fmt.Sprintf(`%d auth.sign_in user/%d {"method": "password"}`, id, id),
+		fmt.Sprintf(`%d auth.sign_out user/%d {}`, id, id),
+		fmt.Sprintf(`auth.sign_in_failed user/%d {"method": "password", "reason": "wrong_password"}`, id),
+	}
+	rows, _ := pool.Query(ctx, `SELECT concat_ws(' ', actor_id::text, action, resource_type || '/' || resource_id, metadata::text) FROM audit_logs ORDER BY id`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("audit = %q err=%v, want %q", got, err, want)
+	}
+
+	// The revocation is committed on its own: a broken audit table cannot undo it, only the row is lost.
+	mustExec(t, pool, `CREATE FUNCTION fail_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END $$`)
+	mustExec(t, pool, `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`)
+	revoked, err := store.IncrementTokenVersion(ctx, id, 2)
+	if err != nil || !revoked {
+		t.Fatalf("sign out: revoked=%v err=%v", revoked, err)
+	}
+	if err := store.RecordSignOut(ctx, id); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+		t.Errorf("record = %v", err)
+	}
+	var version int
+	if err := pool.QueryRow(ctx, `SELECT token_version FROM users WHERE id = $1`, id).Scan(&version); err != nil || version != 3 {
+		t.Errorf("version = %d err=%v, want 3", version, err)
+	}
+	closed, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	closed.Close()
+	if _, err := NewPGStore(closed).IncrementTokenVersion(ctx, id, 3); err == nil || !strings.Contains(err.Error(), "increment token version") {
+		t.Errorf("closed = %v", err)
+	}
+}
+
+// Failures that arrive together for one account leave one row for the minute.
+func TestPGStoreSignInFailureThrottle(t *testing.T) {
+	pool, _ := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	a := seedUser(t, pool, "a@lab.th", nil, nil)
+	b := seedUser(t, pool, "b@lab.th", nil, nil)
+	count := func(id int64) (n int) {
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM audit_logs WHERE resource_id = $1::bigint::text`, id).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+	// The window is a calendar minute: do not let the burst straddle one.
+	var second float64
+	if err := pool.QueryRow(ctx, `SELECT EXTRACT(SECOND FROM NOW())`).Scan(&second); err != nil {
+		t.Fatalf("clock: %v", err)
+	}
+	if second > 55 {
+		time.Sleep(time.Duration((60.5 - second) * float64(time.Second)))
+	}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if err := store.RecordSignInFailure(ctx, a, MethodPassword, reasonWrongPassword); err != nil {
+				t.Errorf("failure: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := store.RecordSignInFailure(ctx, b, MethodGoogle, reasonInactive); err != nil {
+		t.Fatalf("other account: %v", err)
+	}
+	if count(a) != 1 || count(b) != 1 {
+		t.Fatalf("rows = %d and %d, want 1 each", count(a), count(b))
+	}
+	// An older failure does not hold back a new one.
+	mustExec(t, pool, `UPDATE audit_logs SET created_at = created_at - INTERVAL '1 minute'`)
+	if err := store.RecordSignInFailure(ctx, a, MethodPassword, reasonWrongPassword); err != nil || count(a) != 2 {
+		t.Fatalf("next minute: rows = %d err=%v", count(a), err)
 	}
 }
 
@@ -389,6 +504,9 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 		onCommit = `CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_fn()`
 		onReload = `CREATE TRIGGER broken AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION vanish_fn()`
 	)
+	onAction := func(action string) string {
+		return `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW WHEN (NEW.action = '` + action + `') EXECUTE FUNCTION fail_fn()`
+	}
 	for _, tc := range []struct{ write, table, trigger, want string }{
 		{"name", "users", onUsers, "update name"},
 		{"name", "audit_logs", onAudit, "insert audit log"},
@@ -398,7 +516,9 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 		{"password", "audit_logs", onAudit, "insert audit log"},
 		{"password", "audit_logs", onCommit, "commit change password tx"},
 		{"google", "users", onUsers, "clear temporary password"},
-		{"google", "audit_logs", onAudit, "insert audit log"},
+		{"google", "audit_logs", onAudit, "insert audit log"}, // the link
+		{"google", "audit_logs", onAction("account.temporary_password_cleared"), "insert audit log"},
+		{"google", "audit_logs", onAction("auth.sign_in"), "insert audit log"},
 	} {
 		mustExec(t, pool, tc.trigger)
 		err := writes[tc.write](store)

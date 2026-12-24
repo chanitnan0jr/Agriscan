@@ -12,7 +12,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 9 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | Login, Refresh, Logout revocation, `/me` profile, บัญชีของตนและเปลี่ยนรหัสผ่าน, Google OIDC orchestration |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เพิ่ม session version แบบมีเงื่อนไข, ผูก Google subject, แก้ชื่อ/รหัสผ่านพร้อม `audit_logs` ใน transaction (`WriteAudit`) |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เพิ่ม session version แบบมีเงื่อนไข, ผูก Google subject, แก้ชื่อ/รหัสผ่านพร้อม `audit_logs` ใน transaction (ผ่าน [`internal/audit`](../audit/README.md)) |
 | Crypto / Hashing | [`password.go`](./password.go) | [`password_test.go`](./password_test.go) | ตรวจและสร้าง Argon2id PHC (`VerifyPassword`, `HashPassword`), สุ่มรหัสผ่านชั่วคราว พร้อมเพดานทรัพยากรและ concurrency semaphore |
 | Policy | [`policy.go`](./policy.go) | [`policy_test.go`](./policy_test.go) | กติกาชื่อและรหัสผ่าน, `InvalidError` / `errors[]` ที่ `users` ใช้ร่วม |
 | Tokens | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | ออกและตรวจ Access (`15m`), Refresh (`7d`), OAuth State (`10m`) tokens ผ่าน `*platform.HMACSigner` ที่รับจากภายนอก |
@@ -99,6 +99,7 @@ sequenceDiagram
 - **Google sign-in ที่ต้องรอ lock** `lockGoogleUser` ค้นซ้ำในคำสั่งใหม่หลังได้ lock เพราะ READ COMMITTED ตรวจซ้ำเฉพาะแถว `users` ไม่ใช่แถว provider ที่ join ไว้ หากบัญชีเปลี่ยนไปได้ `ErrAccountNotInvited` [`store.go`](./store.go)
 - **การเพิกถอน session** Logout เพิ่ม `users.token_version` แบบอะตอมด้วยเงื่อนไข `WHERE id = $1 AND token_version = $2` เมื่อ version ตรงกัน Access Token และ Refresh Token ทั้งหมดของผู้ใช้นั้นใน version เดิมจะถูกเพิกถอน การส่ง Logout ซ้ำด้วย cookie ที่เซ็นถูกต้องและยังไม่หมดอายุจะคืน `204` แม้ session นั้นถูกเพิกถอนไปแล้ว [`service.go`](./service.go) · [`store.go`](./store.go)
 - **รหัสผ่านชั่วคราว** Login ด้วยรหัสที่ถูกต้องแต่หมดอายุได้ `ErrTemporaryPasswordExpired` และ Refresh ไม่ต่ออายุเกินเวลานั้น Google sign-in ที่ยืนยันแล้วล้างรหัสชั่วคราว จบ session เดิม และเขียน `account.temporary_password_cleared` [`store.go`](./store.go)
+- **บันทึกการเข้าสู่ระบบ** สำเร็จแล้วเขียน `auth.sign_in` ก่อนคืน token (เขียนไม่ได้ = `ErrSignInNotRecorded`) Logout เพิกถอนและ commit ก่อน แล้วจึงเขียน `auth.sign_out` เมื่อมีแถวเปลี่ยนจริง ถ้าเขียนไม่ได้จะลง log และ logout ยังสำเร็จ การปฏิเสธเขียน `auth.sign_in_failed` ด้วยคำสั่งเดียวทั้งบัญชีที่มีและไม่มี ความล้มเหลวของการเขียนนั้นลง log เท่านั้น [API Contract §2.3](../../../doc/APIContract/README.md#accounts)
 - **เปลี่ยนรหัสพร้อมกัน** `ChangePassword` เขียนเฉพาะเมื่อ `token_version` และ hash ที่ตรวจไว้ยังเป็นค่าปัจจุบัน ผู้แพ้ได้ `ErrPasswordChangeConflict` งาน Argon2id ทำก่อนเปิด transaction [`service.go`](./service.go) · [`store.go`](./store.go)
 - **เพดาน HTTP response จาก Google** อ่านได้สูงสุด `1 MiB` [`google.go`](./google.go)
 - **ปลายทางหลังล็อกอิน** `SanitizeRedirectTo` อนุญาต path ภายในที่ขึ้นต้นด้วย `/` เดียวและผ่านการตรวจอักขระกับ `url.Parse` เมื่อปลายทางไม่ผ่านเงื่อนไขจะใช้ `/dashboard` [`token.go`](./token.go)
@@ -115,6 +116,7 @@ sequenceDiagram
 | Expired/invalid/revoked token / malformed Bearer | `401` | `INVALID_TOKEN` |
 | `ErrInvalidCredentials` / `ErrProviderMismatch` | `401` | `INVALID_CREDENTIALS` |
 | `ErrTemporaryPasswordExpired` | `401` | `TEMPORARY_PASSWORD_EXPIRED` |
+| `ErrSignInNotRecorded` (login) | `503` | `SERVICE_UNAVAILABLE` |
 | Session ที่ต้องเปลี่ยนรหัสเรียกนอก `/api/v1/auth/` | `403` | `PASSWORD_CHANGE_REQUIRED` |
 | `InvalidError` (บัญชี / รหัสผ่าน) | `422` | `ACCOUNT_INVALID` / `PASSWORD_INVALID` |
 | `ErrPasswordChangeConflict` | `401` | `INVALID_TOKEN` |

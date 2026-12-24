@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -461,5 +462,45 @@ func TestUnderAuthPath(t *testing.T) {
 		if err != nil || underAuthPath(u) != want {
 			t.Errorf("underAuthPath(%q) = %v err=%v, want %v", raw, !want, err, want)
 		}
+	}
+}
+
+func TestLoginThatCannotBeRecorded(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "ok@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	store.signInErr = errors.New("audit broken")
+	svc, _ := newTestService(t, store)
+	rec := httptest.NewRecorder()
+	NewHandler(svc, false).Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"ok@lab.th","password":"right-password"}`)))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "SERVICE_UNAVAILABLE") || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("got %d %s cookies=%v", rec.Code, rec.Body.String(), rec.Result().Cookies())
+	}
+}
+
+// A caller cannot tell an unknown email from a wrong password, an inactive account or a Google-only one,
+// whether or not the refusal could be written.
+func TestRefusedSignInsAnswerAlike(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(
+		User{ID: 1, Email: "ok@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+		User{ID: 2, Email: "off@lab.th", PasswordHash: &hash, TokenVersion: 1},
+		User{ID: 3, Email: "google@lab.th", TokenVersion: 1, IsActive: true},
+	)
+	svc, _ := newTestService(t, store)
+	h := NewHandler(svc, false)
+	answers := map[string]bool{}
+	for _, broken := range []error{nil, errors.New("audit broken")} {
+		store.failureErr = broken
+		for _, email := range []string{"ok@lab.th", "off@lab.th", "google@lab.th", "nobody@lab.th"} {
+			rec := httptest.NewRecorder()
+			body := `{"email":"` + email + `","password":"wrong-password"}`
+			h.Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body)))
+			answers[fmt.Sprintf("%d %v %s", rec.Code, rec.Header(), rec.Body.String())] = true
+		}
+	}
+	if len(answers) != 1 || len(store.recorded) != 8 {
+		t.Fatalf("answers = %v, records = %q", answers, store.recorded)
 	}
 }

@@ -20,9 +20,9 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (31 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (32 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
@@ -41,6 +41,7 @@
 | **Users** | `PATCH /api/v1/users/{id}` | `user:manage` | `{ updated_at, email?, name?, role?, is_active? }` → `200 { user }` · `409 VERSION_CONFLICT` |
 | **Users** | `POST /api/v1/users/{id}/reset-password` | `user:manage` | ไม่มี body → `200 { user, temporary_password, temporary_password_expires_at }` |
 | **Users** | `DELETE /api/v1/users/{id}` | `user:manage` | `204` เฉพาะบัญชีที่ไม่เคยใช้งาน ไม่งั้น `409 USER_HAS_ACTIVITY` |
+| **Audit** | `GET /api/v1/audit-logs` | `audit:view` (`all_accounts`, เฉพาะ Administrator) ดูหัวข้อ [2.4](#audit-log) | Query: `group` (ซ้ำได้), `user_id`, `resource_type` + `resource_id`, `date_from`, `date_to`, `before`, `limit` → `200 { data[], next_before }` |
 | **Samples** | `GET /api/v1/samples` | `sample:view_list_detail` (`own`/`lab`) | Query: `page`, `page_size`, `search` (ILIKE บน `sample_id`/`sub_type`/`province`), `region`, `province`, `sub_type` (ทั้งสามซ้ำได้ ดูกติกา Multi-value Filter ด้านล่าง), `food_feed_type` (`food\|feed`), `status` (`pending\|in_progress\|completed\|flagged\|in_analysis`), `from`, `to` (`YYYY-MM-DD` กรองที่ `collection_date`), `sort` (ดูรายการค่าด้านล่าง) → `{ data, total, status_counts: { pending, in_progress, completed, flagged }, page, page_size }` โดย `status_counts` นับจากชุดข้อมูลเดียวกับ `total` (scope + ทุก filter รวม `status`) ครบทั้งสี่คีย์และเป็น `0` เมื่อไม่มี รับตัวกรอง `status=in_analysis` เพื่อค้น `pending` และ `in_progress` พร้อมกัน ค่า `status` ในแต่ละแถวใช้สถานะเดิม แต่ละแถวใน `data[]` คือ `SampleSummary` (`id, sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, status, screening_result, collected_by, recorded_by_id, recorded_by_name, updated_by_id, received_at, updated_at, tested_toxin_count, positive_toxin_count`) ค่าที่ไม่รองรับของ enum/`sort`/วันที่/`from > to` → `400 VALIDATION_ERROR` |
 | **Samples** | `GET /api/v1/sample-filter-options` | `sample:view_list_detail` (`own`/`lab`) | คืน `{ locations[], sub_types[], toxins[], provinces[] }` โดย `provinces[]` คือ catalog จังหวัดกลาง 77 จังหวัดจาก `internal/locations` เรียงตามภูมิภาค (เหนือลงใต้ตามลำดับด้านล่าง) แล้วตามชื่ออังกฤษ แต่ละรายการ `{ province, province_th, region, districts[] }` (`province` คือชื่อ canonical ภาษาอังกฤษที่ระบบเก็บ, `region` เป็นหนึ่งในหกภูมิภาค `Northern`/`Northeastern`/`Central`/`Eastern`/`Western`/`Southern`, `districts[]` เป็นข้อเสนอแนะอำเภอจากข้อมูลเดิม 38 จังหวัด อีก 39 จังหวัดเป็น `[]` และไม่ถูกตรวจ) ค่าชุดเดียวกันทุก scope และไม่ขึ้นกับข้อมูลใน DB ส่วน `toxins[]` คือ `{ code, label }` ของสารพิษที่เขียนได้ (catalog เดียวกับ `internal/samples/toxins.go` เรียงตามลำดับ catalog ไม่รวม `UNKNOWN` ซึ่ง `POST`/`PATCH` ปฏิเสธด้วย `INVALID_TOXIN_CODE`) ฟอร์มเพิ่ม/แก้ไขใช้สร้างช่องกรอกผล และ `locations[]` เป็นคู่ `region` และ `province` ที่ไม่ซ้ำจากข้อมูลทั้งหมดใน scope ของบัญชี แต่ละคู่มีค่าอย่างน้อยหนึ่งฝั่ง และ `sub_types[]` เป็นค่า `sub_type` ที่ไม่ซ้ำ ตัดช่องว่างหัวท้ายและไม่ว่าง เรียงตามตัวอักษรแบบไม่แยกตัวพิมพ์เล็ก-ใหญ่ (ค่าที่ต่างกันเพียงตัวพิมพ์เรียงตามไบต์) จากข้อมูลใน scope เดียวกัน ตอบ `[]` ทั้งสองฟิลด์เมื่อไม่มีข้อมูล ใช้ `Cache-Control: no-store` |
 | **Samples** | `GET /api/v1/sample-details?sample_id=...` · `GET /api/v1/samples/{sample_id}` (เส้นทางเดิม) | `sample:view_list_detail` (`own`/`lab`) | รายละเอียด Sample (`SampleSummary` + `additional_info`, `created_at`, `mycotoxin_results[]`, `process_logs[]`) ค่าล่าสุด ใช้ query string สำหรับรหัสที่มีอักขระพิเศษหรือชน path ของ Export (`400` ถ้า query ID ขาด ว่าง หรือซ้ำ, `403 SCOPE_FORBIDDEN` ถ้านอกขอบเขต — ตรวจหลังโหลดแถวจึงรหัสของคนอื่นได้ `403` ไม่ใช่ `404`, `404 RESOURCE_NOT_FOUND` ถ้าไม่พบ) |
@@ -85,11 +86,50 @@
 - จึงมี Administrator ที่ใช้งานอยู่เหลืออย่างน้อยหนึ่งคนเสมอ สองคนที่ลดสิทธิ์กันพร้อมกันสำเร็จคนเดียว อีกคนได้ `401 INVALID_TOKEN`
 - `has_password: false` พร้อม `google_linked: false` หมายถึงบัญชีไม่มีวิธีเข้าสู่ระบบ ให้ reset รหัสผ่าน
 - การเข้าสู่ระบบด้วย Google ที่ต้องรอการแก้บัญชี จะค้นบัญชีใหม่หลังได้ lock ถ้าอีเมลถูกเปลี่ยนไปแล้วจะไม่ผูกกลับ
-- ลบได้เฉพาะบัญชีที่ไม่เคยใช้งาน (ไม่มี sample, ขั้นตอน, audit ที่ตนทำ หรือการผูก Google) บัญชีอื่นให้ปิดใช้งาน · ไม่พบ `id` ได้ `404 USER_NOT_FOUND`
+- ลบได้เฉพาะบัญชีที่ไม่เคยใช้งาน (ไม่มี sample, ขั้นตอน, audit ที่ตนทำ หรือการผูก Google) การเข้าสู่ระบบสำเร็จเขียน audit ในชื่อเจ้าของบัญชี จึงนับเป็นการใช้งาน ส่วนการเข้าสู่ระบบไม่สำเร็จไม่มีผู้กระทำ จึงไม่นับ บัญชีอื่นให้ปิดใช้งาน · ไม่พบ `id` ได้ `404 USER_NOT_FOUND`
 
 **Audit** (`resource_type = 'user'`, ใน transaction เดียวกับการเปลี่ยน, ไม่เก็บรหัสผ่านหรือ hash): `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared`
 
+**เหตุการณ์เข้าสู่ระบบ** (`resource_type = 'user'`, `resource_id` = บัญชีนั้น ไม่เก็บ IP หรือ browser)
+
+| `action` | เมื่อใด | `metadata` |
+|---|---|---|
+| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนก่อนคืน token ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
+| `auth.sign_in_failed` | บัญชีมีจริงแต่ถูกปฏิเสธ (`actor_id` ว่าง) อย่างมากหนึ่งแถวต่อบัญชีต่อนาทีปฏิทิน | `{ method, reason: "wrong_password" \| "inactive" \| "temporary_password_expired" \| "no_password" }` |
+| `auth.sign_out` | เฉพาะเมื่อคำขอนั้นเพิกถอน session จริง เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` |
+| `account.google_linked` | ผูก Google ครั้งแรก ใน transaction เดียวกับการผูก | `{}` |
+
+- คำตอบ สถานะ และงาน Argon2 ของการเข้าสู่ระบบไม่สำเร็จเหมือนเดิมทุกกรณี อีเมลที่ไม่มีในระบบไม่ถูกเก็บหรือเขียนลง log (มีเพียงข้อความ `sign-in failed for an unknown email` กับ `request_id`) เพราะผู้ใช้อาจพิมพ์รหัสผ่านลงช่องอีเมล
+- บัญชีที่มีและไม่มีใช้คำสั่ง SQL เดียวกันโดยตั้ง `synchronous_commit = off` เฉพาะคำสั่งนั้น ถ้าเขียนไม่ได้จะบันทึก log และยังตอบ `401` ตามเดิม
+
 **Administrator คนแรก** สร้างด้วย CLI `agriscan create-admin -email … -name …` รันซ้ำได้จนกว่าจะมี Administrator ที่เข้าใช้งานจริงแล้ว ([README ของ CLI](../../backend/cmd/agriscan/README.md))
+
+<a id="audit-log"></a>
+
+### 2.4 Activity log (`GET /api/v1/audit-logs`)
+
+สิทธิ์ `audit:view` (Administrator) ตอบ `Cache-Control: no-store` เรียงใหม่สุดก่อนตาม `id` และแบ่งหน้าแบบ keyset ไม่มียอดรวม
+
+| Query | ความหมาย |
+|---|---|
+| `group` (ซ้ำได้) | `sign_in`, `account`, `user`, `sample`, `import`, `export` การจับคู่ action กับกลุ่มอยู่ใน [`internal/audit/catalog.go`](../../backend/internal/audit/catalog.go) ที่เดียว |
+| `user_id` | สิ่งที่คนนั้นทำ และสิ่งที่ทำกับบัญชีของเขา |
+| `resource_type` + `resource_id` | ต้องส่งคู่กัน `resource_type` เป็น `sample` หรือ `user` · `resource_id` ไม่เกิน 128 ตัวอักษร (ไม่ใช่ไบต์) |
+| `date_from`, `date_to` | `YYYY-MM-DD` ทั้งวันตามเวลา Asia/Bangkok รวมทั้งสองวัน |
+| `before` | `id` จาก `next_before` ของหน้าก่อน |
+| `limit` | ค่าเริ่มต้น 50 สูงสุด 100 (เกินถูกตัดเหลือ 100) |
+
+ค่าที่ไม่รู้จักหรือผิดรูปแบบได้ `400 VALIDATION_ERROR` · อ่านฐานข้อมูลไม่ได้ `503 SERVICE_UNAVAILABLE`
+
+```json
+{ "data": [ { "id": 42, "created_at": "2026-12-24T03:00:00Z", "action": "user.update", "group": "user",
+              "resource_type": "user", "resource_id": "7",
+              "actor": { "id": 1, "name": "…", "email": "…" }, "target": { "id": 7, "name": "…", "email": "…" },
+              "resource_exists": true, "metadata": {} } ],
+  "next_before": null }
+```
+
+`actor` เป็น `null` เมื่อไม่มีผู้กระทำหรือบัญชีถูกลบแล้ว · `target` มีเฉพาะแถวของ `user` ที่บัญชียังอยู่ · `resource_exists` เป็น `true` เมื่อ Sample หรือบัญชีที่แถวระบุยังอยู่และเปิดดูได้ แถวที่ไม่มีรายการ (เช่น export) เป็น `false` · action ที่ไม่อยู่ใน catalog ได้ `group: "other"`
 
 <a id="sample-writes"></a>
 

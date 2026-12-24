@@ -17,7 +17,13 @@ UPDATE users SET name = 'CI Renamed', role = 'administrator', is_active = FALSE,
 INSERT INTO user_auth_providers (user_id, provider, provider_user_id) SELECT id, 'google', 'ci-perms' FROM users WHERE email = 'ci-perms2@example.test';
 DELETE FROM user_auth_providers WHERE provider_user_id = 'ci-perms';
 INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) SELECT id, 'user.create', 'user', id::text FROM users WHERE email = 'ci-perms2@example.test';
--- The "never used" check of the user list and of user deletion reads who acted in the audit log, and nothing else of it.
+-- The activity log reads every column, and a refused sign-in is written with a relaxed commit in the same statement.
+SELECT id, created_at, actor_id, action, resource_type, resource_id, metadata FROM audit_logs ORDER BY id DESC LIMIT 1;
+WITH relaxed AS (SELECT set_config('synchronous_commit', 'off', true))
+INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
+SELECT NULL, 'auth.sign_in_failed', 'user', u.id::text, '{}'::jsonb FROM relaxed, users u
+WHERE u.email = 'ci-perms2@example.test' ON CONFLICT DO NOTHING;
+-- The "never used" check of the user list and of user deletion reads who acted in the audit log.
 SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM sample_process_logs l WHERE l.conducted_by_id = u.id);
@@ -37,9 +43,10 @@ BEGIN
      OR has_table_privilege('agriscan_app','goose_db_version','UPDATE')
      OR has_column_privilege('agriscan_app','users','id','UPDATE')
      OR has_column_privilege('agriscan_app','users','created_at','UPDATE')
-     OR has_column_privilege('agriscan_app','audit_logs','metadata','SELECT')
+     OR NOT has_table_privilege('agriscan_app','audit_logs','SELECT')
      OR has_table_privilege('agriscan_app','audit_logs','UPDATE')
      OR has_table_privilege('agriscan_app','audit_logs','DELETE')
+     OR has_table_privilege('agriscan_app','audit_logs','TRUNCATE')
      OR has_table_privilege('agriscan_backup','samples','INSERT')
      OR NOT has_table_privilege('agriscan_backup','samples','SELECT') THEN
     RAISE EXCEPTION 'Unexpected role privileges';
