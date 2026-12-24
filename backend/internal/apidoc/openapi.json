@@ -3087,24 +3087,46 @@
           "type": {"type": "string"},
           "title": {"type": "string"},
           "status": {"type": "integer"},
-          "code": {"type": "string"},
+          "code": {"type": "string", "description": "One of the codes in x-error-codes.", "x-description-th": "รหัสหนึ่งใน x-error-codes"},
           "detail": {"type": "string"},
-          "request_id": {"type": "string"},
-          "errors": {"type": "array", "items": {"$ref": "#/components/schemas/FieldError"}}
+          "request_id": {
+            "type": "string",
+            "description": "The same value as the X-Request-ID header.",
+            "x-description-th": "ค่าเดียวกับ header X-Request-ID"
+          },
+          "errors": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/FieldError"},
+            "description": "Sent only with field-level 422 answers.",
+            "x-description-th": "ส่งเฉพาะคำตอบ 422 ที่ระบุรายฟิลด์"
+          }
         },
         "required": ["type", "title", "status", "code", "detail"]
       },
       "FieldError": {
         "type": "object",
-        "properties": {"field": {"type": "string"}, "code": {"type": "string"}, "message": {"type": "string"}},
+        "properties": {
+          "field": {"type": "string"},
+          "code": {"type": "string", "description": "One of the codes in x-field-error-codes.", "x-description-th": "รหัสหนึ่งใน x-field-error-codes"},
+          "message": {"type": "string"}
+        },
         "required": ["field", "code", "message"]
       },
       "Health": {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]},
       "Permission": {
         "type": "object",
         "properties": {
-          "action": {"type": "string"},
-          "data_scope": {"type": "string", "enum": ["public", "public_aggregate", "own_samples", "lab_all_samples", "all_accounts"]}
+          "action": {
+            "type": "string",
+            "description": "For example sample:edit or user:manage, as named in x-rbac-actions.",
+            "x-description-th": "เช่น sample:edit หรือ user:manage ตามชื่อใน x-rbac-actions"
+          },
+          "data_scope": {
+            "type": "string",
+            "enum": ["public", "public_aggregate", "own_samples", "lab_all_samples", "all_accounts"],
+            "description": "Which data the action reaches; own_samples means samples you recorded.",
+            "x-description-th": "ข้อมูลที่สิทธิ์นี้เข้าถึงได้ own_samples หมายถึงตัวอย่างที่คุณบันทึก"
+          }
         },
         "required": ["action", "data_scope"]
       },
@@ -3115,7 +3137,11 @@
           "email": {"type": "string"},
           "name": {"type": "string"},
           "role": {"type": "string", "enum": ["administrator", "researcher"]},
-          "must_change_password": {"type": "boolean"}
+          "must_change_password": {
+            "type": "boolean",
+            "description": "True while the account uses a temporary password.",
+            "x-description-th": "เป็น true ระหว่างที่บัญชียังใช้รหัสผ่านชั่วคราว"
+          }
         },
         "required": ["id", "email", "name", "role", "must_change_password"]
       },
@@ -3123,7 +3149,11 @@
         "type": "object",
         "properties": {
           "access_token": {"type": "string"},
-          "expires_in": {"type": "integer"},
+          "expires_in": {
+            "type": "integer",
+            "description": "Lifetime of access_token in seconds.",
+            "x-description-th": "อายุของ access_token เป็นวินาที"
+          },
           "user": {"$ref": "#/components/schemas/SessionUser"},
           "permissions": {"type": "array", "items": {"$ref": "#/components/schemas/Permission"}}
         },
@@ -3135,9 +3165,21 @@
           "email": {"type": "string"},
           "name": {"type": "string"},
           "role": {"type": "string", "enum": ["administrator", "researcher"]},
-          "has_password": {"type": "boolean"},
-          "must_change_password": {"type": "boolean"},
-          "google_email": {"type": ["string", "null"]},
+          "has_password": {
+            "type": "boolean",
+            "description": "False when the account has no password and signs in only with Google, or not at all.",
+            "x-description-th": "false เมื่อบัญชีไม่มีรหัสผ่าน จึงเข้าได้ด้วย Google เท่านั้นหรือเข้าไม่ได้"
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "True while the account uses a temporary password.",
+            "x-description-th": "เป็น true ระหว่างที่บัญชียังใช้รหัสผ่านชั่วคราว"
+          },
+          "google_email": {
+            "type": ["string", "null"],
+            "description": "null when no Google account is linked.",
+            "x-description-th": "null เมื่อยังไม่ได้เชื่อมบัญชี Google"
+          },
           "created_at": {"type": "string", "format": "date-time"}
         },
         "required": ["email", "name", "role", "has_password", "must_change_password", "google_email", "created_at"]
@@ -3150,7 +3192,14 @@
       "UpdateAccountRequest": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 255}}, "required": ["name"]},
       "ChangePasswordRequest": {
         "type": "object",
-        "properties": {"current_password": {"type": "string"}, "new_password": {"type": "string", "minLength": 12, "maxLength": 128}},
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "description": "Leave out only when the account has no password yet.",
+            "x-description-th": "ไม่ต้องส่งเฉพาะเมื่อบัญชียังไม่มีรหัสผ่าน"
+          },
+          "new_password": {"type": "string", "minLength": 12, "maxLength": 128}
+        },
         "required": ["new_password"]
       },
       "User": {
@@ -3160,14 +3209,43 @@
           "email": {"type": "string"},
           "name": {"type": "string"},
           "role": {"type": "string", "enum": ["administrator", "researcher"]},
-          "is_active": {"type": "boolean"},
-          "must_change_password": {"type": "boolean"},
-          "has_password": {"type": "boolean"},
-          "google_linked": {"type": "boolean"},
-          "sample_count": {"type": "integer"},
-          "deletable": {"type": "boolean"},
+          "is_active": {
+            "type": "boolean",
+            "description": "False means switched off: the account cannot sign in.",
+            "x-description-th": "false คือปิดการใช้งาน เข้าสู่ระบบไม่ได้"
+          },
+          "must_change_password": {
+            "type": "boolean",
+            "description": "True while the account uses a temporary password.",
+            "x-description-th": "เป็น true ระหว่างที่บัญชียังใช้รหัสผ่านชั่วคราว"
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "False when the account has no password and signs in only with Google, or not at all.",
+            "x-description-th": "false เมื่อบัญชีไม่มีรหัสผ่าน จึงเข้าได้ด้วย Google เท่านั้นหรือเข้าไม่ได้"
+          },
+          "google_linked": {
+            "type": "boolean",
+            "description": "True when a Google account is linked.",
+            "x-description-th": "เป็น true เมื่อเชื่อมบัญชี Google แล้ว"
+          },
+          "sample_count": {
+            "type": "integer",
+            "description": "Samples this account recorded; samples it only edited are not counted.",
+            "x-description-th": "จำนวนตัวอย่างที่บัญชีนี้บันทึก ไม่นับที่แก้ไขอย่างเดียว"
+          },
+          "deletable": {
+            "type": "boolean",
+            "description": "True only for an account that was never used.",
+            "x-description-th": "เป็น true เฉพาะบัญชีที่ไม่เคยใช้งาน"
+          },
           "created_at": {"type": "string", "format": "date-time"},
-          "updated_at": {"type": "string", "format": "date-time"}
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Version of the account, to send back in PATCH; signing out and password changes move it too.",
+            "x-description-th": "รุ่นของข้อมูลบัญชี ใช้ส่งกลับตอน PATCH การออกจากระบบและการเปลี่ยนรหัสผ่านก็ทำให้ค่านี้เปลี่ยน"
+          }
         },
         "required": [
           "id",
@@ -3188,7 +3266,7 @@
         "type": "object",
         "properties": {
           "data": {"type": "array", "items": {"$ref": "#/components/schemas/User"}},
-          "total": {"type": "integer"},
+          "total": {"type": "integer", "description": "Matching accounts across all pages.", "x-description-th": "จำนวนบัญชีที่ตรงเงื่อนไขรวมทุกหน้า"},
           "page": {"type": "integer"},
           "page_size": {"type": "integer"}
         },
@@ -3199,8 +3277,13 @@
         "type": "object",
         "properties": {
           "user": {"$ref": "#/components/schemas/User"},
-          "temporary_password": {"type": "string"},
-          "temporary_password_expires_at": {"type": "string", "format": "date-time"}
+          "temporary_password": {"type": "string", "description": "Shown only in this answer.", "x-description-th": "แสดงเฉพาะในคำตอบนี้"},
+          "temporary_password_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "72 hours after it was issued.",
+            "x-description-th": "72 ชั่วโมงหลังออกรหัส"
+          }
         },
         "required": ["user", "temporary_password", "temporary_password_expires_at"]
       },
@@ -3216,7 +3299,12 @@
       "PatchUserRequest": {
         "type": "object",
         "properties": {
-          "updated_at": {"type": "string", "format": "date-time"},
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "updated_at as you read it; an older value answers VERSION_CONFLICT.",
+            "x-description-th": "updated_at ตามที่อ่านมา ค่าเก่าจะได้ VERSION_CONFLICT"
+          },
           "email": {"type": ["string", "null"], "maxLength": 255},
           "name": {"type": ["string", "null"], "maxLength": 255},
           "role": {"type": ["string", "null"], "enum": ["administrator", "researcher", null]},
@@ -3234,46 +3322,118 @@
         "properties": {
           "id": {"type": "integer"},
           "created_at": {"type": "string", "format": "date-time"},
-          "action": {"type": "string"},
+          "action": {
+            "type": "string",
+            "description": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.import_create, sample.import_overwrite, sample.import_results or sample.export_records.",
+            "x-description-th": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.import_create, sample.import_overwrite, sample.import_results หรือ sample.export_records"
+          },
           "group": {"type": "string", "enum": ["sign_in", "account", "user", "sample", "import", "export", "other"]},
-          "resource_type": {"type": "string"},
-          "resource_id": {"type": "string"},
-          "actor": {"anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}]},
-          "target": {"anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}]},
-          "resource_exists": {"type": "boolean"},
-          "metadata": {"type": "object"}
+          "resource_type": {"type": "string", "description": "sample or user.", "x-description-th": "sample หรือ user"},
+          "resource_id": {
+            "type": "string",
+            "description": "A sample ID or an account id; empty for an export.",
+            "x-description-th": "รหัสตัวอย่างหรือรหัสบัญชี ว่างสำหรับการส่งออก"
+          },
+          "actor": {
+            "anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}],
+            "description": "Who did it; null when no account is recorded, as after a failed sign-in.",
+            "x-description-th": "ผู้กระทำ เป็น null เมื่อไม่มีบัญชีบันทึกไว้ เช่นการเข้าสู่ระบบไม่สำเร็จ"
+          },
+          "target": {
+            "anyOf": [{"$ref": "#/components/schemas/AuditPerson"}, {"type": "null"}],
+            "description": "The account a user row is about; null for sample rows and deleted accounts.",
+            "x-description-th": "บัญชีที่รายการชนิด user กล่าวถึง เป็น null สำหรับรายการตัวอย่างและบัญชีที่ถูกลบ"
+          },
+          "resource_exists": {
+            "type": "boolean",
+            "description": "True when the sample or account can still be opened.",
+            "x-description-th": "เป็น true เมื่อยังเปิดตัวอย่างหรือบัญชีนั้นได้"
+          },
+          "metadata": {"type": "object", "description": "Details that differ by action.", "x-description-th": "รายละเอียดที่ต่างกันตามการกระทำ"}
         },
         "required": ["id", "created_at", "action", "group", "resource_type", "resource_id", "actor", "target", "resource_exists", "metadata"]
       },
       "AuditPage": {
         "type": "object",
-        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/AuditItem"}}, "next_before": {"type": ["integer", "null"]}},
+        "properties": {
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/AuditItem"}},
+          "next_before": {
+            "type": ["integer", "null"],
+            "description": "Pass as before for older rows; null on the last page.",
+            "x-description-th": "ส่งเป็น before เพื่อดูรายการเก่ากว่า เป็น null ในหน้าสุดท้าย"
+          }
+        },
         "required": ["data", "next_before"]
       },
       "SampleSummary": {
         "type": "object",
         "properties": {
-          "id": {"type": "integer"},
+          "id": {
+            "type": "integer",
+            "description": "Internal number; the routes take sample_id.",
+            "x-description-th": "เลขภายในระบบ เส้นทาง API ใช้ sample_id"
+          },
           "sample_id": {"type": "string"},
           "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
           "sub_type": {"type": "string"},
           "region": {"type": "string"},
           "province": {"type": "string"},
           "district": {"type": "string"},
-          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "collection_date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "null when unknown; it is never filled in automatically.",
+            "x-description-th": "เป็น null เมื่อไม่ทราบ ระบบไม่เติมให้อัตโนมัติ"
+          },
           "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
           "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
           "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
-          "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "flagged"]},
-          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "status": {
+            "type": "string",
+            "enum": ["pending", "in_progress", "completed", "flagged"],
+            "description": "completed once a result is recorded or the last process step is approved; flagged marks a sample to check and stays until it is cleared.",
+            "x-description-th": "เป็น completed เมื่อบันทึกผลแล้วหรืออนุมัติขั้นตอนสุดท้าย flagged คือต้องตรวจสอบและคงอยู่จนกว่าจะเอาธงออก"
+          },
+          "screening_result": {
+            "type": ["string", "null"],
+            "enum": ["positive", "negative", null],
+            "description": "Screening outcome; null when none is recorded.",
+            "x-description-th": "ผลคัดกรอง เป็น null เมื่อยังไม่บันทึก"
+          },
           "collected_by": {"type": ["string", "null"]},
-          "recorded_by_id": {"type": ["integer", "null"]},
+          "recorded_by_id": {
+            "type": ["integer", "null"],
+            "description": "Account that owns the sample; null when none is recorded.",
+            "x-description-th": "บัญชีเจ้าของตัวอย่าง เป็น null เมื่อไม่มีบันทึกไว้"
+          },
           "recorded_by_name": {"type": ["string", "null"]},
-          "updated_by_id": {"type": ["integer", "null"]},
-          "received_at": {"type": "string", "format": "date-time"},
-          "updated_at": {"type": "string", "format": "date-time"},
-          "tested_toxin_count": {"type": "integer"},
-          "positive_toxin_count": {"type": "integer"}
+          "updated_by_id": {
+            "type": ["integer", "null"],
+            "description": "Account that last changed the sample; null when none is recorded.",
+            "x-description-th": "บัญชีที่แก้ไขตัวอย่างล่าสุด เป็น null เมื่อไม่มีบันทึกไว้"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the sample was first recorded in the system.",
+            "x-description-th": "เวลาที่บันทึกตัวอย่างเข้าระบบครั้งแรก"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Version of the sample, to send back when you write to it.",
+            "x-description-th": "รุ่นของข้อมูลตัวอย่าง ใช้ส่งกลับตอนแก้ไข"
+          },
+          "tested_toxin_count": {
+            "type": "integer",
+            "description": "Toxins with a recorded result, including those below the limit of detection.",
+            "x-description-th": "จำนวนสารพิษที่มีผลตรวจ รวมที่ต่ำกว่าขีดจำกัดการตรวจวัด"
+          },
+          "positive_toxin_count": {
+            "type": "integer",
+            "description": "Toxins with a value above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนสารพิษที่มีค่ามากกว่าศูนย์และไม่ต่ำกว่าขีดจำกัดการตรวจวัด"
+          }
         },
         "required": [
           "id",
@@ -3302,27 +3462,72 @@
       "SampleDetail": {
         "type": "object",
         "properties": {
-          "id": {"type": "integer"},
+          "id": {
+            "type": "integer",
+            "description": "Internal number; the routes take sample_id.",
+            "x-description-th": "เลขภายในระบบ เส้นทาง API ใช้ sample_id"
+          },
           "sample_id": {"type": "string"},
           "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
           "sub_type": {"type": "string"},
           "region": {"type": "string"},
           "province": {"type": "string"},
           "district": {"type": "string"},
-          "collection_date": {"type": ["string", "null"], "format": "date"},
+          "collection_date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "null when unknown; it is never filled in automatically.",
+            "x-description-th": "เป็น null เมื่อไม่ทราบ ระบบไม่เติมให้อัตโนมัติ"
+          },
           "purpose": {"type": ["string", "null"], "enum": ["research", "customer", null]},
           "sample_type": {"type": ["string", "null"], "enum": ["field", "market", "storage", "export", null]},
           "processing_type": {"type": ["string", "null"], "enum": ["raw", "dried", "milled", "processed", "fermented", null]},
-          "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "flagged"]},
-          "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
+          "status": {
+            "type": "string",
+            "enum": ["pending", "in_progress", "completed", "flagged"],
+            "description": "completed once a result is recorded or the last process step is approved; flagged marks a sample to check and stays until it is cleared.",
+            "x-description-th": "เป็น completed เมื่อบันทึกผลแล้วหรืออนุมัติขั้นตอนสุดท้าย flagged คือต้องตรวจสอบและคงอยู่จนกว่าจะเอาธงออก"
+          },
+          "screening_result": {
+            "type": ["string", "null"],
+            "enum": ["positive", "negative", null],
+            "description": "Screening outcome; null when none is recorded.",
+            "x-description-th": "ผลคัดกรอง เป็น null เมื่อยังไม่บันทึก"
+          },
           "collected_by": {"type": ["string", "null"]},
-          "recorded_by_id": {"type": ["integer", "null"]},
+          "recorded_by_id": {
+            "type": ["integer", "null"],
+            "description": "Account that owns the sample; null when none is recorded.",
+            "x-description-th": "บัญชีเจ้าของตัวอย่าง เป็น null เมื่อไม่มีบันทึกไว้"
+          },
           "recorded_by_name": {"type": ["string", "null"]},
-          "updated_by_id": {"type": ["integer", "null"]},
-          "received_at": {"type": "string", "format": "date-time"},
-          "updated_at": {"type": "string", "format": "date-time"},
-          "tested_toxin_count": {"type": "integer"},
-          "positive_toxin_count": {"type": "integer"},
+          "updated_by_id": {
+            "type": ["integer", "null"],
+            "description": "Account that last changed the sample; null when none is recorded.",
+            "x-description-th": "บัญชีที่แก้ไขตัวอย่างล่าสุด เป็น null เมื่อไม่มีบันทึกไว้"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the sample was first recorded in the system.",
+            "x-description-th": "เวลาที่บันทึกตัวอย่างเข้าระบบครั้งแรก"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Version of the sample, to send back when you write to it.",
+            "x-description-th": "รุ่นของข้อมูลตัวอย่าง ใช้ส่งกลับตอนแก้ไข"
+          },
+          "tested_toxin_count": {
+            "type": "integer",
+            "description": "Toxins with a recorded result, including those below the limit of detection.",
+            "x-description-th": "จำนวนสารพิษที่มีผลตรวจ รวมที่ต่ำกว่าขีดจำกัดการตรวจวัด"
+          },
+          "positive_toxin_count": {
+            "type": "integer",
+            "description": "Toxins with a value above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนสารพิษที่มีค่ามากกว่าศูนย์และไม่ต่ำกว่าขีดจำกัดการตรวจวัด"
+          },
           "additional_info": {"type": ["string", "null"]},
           "created_at": {"type": "string", "format": "date-time"},
           "mycotoxin_results": {"type": "array", "items": {"$ref": "#/components/schemas/MycotoxinResult"}},
@@ -3361,9 +3566,17 @@
         "properties": {
           "toxin_code": {"type": "string"},
           "label": {"type": "string"},
-          "value": {"type": "string"},
-          "is_below_lod": {"type": "boolean"},
-          "unit": {"type": "string"},
+          "value": {
+            "type": "string",
+            "description": "Concentration in µg/kg as exact decimal text; \"0\" when below the limit of detection.",
+            "x-description-th": "ความเข้มข้น (µg/kg) เป็นข้อความทศนิยมไม่ปัดเศษ เป็น \"0\" เมื่อต่ำกว่าขีดจำกัดการตรวจวัด"
+          },
+          "is_below_lod": {
+            "type": "boolean",
+            "description": "True: not detected; false with value \"0\" means a zero was entered as a measurement.",
+            "x-description-th": "true คือต่ำกว่าขีดจำกัดการตรวจวัด ส่วน false ที่ value เป็น \"0\" คือกรอกศูนย์เป็นค่าที่วัดได้"
+          },
+          "unit": {"type": "string", "description": "Always ug/kg (µg/kg).", "x-description-th": "เป็น ug/kg (µg/kg) เสมอ"},
           "updated_at": {"type": "string", "format": "date-time"}
         },
         "required": ["toxin_code", "label", "value", "is_below_lod", "unit", "updated_at"]
@@ -3371,10 +3584,23 @@
       "ProcessLog": {
         "type": "object",
         "properties": {
-          "state": {"type": "string", "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"]},
-          "test_id": {"type": "string"},
+          "state": {
+            "type": "string",
+            "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"],
+            "description": "In order: registered, preparing, prepared, analyzing, recorded, completed.",
+            "x-description-th": "ตามลำดับ: registered, preparing, prepared, analyzing, recorded, completed"
+          },
+          "test_id": {
+            "type": "string",
+            "description": "Laboratory test reference; optional free text.",
+            "x-description-th": "รหัสการทดสอบของห้องปฏิบัติการ ไม่บังคับ"
+          },
           "notes": {"type": "string"},
-          "conducted_by": {"type": ["string", "null"]},
+          "conducted_by": {
+            "type": ["string", "null"],
+            "description": "The approver's name, or email when the name is empty; null when none is recorded.",
+            "x-description-th": "ชื่อผู้อนุมัติ หรืออีเมลเมื่อไม่มีชื่อ เป็น null เมื่อไม่มีบันทึกไว้"
+          },
           "created_at": {"type": "string", "format": "date-time"}
         },
         "required": ["state", "test_id", "notes", "conducted_by", "created_at"]
@@ -3383,8 +3609,16 @@
         "type": "object",
         "properties": {
           "data": {"type": "array", "items": {"$ref": "#/components/schemas/SampleSummary"}},
-          "total": {"type": "integer"},
-          "status_counts": {"$ref": "#/components/schemas/StatusCounts"},
+          "total": {
+            "type": "integer",
+            "description": "Matching samples across all pages.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรงเงื่อนไขรวมทุกหน้า"
+          },
+          "status_counts": {
+            "$ref": "#/components/schemas/StatusCounts",
+            "description": "Samples per status over all pages of the same filters.",
+            "x-description-th": "จำนวนตัวอย่างแต่ละสถานะ รวมทุกหน้าของตัวกรองเดียวกัน"
+          },
           "page": {"type": "integer"},
           "page_size": {"type": "integer"}
         },
@@ -3412,17 +3646,42 @@
           "province": {"type": "string"},
           "province_th": {"type": "string"},
           "region": {"type": "string"},
-          "districts": {"type": "array", "items": {"type": "string"}}
+          "districts": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Suggestions only; empty for some provinces.",
+            "x-description-th": "เป็นคำแนะนำเท่านั้น บางจังหวัดว่าง"
+          }
         },
         "required": ["province", "province_th", "region", "districts"]
       },
       "SampleFilterOptions": {
         "type": "object",
         "properties": {
-          "locations": {"type": "array", "items": {"$ref": "#/components/schemas/SampleLocation"}},
-          "sub_types": {"type": "array", "items": {"type": "string"}},
-          "toxins": {"type": "array", "items": {"$ref": "#/components/schemas/Toxin"}},
-          "provinces": {"type": "array", "items": {"$ref": "#/components/schemas/ProvinceOption"}}
+          "locations": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/SampleLocation"},
+            "description": "Region and province pairs found in your data scope.",
+            "x-description-th": "คู่ภูมิภาคและจังหวัดที่มีในขอบเขตข้อมูลของคุณ"
+          },
+          "sub_types": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Commodities found in your data scope.",
+            "x-description-th": "ชนิดสินค้า / ชนิดย่อยที่มีในขอบเขตข้อมูลของคุณ"
+          },
+          "toxins": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/Toxin"},
+            "description": "The whole catalog, whatever data exists.",
+            "x-description-th": "รายการทั้งหมดของระบบ ไม่ขึ้นกับข้อมูลที่มี"
+          },
+          "provinces": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ProvinceOption"},
+            "description": "The whole catalog, whatever data exists.",
+            "x-description-th": "รายการทั้งหมดของระบบ ไม่ขึ้นกับข้อมูลที่มี"
+          }
         },
         "required": ["locations", "sub_types", "toxins", "provinces"]
       },
@@ -3434,9 +3693,19 @@
       "CreateSampleRequest": {
         "type": "object",
         "properties": {
-          "sample_id": {"type": "string", "maxLength": 64},
+          "sample_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Left out or blank, one is generated; TEST- is refused.",
+            "x-description-th": "ไม่ส่งหรือเว้นว่าง ระบบออกรหัสให้ ไม่รับรหัสที่ขึ้นต้นด้วย TEST-"
+          },
           "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
-          "sub_type": {"type": "string", "maxLength": 100},
+          "sub_type": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Commodity, as free text.",
+            "x-description-th": "ชนิดสินค้า / ชนิดย่อย กรอกได้อิสระ"
+          },
           "region": {"type": "string", "maxLength": 100},
           "province": {"type": "string", "maxLength": 100},
           "district": {"type": "string", "maxLength": 100},
@@ -3447,16 +3716,31 @@
           "collected_by": {"type": ["string", "null"], "maxLength": 255},
           "additional_info": {"type": ["string", "null"], "maxLength": 4096},
           "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
-          "mycotoxin_results": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"}}
+          "mycotoxin_results": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"},
+            "description": "Keys are toxin codes from sample-filter-options, values in µg/kg.",
+            "x-description-th": "key คือรหัสสารพิษจาก sample-filter-options ค่าเป็น µg/kg"
+          }
         },
         "required": ["sub_type", "region", "province"]
       },
       "PatchSampleRequest": {
         "type": "object",
         "properties": {
-          "updated_at": {"type": "string", "format": "date-time"},
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "updated_at as you read it; an older value answers VERSION_CONFLICT.",
+            "x-description-th": "updated_at ตามที่อ่านมา ค่าเก่าจะได้ VERSION_CONFLICT"
+          },
           "food_feed_type": {"type": ["string", "null"], "enum": ["food", "feed", null]},
-          "sub_type": {"type": "string", "maxLength": 100},
+          "sub_type": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Commodity, as free text.",
+            "x-description-th": "ชนิดสินค้า / ชนิดย่อย กรอกได้อิสระ"
+          },
           "region": {
             "type": "string",
             "maxLength": 100,
@@ -3472,18 +3756,42 @@
           "collected_by": {"type": ["string", "null"], "maxLength": 255},
           "additional_info": {"type": ["string", "null"], "maxLength": 4096},
           "screening_result": {"type": ["string", "null"], "enum": ["positive", "negative", null]},
-          "flagged": {"type": ["boolean", "null"]},
-          "mycotoxin_results": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"}}
+          "flagged": {
+            "type": ["boolean", "null"],
+            "description": "true flags the sample; false returns it to the status of its latest process step.",
+            "x-description-th": "true คือติดธงให้ตรวจสอบ false คืนสถานะตามขั้นตอนล่าสุด"
+          },
+          "mycotoxin_results": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"},
+            "description": "Keys are toxin codes from sample-filter-options, values in µg/kg.",
+            "x-description-th": "key คือรหัสสารพิษจาก sample-filter-options ค่าเป็น µg/kg"
+          }
         },
         "required": ["updated_at"]
       },
       "ProcessStepRequest": {
         "type": "object",
         "properties": {
-          "state": {"type": "string", "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"]},
-          "test_id": {"type": "string", "maxLength": 100},
+          "state": {
+            "type": "string",
+            "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"],
+            "description": "In order: registered, preparing, prepared, analyzing, recorded, completed.",
+            "x-description-th": "ตามลำดับ: registered, preparing, prepared, analyzing, recorded, completed"
+          },
+          "test_id": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Laboratory test reference; optional free text.",
+            "x-description-th": "รหัสการทดสอบของห้องปฏิบัติการ ไม่บังคับ"
+          },
           "notes": {"type": "string", "maxLength": 4096},
-          "updated_at": {"type": "string", "format": "date-time"}
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "updated_at as you read it; an older value answers VERSION_CONFLICT.",
+            "x-description-th": "updated_at ตามที่อ่านมา ค่าเก่าจะได้ VERSION_CONFLICT"
+          }
         },
         "required": ["state", "updated_at"]
       },
@@ -3491,7 +3799,13 @@
         "type": "object",
         "properties": {
           "sample_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100},
-          "columns": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+          "columns": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "description": "screening_result or toxin codes, as listed by format=columns.",
+            "x-description-th": "screening_result หรือรหัสสารพิษ ตามรายการจาก format=columns"
+          }
         },
         "required": ["sample_ids", "columns"]
       },
@@ -3499,58 +3813,132 @@
       "FailedRow": {
         "type": "object",
         "properties": {
-          "row_number": {"type": "integer"},
+          "row_number": {
+            "type": "integer",
+            "description": "Line or sheet row in the file; the header is row 1.",
+            "x-description-th": "เลขบรรทัดหรือแถวในไฟล์ แถวหัวตารางคือแถวที่ 1"
+          },
           "sample_id": {"type": "string"},
-          "code": {"type": "string"},
-          "import_error": {"type": "string"},
-          "raw_row": {"type": "object", "additionalProperties": {"type": "string"}}
+          "code": {"type": "string", "description": "One of the codes in x-row-error-codes.", "x-description-th": "รหัสหนึ่งใน x-row-error-codes"},
+          "import_error": {"type": "string", "description": "Explanation in English.", "x-description-th": "คำอธิบายเป็นภาษาอังกฤษ"},
+          "raw_row": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "The cells as read, keyed by column.",
+            "x-description-th": "ค่าแต่ละช่องตามที่อ่านได้ แยกตามคอลัมน์"
+          }
         },
         "required": ["row_number", "sample_id", "code", "import_error", "raw_row"]
       },
       "PreviewResponse": {
         "type": "object",
         "properties": {
-          "total_rows": {"type": "integer"},
-          "valid_rows": {"type": "integer"},
-          "duplicate_sample_ids": {"type": "array", "items": {"type": "string"}},
-          "unmatched_sample_ids": {"type": "array", "items": {"type": "string"}},
+          "total_rows": {
+            "type": "integer",
+            "description": "Data rows in the file; blank rows are not counted.",
+            "x-description-th": "จำนวนแถวข้อมูลในไฟล์ ไม่นับแถวว่าง"
+          },
+          "valid_rows": {
+            "type": "integer",
+            "description": "Rows that pass the checks; in create mode this includes duplicates.",
+            "x-description-th": "จำนวนแถวที่ผ่านการตรวจ ในโหมด create รวมรหัสซ้ำ"
+          },
+          "duplicate_sample_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "create mode: IDs that already exist.",
+            "x-description-th": "โหมด create: รหัสที่มีอยู่แล้ว"
+          },
+          "unmatched_sample_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "update mode: IDs that no sample has.",
+            "x-description-th": "โหมด update: รหัสที่ไม่พบตัวอย่าง"
+          },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}},
-          "preview_token": {"type": "string"}
+          "preview_token": {
+            "type": "string",
+            "description": "Sent in create mode only; valid for 15 minutes.",
+            "x-description-th": "ส่งเฉพาะโหมด create อายุ 15 นาที"
+          }
         },
         "required": ["total_rows", "valid_rows", "duplicate_sample_ids", "unmatched_sample_ids", "failed_rows"]
       },
       "CommitResponse": {
         "type": "object",
         "properties": {
-          "created_count": {"type": "integer"},
-          "overwritten_count": {"type": "integer"},
-          "updated_count": {"type": "integer"},
-          "skipped_count": {"type": "integer"},
-          "unmatched_sample_ids": {"type": "array", "items": {"type": "string"}},
+          "created_count": {"type": "integer", "description": "Samples newly registered.", "x-description-th": "จำนวนตัวอย่างที่ลงทะเบียนใหม่"},
+          "overwritten_count": {
+            "type": "integer",
+            "description": "create mode: existing samples overwritten.",
+            "x-description-th": "โหมด create: จำนวนตัวอย่างเดิมที่ถูกเขียนทับ"
+          },
+          "updated_count": {
+            "type": "integer",
+            "description": "update mode: samples whose results were saved.",
+            "x-description-th": "โหมด update: จำนวนตัวอย่างที่บันทึกผลแล้ว"
+          },
+          "skipped_count": {"type": "integer", "description": "Duplicates left as they were.", "x-description-th": "จำนวนรหัสซ้ำที่ข้ามไป"},
+          "unmatched_sample_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "update mode: IDs that no sample has.",
+            "x-description-th": "โหมด update: รหัสที่ไม่พบตัวอย่าง"
+          },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}}
         },
         "required": ["created_count", "overwritten_count", "updated_count", "skipped_count", "unmatched_sample_ids", "failed_rows"]
       },
       "PreviewUpload": {
         "type": "object",
-        "properties": {"mode": {"type": "string", "enum": ["create", "update"]}, "file": {"type": "string", "format": "binary"}},
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["create", "update"],
+            "description": "create registers new samples; update adds results to existing ones.",
+            "x-description-th": "create ลงทะเบียนตัวอย่างใหม่ update เพิ่มผลให้ตัวอย่างเดิม"
+          },
+          "file": {"type": "string", "format": "binary"}
+        },
         "required": ["mode", "file"]
       },
       "CommitUpload": {
         "type": "object",
         "properties": {
-          "mode": {"type": "string", "enum": ["create", "update"]},
+          "mode": {
+            "type": "string",
+            "enum": ["create", "update"],
+            "description": "create registers new samples; update adds results to existing ones.",
+            "x-description-th": "create ลงทะเบียนตัวอย่างใหม่ update เพิ่มผลให้ตัวอย่างเดิม"
+          },
           "file": {"type": "string", "format": "binary"},
-          "preview_token": {"type": "string"},
-          "duplicate_policy": {"type": "string", "enum": ["skip", "overwrite"]},
-          "confirmed_duplicate_ids": {"type": "string"}
+          "preview_token": {
+            "type": "string",
+            "description": "Required for create: the token from preview of the same file.",
+            "x-description-th": "โหมด create ต้องส่ง คือ token จากการตรวจไฟล์เดียวกัน"
+          },
+          "duplicate_policy": {
+            "type": "string",
+            "enum": ["skip", "overwrite"],
+            "description": "Required for create.",
+            "x-description-th": "โหมด create ต้องส่ง"
+          },
+          "confirmed_duplicate_ids": {
+            "type": "string",
+            "description": "A JSON array of the duplicate IDs that preview listed.",
+            "x-description-th": "JSON array ของรหัสซ้ำที่ผลการตรวจไฟล์แสดง"
+          }
         },
         "required": ["mode", "file"]
       },
       "DashboardResponse": {
         "type": "object",
         "properties": {
-          "schema_version": {"type": "integer"},
+          "schema_version": {
+            "type": "integer",
+            "description": "Version of this payload, currently 2.",
+            "x-description-th": "รุ่นของโครงสร้างข้อมูลนี้ ปัจจุบันคือ 2"
+          },
           "data_scope": {"type": "string", "enum": ["own_samples", "lab_all_samples"]},
           "sections": {"$ref": "#/components/schemas/DashboardSections"}
         },
@@ -3559,7 +3947,11 @@
       "DashboardSections": {
         "type": "object",
         "properties": {
-          "filter_options": {"$ref": "#/components/schemas/DashboardFilterOptions"},
+          "filter_options": {
+            "$ref": "#/components/schemas/DashboardFilterOptions",
+            "description": "Built from your whole data scope, not the filtered samples.",
+            "x-description-th": "สร้างจากขอบเขตข้อมูลทั้งหมดของคุณ ไม่ใช่เฉพาะที่กรอง"
+          },
           "kpis": {"$ref": "#/components/schemas/KPIs"},
           "regional": {"$ref": "#/components/schemas/RegionalSection"},
           "commodities": {"$ref": "#/components/schemas/CommoditiesSection"},
@@ -3580,18 +3972,42 @@
           "commodities": {"type": "array", "items": {"type": "string"}},
           "regions": {"type": "array", "items": {"type": "string"}},
           "provinces": {"type": "array", "items": {"type": "string"}},
-          "date_range": {"anyOf": [{"$ref": "#/components/schemas/DateRange"}, {"type": "null"}]}
+          "date_range": {
+            "anyOf": [{"$ref": "#/components/schemas/DateRange"}, {"type": "null"}],
+            "description": "First and last collection date; null when no sample has one.",
+            "x-description-th": "วันที่เก็บตัวอย่างแรกสุดและล่าสุด เป็น null เมื่อไม่มีตัวอย่างใดระบุ"
+          }
         },
         "required": ["commodities", "regions", "provinces", "date_range"]
       },
       "KPIs": {
         "type": "object",
         "properties": {
-          "total_samples": {"type": "integer"},
-          "positive_samples": {"type": "integer"},
-          "positive_pct": {"type": "number"},
-          "provinces_covered": {"type": "integer"},
-          "active_toxins_detected": {"type": "integer"}
+          "total_samples": {
+            "type": "integer",
+            "description": "All filtered samples, with or without results.",
+            "x-description-th": "ตัวอย่างทั้งหมดตามตัวกรอง ทั้งที่มีและไม่มีผลตรวจ"
+          },
+          "positive_samples": {
+            "type": "integer",
+            "description": "Samples with at least one toxin above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารพิษอย่างน้อยหนึ่งชนิด"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "Positive samples as a percent (0 to 100, one decimal) of all samples in the group.",
+            "x-description-th": "ร้อยละของตัวอย่างที่ตรวจพบต่อตัวอย่างทั้งหมดในกลุ่ม (0 ถึง 100 ทศนิยม 1 ตำแหน่ง)"
+          },
+          "provinces_covered": {
+            "type": "integer",
+            "description": "Distinct provinces among the samples.",
+            "x-description-th": "จำนวนจังหวัดที่ไม่ซ้ำในตัวอย่าง"
+          },
+          "active_toxins_detected": {
+            "type": "integer",
+            "description": "Distinct toxins detected in at least one sample.",
+            "x-description-th": "จำนวนชนิดสารพิษที่ตรวจพบในอย่างน้อยหนึ่งตัวอย่าง"
+          }
         },
         "required": ["total_samples", "positive_samples", "positive_pct", "provinces_covered", "active_toxins_detected"]
       },
@@ -3600,11 +4016,31 @@
         "properties": {
           "province": {"type": "string"},
           "region": {"type": "string"},
-          "sample_count": {"type": "integer"},
-          "positive_count": {"type": "integer"},
-          "positive_pct": {"type": "number"},
-          "dominant_toxin": {"type": "string"},
-          "dominant_commodity": {"type": "string"}
+          "sample_count": {
+            "type": "integer",
+            "description": "All samples in the group, with or without results.",
+            "x-description-th": "ตัวอย่างทั้งหมดในกลุ่ม ทั้งที่มีและไม่มีผลตรวจ"
+          },
+          "positive_count": {
+            "type": "integer",
+            "description": "Samples with at least one toxin above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารพิษอย่างน้อยหนึ่งชนิด"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "Positive samples as a percent (0 to 100, one decimal) of all samples in the group.",
+            "x-description-th": "ร้อยละของตัวอย่างที่ตรวจพบต่อตัวอย่างทั้งหมดในกลุ่ม (0 ถึง 100 ทศนิยม 1 ตำแหน่ง)"
+          },
+          "dominant_toxin": {
+            "type": "string",
+            "description": "Code detected in the most samples; \"None\" when nothing is detected.",
+            "x-description-th": "รหัสสารพิษที่ตรวจพบในตัวอย่างมากที่สุด เป็น \"None\" เมื่อไม่พบเลย"
+          },
+          "dominant_commodity": {
+            "type": "string",
+            "description": "Commodity with the most samples, positive or not.",
+            "x-description-th": "ชนิดสินค้าที่มีตัวอย่างมากที่สุด ไม่ว่าจะตรวจพบหรือไม่"
+          }
         },
         "required": ["province", "region", "sample_count", "positive_count", "positive_pct", "dominant_toxin", "dominant_commodity"]
       },
@@ -3612,9 +4048,21 @@
         "type": "object",
         "properties": {
           "region": {"type": "string"},
-          "sample_count": {"type": "integer"},
-          "positive_count": {"type": "integer"},
-          "positive_pct": {"type": "number"}
+          "sample_count": {
+            "type": "integer",
+            "description": "All samples in the group, with or without results.",
+            "x-description-th": "ตัวอย่างทั้งหมดในกลุ่ม ทั้งที่มีและไม่มีผลตรวจ"
+          },
+          "positive_count": {
+            "type": "integer",
+            "description": "Samples with at least one toxin above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารพิษอย่างน้อยหนึ่งชนิด"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "Positive samples as a percent (0 to 100, one decimal) of all samples in the group.",
+            "x-description-th": "ร้อยละของตัวอย่างที่ตรวจพบต่อตัวอย่างทั้งหมดในกลุ่ม (0 ถึง 100 ทศนิยม 1 ตำแหน่ง)"
+          }
         },
         "required": ["region", "sample_count", "positive_count", "positive_pct"]
       },
@@ -3623,7 +4071,11 @@
         "properties": {
           "provinces": {"type": "array", "items": {"$ref": "#/components/schemas/ProvinceStat"}},
           "regions": {"type": "array", "items": {"$ref": "#/components/schemas/RegionStat"}},
-          "suppressed_count": {"type": "integer"}
+          "suppressed_count": {
+            "type": "integer",
+            "description": "Always 0 here: nothing is hidden on the internal dashboard.",
+            "x-description-th": "เป็น 0 เสมอ แดชบอร์ดภายในไม่ปกปิดข้อมูล"
+          }
         },
         "required": ["provinces", "regions", "suppressed_count"]
       },
@@ -3631,9 +4083,21 @@
         "type": "object",
         "properties": {
           "commodity": {"type": "string"},
-          "sample_count": {"type": "integer"},
-          "positive_count": {"type": "integer"},
-          "positive_pct": {"type": "number"}
+          "sample_count": {
+            "type": "integer",
+            "description": "All samples in the group, with or without results.",
+            "x-description-th": "ตัวอย่างทั้งหมดในกลุ่ม ทั้งที่มีและไม่มีผลตรวจ"
+          },
+          "positive_count": {
+            "type": "integer",
+            "description": "Samples with at least one toxin above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารพิษอย่างน้อยหนึ่งชนิด"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "Positive samples as a percent (0 to 100, one decimal) of all samples in the group.",
+            "x-description-th": "ร้อยละของตัวอย่างที่ตรวจพบต่อตัวอย่างทั้งหมดในกลุ่ม (0 ถึง 100 ทศนิยม 1 ตำแหน่ง)"
+          }
         },
         "required": ["commodity", "sample_count", "positive_count", "positive_pct"]
       },
@@ -3641,7 +4105,11 @@
         "type": "object",
         "properties": {
           "distribution": {"type": "array", "items": {"$ref": "#/components/schemas/CommodityStat"}},
-          "suppressed_count": {"type": "integer"}
+          "suppressed_count": {
+            "type": "integer",
+            "description": "Always 0 here: nothing is hidden on the internal dashboard.",
+            "x-description-th": "เป็น 0 เสมอ แดชบอร์ดภายในไม่ปกปิดข้อมูล"
+          }
         },
         "required": ["distribution", "suppressed_count"]
       },
@@ -3650,9 +4118,21 @@
         "properties": {
           "toxin_code": {"type": "string"},
           "label": {"type": "string"},
-          "tested_count": {"type": "integer"},
-          "positive_count": {"type": "integer"},
-          "positive_pct": {"type": "number"}
+          "tested_count": {
+            "type": "integer",
+            "description": "Samples with a result for this toxin.",
+            "x-description-th": "จำนวนตัวอย่างที่มีผลตรวจสารนี้"
+          },
+          "positive_count": {
+            "type": "integer",
+            "description": "Samples in which this toxin is detected.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารนี้"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "positive_count as a percent (0 to 100) of tested_count.",
+            "x-description-th": "positive_count คิดเป็นร้อยละ (0 ถึง 100) ของ tested_count"
+          }
         },
         "required": ["toxin_code", "label", "tested_count", "positive_count", "positive_pct"]
       },
@@ -3666,9 +4146,21 @@
         "properties": {
           "region": {"type": "string"},
           "commodity": {"type": "string"},
-          "sample_count": {"type": "integer"},
-          "positive_count": {"type": "integer"},
-          "positive_pct": {"type": "number"}
+          "sample_count": {
+            "type": "integer",
+            "description": "All samples in the group, with or without results.",
+            "x-description-th": "ตัวอย่างทั้งหมดในกลุ่ม ทั้งที่มีและไม่มีผลตรวจ"
+          },
+          "positive_count": {
+            "type": "integer",
+            "description": "Samples with at least one toxin above zero and not below the limit of detection.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารพิษอย่างน้อยหนึ่งชนิด"
+          },
+          "positive_pct": {
+            "type": "number",
+            "description": "Positive samples as a percent (0 to 100, one decimal) of all samples in the group.",
+            "x-description-th": "ร้อยละของตัวอย่างที่ตรวจพบต่อตัวอย่างทั้งหมดในกลุ่ม (0 ถึง 100 ทศนิยม 1 ตำแหน่ง)"
+          }
         },
         "required": ["region", "commodity", "sample_count", "positive_count", "positive_pct"]
       },
@@ -3684,26 +4176,70 @@
       "CoContaminationSummary": {
         "type": "object",
         "properties": {
-          "avg_toxins_per_sample": {"type": "number"},
-          "pct_two_plus": {"type": "number"},
-          "pct_three_plus": {"type": "number"},
-          "most_common_pair": {"type": "string"}
+          "avg_toxins_per_sample": {
+            "type": "number",
+            "description": "Average number of detected toxins per positive sample.",
+            "x-description-th": "จำนวนสารพิษที่ตรวจพบเฉลี่ยต่อตัวอย่างที่ตรวจพบ"
+          },
+          "pct_two_plus": {
+            "type": "number",
+            "description": "Percent (0 to 100) of positive samples with two or more toxins.",
+            "x-description-th": "ร้อยละ (0 ถึง 100) ของตัวอย่างที่ตรวจพบซึ่งมีสารตั้งแต่สองชนิด"
+          },
+          "pct_three_plus": {
+            "type": "number",
+            "description": "Percent (0 to 100) of positive samples with three or more toxins.",
+            "x-description-th": "ร้อยละ (0 ถึง 100) ของตัวอย่างที่ตรวจพบซึ่งมีสารตั้งแต่สามชนิด"
+          },
+          "most_common_pair": {
+            "type": "string",
+            "description": "Like \"AFB1 + DON\"; \"None\" when no sample has two toxins.",
+            "x-description-th": "รูปแบบ \"AFB1 + DON\" เป็น \"None\" เมื่อไม่มีตัวอย่างใดมีสองชนิด"
+          }
         },
         "required": ["avg_toxins_per_sample", "pct_two_plus", "pct_three_plus", "most_common_pair"]
       },
       "ToxinIntersection": {
         "type": "object",
-        "properties": {"toxins": {"type": "array", "items": {"type": "string"}}, "sample_count": {"type": "integer"}, "pct": {"type": "number"}},
+        "properties": {
+          "toxins": {"type": "array", "items": {"type": "string"}},
+          "sample_count": {
+            "type": "integer",
+            "description": "Positive samples with exactly this set of toxins.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารชุดนี้พอดี"
+          },
+          "pct": {
+            "type": "number",
+            "description": "Percent (0 to 100) of positive samples.",
+            "x-description-th": "ร้อยละ (0 ถึง 100) ของตัวอย่างที่ตรวจพบ"
+          }
+        },
         "required": ["toxins", "sample_count", "pct"]
       },
       "NetworkNode": {
         "type": "object",
-        "properties": {"id": {"type": "string"}, "label": {"type": "string"}, "frequency": {"type": "integer"}},
+        "properties": {
+          "id": {"type": "string"},
+          "label": {"type": "string"},
+          "frequency": {
+            "type": "integer",
+            "description": "Samples in which the toxin is detected.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบสารนี้"
+          }
+        },
         "required": ["id", "label", "frequency"]
       },
       "NetworkLink": {
         "type": "object",
-        "properties": {"source": {"type": "string"}, "target": {"type": "string"}, "value": {"type": "integer"}},
+        "properties": {
+          "source": {"type": "string"},
+          "target": {"type": "string"},
+          "value": {
+            "type": "integer",
+            "description": "Samples in which both toxins are detected.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบทั้งสองสาร"
+          }
+        },
         "required": ["source", "target", "value"]
       },
       "NetworkGraph": {
@@ -3718,8 +4254,18 @@
         "type": "object",
         "properties": {
           "summary": {"$ref": "#/components/schemas/CoContaminationSummary"},
-          "toxins_per_sample": {"type": "object", "additionalProperties": {"type": "integer"}},
-          "intersections": {"type": "array", "items": {"$ref": "#/components/schemas/ToxinIntersection"}},
+          "toxins_per_sample": {
+            "type": "object",
+            "additionalProperties": {"type": "integer"},
+            "description": "Positive samples by number of detected toxins: keys 1, 2, 3 and 4+.",
+            "x-description-th": "จำนวนตัวอย่างที่ตรวจพบ แยกตามจำนวนสาร: key คือ 1, 2, 3 และ 4+"
+          },
+          "intersections": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ToxinIntersection"},
+            "description": "The 15 most frequent exact combinations of detected toxins.",
+            "x-description-th": "ชุดสารพิษที่ตรวจพบร่วมกันแบบตรงชุดที่พบบ่อยที่สุด 15 ชุด"
+          },
           "network": {"$ref": "#/components/schemas/NetworkGraph"}
         },
         "required": ["summary", "toxins_per_sample", "intersections", "network"]
@@ -3727,8 +4273,17 @@
       "WeatherResponse": {
         "type": "object",
         "properties": {
-          "status": {"type": "string", "enum": ["fresh", "stale", "unavailable"]},
-          "data": {"anyOf": [{"$ref": "#/components/schemas/WeatherData"}, {"type": "null"}]}
+          "status": {
+            "type": "string",
+            "enum": ["fresh", "stale", "unavailable"],
+            "description": "stale: an expired cached copy, because NASA could not be reached; unavailable: no data.",
+            "x-description-th": "stale คือข้อมูลเก่าจากแคชเพราะติดต่อ NASA ไม่ได้ unavailable คือไม่มีข้อมูล"
+          },
+          "data": {
+            "anyOf": [{"$ref": "#/components/schemas/WeatherData"}, {"type": "null"}],
+            "description": "null when status is unavailable.",
+            "x-description-th": "เป็น null เมื่อ status เป็น unavailable"
+          }
         },
         "required": ["status", "data"]
       },
@@ -3744,38 +4299,105 @@
       },
       "WeatherLocation": {
         "type": "object",
-        "properties": {"label": {"type": "string"}, "latitude": {"type": "number"}, "longitude": {"type": "number"}},
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Province name, or \"Thailand centroid\" when none matches.",
+            "x-description-th": "ชื่อจังหวัด หรือ \"Thailand centroid\" เมื่อไม่ตรงจังหวัดใด"
+          },
+          "latitude": {"type": "number"},
+          "longitude": {"type": "number"}
+        },
         "required": ["label", "latitude", "longitude"]
       },
       "WeatherSummary": {
         "type": "object",
         "properties": {
-          "temperature_c": {"type": ["number", "null"]},
-          "relative_humidity_pct": {"type": ["number", "null"]},
-          "precipitation_mm_hour": {"type": ["number", "null"]},
-          "precipitation_total_mm": {"type": "number"},
-          "soil_temperature_c": {"type": ["number", "null"]}
+          "temperature_c": {
+            "type": ["number", "null"],
+            "description": "Mean air temperature at 2 m in °C; null when NASA has no value.",
+            "x-description-th": "อุณหภูมิอากาศเฉลี่ยที่ความสูง 2 เมตร (°C) เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "relative_humidity_pct": {
+            "type": ["number", "null"],
+            "description": "Mean relative humidity, 0 to 100; null when NASA has no value.",
+            "x-description-th": "ความชื้นสัมพัทธ์เฉลี่ย 0 ถึง 100 เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "precipitation_mm_hour": {
+            "type": ["number", "null"],
+            "description": "Mean rainfall rate in mm per hour; null when NASA has no value.",
+            "x-description-th": "อัตราฝนเฉลี่ย (มม. ต่อชั่วโมง) เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "precipitation_total_mm": {
+            "type": "number",
+            "description": "Rainfall over the window in mm: each daily mean rate times 24, added up.",
+            "x-description-th": "ปริมาณฝนรวมตลอดช่วง (มม.) คือผลรวมของอัตราเฉลี่ยรายวันคูณ 24"
+          },
+          "soil_temperature_c": {
+            "type": ["number", "null"],
+            "description": "Ground surface temperature in °C (NASA POWER TS), not at depth; null when NASA has no value.",
+            "x-description-th": "อุณหภูมิพื้นผิว (°C) จาก NASA POWER TS ไม่ใช่อุณหภูมิใต้ดิน เป็น null เมื่อ NASA ไม่มีค่า"
+          }
         },
         "required": ["temperature_c", "relative_humidity_pct", "precipitation_mm_hour", "precipitation_total_mm", "soil_temperature_c"]
       },
       "DailyPoint": {
         "type": "object",
         "properties": {
-          "date": {"type": "string", "format": "date"},
-          "temperature_c": {"type": ["number", "null"]},
-          "relative_humidity_pct": {"type": ["number", "null"]},
-          "precipitation_mm_hour": {"type": ["number", "null"]},
-          "soil_temperature_c": {"type": ["number", "null"]}
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Day in NASA POWER's default local solar time.",
+            "x-description-th": "วันตามเวลาสุริยะท้องถิ่น ซึ่งเป็นค่าเริ่มต้นของ NASA POWER"
+          },
+          "temperature_c": {
+            "type": ["number", "null"],
+            "description": "Mean air temperature at 2 m in °C; null when NASA has no value.",
+            "x-description-th": "อุณหภูมิอากาศเฉลี่ยที่ความสูง 2 เมตร (°C) เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "relative_humidity_pct": {
+            "type": ["number", "null"],
+            "description": "Mean relative humidity, 0 to 100; null when NASA has no value.",
+            "x-description-th": "ความชื้นสัมพัทธ์เฉลี่ย 0 ถึง 100 เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "precipitation_mm_hour": {
+            "type": ["number", "null"],
+            "description": "Mean rainfall rate in mm per hour; null when NASA has no value.",
+            "x-description-th": "อัตราฝนเฉลี่ย (มม. ต่อชั่วโมง) เป็น null เมื่อ NASA ไม่มีค่า"
+          },
+          "soil_temperature_c": {
+            "type": ["number", "null"],
+            "description": "Ground surface temperature in °C (NASA POWER TS), not at depth; null when NASA has no value.",
+            "x-description-th": "อุณหภูมิพื้นผิว (°C) จาก NASA POWER TS ไม่ใช่อุณหภูมิใต้ดิน เป็น null เมื่อ NASA ไม่มีค่า"
+          }
         },
         "required": ["date", "temperature_c", "relative_humidity_pct", "precipitation_mm_hour", "soil_temperature_c"]
       },
       "WeatherWindow": {
         "type": "object",
         "properties": {
-          "start": {"type": "string", "format": "date"},
-          "end": {"type": "string", "format": "date"},
-          "max_days": {"type": "integer"},
-          "capped": {"type": "boolean"}
+          "start": {
+            "type": "string",
+            "format": "date",
+            "description": "First or last day requested from NASA, both included.",
+            "x-description-th": "วันแรกหรือวันสุดท้ายที่ขอข้อมูลจาก NASA (รวมวันนั้น)"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "description": "First or last day requested from NASA, both included.",
+            "x-description-th": "วันแรกหรือวันสุดท้ายที่ขอข้อมูลจาก NASA (รวมวันนั้น)"
+          },
+          "max_days": {
+            "type": "integer",
+            "description": "Longest window the server allows, in days.",
+            "x-description-th": "จำนวนวันสูงสุดที่เซิร์ฟเวอร์ยอมให้ขอ"
+          },
+          "capped": {
+            "type": "boolean",
+            "description": "True when the asked range was longer and its start was cut.",
+            "x-description-th": "เป็น true เมื่อช่วงที่ขอยาวเกินและถูกตัดวันเริ่มต้น"
+          }
         },
         "required": ["start", "end", "max_days", "capped"]
       },
