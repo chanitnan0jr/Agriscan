@@ -50,14 +50,14 @@ describe('AppLayout', () => {
   })
 
   it('renders the rail from the catalog filtered by permissions and marks the active page', () => {
-    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' })
+    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:view_list_detail' })
     const rail = screen.getByRole('navigation', { name: 'Workspace' })
     expect(screen.getByRole('banner')).toBeInTheDocument()
     const links = within(rail).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Home', 'Dashboard', 'Export', 'Guide'])
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/dashboard', '/samples/export', '/guide'])
-    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('aria-current', 'page')
-    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('title', 'Export')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Home', 'Dashboard', 'Samples', 'Guide'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/dashboard', '/samples', '/guide'])
+    expect(within(rail).getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Samples' })).toHaveAttribute('title', 'Samples')
     expect(within(rail).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 

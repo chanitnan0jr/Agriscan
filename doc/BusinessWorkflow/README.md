@@ -57,7 +57,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["เลือกโหมดใน ImportPage"] --> B{"โหมด"}
+    A["เปิด pop-up นำเข้าบนหน้า Samples แล้วเลือกโหมด"] --> B{"โหมด"}
     B -->|"create sample:import_create"| T1["ดาวน์โหลดแม่แบบรายละเอียดตัวอย่าง GET /api/v1/import-templates"]
     B -->|"update sample:import_results"| T2["แม่แบบเติมรหัส POST /api/v1/import-templates"]
     T1 --> F["เลือกไฟล์ CSV หรือ XLSX และเพิ่มคอลัมน์สารพิษด้วยรหัสเองถ้ามีผลตรวจ"]
@@ -92,10 +92,10 @@ flowchart TD
 
 โหมด `update` ไม่มี token: จับคู่ด้วย `sample_id` ไม่พบ → `unmatched_sample_ids` นอกขอบเขต → `SCOPE_FORBIDDEN` เขียนเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ ช่องว่าง/`LOD`/`ND`/`BDL`/`<x` → `<LOD` (`0`, `is_below_lod = true`) แต่ `0` ตรง ๆ → `is_below_lod = false` ค่าติดลบ → `INVALID_TOXIN_VALUE`
 
-- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `createRow`, `skipRow`, `overwriteRow`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
+- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `createRow`, `skipRow`, `overwriteRow`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportDialog.tsx`](../../frontend/src/features/samples/ImportDialog.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
 - ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5, บัญชีละ 1 งานที่ยังไม่จบ (`409 IMPORT_IN_PROGRESS`), ทั้งระบบบันทึกทีละงาน
-- Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้านำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้
+- Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้าต่างนำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้
 
 ---
 
@@ -105,8 +105,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["เปิด /samples/export หรือทางลัดจาก /samples และ /samples/detail"] --> Z{"มีสิทธิ์ sample:export_records"}
-    Z -->|"ไม่"| D1["SamplesBoundary แจ้งต้องเข้าสู่ระบบหรือไม่มีสิทธิ์"]
+    A["เปิด pop-up ส่งออกจาก /samples, /samples/export หรือ /samples/detail"] --> Z{"มีสิทธิ์ sample:export_records"}
+    Z -->|"ไม่"| D1["pop-up แจ้งว่าไม่มีสิทธิ์ส่งออก"]
     Z -->|"ใช่"| B{"เงื่อนไขที่ส่งไป"}
     B -->|"ไม่มี filter หรือเลือกทั้งหมดในขอบเขต"| BULK["Bulk ทั้งหมดตามขอบเขตสิทธิ์"]
     B -->|"มี filter region province sub_type วันที่ หรือ sample_id"| FIL["Filter เฉพาะที่ตรง"]
@@ -123,7 +123,7 @@ flowchart TD
 
 - `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์เดียว AND ข้ามฟิลด์ AND `own_samples`) ค่าสูงสุดต่อฟิลด์ตาม `SAMPLES_MAX_FILTER_VALUES` (เกิน → `400`) `sample_id` และ `sample_ids` ใช้พร้อมกันไม่ได้ (`400`) ขอบเขตรหัสนอกสิทธิ์ → `403 SCOPE_FORBIDDEN`
 - XLSX มีเพดานจำนวนแถว เกิน → `400` ให้ใช้ CSV หรือกรองให้แคบ ถ้าสตรีมขาดกลางทางจะบันทึก audit แบบ aborted
-- ต้นทาง: [`export/handler.go`](../../backend/internal/export/handler.go) (`export`, `parseRequest`), [`export/service.go`](../../backend/internal/export/service.go) (`Export`, `validateAndNormalize`), [`SampleExportPage.tsx`](../../frontend/src/features/samples/SampleExportPage.tsx) (สลับ `bulk`), [`SampleExportButton.tsx`](../../frontend/src/features/samples/SampleExportButton.tsx)
+- ต้นทาง: [`export/handler.go`](../../backend/internal/export/handler.go) (`export`, `parseRequest`), [`export/service.go`](../../backend/internal/export/service.go) (`Export`, `validateAndNormalize`), [`SampleExportDialog.tsx`](../../frontend/src/features/samples/SampleExportDialog.tsx) (สลับ `bulk`), [`SampleExportButton.tsx`](../../frontend/src/features/samples/SampleExportButton.tsx)
 - ไม่มีส่วน **API only** นอกจากการเรียก `GET /api/v1/samples/export` ตรง
 
 ---

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clearedSampleFilters, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { clearedSampleFilters, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
   it('trims, deduplicates and sorts the values of region, province and variety', () => {
@@ -19,7 +19,7 @@ describe('sample URLs', () => {
 
   it('keeps every value in record links and drops them all on reset', () => {
     const criteria = new URLSearchParams('region=Central&region=Northern&sort=sample_id_asc')
-    for (const link of [sampleDetailUrl, sampleEditUrl, sampleExportUrl]) {
+    for (const link of [sampleDetailUrl, sampleEditUrl]) {
       expect(new URL(link('A', criteria), 'https://example.invalid').searchParams.getAll('region')).toEqual(['Central', 'Northern'])
     }
     expect(clearedSampleFilters(criteria).toString()).toBe('sort=sample_id_asc')
@@ -50,8 +50,8 @@ describe('sample URLs', () => {
 
   it('uses the selected record as the ID and preserves the return criteria', () => {
     const id = 'ข้าว/A+B,2569'
-    const url = new URL(sampleExportUrl(id, new URLSearchParams('sample_id=other&province=Bangkok&page=2')), 'https://example.invalid')
-    expect(url.pathname).toBe('/samples/export')
+    const url = new URL(sampleEditUrl(id, new URLSearchParams('sample_id=other&province=Bangkok&page=2')), 'https://example.invalid')
+    expect(url.pathname).toBe('/samples/edit')
     expect(url.searchParams.getAll('sample_id')).toEqual([id])
     expect(readSampleID(url.searchParams)).toBe(id)
     expect(url.searchParams.get('province')).toBe('Bangkok')

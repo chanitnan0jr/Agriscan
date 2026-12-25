@@ -19,9 +19,9 @@ describe('shell catalog', () => {
 
   it('shows public items to Guest and gates the rest by any granted action', () => {
     expect(visibleNavItems(() => false).map(({ id }) => id)).toEqual(['home', 'dashboard', 'guide'])
-    expect(visibleNavItems((action) => action === 'sample:import_results').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import', 'guide'])
-    expect(visibleNavItems((action) => action === 'sample:import_create').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import', 'guide'])
-    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'import', 'export', 'users', 'audit', 'guide'])
+    expect(visibleNavItems((action) => action === 'sample:import_results').map(({ id }) => id)).toEqual(['home', 'dashboard', 'guide'])
+    expect(visibleNavItems((action) => action === 'sample:export_records').map(({ id }) => id)).toEqual(['home', 'dashboard', 'guide'])
+    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'users', 'audit', 'guide'])
   })
 
   it('keeps the account page out of the menu but in the breadcrumb, and lists users for user:manage only', () => {
@@ -38,14 +38,14 @@ describe('shell catalog', () => {
     ['/dashboard/regional', 'dashboard'],
     ['/samples', 'samples'],
     ['/samples/detail', 'samples'],
-    ['/samples/import', 'import'],
-    ['/samples/export', 'export'],
+    ['/samples/import', 'samples'],
+    ['/samples/export', 'samples'],
     ['/samples/exported', 'samples'],
     ['/samplesx', null],
     ['/guide', 'guide'],
     ['/guide/api', 'guide'],
     ['/missing', null],
-  ])('resolves %s to the longest matching item', (pathname, id) => {
+  ])('resolves %s to the item it belongs to', (pathname, id) => {
     expect(activeNavItem(pathname)?.id ?? null).toBe(id)
   })
 })

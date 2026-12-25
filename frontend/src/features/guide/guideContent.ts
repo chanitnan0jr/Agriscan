@@ -9,7 +9,7 @@ type Text<K extends string> = Readonly<Record<K, string>>
  */
 export type GuideLabels = {
   readonly samples: Text<
-    | 'importData' | 'export' | 'exportOptions' | 'exportThisSample' | 'exportAll' | 'exportFiltered' | 'exportCsv' | 'exportXlsx'
+    | 'importData' | 'export' | 'exportThisSample' | 'exportAll' | 'exportFiltered' | 'exportCsv' | 'exportXlsx'
     | 'allSamples' | 'statInQueue' | 'region' | 'province' | 'variety' | 'food' | 'dateRange' | 'clear' | 'exportCurrentSort'
   >
   readonly form: Text<
@@ -253,7 +253,7 @@ function importSteps({ t, say, q }: Context): GuideBlock {
   )
 }
 
-/** The template that already holds the sample IDs; offered only when the import page is opened from the list. */
+/** The template that already holds the sample IDs of the list page the import window was opened from. */
 function prefilledSteps({ locale, t, say, q }: Context): GuideBlock[] {
   const i = t.imports
   return [
@@ -280,6 +280,10 @@ function importing(context: Context): GuideSection {
         [i.create, 'sample_id, sub_type, region, province', say('food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result, one column per toxin', 'food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result และหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิด')],
         [i.update, say('sample_id, and screening_result or at least one toxin column', 'sample_id และ screening_result หรือคอลัมน์สารพิษอย่างน้อยหนึ่งคอลัมน์'), '—'],
       ]),
+      p(say(
+        `Importing opens in a window over the ${q(appCopy.en.samples)} page: press ${q(t.samples.importData)} there. You can close it while the rows are being saved; a line above the list shows how far it is.`,
+        `การนำเข้าเปิดเป็นหน้าต่างทับหน้า ${q(appCopy.th.samples)} โดยกด ${q(t.samples.importData)} ในหน้านั้น ปิดหน้าต่างระหว่างที่ระบบกำลังบันทึกได้ บรรทัดเหนือรายการจะบอกความคืบหน้า`,
+      )),
       p(i.formats),
       importValues(context),
       h(say('Step by step', 'ทีละขั้น')),
@@ -332,20 +336,17 @@ function exporting({ locale, t, say, q, lab }: Context): GuideSection {
     title: say('Exporting data', 'การส่งออกข้อมูล'),
     audience: lab,
     blocks: [
-      h(say('From the samples list', 'จากหน้ารายการตัวอย่าง')),
       steps(
         say(`Set filters on ${q(appCopy.en.samples)} if you want only part of the data.`, `หากต้องการข้อมูลบางส่วน ให้ตั้งตัวกรองในหน้า ${q(appCopy.th.samples)}`),
-        say(`Press ${q(s.export)}, then ${q(s.exportCsv)} or ${q(s.exportXlsx)}. The filters you set apply.`, `กด ${q(s.export)} แล้วเลือก ${q(s.exportCsv)} หรือ ${q(s.exportXlsx)} ระบบใช้ตัวกรองที่ตั้งไว้`),
-        say(`Or press ${q(s.export)}, then ${q(s.exportOptions)}, to open the export page with those filters.`, `หรือกด ${q(s.export)} แล้วกด ${q(s.exportOptions)} เพื่อเปิดหน้าส่งออกพร้อมตัวกรองเหล่านั้น`),
+        say(`Press ${q(s.export)}. A window opens over the list.`, `กด ${q(s.export)} จะมีหน้าต่างเปิดทับรายการ`),
+        say(
+          `Choose ${q(s.exportAll)} or ${q(s.exportFiltered)} and the file format, then press ${q(s.exportCsv)} or ${q(s.exportXlsx)}. The window names the file it saved.`,
+          `เลือก ${q(s.exportAll)} หรือ ${q(s.exportFiltered)} และรูปแบบไฟล์ แล้วกด ${q(s.exportCsv)} หรือ ${q(s.exportXlsx)} หน้าต่างจะบอกชื่อไฟล์ที่ดาวน์โหลด`,
+        ),
       ),
-      h(say('From the export page', 'จากหน้าส่งออก')),
       p(say(
-        `Open ${q(appCopy.en.exportData)} and choose ${q(s.exportAll)} or ${q(s.exportFiltered)}, then the file format.`,
-        `เปิดหน้า ${q(appCopy.th.exportData)} เลือก ${q(s.exportAll)} หรือ ${q(s.exportFiltered)} แล้วเลือกรูปแบบไฟล์`,
-      )),
-      p(say(
-        `${q(s.exportFiltered)} can be chosen only when you come from the list with a filter set. With only a sort order set it is called ${q(s.exportCurrentSort)}. Opened from the menu, the page exports all records.`,
-        `เลือก ${q(s.exportFiltered)} ได้เฉพาะเมื่อมาจากหน้ารายการที่ตั้งตัวกรองไว้ หากตั้งไว้เฉพาะการเรียงลำดับ ตัวเลือกนี้จะชื่อ ${q(s.exportCurrentSort)} หากเปิดจากเมนู จะส่งออกได้เฉพาะข้อมูลทั้งหมด`,
+        `${q(s.exportFiltered)} can be chosen only when a filter is set on the list, and it is then already chosen. With only a sort order set it is called ${q(s.exportCurrentSort)}.`,
+        `เลือก ${q(s.exportFiltered)} ได้เฉพาะเมื่อตั้งตัวกรองในรายการไว้ และจะถูกเลือกให้ก่อน หากตั้งไว้เฉพาะการเรียงลำดับ ตัวเลือกนี้จะชื่อ ${q(s.exportCurrentSort)}`,
       )),
       p(say(`To export one sample, open it and press ${q(s.exportThisSample)}.`, `หากส่งออกตัวอย่างเดียว เปิดตัวอย่างนั้นแล้วกด ${q(s.exportThisSample)}`)),
       list(

@@ -18,13 +18,11 @@ const ADVANCE_PROCESS_ACTION = 'sample:advance_process'
 type SamplesAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof CREATE_SAMPLES_ACTION | typeof UPDATE_SAMPLES_ACTION
   | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | typeof DELETE_SAMPLE_ACTION | typeof ADVANCE_PROCESS_ACTION
 type SampleScope = 'own_samples' | 'lab_all_samples'
-type GuardedAction = typeof VIEW_SAMPLES_ACTION | typeof EXPORT_SAMPLES_ACTION | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION | 'import'
+type GuardedAction = typeof VIEW_SAMPLES_ACTION | typeof ADD_SAMPLE_ACTION | typeof EDIT_SAMPLE_ACTION
 
 /** Page title shown to guests and to accounts without the guarded action. */
 const guardCopy: Readonly<Record<GuardedAction, { signIn: keyof AppMessages; denied: keyof AppMessages }>> = {
   [VIEW_SAMPLES_ACTION]: { signIn: 'signInRequired', denied: 'accessDenied' },
-  [EXPORT_SAMPLES_ACTION]: { signIn: 'exportSignIn', denied: 'exportDenied' },
-  import: { signIn: 'importSignIn', denied: 'importDenied' },
   [ADD_SAMPLE_ACTION]: { signIn: 'addSignIn', denied: 'addDenied' },
   [EDIT_SAMPLE_ACTION]: { signIn: 'editSignIn', denied: 'editDenied' },
 }
@@ -36,7 +34,6 @@ export type SamplesOutletContext = {
   readonly canExport: boolean
   readonly canCreate: boolean
   readonly canUpdate: boolean
-  readonly canView: boolean
   readonly canAddSample: boolean
   /** Scope of sample:edit, or null when the account cannot edit. */
   readonly editScope: SampleScope | null
@@ -100,7 +97,7 @@ export function SamplesBoundary({
   const createScope = findSampleScope(session.permissions, CREATE_SAMPLES_ACTION)
   const updateScope = findSampleScope(session.permissions, UPDATE_SAMPLES_ACTION)
   const viewScope = findSampleScope(session.permissions, VIEW_SAMPLES_ACTION)
-  const scope = action === 'import' ? updateScope ?? createScope : findSampleScope(session.permissions, action)
+  const scope = findSampleScope(session.permissions, action)
   if (!scope) return <GateMessage title={accessDenied} />
 
   function signInAgain() {
@@ -115,6 +112,6 @@ export function SamplesBoundary({
   const canAdvanceProcess = findSampleScope(session.permissions, ADVANCE_PROCESS_ACTION) !== null
   const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope, editScope, canAddSample, canDelete, canAdvanceProcess].join(':')
   return <SamplesSession key={sessionKey} token={session.accessToken} scope={scope} signInAgain={signInAgain}
-    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} canView={viewScope !== null}
+    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null}
     canAddSample={canAddSample} editScope={editScope} canDelete={canDelete} canAdvanceProcess={canAdvanceProcess} userId={session.user.id} />
 }

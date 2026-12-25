@@ -65,7 +65,7 @@
 |---|---|---|
 | `can(action)` | ค้นใน `permissions[]` ที่ได้จาก `/auth/login`, `/auth/refresh` | [`features/auth/AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`auth.ts`](../../frontend/src/features/auth/auth.ts) |
 | เมนูและทางลัด | แสดงตาม `actions` ของแต่ละเมนู (`sample:view_list_detail`, `sample:import_create`/`import_results`, `sample:export_records`) | [`app/shell.ts`](../../frontend/src/app/shell.ts) |
-| Route guard | `/samples`, `/samples/export`, `/samples/import` ผ่าน `SamplesBoundary` (ไม่ผ่านแสดงข้อความ/ปุ่มเข้าสู่ระบบ); `/dashboard` เลือกหน้าภายในเมื่อ `can('dashboard:view_internal')` ไม่เช่นนั้นแสดง Public Dashboard | [`SamplesBoundary.tsx`](../../frontend/src/features/samples/SamplesBoundary.tsx), [`app/AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx) |
+| Route guard | `/samples`, `/samples/export`, `/samples/import` (หน้าเดียวกัน) ผ่าน `SamplesBoundary` ด้วย `sample:view_list_detail` (ไม่ผ่านแสดงข้อความ/ปุ่มเข้าสู่ระบบ); pop-up ส่งออก/นำเข้าแจ้งเองเมื่อไม่มีสิทธิ์; `/dashboard` เลือกหน้าภายในเมื่อ `can('dashboard:view_internal')` ไม่เช่นนั้นแสดง Public Dashboard | [`SamplesBoundary.tsx`](../../frontend/src/features/samples/SamplesBoundary.tsx), [`app/AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx) |
 
 การซ่อนเมนู/หน้าเป็นเพียง UX หากแก้ฝั่งเบราว์เซอร์ คำขอยังถูกปฏิเสธโดยชั้นเซิร์ฟเวอร์ข้างต้นเสมอ
 

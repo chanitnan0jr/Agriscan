@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
@@ -9,23 +9,21 @@ import { importCopy } from './importCopy'
 const statusLabels = { queued: 'queued', processing: 'processing', completed: 'completed', failed: 'stopped' } as const satisfies Record<ImportJobStatus, string>
 const statusTones = { queued: 'pending', processing: 'in_progress', completed: 'completed', failed: 'flagged' } as const satisfies Record<ImportJobStatus, string>
 
-type RowProps = { showPerson: boolean; disabled: boolean; onOpen: (id: number) => void }
+type RowProps = { showPerson: boolean; onOpen: (job: ImportJob) => void }
 
-function JobRow({ job, showPerson, disabled, onOpen }: RowProps & { job: ImportJob }) {
+function JobRow({ job, showPerson, onOpen }: RowProps & { job: ImportJob }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   const progress = job.status === 'processing' ? ` ${job.processed_rows} / ${job.total_rows}` : ''
+  const about = [`${t.number} ${job.id}`, t[job.mode], showPerson ? job.user_name : null].filter(Boolean).join(' · ')
   return (
     <tr>
-      <th scope="row">{job.id}</th>
-      <td className="import-history-file">{job.filename}</td>
+      <th scope="row" className="import-history-file">{job.filename}<span className="import-history-about">{about}</span></th>
       <td><span className="ws-status" data-tone={statusTones[job.status]}><i aria-hidden="true" />{t[statusLabels[job.status]]}{progress}</span></td>
       <td>{job.created_count + job.overwritten_count + job.updated_count}</td>
       <td>{job.failed_count + job.unmatched_count}</td>
-      <td>{t[job.mode]}</td>
-      {showPerson && <td>{job.user_name ?? '—'}</td>}
       <td className="import-history-time">{formatDateTime(job.created_at)}</td>
-      <td><button type="button" className="ws-control" disabled={disabled} aria-label={`${t.open} ${job.filename} (${job.id})`} onClick={() => onOpen(job.id)}>{t.open}</button></td>
+      <td><button type="button" className="ws-control" aria-label={`${t.open} ${job.filename} (${job.id})`} onClick={() => onOpen(job)}>{t.open}</button></td>
     </tr>
   )
 }
@@ -36,13 +34,12 @@ function JobTable({ jobs, ...row }: RowProps & { jobs: ImportJob[] }) {
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scroll region needs keyboard access.
     <section className="ws-table-scroll" tabIndex={0} aria-label={t.recent}>
-      <table className="ws-table">
+      <table className="ws-table import-history">
         <caption className="sr-only">{t.recent}</caption>
         <thead>
           <tr>
-            <th scope="col">{t.number}</th><th scope="col">{t.filename}</th><th scope="col">{t.status}</th>
-            <th scope="col">{t.saved}</th><th scope="col">{t.problems}</th><th scope="col">{t.mode}</th>{row.showPerson && <th scope="col">{t.person}</th>}
-            <th scope="col">{t.started}</th><th scope="col"><span className="sr-only">{t.open}</span></th>
+            <th scope="col">{t.filename}</th><th scope="col">{t.status}</th><th scope="col">{t.saved}</th>
+            <th scope="col">{t.problems}</th><th scope="col">{t.started}</th><th scope="col"><span className="sr-only">{t.open}</span></th>
           </tr>
         </thead>
         <tbody>{jobs.map(job => <JobRow key={job.id} job={job} {...row} />)}</tbody>
@@ -51,7 +48,7 @@ function JobTable({ jobs, ...row }: RowProps & { jobs: ImportJob[] }) {
   )
 }
 
-/** Earlier imports, newest first: the account's own, or everyone's for an administrator (`showPerson`). */
+/** Earlier imports, newest first: the account's own, or everyone's for an administrator (`showPerson`). It takes the focus when it opens. */
 export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token: string; signInAgain: () => void }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
@@ -65,9 +62,11 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
     refetchInterval: ({ state }) => (state.data?.items.some(isRunning) ? jobPollMs : false),
   })
   const next = data?.next_before ?? null
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
   return (
-    <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-recent">
-      <h2 className="ws-section-title" id="import-recent">{t.recent}</h2>
+    <section className="import-stage" aria-labelledby="import-recent">
+      <h3 className="ws-section-title" id="import-recent" ref={heading} tabIndex={-1}>{t.recent}</h3>
       {isPending && <output className="ws-section-note">{t.recentLoading}</output>}
       {error && <RequestAlert error={error} onRetry={() => { void refetch() }} onSignIn={signInAgain} />}
       {data?.items.length === 0 && <p className="ws-section-note">{t.recentEmpty}</p>}

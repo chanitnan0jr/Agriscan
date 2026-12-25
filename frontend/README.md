@@ -48,7 +48,7 @@ flowchart LR
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
 - **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard ฝั่งอ่านพร้อม แต่ตัวเผยแพร่ Snapshot v2 ใน backend ยัง `PLANNED` และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
-- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export`, `/account`, `/users`, `*` (404)
+- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/account`, `/users`, `*` (404)
 
 ---
 

@@ -9,7 +9,7 @@ import { listSamples, saveSampleFile } from './samplesApi'
 type TemplateProps = {
   mode: ImportMode
   token: string
-  listQuery: string | null
+  listQuery: string
   signInAgain: () => void
 }
 
@@ -45,13 +45,18 @@ export function ImportTemplate({ mode, token, listQuery, signInAgain }: Template
   const pending = status.kind === 'pending'
   return (
     <section className="import-template" aria-labelledby="import-template-title">
-      <h2 id="import-template-title" className="ws-section-title">{t.template}</h2>
-      <div className="import-controls">
-        <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
-        <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
-        {pending && <output className="ws-section-note">{t.downloading}</output>}
+      <div className="import-template-row">
+        <div>
+          <h4 id="import-template-title">{t.template}</h4>
+          <p className="ws-section-note">{mode === 'create' ? t.createTemplateNote : t.updateTemplateNote}</p>
+        </div>
+        <div className="import-controls">
+          <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'csv', token, signal))}>CSV</button>
+          <button type="button" className="ws-control" disabled={pending} onClick={() => void download(signal => downloadTemplate(mode, 'xlsx', token, signal))}>Excel (.xlsx)</button>
+        </div>
       </div>
-      {mode === 'update' && listQuery !== null && (
+      {pending && <output className="ws-section-note">{t.downloading}</output>}
+      {mode === 'update' && (
         <div className="import-prefill">
           <button type="button" className="ws-control" aria-expanded={prefill}
             onClick={() => setPrefill(value => !value)}>{t.prefilled}</button>

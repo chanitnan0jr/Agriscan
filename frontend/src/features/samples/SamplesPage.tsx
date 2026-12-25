@@ -1,21 +1,24 @@
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
-import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
+import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { formCopy } from './formCopy'
 import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
 import { SampleKpis } from './SampleKpis'
 import { SampleNotice } from './SampleNotice'
-import { SampleExportButton } from './SampleExportButton'
+import { ImportStatus } from './ImportStatus'
+import { SampleExportDialog } from './SampleExportDialog'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { listSampleFilterOptions, listSamples, type SampleSummary } from './samplesApi'
 import './Samples.css'
 import { PageHeading } from '../../shared/ui/PageHeading'
+
+const ImportDialog = lazy(() => import('./ImportDialog'))
 
 const emptyCriteria = new URLSearchParams()
 
@@ -56,11 +59,15 @@ function Icon({ className, children }: { className: string; children: ReactNode 
   )
 }
 
-function pageUrl(criteria: URLSearchParams, page: number) {
+function pageCriteria(criteria: URLSearchParams, page: number) {
   const next = new URLSearchParams(criteria)
   if (page === 1) next.delete('page')
   else next.set('page', String(page))
-  return samplesUrl(next)
+  return next
+}
+
+function pageUrl(criteria: URLSearchParams, page: number) {
+  return samplesUrl(pageCriteria(criteria, page))
 }
 
 type Column = (typeof tableColumns)[number]
@@ -272,9 +279,9 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
   )
 }
 
-function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain, canExport, canImport, canAdd }: {
+function SamplesToolbar({ criteria, count, hidden, onColumns, canExport, canImport, canAdd }: {
   criteria: URLSearchParams | null; count: { shown: number; total: number } | null; hidden: ReadonlySet<string>
-  onColumns: (next: ReadonlySet<string>) => void; token: string; signInAgain: () => void; canExport: boolean; canImport: boolean; canAdd: boolean
+  onColumns: (next: ReadonlySet<string>) => void; canExport: boolean; canImport: boolean; canAdd: boolean
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -285,14 +292,14 @@ function SamplesToolbar({ criteria, count, hidden, onColumns, token, signInAgain
       <div className="samples-toolbar-actions">
         <CustomizeColumns hidden={hidden} onChange={onColumns} />
         {canExport && criteria && (
-          <Disclosure label={t.export} className="samples-export-menu">
-            <SampleExportButton criteria={criteria} token={token} signInAgain={signInAgain} formats={['csv', 'xlsx']} />
-            <p className="samples-export-hint">{t.exportMenuHint}</p>
-            <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">{t.exportOptions}</Link>
-          </Disclosure>
+          <Link to={{ pathname: '/samples/export', search: query }} className="ws-control">
+            <Icon className="size-4"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" /></Icon>
+            {t.export}
+          </Link>
         )}
         {canImport && (
-          <Link to={{ pathname: '/samples/import', search: query }} state={{ fromSamples: true }} className={canAdd ? 'ws-control' : 'ws-control ws-primary'}>
+          <Link to={{ pathname: '/samples/import', search: query }} className={canAdd ? 'ws-control' : 'ws-control ws-primary'}>
+            <Icon className="size-4"><path d="M12 15V3m-4 4 4-4 4 4M5 14v6h14v-6" /></Icon>
             {t.importData}
           </Link>
         )}
@@ -322,6 +329,25 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
   )
 }
 
+/** The Export and Import pop-ups have addresses of their own, under the page they open over. */
+function useSamplePopup() {
+  const exporting = useMatch('/samples/export') !== null
+  const importing = useMatch('/samples/import') !== null
+  const { pathname, search, state } = useLocation()
+  const navigate = useNavigate()
+  // Replaces the pop-up's entry, so Back does not open it again.
+  const close = () => { void navigate({ pathname: '/samples', search }, { replace: true }) }
+  const viewing = typeof state === 'object' && state !== null && 'viewImport' in state
+  return { exporting, importing, viewing, pathname, search, close }
+}
+
+function ExportPopup({ search, criteria, onClose }: { search: URLSearchParams; criteria: URLSearchParams | null; onClose: () => void }) {
+  const id = readSampleID(search)
+  // An ID that cannot be read must not widen the export to everything.
+  const unreadableID = search.has('sample_ids') || (search.has('sample_id') && id === null)
+  return <SampleExportDialog criteria={unreadableID ? null : criteria} sampleId={id ?? undefined} onClose={onClose} />
+}
+
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -329,6 +355,8 @@ export default function SamplesPage() {
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
   const columns = tableColumns.filter(({ label }) => label === 'id' || !hiddenColumns.has(label))
+  const popup = useSamplePopup()
+  const [jobId, setJobId] = useState<number | null>(null)
 
   function customizeColumns(next: ReadonlySet<string>) {
     setHiddenColumns(next)
@@ -391,7 +419,7 @@ export default function SamplesPage() {
   } else {
     const { data, total, page, page_size } = result.data
     const pages = Math.max(1, Math.ceil(total / page_size))
-    if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={pageUrl(criteria, pages)} replace />
+    if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
     body = total === 0
       ? <EmptyState filtered={filtered} criteria={criteria} />
       : <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
@@ -415,9 +443,18 @@ export default function SamplesPage() {
       <div className="samples-results-bar">
         <StatusTabs criteria={criteria ?? emptyCriteria} />
       </div>
-      <SamplesToolbar criteria={criteria} count={count} hidden={hiddenColumns} onColumns={customizeColumns} token={token}
-        signInAgain={signInAgain} canExport={canExport} canImport={canCreate || canUpdate} canAdd={canAddSample} />
+      <SamplesToolbar criteria={criteria} count={count} hidden={hiddenColumns} onColumns={customizeColumns}
+        canExport={canExport} canImport={canCreate || canUpdate} canAdd={canAddSample} />
+      {jobId !== null && (
+        <ImportStatus key={jobId} id={jobId} token={token} signInAgain={signInAgain} search={popup.search} onDismiss={() => setJobId(null)} />
+      )}
       {body}
+      {popup.exporting && <ExportPopup search={current} criteria={criteria} onClose={popup.close} />}
+      {popup.importing && (
+        <Suspense fallback={null}>
+          <ImportDialog jobId={popup.viewing ? jobId : null} onJob={setJobId} onClose={popup.close} />
+        </Suspense>
+      )}
     </section>
   )
 }

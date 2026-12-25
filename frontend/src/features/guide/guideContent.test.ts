@@ -77,7 +77,7 @@ describe('guideSections', () => {
     expect(english('samples')).toContain('press “form.removeResult” next to it, then “form.saveChanges”')
     expect(english('workflow')).toContain('enter that name under “process.performedBy”')
     expect(english('samples')).toContain('sample ID, commodity and province')
-    expect(english('export')).toContain('only when you come from the list')
+    expect(english('export')).toContain('only when a filter is set on the list')
     expect(english('workflow')).toContain('whoever can edit the sample ticks “form.flag”')
   })
 

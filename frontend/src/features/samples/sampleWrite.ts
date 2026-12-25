@@ -191,9 +191,12 @@ export function readSampleNotice(state: unknown): SampleNotice | null {
 
 const sampleQueryKeys = ['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count'] as const
 
-/** Marks every cached sample query stale; pages that show them refetch the next time they mount. */
-export function invalidateSampleQueries(client: QueryClient) {
-  for (const key of sampleQueryKeys) void client.invalidateQueries({ queryKey: [key], refetchType: 'none' })
+/**
+ * Marks every cached sample query stale; pages that show them refetch the next time they mount. `active` also refetches the
+ * ones on screen now.
+ */
+export function invalidateSampleQueries(client: QueryClient, refetchType: 'none' | 'active' = 'none') {
+  for (const key of sampleQueryKeys) void client.invalidateQueries({ queryKey: [key], refetchType })
 }
 
 /** Researchers edit only what they recorded; administrators edit everything. */

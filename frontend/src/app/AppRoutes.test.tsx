@@ -8,6 +8,12 @@ import apiSpecFixture from '../features/guide/__fixtures__/spec.json'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
+vi.mock('../features/samples/ImportDialog', () => ({
+  default: ({ onClose }: { onClose: () => void }) => (
+    <section aria-label="Import pop-up"><button type="button" onClick={onClose}>Close import</button></section>
+  ),
+}))
+
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
 
 const signedIn: AuthContextValue = {
@@ -67,45 +73,68 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
 })
 
-it('gates direct export links with the export action independently from the list action', async () => {
+const emptyList = { data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }
+
+function allowed(...actions: string[]): AuthContextValue {
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  return {
+    ...signedIn,
+    session: { ...session, permissions: actions.map((action) => ({ action, data_scope: 'own_samples' })) },
+    can: (candidate) => actions.includes(candidate),
+  }
+}
+
+function mockSamples() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => Response.json(
+    path === '/api/v1/sample-filter-options' ? { locations: [], sub_types: [], toxins: [], provinces: [] } : emptyList))
+}
+
+const listRequests = (request: ReturnType<typeof mockSamples>) => request.mock.calls.filter(([path]) => path === '/api/v1/samples?province=Bangkok')
+
+it.each(['/samples/export', '/samples/import'])('guards the deep link %s with the list permission', (path) => {
   const request = vi.spyOn(globalThis, 'fetch')
-  const path = '/samples/export?province=Bangkok'
   const guest = open(path, { ...signedIn, session: null, can: () => false })
-  expect(screen.getByRole('heading', { name: 'Sign in to export samples' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
   expect(guest.container.firstElementChild).toHaveClass('ws-shell')
   guest.unmount()
-
-  const viewer = open(path, signedIn)
-  expect(screen.getByRole('heading', { name: 'You do not have permission to export samples.' })).toBeVisible()
-  viewer.unmount()
-
-  const action = 'sample:export_records'
-  open(path, {
-    ...signedIn,
-    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
-    can: (candidate) => candidate === action,
-  })
-  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Back to samples' })).not.toBeInTheDocument()
+  open(path, allowed('sample:export_records', 'sample:import_create'))
+  expect(screen.getByRole('heading', { name: 'You do not have permission to view samples.' })).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })
 
-it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
-  const request = vi.spyOn(globalThis, 'fetch')
-  const viewer = open('/', signedIn)
-  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
-  viewer.unmount()
+it('tells a viewer without the export right so inside the pop-up', async () => {
+  mockSamples()
+  open('/samples/export', signedIn)
+  const dialog = await screen.findByRole('dialog', { name: 'Export samples' }, { timeout: 4000 })
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('You do not have permission to export samples.')
+})
 
-  const action = 'sample:export_records'
-  open('/', {
-    ...signedIn,
-    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
-    can: (candidate) => candidate === action,
-  })
-  expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Export' }))
-  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
-  expect(request).not.toHaveBeenCalled()
+it('opens and closes the pop-ups over one mounted list, returning focus to the opener rather than the page', async () => {
+  const request = mockSamples()
+  open('/samples?province=Bangkok', allowed('sample:view_list_detail', 'sample:export_records', 'sample:import_create'))
+  expect(await screen.findByText('No samples match these filters.', {}, { timeout: 4000 })).toBeVisible()
+  const opener = screen.getByRole('link', { name: 'Export' })
+  await userEvent.click(opener)
+  expect(screen.getByRole('heading', { name: 'Export samples' })).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(opener).toHaveFocus()
+  await userEvent.click(screen.getByRole('link', { name: 'Import Data' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Close import' }))
+  expect(screen.getByRole('main')).not.toHaveFocus()
+  expect(screen.getByRole('link', { name: 'Export' })).toBe(opener)
+  // The second one is Export counting what it would download.
+  expect(listRequests(request).length).toBe(2)
+})
+
+it('keeps the dashboard filters in the export pop-up opened by its link', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => String(path).startsWith('/api/v1/samples/export')
+    ? Response.json({}, { status: 404 })
+    : Response.json(String(path) === '/api/v1/sample-filter-options' ? { locations: [], sub_types: [], toxins: [], provinces: [] } : { ...emptyList, total: 2 }))
+  open('/samples/export?region=Central&region=Northern&from=2026-01-01&to=2026-02-01', allowed('sample:view_list_detail', 'sample:export_records'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Export as CSV' }, { timeout: 4000 }))
+  expect(await screen.findByText('No samples match these filters.')).toBeVisible()
+  expect(request).toHaveBeenCalledWith('/api/v1/samples/export?region=Central&region=Northern&from=2026-01-01&to=2026-02-01&format=csv', expect.any(Object))
 })
 
 it('waits for auth and avoids requesting private data for Guest and denied states', async () => {
@@ -291,27 +320,6 @@ it('aborts private sample and location requests when the account changes', async
     }
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
-})
-
-it('guards the Import deep link with either import action independently of list access', async () => {
-  const action = 'sample:import_results'
-  const guest = open('/samples/import', { ...signedIn, session: null, can: () => false })
-  expect(screen.getByRole('heading', { name: 'Sign in to import samples' })).toBeVisible()
-  guest.unmount()
-
-  const denied = open('/samples/import', signedIn)
-  expect(screen.getByRole('heading', { name: 'You do not have permission to import samples.' })).toBeVisible()
-  denied.unmount()
-
-  const session = signedIn.session
-  if (!session) throw new Error('Expected the signed-in test fixture')
-  open('/samples/import', {
-    ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] },
-    can: value => value === action,
-  })
-  expect(await screen.findByRole('heading', { name: 'Import samples' })).toBeVisible()
-  expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
-  expect(screen.queryByRole('radio', { name: 'Register new samples' })).toBeNull()
 })
 
 it.each([

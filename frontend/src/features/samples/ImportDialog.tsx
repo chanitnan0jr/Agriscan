@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from 'react'
-import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router'
-import { ApiError, isRecord } from '../../shared/api/client'
+import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent, type Ref } from 'react'
+import { Link, useOutletContext, useSearchParams } from 'react-router'
+import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { importCopy, maxImportBytes } from './importCopy'
-import { commitImport, importListKey, importTimeout, previewImport, type DuplicatePolicy,
-  type ImportMode, type ImportPreview } from './importApi'
+import { commitImport, importListKey, importTimeout, isRunning, previewImport, type DuplicatePolicy,
+  type ImportJob as ImportJobRecord, type ImportMode, type ImportPreview } from './importApi'
 import { ImportHistory } from './ImportHistory'
 import { ImportJob } from './ImportJob'
 import { ImportFailures, ImportIDs } from './ImportReport'
@@ -13,7 +13,7 @@ import { ImportTemplate } from './ImportTemplate'
 import { sampleCopy } from './copy'
 import { parseSampleCriteria } from './sampleCriteria'
 import type { SamplesOutletContext } from './SamplesBoundary'
-import { PageHeading } from '../../shared/ui/PageHeading'
+import { ModalDialog } from '../../shared/ui/ModalDialog'
 import { StatStrip } from '../../shared/ui/StatStrip'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
@@ -21,13 +21,17 @@ type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'l
 type Failure = { key: FailureKey; detail?: string; requestId?: string | null }
 
 type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; blanksConfirmed: boolean; error?: Failure }
-type Flow =
+type Choosing =
   | { status: 'ready'; file: File | null; error?: Failure }
   | { status: 'previewing'; file: File }
+type Flow =
+  | Choosing
   | Review
-  | { status: 'committing' }
+  | { status: 'committing'; file: File }
   | { status: 'job'; id: number }
   | { status: 'uncertain'; requestId: string | null }
+
+const uploadIcon = 'M12 15V3m-4 4 4-4 4 4M5 14v6h14v-6'
 
 function fileProblem(file: File, count: number): FailureKey | null {
   if (count !== 1) return 'oneFile'
@@ -163,53 +167,48 @@ function ReviewContent({ review, canOverwrite, onPolicy, onConfirmBlanks, onSave
   )
 }
 
-function ModePicker({ mode, canCreate, canUpdate, disabled, onChange }: {
-  mode: ImportMode; canCreate: boolean; canUpdate: boolean; disabled: boolean; onChange: (mode: ImportMode) => void
-}) {
+function ModePicker({ mode, onChange }: { mode: ImportMode; onChange: (mode: ImportMode) => void }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   return (
-    <fieldset className="import-modes" disabled={disabled}>
-      <legend className="ws-section-title">{t.mode}</legend>
-      <div className="ws-options">
-        {canCreate && <label className="ws-option"><input name="mode" type="radio" checked={mode === 'create'} onChange={() => onChange('create')} /><span className="ws-option-title">{t.create}</span></label>}
-        {canUpdate && <label className="ws-option"><input name="mode" type="radio" checked={mode === 'update'} onChange={() => onChange('update')} /><span className="ws-option-title">{t.update}</span></label>}
+    <fieldset>
+      <legend className="sr-only">{t.mode}</legend>
+      <div className="ws-segment">
+        <label><input name="mode" type="radio" checked={mode === 'create'} onChange={() => onChange('create')} /><span>{t.create}</span></label>
+        <label><input name="mode" type="radio" checked={mode === 'update'} onChange={() => onChange('update')} /><span>{t.update}</span></label>
       </div>
-      <p className="ws-section-note">{mode === 'create' ? t.createHelp : t.updateHelp}</p>
     </fieldset>
   )
 }
 
-function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
-  file: File | null; flow: Flow; onPick: (files: FileList | null) => void; onPreview: (file: File) => void; signInAgain: () => void
+function FilePicker({ flow, onPick, onPreview, signInAgain }: {
+  flow: Choosing; onPick: (files: FileList | null) => void; onPreview: (file: File) => void; signInAgain: () => void
 }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const locked = flow.status === 'committing'
+  const { file } = flow
   function drop(event: DragEvent<HTMLInputElement>) {
     event.preventDefault()
-    if (locked) return
     onPick(event.dataTransfer.files)
   }
   return (
     <div className="import-file">
-      <h2 className="ws-section-title">{t.stepFile}</h2>
       <label className="import-drop">
-        <span className="import-drop-label" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+        <span className="import-drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d={uploadIcon} />
           </svg>
-          {t.file}
         </span>
+        <span aria-hidden="true">{t.file}</span>
+        <span id="import-formats" className="ws-section-note">{t.formats}</span>
         <span className="import-filename" id="import-filename" aria-live="polite">{file?.name}</span>
-        <input type="file" accept=".csv,.xlsx" disabled={locked} aria-label={t.file} aria-describedby="import-formats import-filename"
+        <input type="file" accept=".csv,.xlsx" aria-label={t.file} aria-describedby="import-formats import-filename"
           onDrop={drop} onDragOver={event => event.preventDefault()} onChange={({ currentTarget }) => {
             onPick(currentTarget.files)
             // ponytail: keep the native input mounted and let the user select the same file again.
             currentTarget.value = ''
           }} />
       </label>
-      <p id="import-formats" className="ws-section-note">{t.formats}</p>
       {flow.status === 'ready' && flow.error && <FailureMessage failure={flow.error} signInAgain={signInAgain} />}
       {flow.status === 'ready' && <button type="button" className="ws-control ws-primary import-submit" disabled={!file}
         onClick={file ? () => onPreview(file) : undefined}>{t.preview}</button>}
@@ -218,25 +217,144 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
   )
 }
 
-export default function ImportPage() {
+function ChooseStep({ heading, mode, showModes, onMode, onRecent, token, listQuery, ...picker }: {
+  heading: Ref<HTMLHeadingElement>
+  mode: ImportMode
+  showModes: boolean
+  onMode: (mode: ImportMode) => void
+  onRecent: (() => void) | null
+  token: string
+  listQuery: string
+  flow: Choosing
+  onPick: (files: FileList | null) => void
+  onPreview: (file: File) => void
+  signInAgain: () => void
+}) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const { token, scope, canCreate, canUpdate, canView, signInAgain } = useOutletContext<SamplesOutletContext>()
-  const client = useQueryClient()
-  const { state } = useLocation()
-  const [params] = useSearchParams()
-  const criteria = parseSampleCriteria(params)?.toString() ?? ''
-  const listQuery = canView && isRecord(state) && state['fromSamples'] === true ? criteria : null
-  const back = canView ? { pathname: '/samples', search: criteria } : '/'
-  const [mode, setMode] = useState<ImportMode>(canCreate ? 'create' : 'update')
-  const [flow, setFlow] = useState<Flow>({ status: 'ready', file: null })
-  const active = useRef<AbortController | null>(null)
+  return (
+    <section className="import-stage" aria-labelledby="import-choose">
+      <h3 className="ws-section-title" id="import-choose" ref={heading} tabIndex={-1}>{t.chooseTitle}</h3>
+      {showModes && <ModePicker mode={mode} onChange={onMode} />}
+      <div className="import-when">
+        <h4>{showModes ? t.whenToUse : t[mode]}</h4>
+        <p>{mode === 'create' ? t.createWhen : t.updateWhen}</p>
+        <p className="ws-section-note">{mode === 'create' ? t.createHelp : t.updateHelp}</p>
+      </div>
+      <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={picker.signInAgain} />
+      <FilePicker {...picker} />
+      {onRecent && <button type="button" className="ws-control" onClick={onRecent}>{t.recent}</button>}
+    </section>
+  )
+}
+
+function ReviewStep({ heading, flow, onBack, onChange, onSave, ...content }: {
+  heading: Ref<HTMLHeadingElement>
+  flow: Review | Extract<Flow, { status: 'committing' }>
+  onBack: () => void
+  canOverwrite: boolean
+  onChange: (review: Review) => void
+  onSave: (review: Review, policy: DuplicatePolicy) => void
+  signInAgain: () => void
+}) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  return (
+    <section className="import-stage" aria-labelledby="import-review">
+      <h3 className="ws-section-title" id="import-review" ref={heading} tabIndex={-1}>{t.review}</h3>
+      <div className="import-chosen">
+        <p className="import-filename">{flow.file.name}</p>
+        {flow.status === 'review' && <button type="button" className="ws-control" onClick={onBack}>{t.anotherFile}</button>}
+      </div>
+      {flow.status === 'review'
+        ? <ReviewContent review={flow} {...content} onPolicy={policy => onChange({ ...flow, policy })}
+          onConfirmBlanks={blanksConfirmed => onChange({ ...flow, blanksConfirmed })} onSave={policy => onSave(flow, policy)} />
+        : <output className="ws-section-note">{t.saving}</output>}
+    </section>
+  )
+}
+
+function UncertainResult({ heading, requestId, onRecent }: {
+  heading: Ref<HTMLHeadingElement>; requestId: string | null; onRecent: (() => void) | null
+}) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  return (
+    <>
+      <h3 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h3>
+      <div role="alert" className="import-error"><p>{t.uncertain}</p><RequestId value={requestId} /></div>
+      {onRecent && <button type="button" className="ws-control import-submit" onClick={onRecent}>{t.recent}</button>}
+    </>
+  )
+}
+
+/** 0 = mode and template, 1 = file, 2 = review, 3 = result. Mode and template stay editable until a file is checked. */
+function stepOf(flow: Flow): number {
+  if (flow.status === 'review' || flow.status === 'committing') return 2
+  if (flow.status === 'job' || flow.status === 'uncertain') return 3
+  return flow.status === 'previewing' || flow.file ? 1 : 0
+}
+
+function ImportSteps({ flow }: { flow: Flow }) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const current = stepOf(flow)
+  const hasFile = 'file' in flow && flow.file !== null
+  const labels = [t.stepMode, t.stepFile, t.stepReview, t.stepResult]
+  return (
+    <ol className="import-steps" aria-label={t.steps}>
+      {labels.map((label, index) => (
+        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current || (index === 0 && hasFile)}>
+          <span aria-hidden="true">{index === 0 && hasFile || index < current ? '✓' : index + 1}</span>{label}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Which screen of the pop-up is up; checking a file stays on the choose step. */
+function viewOf(flow: Flow, recent: boolean) {
+  if (recent) return 'recent'
+  return flow.status === 'previewing' ? 'ready' : flow.status
+}
+
+/** Focus follows the screen: to the new heading, with the pop-up scrolled back to its top. The first screen keeps the title focus. */
+function useViewFocus(view: string) {
+  const root = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const committing = flow.status === 'committing'
-  useEffect(() => () => active.current?.abort(), [])
+  const shown = useRef(view)
   useEffect(() => {
-    if (flow.status === 'review' || flow.status === 'uncertain') heading.current?.focus()
-  }, [flow.status])
+    if (shown.current === view) return
+    shown.current = view
+    // A recent-imports list or a job focuses its own heading when it mounts.
+    heading.current?.focus()
+    const body = root.current?.parentElement
+    if (body) body.scrollTop = 0
+  }, [view])
+  return { root, heading }
+}
+
+export default function ImportDialog({ jobId, onJob, onClose }: {
+  /** The import to show first, or null for the form. */
+  jobId: number | null
+  /** A running import that the page should keep in view after the pop-up closes. */
+  onJob: (id: number) => void
+  onClose: () => void
+}) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const { token, scope, canCreate, canUpdate, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const client = useQueryClient()
+  const [params] = useSearchParams()
+  const listQuery = parseSampleCriteria(params)?.toString() ?? ''
+  const [mode, setMode] = useState<ImportMode>(canCreate ? 'create' : 'update')
+  const [flow, setFlow] = useState<Flow>(jobId === null ? { status: 'ready', file: null } : { status: 'job', id: jobId })
+  const [recent, setRecent] = useState(false)
+  const active = useRef<AbortController | null>(null)
+  const { root, heading } = useViewFocus(viewOf(flow, recent))
+  const committing = flow.status === 'committing'
+  const allowed = canCreate || canUpdate
+  useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
     if (!committing) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
@@ -250,26 +368,26 @@ export default function ImportPage() {
     setFlow(next)
   }
 
-  function reset() {
+  function clear() {
     show({ status: 'ready', file: null })
   }
 
+  function openJob(job: ImportJobRecord) {
+    show({ status: 'job', id: job.id })
+    setRecent(false)
+    if (isRunning(job)) onJob(job.id)
+  }
+
   function choose(next: ImportMode) {
-    reset()
+    clear()
     setMode(next)
   }
 
   function pick(files: FileList | null) {
     const chosen = files?.[0]
     if (!chosen) return
-    active.current?.abort()
-    active.current = null
     const problem = fileProblem(chosen, files.length)
-    if (problem) {
-      setFlow({ status: 'ready', file: null, error: { key: problem } })
-      return
-    }
-    setFlow({ status: 'ready', file: chosen })
+    show(problem ? { status: 'ready', file: null, error: { key: problem } } : { status: 'ready', file: chosen })
   }
 
   function startRequest() {
@@ -305,11 +423,12 @@ export default function ImportPage() {
     const request = startRequest()
     if (!request) return
     const { controller, signal } = request
-    setFlow({ status: 'committing' })
+    setFlow({ status: 'committing', file })
     try {
       const { id } = await commitImport(input, token, signal)
       signal.throwIfAborted()
       setFlow({ status: 'job', id })
+      onJob(id)
     } catch (error) {
       if (controller.signal.aborted) return
       const failure = requestProblem(error)
@@ -326,84 +445,51 @@ export default function ImportPage() {
     }
   }
 
-  function confirmLeave(event: MouseEvent<HTMLAnchorElement>) {
-    if (committing && !window.confirm(t.leave)) event.preventDefault()
+  function leaveAllowed() {
+    return !committing || window.confirm(t.leave)
   }
 
-  const file = 'file' in flow ? flow.file : null
-  const complete = flow.status === 'job' || flow.status === 'uncertain'
+  function close() {
+    if (leaveAllowed()) onClose()
+  }
+
+  function followGuide(event: MouseEvent<HTMLAnchorElement>) {
+    if (!leaveAllowed()) event.preventDefault()
+  }
+
+  const openRecent = canUpdate ? () => setRecent(true) : null
+  const note = allowed && <>{t.subtitle} <Link className="import-guide" to="/guide#import" onClick={followGuide}>{t.guideLink}</Link></>
   return (
-    <section className="ws-page samples-import">
-      <PageHeading title={t.title} description={t.subtitle}
-        actions={<>
-          <Link className="ws-control" to="/guide#import" onClick={confirmLeave}>{t.guideLink}</Link>
-          <Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>
-        </>} />
-      <div className="ws-stack">
-        <ImportSteps current={stepOf(flow)} hasFile={file !== null} />
-        <div className="ws-surface">
-          <div className="ws-surface-body">
-            <ModePicker mode={mode} canCreate={canCreate} canUpdate={canUpdate} disabled={committing || complete} onChange={choose} />
-          </div>
-          <div className="ws-surface-body import-intake">
-            <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={signInAgain} />
-            {!complete && <FilePicker file={file} flow={flow} onPick={pick} signInAgain={signInAgain}
-              onPreview={candidate => { void preview(candidate) }} />}
-          </div>
+    <ModalDialog wide title={t.title} icon={uploadIcon} closeLabel={t.close} note={note} onClose={close}>
+      {!allowed && <p>{appCopy[locale].importDenied}</p>}
+      {allowed && (
+        <div className="import-dialog ws-stack" ref={root}>
+          {!recent && <ImportSteps flow={flow} />}
+          {recent && (
+            <>
+              <button type="button" className="ws-control" onClick={() => setRecent(false)}>{t.backToForm}</button>
+              <ImportHistory token={token} showPerson={scope === 'lab_all_samples'} onOpen={openJob} signInAgain={signInAgain} />
+            </>
+          )}
+          {!recent && (flow.status === 'ready' || flow.status === 'previewing') && (
+            <ChooseStep heading={heading} mode={mode} showModes={canCreate && canUpdate} onMode={choose} onRecent={openRecent}
+              token={token} listQuery={listQuery} flow={flow} onPick={pick} signInAgain={signInAgain}
+              onPreview={candidate => { void preview(candidate) }} />
+          )}
+          {!recent && (flow.status === 'review' || flow.status === 'committing') && (
+            <ReviewStep heading={heading} flow={flow} onBack={clear} canOverwrite={canUpdate} signInAgain={signInAgain}
+              onChange={setFlow} onSave={(review, policy) => { void save(review, policy) }} />
+          )}
+          {!recent && (flow.status === 'job' || flow.status === 'uncertain') && (
+            <section className="import-stage" aria-labelledby="import-result">
+              {flow.status === 'job'
+                ? <ImportJob key={flow.id} id={flow.id} token={token} signInAgain={signInAgain} />
+                : <UncertainResult heading={heading} requestId={flow.requestId} onRecent={openRecent} />}
+              <button type="button" className="ws-control import-submit" onClick={clear}>{t.again}</button>
+            </section>
+          )}
         </div>
-        {committing && <output className="ws-surface ws-surface-body ws-section-note">{t.saving}</output>}
-        {flow.status === 'review' && (
-          <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-review">
-            <h2 className="ws-section-title" id="import-review" ref={heading} tabIndex={-1}>{t.review}</h2>
-            <ReviewContent review={flow} canOverwrite={canUpdate} onPolicy={policy => setFlow({ ...flow, policy })}
-              onConfirmBlanks={blanksConfirmed => setFlow({ ...flow, blanksConfirmed })}
-              onSave={policy => { void save(flow, policy) }} signInAgain={signInAgain} />
-          </section>
-        )}
-        {complete && (
-          <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-result">
-            {flow.status === 'job'
-              ? <ImportJob key={flow.id} id={flow.id} token={token} signInAgain={signInAgain} />
-              : <UncertainResult heading={heading} requestId={flow.requestId} />}
-            <button type="button" className="ws-control import-submit" onClick={reset}>{t.again}</button>
-          </section>
-        )}
-        {canUpdate && <ImportHistory token={token} showPerson={scope === 'lab_all_samples'} disabled={committing}
-          onOpen={id => show({ status: 'job', id })} signInAgain={signInAgain} />}
-      </div>
-    </section>
-  )
-}
-
-/** 0 = mode and template, 1 = file, 2 = review, 3 = result. Mode and template stay editable until a file is checked. */
-function stepOf(flow: Flow): number {
-  if (flow.status === 'review' || flow.status === 'committing') return 2
-  if (flow.status === 'job' || flow.status === 'uncertain') return 3
-  return flow.status === 'previewing' || flow.file ? 1 : 0
-}
-
-function ImportSteps({ current, hasFile }: { current: number; hasFile: boolean }) {
-  const { locale } = useLocale()
-  const t = importCopy[locale]
-  const labels = [t.stepMode, t.stepFile, t.stepReview, t.stepResult]
-  return (
-    <ol className="import-steps" aria-label={t.steps}>
-      {labels.map((label, index) => (
-        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current || (index === 0 && hasFile)}>
-          <span aria-hidden="true">{index === 0 && hasFile || index < current ? '✓' : index + 1}</span>{label}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-function UncertainResult({ heading, requestId }: { heading: RefObject<HTMLHeadingElement | null>; requestId: string | null }) {
-  const { locale } = useLocale()
-  const t = importCopy[locale]
-  return (
-    <>
-      <h2 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
-      <div role="alert" className="import-error"><p>{t.uncertain}</p><RequestId value={requestId} /></div>
-    </>
+      )}
+    </ModalDialog>
   )
 }

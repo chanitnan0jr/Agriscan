@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
@@ -8,9 +9,10 @@ import { sampleCopy, statusCopy, unitLabel } from './copy'
 import { formCopy } from './formCopy'
 import { ProcessApproval } from './ProcessApproval'
 import { ProcessTimeline } from './ProcessTimeline'
-import { parseSampleCriteria, readSampleID, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { parseSampleCriteria, readSampleID, sampleEditUrl, samplesUrl } from './sampleCriteria'
 import { SampleDeleteButton } from './SampleDeleteButton'
 import { SampleError } from './SampleError'
+import { SampleExportDialog } from './SampleExportDialog'
 import { SampleNotice } from './SampleNotice'
 import { canEditSample, invalidateSampleQueries } from './sampleWrite'
 import type { SamplesOutletContext } from './SamplesBoundary'
@@ -175,6 +177,17 @@ function DetailContent({ query, onApproved }: { query: UseQueryResult<SampleDeta
   )
 }
 
+function DetailExport({ id, criteria }: { id: string; criteria: URLSearchParams }) {
+  const { locale } = useLocale()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="ws-control" onClick={() => setOpen(true)}>{sampleCopy[locale].exportThisSample}</button>
+      {open && <SampleExportDialog criteria={criteria} sampleId={id} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
 function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSearchParams; detail: SampleDetail | undefined }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -184,7 +197,7 @@ function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSear
   return (
     <>
       <Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>
-      {canExport && <Link to={sampleExportUrl(id, criteria)} className="ws-control">{t.exportThisSample}</Link>}
+      {canExport && <DetailExport id={id} criteria={criteria} />}
       {editable && <Link to={sampleEditUrl(id, criteria)} className="ws-control ws-primary">{f.edit}</Link>}
       {canDelete && <SampleDeleteButton id={id} token={token} criteria={criteria} onSignIn={signInAgain} />}
     </>
