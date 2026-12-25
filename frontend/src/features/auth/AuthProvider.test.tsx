@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -352,11 +352,14 @@ describe('AuthProvider access-token renewal', () => {
   function Requester() {
     const { session, logout } = useAuth()
     const [first, setFirst] = useState('')
+    const [settled, setSettled] = useState(false)
     if (session && !first) setFirst(session.accessToken)
+    // Effects of one commit run together, so once this one has shown, the provider's is in place and has read the clock.
+    useEffect(() => { if (session) setSettled(true) }, [session])
     const load = (accessToken: string) => void apiRequest('/api/v1/samples', { accessToken }).catch(() => undefined)
     return (
       <div>
-        <p>{session ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
+        <p>{session && settled ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
         <button type="button" onClick={() => { load(session?.accessToken ?? ''); load(session?.accessToken ?? '') }}>load twice</button>
         <button type="button" onClick={() => load(first)}>load with the first token</button>
         <button type="button" onClick={() => void logout(true).catch(() => undefined)}>sign out everywhere</button>
