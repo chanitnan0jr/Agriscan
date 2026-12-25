@@ -3,10 +3,9 @@ import { useState } from 'react'
 import { formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
-import { importListKey, isRunning, listImportJobs, type ImportJob, type ImportJobStatus } from './importApi'
+import { importListKey, isRunning, jobPollMs, listImportJobs, type ImportJob, type ImportJobStatus } from './importApi'
 import { importCopy } from './importCopy'
 
-const pollMs = 5000
 const statusLabels = { queued: 'queued', processing: 'processing', completed: 'completed', failed: 'stopped' } as const satisfies Record<ImportJobStatus, string>
 const statusTones = { queued: 'pending', processing: 'in_progress', completed: 'completed', failed: 'flagged' } as const satisfies Record<ImportJobStatus, string>
 
@@ -20,10 +19,10 @@ function JobRow({ job, showPerson, disabled, onOpen }: RowProps & { job: ImportJ
     <tr>
       <th scope="row">{job.id}</th>
       <td className="import-history-file">{job.filename}</td>
-      <td>{t[job.mode]}</td>
       <td><span className="ws-status" data-tone={statusTones[job.status]}><i aria-hidden="true" />{t[statusLabels[job.status]]}{progress}</span></td>
       <td>{job.created_count + job.overwritten_count + job.updated_count}</td>
       <td>{job.failed_count + job.unmatched_count}</td>
+      <td>{t[job.mode]}</td>
       {showPerson && <td>{job.user_name ?? '—'}</td>}
       <td className="import-history-time">{formatDateTime(job.created_at)}</td>
       <td><button type="button" className="ws-control" disabled={disabled} aria-label={`${t.open} ${job.filename} (${job.id})`} onClick={() => onOpen(job.id)}>{t.open}</button></td>
@@ -41,8 +40,8 @@ function JobTable({ jobs, ...row }: RowProps & { jobs: ImportJob[] }) {
         <caption className="sr-only">{t.recent}</caption>
         <thead>
           <tr>
-            <th scope="col">{t.number}</th><th scope="col">{t.filename}</th><th scope="col">{t.mode}</th><th scope="col">{t.status}</th>
-            <th scope="col">{t.saved}</th><th scope="col">{t.problems}</th>{row.showPerson && <th scope="col">{t.person}</th>}
+            <th scope="col">{t.number}</th><th scope="col">{t.filename}</th><th scope="col">{t.status}</th>
+            <th scope="col">{t.saved}</th><th scope="col">{t.problems}</th><th scope="col">{t.mode}</th>{row.showPerson && <th scope="col">{t.person}</th>}
             <th scope="col">{t.started}</th><th scope="col"><span className="sr-only">{t.open}</span></th>
           </tr>
         </thead>
@@ -63,7 +62,7 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
     queryKey: [...importListKey, before],
     queryFn: ({ signal }) => listImportJobs(before, token, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: ({ state }) => (state.data?.items.some(isRunning) ? pollMs : false),
+    refetchInterval: ({ state }) => (state.data?.items.some(isRunning) ? jobPollMs : false),
   })
   const next = data?.next_before ?? null
   return (

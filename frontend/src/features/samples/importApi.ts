@@ -55,6 +55,8 @@ export const importTimeout = 90_000
 const historyPageSize = '10'
 /** Query key of every cached page of the import history. */
 export const importListKey = ['import-jobs', 'list'] as const
+/** The open import and the history refresh together while one runs, so their row counts agree. */
+export const jobPollMs = 2000
 
 export function isRunning({ status }: Pick<ImportJob, 'status'>) {
   return status === 'queued' || status === 'processing'

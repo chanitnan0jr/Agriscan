@@ -34,12 +34,12 @@ const mockCommit = vi.mocked(commitImport)
 const mockJob = vi.mocked(getImportJob)
 const mockHistory = vi.mocked(listImportJobs)
 
-function renderImport(canCreate = true, canUpdate = true, canView = true, entry: InitialEntry = query) {
+function renderImport(canCreate = true, canUpdate = true, canView = true, entry: InitialEntry = query, scope = 'lab_all_samples') {
   const user = userEvent.setup({ applyAccept: false })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   const view = render(<QueryClientProvider client={client}><LocaleProvider><MemoryRouter initialEntries={[entry]}>
     <Routes>
-      <Route element={<Outlet context={{ token: 'test-token', scope: 'lab_all_samples', canCreate, canUpdate, canView, signInAgain }} />}>
+      <Route element={<Outlet context={{ token: 'test-token', scope, canCreate, canUpdate, canView, signInAgain }} />}>
         <Route path="/samples/import" element={<ImportPage />} />
         <Route path="/samples" element={<h1>Samples list</h1>} />
       </Route>
@@ -500,6 +500,16 @@ it('opens an earlier import from the history in place of the form, one after ano
   expect(await screen.findByText('batch.csv · Import no. 12')).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Import results' })).toHaveFocus()
   expect(mockPreview).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['lab_all_samples', ['Imported by']],
+  ['own_samples', []],
+])('names who imported each file only for an account that sees the whole lab (%s)', async (scope, heads) => {
+  mockHistory.mockResolvedValue({ items: [job], next_before: null })
+  renderImport(true, true, true, query, scope)
+  await screen.findByRole('button', { name: 'View batch.csv (12)' })
+  expect(screen.queryAllByRole('columnheader', { name: 'Imported by' }).map(head => head.textContent)).toEqual(heads)
 })
 
 it('cannot open the history while a file is being sent, and drops a check that is under way when one is opened', async () => {

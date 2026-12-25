@@ -4,14 +4,13 @@ import { classifyFailure } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
 import { StatStrip } from '../../shared/ui/StatStrip'
-import { getImportJob, importListKey, isRunning, type ImportJobDetail } from './importApi'
+import { getImportJob, importListKey, isRunning, jobPollMs, type ImportJobDetail } from './importApi'
 import { importCopy } from './importCopy'
 import { ImportFailures, ImportIDs } from './ImportReport'
 import { invalidateSampleQueries } from './sampleWrite'
 
 const quickPolls = 5
 const quickPollMs = 500
-const pollMs = 2000
 
 /** Asks quickly at first, because a small file is saved within a second. */
 function useImportJob(id: number, token: string) {
@@ -20,7 +19,7 @@ function useImportJob(id: number, token: string) {
     queryFn: ({ signal }) => getImportJob(id, token, signal),
     refetchInterval: ({ state }) => {
       if (!state.data || !isRunning(state.data) || classifyFailure(state.error).kind === 'expired') return false
-      return state.dataUpdateCount < quickPolls ? quickPollMs : pollMs
+      return state.dataUpdateCount < quickPolls ? quickPollMs : jobPollMs
     },
   })
 }
