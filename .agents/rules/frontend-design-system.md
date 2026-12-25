@@ -25,7 +25,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 1. `<PageHeading title meta? description? actions? />`
    - `meta` = ป้ายขอบเขตข้อมูลที่อยู่ติด h1 เช่น "All lab samples"
    - `actions` = ปุ่มของหน้าวางชิดขวา มี primary ได้ไม่เกิน 1 ปุ่ม (`ws-control ws-primary`) ที่เหลือเป็น `ws-control`
-2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง (หรือ `<KpiRow>` เมื่อ legacy เป็นการ์ดมีไอคอนและคำอธิบาย) ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
+2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง (หรือ `<KpiCards>` เมื่อเป็นการ์ดมีไอคอนที่กดเพื่อกรองรายการ) ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
    - ถ้าตัวเลขนับเฉพาะหน้าที่แสดงอยู่ ให้ใส่ `note` บอก
 3. Toolbar
    - ใช้ `.ws-surface` + แถบตัวกรองแบบ flex/grid
@@ -42,7 +42,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 | ต้องการ | ใช้ |
 |---|---|
-| การ์ด KPI พร้อมไอคอน คำอธิบาย และป้าย | `<KpiRow label busy cards />` (`.ws-kpi*`) ค่า `null` แสดง `—`, `highlight` ย้อมพื้นตาม tone ใช้ใน Samples และ Users |
+| การ์ด KPI ที่กดเพื่อกรอง | `<KpiCards label busy items />` (`.ws-kpi*`) แต่ละใบมีไอคอน ตัวเลข สัดส่วน (`share`) และลิงก์ ค่า `null` แสดง `—`, `tone` กำหนดสี ใช้ใน Samples และ Users |
 | ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
 | ปุ่มทรง pill บน header | `.ws-pill` (สูง 2.25rem ขอบมน) ใช้กับ `Sign in` และ `View as …` ส่วน trigger ของ `<Disclosure>` ส่งผ่าน `triggerClassName="ws-pill"` |
 | เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon? triggerClassName?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
@@ -65,8 +65,9 @@ description: Workspace design system for every AgriScan frontend page — shell 
   - สีของกราฟให้ประกาศเป็นตัวแปร `--<feature>-chart-*` ไว้ใต้ `.ws-shell` และ `.app-dark .ws-shell` ใน CSS ของ feature
 - **รูปทรง**:
   - กล่องและ popover มีมุมโค้ง 8px, ปุ่มและช่องกรอก 6px, ใช้ `999px` เฉพาะ badge/dot
+  - ข้อยกเว้นที่ตั้งใจใน `features/samples` ให้เป็น pill ได้: ปุ่มปรับมุมมอง (`.samples-customize-btn`), ปุ่ม View และปุ่ม ⋯ ในแถวตาราง (`.samples-view-details`, `.samples-more-btn`) และตัวกรองผลในหน้ารายละเอียด (`.sample-result-pill`)
   - กล่องใช้เส้นขอบ ไม่ใช้เงา
-  - **ห้ามใช้** `rounded-2xl`, `shadow-card`, ปุ่มทรงแคปซูล, พื้นหลังไล่สี, หัวข้อเล็กตัวพิมพ์ใหญ่ทั้งหมดสีแบรนด์ หรือแถบสีทองหน้าหัวข้อ ซึ่งเป็นหน้าตาของ legacy/editorial
+  - **ห้ามใช้** `rounded-2xl`, `shadow-card`, ปุ่มทรงแคปซูล (นอกจากข้อยกเว้นข้างบน, `.ws-pill` ใน §3 และ Dashboard ใน §7.1), พื้นหลังไล่สี, หัวข้อเล็กตัวพิมพ์ใหญ่ทั้งหมดสีแบรนด์ หรือแถบสีทองหน้าหัวข้อ ซึ่งเป็นหน้าตาของ legacy/editorial
 - **ตัวอักษร**:
   - ฐาน Inter/Sarabun ขนาด 14px
   - h1 2rem น้ำหนัก 650 (มือถือ 1.75rem), h2 1rem น้ำหนัก 650
@@ -111,7 +112,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ## 8. Checklist ตรวจ Draft
 
-1. ใช้ shell, PageHeading และ StatStrip/KpiRow ไม่สร้าง header หรือ sidebar ซ้อน
+1. ใช้ shell, PageHeading และ StatStrip/KpiCards ไม่สร้าง header หรือ sidebar ซ้อน
 2. ข้อมูลและลำดับครบเมื่อเทียบกับภาพ legacy ของหน้านั้น
 3. ไม่มี hex ตรง ๆ, `rounded-2xl`, `shadow-*` หรือ class legacy/editorial ในส่วนใหม่
 4. มีครบ 4 สถานะใน §5
