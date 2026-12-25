@@ -175,54 +175,6 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 	})
 }
 
-func TestServiceCommitChecksWholeFileBeforeWriting(t *testing.T) {
-	t.Parallel()
-	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
-	const valid = "sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"
-	for _, tc := range []struct {
-		name   string
-		file   string
-		budget int64
-		want   error
-	}{
-		{"semantic report limit", valid, 500, ErrReportTooLarge},
-		{"late CSV syntax error", "sample_id,AFB1\nLAB-1,1\nLAB-2,\"", defaultMaxReportCost, ErrInvalidFileFormat},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
-				t.Errorf("unexpected write to %q before validating complete file", row.SampleID)
-				return nil
-			}}
-			svc := NewService(store, nil, Config{MaxReportCost: tc.budget})
-			res, err := svc.Commit(t.Context(), actor, true, CommitRequest{
-				Mode: ModeUpdate, Filename: "bulk.csv", File: strings.NewReader(tc.file),
-			})
-			if !errors.Is(err, tc.want) || res.UpdatedCount != 0 {
-				t.Fatalf("commit = %+v, %v, want no writes and %v", res, err, tc.want)
-			}
-		})
-	}
-}
-
-func TestServiceCommitKeepsRejectedRowsWhileReplayingValidRows(t *testing.T) {
-	t.Parallel()
-	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
-	var updated []string
-	store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
-		updated = append(updated, row.SampleID)
-		return nil
-	}}
-	svc := NewService(store, nil, Config{})
-	res, err := svc.Commit(t.Context(), actor, true, CommitRequest{
-		Mode: ModeUpdate, Filename: "results.csv", File: strings.NewReader("sample_id,AFB1\nLAB-1,invalid\nLAB-2,0.00001\n"),
-	})
-	if err != nil || res.UpdatedCount != 1 || !slices.Equal(updated, []string{"LAB-2"}) ||
-		len(res.FailedRows) != 1 || res.FailedRows[0].SampleID != "LAB-1" || res.FailedRows[0].Code != "INVALID_TOXIN_VALUE" {
-		t.Fatalf("commit result: %+v, updated=%v, err=%v", res, updated, err)
-	}
-}
-
 func TestServicePreviewStopsOnCancellation(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -281,6 +233,7 @@ type stubStore struct {
 	createFn    func(ctx context.Context, row ParsedRow, actorID int64) error
 	overwriteFn func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	updateFn    func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
+	stubJobs
 }
 
 func (s *stubStore) FindExistingBySampleIDs(ctx context.Context, ids []string) (map[string]ExistingSample, error) {
@@ -333,7 +286,7 @@ func TestServiceBuildTemplate(t *testing.T) {
 	_ = xf.Close()
 }
 
-func TestServicePreviewAndCommit(t *testing.T) {
+func TestServicePreview(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	signer, err := platform.NewHMACSigner("test-secret-for-service-tokens-32b")
@@ -396,213 +349,6 @@ func TestServicePreviewAndCommit(t *testing.T) {
 		}
 	})
 
-	t.Run("Commit create covers skip, overwrite, race, and scope forwarding", func(t *testing.T) {
-		t.Parallel()
-		csvCreate := "sample_id,sub_type,region,province,AFB1\n" +
-			"DUP-SKIP,Rice,Central,Bangkok,1\n" +
-			"NEW-OK,Rice,Central,Bangkok,2\n" +
-			"RACE-NEW,Rice,Central,Bangkok,3\n" +
-			"DB-ERR,Rice,Central,Bangkok,4\n" +
-			"TEST-ROW,Rice,Central,Bangkok,5\n"
-		tokSkip := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(csvCreate)), []string{"DUP-SKIP"}, time.Now())
-
-		var gotOVActor int64
-		var gotOVScope rbac.ScopeFilter
-		svc := NewService(&stubStore{
-			findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
-				if !slices.Equal(ids, []string{"DUP-SKIP"}) {
-					t.Fatalf("skip lookup IDs = %v", ids)
-				}
-				return map[string]ExistingSample{"DUP-SKIP": {SampleID: "DUP-SKIP"}}, nil
-			},
-			createFn: func(_ context.Context, row ParsedRow, _ int64) error {
-				switch row.SampleID {
-				case "RACE-NEW":
-					return ErrDuplicateRace
-				case "DB-ERR":
-					return errors.New("db fail")
-				default:
-					return nil
-				}
-			},
-			overwriteFn: func(_ context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-				gotOVActor = actorID
-				gotOVScope = scope
-				switch row.SampleID {
-				case "OV-OK":
-					return nil
-				case "OV-SCOPE":
-					return ErrScopeForbidden
-				case "OV-VANISH":
-					return ErrDuplicateRace
-				default:
-					return errors.New("db overwrite fail")
-				}
-			},
-		}, signer, Config{})
-
-		if _, err := svc.Commit(ctx, rbac.Identity{}, false, CommitRequest{Mode: ModeCreate}); !errors.Is(err, ErrUnauthenticated) {
-			t.Fatalf("expected ErrUnauthenticated")
-		}
-		if _, err := svc.Commit(ctx, rbac.Identity{Role: rbac.RoleGuest}, true, CommitRequest{Mode: ModeCreate}); !errors.Is(err, ErrInsufficientPermission) {
-			t.Fatalf("expected ErrInsufficientPermission for Guest")
-		}
-		if _, err := svc.Commit(ctx, researcher, true, CommitRequest{Mode: ModeCreate, DuplicatePolicy: "invalid"}); !errors.Is(err, ErrValidation) {
-			t.Fatalf("expected ErrValidation for duplicate_policy")
-		}
-		if _, err := svc.Commit(ctx, researcher, true, CommitRequest{Mode: ModeCreate, DuplicatePolicy: PolicySkip, Filename: "bad.txt", File: strings.NewReader("x")}); !errors.Is(err, ErrInvalidFileFormat) {
-			t.Fatalf("expected ErrInvalidFileFormat")
-		}
-		if _, err := svc.Commit(ctx, researcher, true, CommitRequest{Mode: ModeCreate, DuplicatePolicy: PolicySkip, Filename: "c.csv", File: strings.NewReader(csvCreate), PreviewToken: "bad"}); !errors.Is(err, ErrPreviewInvalid) {
-			t.Fatalf("expected ErrPreviewInvalid")
-		}
-
-		// Zero writes with skip-only confirmed set.
-		csvOnlySkip := "sample_id,sub_type,region,province,AFB1\nDUP-SKIP,Rice,Central,Bangkok,1\n"
-		resZero, err := svc.Commit(ctx, researcher, true, CommitRequest{
-			Mode:                  ModeCreate,
-			Filename:              "skip.csv",
-			File:                  strings.NewReader(csvOnlySkip),
-			PreviewToken:          issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(csvOnlySkip)), []string{"DUP-SKIP"}, time.Now()),
-			ConfirmedDuplicateIDs: []string{" DUP-SKIP\t", "DUP-SKIP", " "},
-			DuplicatePolicy:       PolicySkip,
-		})
-		if err != nil || resZero.SkippedCount != 1 || resZero.CreatedCount != 0 {
-			t.Fatalf("expected 1 skipped & 0 created: %+v err=%v", resZero, err)
-		}
-
-		// PolicySkip: verifies parser FailedRows preserved + create race + internal error codes.
-		resSkip, err := svc.Commit(ctx, researcher, true, CommitRequest{
-			Mode:                  ModeCreate,
-			Filename:              "c.csv",
-			File:                  strings.NewReader(csvCreate),
-			PreviewToken:          tokSkip,
-			ConfirmedDuplicateIDs: []string{"DUP-SKIP"},
-			DuplicatePolicy:       PolicySkip,
-		})
-		if err != nil || resSkip.SkippedCount != 1 || resSkip.CreatedCount != 1 || len(resSkip.FailedRows) != 3 ||
-			resSkip.FailedRows[0].Code != "RESERVED_SAMPLE_ID" ||
-			resSkip.FailedRows[1].Code != "DUPLICATE_REQUIRES_CONFIRMATION" ||
-			resSkip.FailedRows[2].Code != "INTERNAL_ERROR" {
-			t.Fatalf("unexpected skip commit: %+v err=%v", resSkip, err)
-		}
-
-		// PolicyOverwrite: verifies OverwrittenCount & researcher own_samples scope forwarding.
-		csvOV := "sample_id,sub_type,region,province,AFB1\nOV-OK,Rice,Central,Bangkok,1\nOV-SCOPE,Rice,Central,Bangkok,2\nOV-VANISH,Rice,Central,Bangkok,3\nOV-ERR,Rice,Central,Bangkok,4\n"
-		dups := []string{"OV-OK", "OV-SCOPE", "OV-VANISH", "OV-ERR"}
-		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(csvOV)), dups, time.Now())
-		resOV, err := svc.Commit(ctx, researcher, true, CommitRequest{
-			Mode:                  ModeCreate,
-			Filename:              "ov.csv",
-			File:                  strings.NewReader(csvOV),
-			PreviewToken:          tokOV,
-			ConfirmedDuplicateIDs: dups,
-			DuplicatePolicy:       PolicyOverwrite,
-		})
-		if err != nil || resOV.OverwrittenCount != 1 || len(resOV.FailedRows) != 3 ||
-			resOV.FailedRows[0].Code != "SCOPE_FORBIDDEN" ||
-			resOV.FailedRows[1].Code != "DUPLICATE_REQUIRES_CONFIRMATION" ||
-			resOV.FailedRows[2].Code != "INTERNAL_ERROR" ||
-			gotOVActor != researcher.UserID || gotOVScope.Scope != rbac.ScopeOwnSamples {
-			t.Fatalf("unexpected overwrite commit: %+v actor=%d scope=%+v err=%v", resOV, gotOVActor, gotOVScope, err)
-		}
-	})
-
-	t.Run("Commit update covers updated, unmatched, scope_forbidden, error, and scope forwarding", func(t *testing.T) {
-		t.Parallel()
-		var gotActor int64
-		var gotScope rbac.ScopeFilter
-		admin := rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
-		svc := NewService(&stubStore{
-			updateFn: func(_ context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-				gotActor = actorID
-				gotScope = scope
-				switch row.SampleID {
-				case "U-OK":
-					return nil
-				case "U-MISS":
-					return ErrSampleNotFound
-				case "U-SCOPE":
-					return ErrScopeForbidden
-				default:
-					return errors.New("db fail")
-				}
-			},
-		}, signer, Config{})
-
-		updCSV := "sample_id,AFB1\nU-OK,1\nU-MISS,2\nU-SCOPE,3\nU-ERR,4\n"
-		res, err := svc.Commit(ctx, admin, true, CommitRequest{
-			Mode:     ModeUpdate,
-			Filename: "upd.csv",
-			File:     strings.NewReader(updCSV),
-		})
-		if err != nil || res.UpdatedCount != 1 ||
-			len(res.UnmatchedSampleIDs) != 1 || res.UnmatchedSampleIDs[0] != "U-MISS" ||
-			len(res.FailedRows) != 2 || res.FailedRows[0].Code != "SCOPE_FORBIDDEN" || res.FailedRows[1].Code != "INTERNAL_ERROR" ||
-			gotActor != 1 || gotScope.Scope != rbac.ScopeLabAllSamples {
-			t.Fatalf("unexpected update commit: %+v actor=%d scope=%+v err=%v", res, gotActor, gotScope, err)
-		}
-	})
-}
-
-func TestServiceSkipRechecksConfirmedDuplicate(t *testing.T) {
-	t.Parallel()
-	signer, err := platform.NewHMACSigner("service-test-preview-token-secret-32b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	actor := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
-	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nNEW,Rice,Central,Bangkok,2\n"
-	for _, tc := range []struct {
-		name       string
-		lookupErr  error
-		failedCode string
-	}{
-		{name: "deleted", failedCode: "DUPLICATE_REQUIRES_CONFIRMATION"},
-		{name: "lookup unavailable", lookupErr: errors.New("lookup unavailable"), failedCode: "INTERNAL_ERROR"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var createdIDs []string
-			store := &stubStore{
-				findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
-					if !slices.Equal(ids, []string{"DUP", "NEW"}) {
-						t.Fatalf("preview lookup IDs = %v", ids)
-					}
-					return map[string]ExistingSample{"DUP": {SampleID: "DUP"}}, nil
-				},
-				createFn: func(_ context.Context, row ParsedRow, _ int64) error {
-					createdIDs = append(createdIDs, row.SampleID)
-					return nil
-				},
-			}
-			svc := NewService(store, signer, Config{PreviewTTL: time.Minute})
-			preview, err := svc.Preview(t.Context(), actor, true, ModeCreate, "sample.csv", strings.NewReader(file))
-			if err != nil || !slices.Equal(preview.DuplicateSampleIDs, []string{"DUP"}) {
-				t.Fatalf("preview = %+v, err = %v", preview, err)
-			}
-			store.findFn = func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
-				if !slices.Equal(ids, []string{"DUP"}) {
-					t.Fatalf("commit lookup IDs = %v", ids)
-				}
-				return nil, tc.lookupErr
-			}
-			result, err := svc.Commit(t.Context(), actor, true, CommitRequest{
-				Mode:                  ModeCreate,
-				Filename:              "sample.csv",
-				File:                  strings.NewReader(file),
-				PreviewToken:          preview.PreviewToken,
-				ConfirmedDuplicateIDs: preview.DuplicateSampleIDs,
-				DuplicatePolicy:       PolicySkip,
-			})
-			if err != nil || result.SkippedCount != 0 || result.CreatedCount != 1 ||
-				len(result.FailedRows) != 1 || result.FailedRows[0].Code != tc.failedCode ||
-				result.FailedRows[0].SampleID != "DUP" || result.FailedRows[0].RowNumber != 2 ||
-				!slices.Equal(createdIDs, []string{"NEW"}) {
-				t.Fatalf("commit = %+v, created IDs = %v, err = %v", result, createdIDs, err)
-			}
-		})
-	}
 }
 
 func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
@@ -660,53 +406,5 @@ func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
 	formula, err := workbook.GetCellFormula("Sheet1", "A2")
 	if err != nil || formula != "" {
 		t.Fatalf("sample ID should be text, formula = %q, err = %v", formula, err)
-	}
-}
-
-type countingBackup struct{ n int }
-
-func (c *countingBackup) Request() { c.n++ }
-
-func TestServiceCommitRequestsBackupOnlyWhenRowsWritten(t *testing.T) {
-	t.Parallel()
-	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
-	for _, tc := range []struct {
-		name    string
-		file    string
-		updated error
-		want    int
-	}{
-		{"rows written", "sample_id,AFB1\nLAB-1,1\n", nil, 1},
-		{"every row rejected", "sample_id,AFB1\nLAB-1,invalid\n", nil, 0},
-		{"store failure writes nothing", "sample_id,AFB1\nLAB-1,1\n", errors.New("db down"), 0},
-		{"preflight error writes nothing", "sample_id,AFB1\nLAB-1,1\nLAB-2,\"", nil, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			backup := &countingBackup{}
-			store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return tc.updated }}
-			svc := NewService(store, nil, Config{Backup: backup})
-			_, _ = svc.Commit(t.Context(), actor, true, CommitRequest{Mode: ModeUpdate, Filename: "r.csv", File: strings.NewReader(tc.file)})
-			if backup.n != tc.want {
-				t.Fatalf("backup requests = %d, want %d", backup.n, tc.want)
-			}
-		})
-	}
-}
-
-func TestServiceCommitRequestsBackupWhenLateErrorFollowsWrites(t *testing.T) {
-	t.Parallel()
-	backup := &countingBackup{}
-	ctx, cancel := context.WithCancel(t.Context())
-	store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error {
-		cancel() // the next row sees a cancelled context after this row was written
-		return nil
-	}}
-	svc := NewService(store, nil, Config{Backup: backup})
-	_, err := svc.Commit(ctx, rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}, true, CommitRequest{
-		Mode: ModeUpdate, Filename: "r.csv", File: strings.NewReader("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"),
-	})
-	if !errors.Is(err, context.Canceled) || backup.n != 1 {
-		t.Fatalf("err=%v backup requests=%d, want canceled and 1", err, backup.n)
 	}
 }

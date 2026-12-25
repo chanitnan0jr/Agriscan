@@ -20,7 +20,7 @@
 
 | คำสั่ง | หน้าที่ | พฤติกรรมสำคัญ |
 |---|---|---|
-| `agriscan serve` | เปิด HTTP API Server และเชื่อมต่อ `pgxpool` | รอรับ `SIGINT` / `SIGTERM` เพื่อทำ graceful shutdown ภายใน `25s` และปิด pool อัตโนมัติ |
+| `agriscan serve` | เปิด HTTP API Server และเชื่อมต่อ `pgxpool` | รอรับ `SIGINT` / `SIGTERM` เพื่อทำ graceful shutdown ภายใน `25s` หยุดตัวทำงานนำเข้า แล้วปิด pool อัตโนมัติ |
 | `agriscan snapshot publish --stdout \| --out-dir DIR` | สร้าง Public Snapshot v2 จาก PostgreSQL | `--stdout` พิมพ์เฉพาะ payload (ใช้โดย `infra/aws/publish-snapshot`) `--out-dir` เขียน `versions/<id>.json` แล้ว `manifest.json` สำหรับ dry-run ดู [snapshot](../../internal/snapshot/README.md) |
 | `agriscan healthcheck` | เรียก `GET http://127.0.0.1:<PORT>/health` | ใช้ timeout `3s` และแนบ `X-Origin-Verify` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` ใช้เป็น Docker `HEALTHCHECK` |
 | `agriscan create-admin -email EMAIL -name NAME` | สร้าง Administrator คนแรกของระบบ | ต้องมี `DATABASE_URL` · ปฏิเสธเมื่อมี Administrator ที่เข้าใช้งานจริงแล้ว (รันพร้อมกันเหลือบัญชีที่ใช้งานได้คนเดียว) · พิมพ์รหัสผ่านชั่วคราว (72 ชั่วโมง) ออก stdout ครั้งเดียว ข้อความอธิบายออก stderr |
@@ -62,12 +62,13 @@ flowchart LR
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
   - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
   - Refresh, Logout และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
-  - Import Preview และ Commit ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
+  - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Audit](../../internal/audit/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 32 เส้นทาง `/api/v1` (auth 9, users 6, audit 1, samples 8, import/templates 4, export 1, dashboard 1, weather 1, openapi 1)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 34 เส้นทาง `/api/v1` (auth 9, users 6, audit 1, samples 8, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
 - **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
+- **ตัวทำงานนำเข้า** `runServe` เริ่ม [`ingestion.Service.RunJobs`](../../internal/ingestion/runner.go) ผ่าน `startWorker` ตอนปิดระบบจะรอให้หยุดก่อนเขียน marker สำรองข้อมูลและปิด pool งานที่ค้างทำต่อเมื่อเปิดใหม่
 - **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง
 
 ---

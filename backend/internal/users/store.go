@@ -108,6 +108,7 @@ func NewPGStore(pool *pgxpool.Pool) *PGStore {
 const neverUsed = `
 	(SELECT COUNT(*) FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id) = 0
 	AND (SELECT COUNT(*) FROM sample_process_logs l WHERE l.conducted_by_id = u.id) = 0
+	AND (SELECT COUNT(*) FROM import_jobs j WHERE j.user_id = u.id) = 0
 	AND (SELECT a.id FROM audit_logs a WHERE a.actor_id >= u.id AND a.actor_id <= u.id
 	     ORDER BY a.actor_id, a.id DESC LIMIT 1) IS NULL
 	AND (SELECT COUNT(*) FROM user_auth_providers p WHERE p.user_id = u.id) = 0`

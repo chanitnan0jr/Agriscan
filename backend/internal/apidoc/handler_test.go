@@ -331,7 +331,8 @@ var goTypes = map[string]any{
 	"SampleFilterOptions": samples.FilterOptions{}, "CreateSampleRequest": samples.CreateRequest{},
 	"PatchSampleRequest": samples.PatchRequest{}, "ProcessStepRequest": samples.ProcessStepRequest{},
 	"PrefillRequest": ingestion.PrefillRequest{}, "FailedRow": ingestion.FailedRow{},
-	"PreviewResponse": ingestion.PreviewResponse{}, "CommitResponse": ingestion.CommitResponse{},
+	"PreviewResponse": ingestion.PreviewResponse{}, "ImportJob": ingestion.Job{},
+	"ImportJobDetail": importJobDetail{}, "ImportJobPage": ingestion.JobPage{},
 	"DashboardResponse": dashboard.Response{}, "DashboardSections": dashboard.Sections{}, "DateRange": dashboard.DateRange{},
 	"DashboardFilterOptions": dashboard.FilterOptions{}, "KPIs": dashboard.KPIs{}, "ProvinceStat": dashboard.ProvinceStat{},
 	"RegionStat": dashboard.RegionStat{}, "RegionalSection": dashboard.RegionalSection{}, "CommodityStat": dashboard.CommodityStat{},
@@ -342,6 +343,13 @@ var goTypes = map[string]any{
 	"CoContaminationSection": dashboard.CoContaminationSection{},
 	"WeatherResponse":        weather.Response{}, "WeatherData": weather.Data{}, "WeatherLocation": weather.Location{},
 	"WeatherSummary": weather.Summary{}, "DailyPoint": weather.DailyPoint{}, "WeatherWindow": weather.Window{},
+}
+
+// importJobDetail is what the ingestion handler streams for one job: the job, then the members of its packed report.
+type importJobDetail struct {
+	ingestion.Job
+	UnmatchedSampleIDs []string              `json:"unmatched_sample_ids"`
+	FailedRows         []ingestion.FailedRow `json:"failed_rows"`
 }
 
 // jsonFields lists the JSON names of t, promoting embedded structs, and which of them may be left out.
@@ -610,11 +618,21 @@ func limits(doc map[string]any) map[string][]string {
 			add(name+"."+field, obj(property))
 		}
 	}
-	walk(doc, func(m map[string]any) {
-		if name, ok := m["name"].(string); ok && m["in"] != nil {
-			add("parameter "+name, obj(m["schema"]))
+	parameters := func(prefix string, node any) {
+		walk(node, func(m map[string]any) {
+			if name, ok := m["name"].(string); ok && m["in"] != nil {
+				add(prefix+"parameter "+name, obj(m["schema"]))
+			}
+		})
+	}
+	parameters("", doc["components"])
+	for path, methods := range obj(doc["paths"]) {
+		prefix := ""
+		if path == "/api/v1/audit-logs" || path == "/api/v1/imports" { // each has a page size of its own
+			prefix = path + " "
 		}
-	})
+		parameters(prefix, methods)
+	}
 	return found
 }
 
@@ -645,9 +663,11 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 	bound("auth.MinPasswordLen", "ChangePasswordRequest.new_password minLength")
 	bound("auth.MaxPasswordLen", "ChangePasswordRequest.new_password maxLength")
 	bound("users.maxEmailLen", "CreateUserRequest.email maxLength", "PatchUserRequest.email maxLength")
-	bound("audit.maxIDLength", "parameter resource_id maxLength")
-	bound("audit.defaultLimit", "parameter limit default")
-	bound("audit.maxLimit", "parameter limit maximum")
+	bound("audit.maxIDLength", "/api/v1/audit-logs parameter resource_id maxLength")
+	bound("audit.defaultLimit", "/api/v1/audit-logs parameter limit default")
+	bound("audit.maxLimit", "/api/v1/audit-logs parameter limit maximum")
+	bound("ingestion.defaultJobPage", "/api/v1/imports parameter limit default")
+	bound("ingestion.maxJobPage", "/api/v1/imports parameter limit maximum")
 	bound("ingestion.maxTemplateIDs", "PrefillRequest.sample_ids maxItems")
 	bound("export.defaultMaxSampleIDs", "parameter sample_id maxItems")
 	// The services write these as literals.

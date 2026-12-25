@@ -376,7 +376,7 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	collected := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
 	original := func(sampleID string) ParsedRow {
 		return ParsedRow{
-			RowNumber: 2, SampleID: sampleID, FoodFeedType: &food, SubType: "Rice", Region: "Central", Province: "Bangkok", District: "Chatuchak",
+			ImportID: 7, RowNumber: 2, SampleID: sampleID, FoodFeedType: &food, SubType: "Rice", Region: "Central", Province: "Bangkok", District: "Chatuchak",
 			CollectionDate: &collected, ScreeningResult: &positive, AdditionalInfo: &note,
 			Results: []ParsedToxin{{Code: "AFB1", Value: "0.00001"}, {Code: "DON", Value: "500"}, {Code: "OTA", Value: "0", IsBelowLOD: true}, {Code: "ZEN", Value: "7.50"}},
 		}
@@ -406,7 +406,7 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 			t.Fatalf("OverwriteSampleRow: %v", err)
 		}
 		assertJSON(t, lastAudit(id, "sample.import_overwrite"), `{
-			"row_number": 9, "toxins_count": 4,
+			"import_id": 7, "row_number": 9, "toxins_count": 4,
 			"fields": {
 				"sub_type": {"from": "Rice", "to": "Maize"},
 				"collection_date": {"from": "2026-03-04", "to": null},
@@ -423,12 +423,12 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	t.Run("results only", func(t *testing.T) {
 		id := ns + "-RES"
 		create(id)
-		row := ParsedRow{RowNumber: 3, SampleID: id, ScreeningResult: &negative, Results: []ParsedToxin{{Code: "ZEN", Value: "8"}}}
+		row := ParsedRow{ImportID: 7, RowNumber: 3, SampleID: id, ScreeningResult: &negative, Results: []ParsedToxin{{Code: "ZEN", Value: "8"}}}
 		if err := store.UpdateResultsRow(ctx, row, actor, scope); err != nil {
 			t.Fatalf("UpdateResultsRow: %v", err)
 		}
 		assertJSON(t, lastAudit(id, "sample.import_results"), `{
-			"row_number": 3, "toxins_count": 1,
+			"import_id": 7, "row_number": 3, "toxins_count": 1,
 			"fields": {"screening_result": {"from": "positive", "to": "negative"}},
 			"results": {"ZEN": {"from": "7.50", "to": "8"}}
 		}`)
@@ -440,13 +440,13 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 		if err := store.OverwriteSampleRow(ctx, original(id), actor, scope); err != nil {
 			t.Fatalf("OverwriteSampleRow: %v", err)
 		}
-		assertJSON(t, lastAudit(id, "sample.import_overwrite"), `{"row_number": 2, "toxins_count": 4, "fields": {}, "results": {}}`)
+		assertJSON(t, lastAudit(id, "sample.import_overwrite"), `{"import_id": 7, "row_number": 2, "toxins_count": 4, "fields": {}, "results": {}}`)
 	})
 
 	t.Run("a new sample still records only the counts", func(t *testing.T) {
 		id := ns + "-NEW"
 		create(id)
-		assertJSON(t, lastAudit(id, "sample.import_create"), `{"row_number": 2, "toxins_count": 4}`)
+		assertJSON(t, lastAudit(id, "sample.import_create"), `{"import_id": 7, "row_number": 2, "toxins_count": 4}`)
 	})
 
 	t.Run("the change does not happen without its audit row", func(t *testing.T) {

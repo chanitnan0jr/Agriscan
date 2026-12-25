@@ -22,7 +22,7 @@
 |---|---|---|
 | **HTTP Router & JSON** | **Go 1.22+ stdlib `net/http.ServeMux`** + `encoding/json` | รองรับ method routing และ path params (`"GET /api/v1/samples/{sample_id}"`) ในตัวแล้ว — 0 external router deps สำหรับ 18 routes; ตรวจ `X-Origin-Verify` และจำกัดขนาด multipart request โดยเผื่อ metadata จากเพดานไฟล์ 20 MB |
 | **PostgreSQL Driver** | **`jackc/pgx/v5` v5.13.0** (`pgxpool`) | เขียน SQL จริงโดยตรงและ scan ด้วย `rows.Scan` / `pgx.CollectRows` (`RowToStructByPos` ใน `ingestion/store.go`) โดยไม่ต้องเพิ่ม `sqlc` codegen pipeline |
-| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00006`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ตาม [README](../../README.md) และ [`ci.yml`](../../.github/workflows/ci.yml) ไม่ถูกเรียกจาก Go code หรือ image |
+| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00007`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ตาม [README](../../README.md) และ [`ci.yml`](../../.github/workflows/ci.yml) ไม่ถูกเรียกจาก Go code หรือ image |
 | **Excel & CSV Processing** | **`encoding/csv`** + **`github.com/xuri/excelize/v2` v2.11.1** (ตรงกับ `go.mod`) | ล็อกเวอร์ชันใน `go.mod` และ `go.sum` รุ่นนี้กำหนด Go ขั้นต่ำ 1.26.0 ใช้ตัวอ่านและรายการ 41 สารชุดเดียวกันสำหรับ Preview และ Commit [Excelize go.mod](https://github.com/xuri/excelize/blob/v2.11.1/go.mod) |
 | **Auth & Security** | **`crypto/hmac` (`platform.HMACSigner`)** · `golang.org/x/crypto` v0.62.0 (`argon2`) · stdlib `net/http` Google OAuth code flow (token + userinfo endpoint) · `golang.org/x/time` v0.16.0 (`rate`) | Access (`15m`) / Refresh (`7d`) / OAuth state (`10m`) tokens ด้วย HMAC-SHA256 stdlib (`users.token_version` สำหรับเพิกถอนทันที), Greenfield Argon2id, Google OIDC (invite-only) และ rate limit |
 | **Object Storage (S3)** | AWS CLI ในสคริปต์บน host ([`publish-snapshot`](../../infra/aws/publish-snapshot), [`backup-db`](../../infra/aws/backup-db)) Go ไม่ใช้ AWS SDK | อัปโหลด Public Dashboard Snapshot JSON (version-first / `manifest.json`-last) และไฟล์ `pg_dump` ขึ้น S3 (ยังไม่มีหลักฐานการ deploy) |
@@ -56,7 +56,7 @@ backend/
 │   ├── weather/             # [IMPLEMENTED] NASA POWER client (timeout 8s) + DB cache (TTL 6h) + stale fallback + window cap
 │   ├── snapshot/            # [IMPLEMENTED] Public Snapshot builder/publisher (suppression >= 5 ปิด fallback leak) + SHA-256; อัปโหลด S3 โดย infra/aws/publish-snapshot
 │   └── backup/              # [IMPLEMENTED] Debounced (+5m/15m cap, sync.Mutex + time.AfterFunc) marker file; pg_dump -> S3 ทำโดย infra/aws/backup-db
-└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by); รันด้วย goose CLI ภายนอก
+└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs); รันด้วย goose CLI ภายนอก
 ```
 
 ### 3.1 การบังคับสิทธิ์ Action + Data Scope (Q3)
@@ -66,9 +66,10 @@ backend/
 ระบบใช้ Greenfield Authentication (**Argon2id** ล้วนสำหรับรหัสผ่าน + Invite-Only **Google OIDC** ที่ล็อก `provider_user_id`) โดยไม่มี legacy Django PBKDF2 password migration [รายละเอียด `internal/auth`](../../backend/internal/auth/README.md) · [รายละเอียด `internal/rbac`](../../backend/internal/rbac/README.md)
 
 ### 3.2 Import & Export แบบเรียบง่าย (Zero Staging Tables)
-- **Stateless Preview → Direct Commit (`US-IMP-01..03`, Q2):**
+- **Stateless Preview → งานเบื้องหลัง (`US-IMP-01..03`, Q2):**
   1. Preview อ่าน CSV/XLSX ≤ 20 MB แล้วคืนรหัสซ้ำและแถวผิด สำหรับ `create` ออก signed `preview_token` ผูกผู้ใช้ โหมด ไฟล์ และชุดรหัสซ้ำ
   2. Commit `create` ตรวจ token กับไฟล์และ `confirmed_duplicate_ids` ก่อนเขียน รหัสใหม่ใช้ unique constraint กันการชนพร้อมกัน รหัสที่ชนหลัง Preview เข้ารายงาน `DUPLICATE_REQUIRES_CONFIRMATION` เฉพาะแถวที่อนุมัติให้เขียนทับและผ่านสิทธิ์แก้ผลจึงอัปเดตได้ ส่วน `update` ล็อกและตรวจขอบเขต Sample เดิม คงเจ้าของกับเวลารับ แล้วอัปเดตเฉพาะคอลัมน์ที่มีในไฟล์ ให้ transaction ของแต่ละแถวครอบคลุม Sample ผลตรวจ และ audit ตั้งเวลา backup เมื่อเขียนสำเร็จ [สัญญา Import](../APIContract/README.md#import-confirmation)
+  3. Commit ตอบ `202` หลังตรวจทั้งไฟล์ ตัวทำงานหนึ่ง goroutine ใน process ของ API บันทึกต่อจากตาราง `import_jobs` ทำต่อหลัง restart ได้โดยไม่ซ้ำและไม่ข้าม จึงไม่ต้องมี message queue หรือ container เพิ่ม [งานนำเข้าเบื้องหลัง](../APIContract/README.md#import-jobs)
 - **Streaming Export** อ่าน PostgreSQL `NUMERIC` เป็นค่าทศนิยมโดยรักษาความละเอียดจนถึง CSV/XLSX และแปลง `is_below_lod=true` เป็น `"<LOD"` ตาม [สเปกไฟล์](../APIContract/README.md)
 
 ### 3.3 On-Demand DB Backup (+5 นาที Debounce)

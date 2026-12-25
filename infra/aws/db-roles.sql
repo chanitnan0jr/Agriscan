@@ -14,6 +14,7 @@ ALTER TABLE IF EXISTS public.user_auth_providers OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.samples OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.mycotoxin_results OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.sample_process_logs OWNER TO agriscan_migrator;
+ALTER TABLE IF EXISTS public.import_jobs OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.external_weather_cache OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.audit_logs OWNER TO agriscan_migrator;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO agriscan_backup;

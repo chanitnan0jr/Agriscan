@@ -2489,13 +2489,108 @@
       }
     },
     "/api/v1/imports": {
+      "get": {
+        "tags": ["Import"],
+        "operationId": "listImportJobs",
+        "summary": "List imports",
+        "x-summary-th": "ดูประวัติการนำเข้า",
+        "description": "Newest first: your own files, or everyone's for an administrator. Pass next_before back as before to read older imports.",
+        "x-description-th": "ใหม่สุดก่อน เห็นเฉพาะไฟล์ของตน ส่วนผู้ดูแลระบบเห็นของทุกคน ส่ง next_before กลับมาเป็น before เพื่ออ่านรายการเก่ากว่า",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_results"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1},
+            "description": "Only imports with a smaller id.",
+            "x-description-th": "เฉพาะการนำเข้าที่ id น้อยกว่านี้"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "default": 20, "maximum": 100},
+            "description": "Imports per page. A larger value is refused.",
+            "x-description-th": "จำนวนต่อหน้า เกินค่าสูงสุดจะถูกปฏิเสธ"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of imports.",
+            "x-description-th": "หนึ่งหน้า",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ImportJobPage"},
+                "example": {
+                  "items": [
+                    {
+                      "id": 7,
+                      "user_id": 3,
+                      "user_name": "Demo Researcher",
+                      "filename": "samples.csv",
+                      "file_sha256": "<sha-256>",
+                      "mode": "create",
+                      "duplicate_policy": "skip",
+                      "status": "completed",
+                      "error_code": null,
+                      "total_rows": 2,
+                      "processed_rows": 2,
+                      "created_count": 1,
+                      "overwritten_count": 0,
+                      "updated_count": 0,
+                      "skipped_count": 1,
+                      "unmatched_count": 0,
+                      "failed_count": 0,
+                      "created_at": "2026-12-25T08:00:00Z",
+                      "started_at": "2026-12-25T08:00:01Z",
+                      "finished_at": "2026-12-25T08:00:02Z"
+                    }
+                  ],
+                  "next_before": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
       "post": {
         "tags": ["Import"],
         "operationId": "commitImport",
         "summary": "Import a file",
         "x-summary-th": "นำเข้าข้อมูล",
-        "description": "Each row is saved on its own, so some can fail while others succeed. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
-        "x-description-th": "บันทึกทีละแถว บางแถวอาจไม่สำเร็จ โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
+        "description": "Checks the whole file, queues it and answers before any row is saved. Follow the job at the address in Location. Each row is saved on its own, so some can fail while others succeed. An account has one unfinished import at a time. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
+        "x-description-th": "ตรวจทั้งไฟล์ เข้าคิว แล้วตอบก่อนบันทึกแถวแรก ติดตามงานได้ตามที่อยู่ใน Location บันทึกทีละแถว บางแถวอาจไม่สำเร็จ หนึ่งบัญชีมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
         "x-access": "permission",
         "x-rbac-actions": ["sample:import_create", "sample:import_results"],
         "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
@@ -2518,17 +2613,146 @@
           "x-description-th": "ไฟล์ .csv หรือ .xlsx ไม่เกิน 20 MiB ในฟิลด์ file"
         },
         "responses": {
-          "200": {
-            "description": "What happened.",
-            "x-description-th": "ผลการนำเข้า",
+          "202": {
+            "description": "Queued.",
+            "x-description-th": "เข้าคิวแล้ว",
+            "headers": {"Location": {"schema": {"type": "string"}, "description": "Where to follow the job.", "x-description-th": "ที่อยู่สำหรับติดตามงาน"}},
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/CommitResponse"},
+                "schema": {"$ref": "#/components/schemas/ImportJob"},
                 "example": {
+                  "id": 7,
+                  "user_id": 3,
+                  "user_name": "Demo Researcher",
+                  "filename": "samples.csv",
+                  "file_sha256": "<sha-256>",
+                  "mode": "create",
+                  "duplicate_policy": "skip",
+                  "status": "queued",
+                  "error_code": null,
+                  "total_rows": 2,
+                  "processed_rows": 0,
+                  "created_count": 0,
+                  "overwritten_count": 0,
+                  "updated_count": 0,
+                  "skipped_count": 0,
+                  "unmatched_count": 0,
+                  "failed_count": 0,
+                  "created_at": "2026-12-25T08:00:00Z",
+                  "started_at": null,
+                  "finished_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "409": {
+            "description": "Conflict.",
+            "x-description-th": "ข้อมูลขัดแย้ง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["IMPORT_IN_PROGRESS"]
+          },
+          "413": {
+            "description": "Too large.",
+            "x-description-th": "ใหญ่เกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["FILE_TOO_LARGE"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_FILE_FORMAT", "PREVIEW_INVALID"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/imports/{id}": {
+      "get": {
+        "tags": ["Import"],
+        "operationId": "getImportJob",
+        "summary": "Follow an import",
+        "x-summary-th": "ติดตามการนำเข้า",
+        "description": "How far the import is. unmatched_sample_ids and failed_rows stay empty until it has ended.",
+        "x-description-th": "ความคืบหน้าของการนำเข้า unmatched_sample_ids และ failed_rows ว่างจนกว่างานจะจบ",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:import_results"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "integer", "minimum": 1},
+            "description": "Import number.",
+            "x-description-th": "เลขที่การนำเข้า",
+            "example": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import.",
+            "x-description-th": "การนำเข้านั้น",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ImportJobDetail"},
+                "example": {
+                  "id": 7,
+                  "user_id": 3,
+                  "user_name": "Demo Researcher",
+                  "filename": "samples.csv",
+                  "file_sha256": "<sha-256>",
+                  "mode": "create",
+                  "duplicate_policy": "skip",
+                  "status": "completed",
+                  "error_code": null,
+                  "total_rows": 2,
+                  "processed_rows": 2,
                   "created_count": 1,
                   "overwritten_count": 0,
                   "updated_count": 0,
                   "skipped_count": 1,
+                  "unmatched_count": 0,
+                  "failed_count": 0,
+                  "created_at": "2026-12-25T08:00:00Z",
+                  "started_at": "2026-12-25T08:00:01Z",
+                  "finished_at": "2026-12-25T08:00:02Z",
                   "unmatched_sample_ids": [],
                   "failed_rows": []
                 }
@@ -2553,24 +2777,11 @@
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
           },
-          "413": {
-            "description": "Too large.",
-            "x-description-th": "ใหญ่เกินไป",
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["FILE_TOO_LARGE"]
-          },
-          "422": {
-            "description": "Understood but invalid.",
-            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["INVALID_FILE_FORMAT", "PREVIEW_INVALID"]
-          },
-          "429": {
-            "description": "Too many requests.",
-            "x-description-th": "ส่งคำขอมากเกินไป",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
-            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
           },
           "500": {
             "description": "Server error.",
@@ -3899,21 +4110,55 @@
         },
         "required": ["total_rows", "valid_rows", "blank_toxin_cells", "duplicate_sample_ids", "unmatched_sample_ids", "ignored_columns", "failed_rows"]
       },
-      "CommitResponse": {
+      "ImportJob": {
         "type": "object",
         "properties": {
+          "id": {"type": "integer", "description": "Import number.", "x-description-th": "เลขที่การนำเข้า"},
+          "user_id": {"type": ["integer", "null"], "description": "Who sent the file; null once the account is gone.", "x-description-th": "ผู้ส่งไฟล์ เป็น null เมื่อบัญชีถูกลบแล้ว"},
+          "user_name": {"type": ["string", "null"], "description": "Name of that person.", "x-description-th": "ชื่อผู้ส่งไฟล์"},
+          "filename": {"type": "string", "description": "Name of the uploaded file.", "x-description-th": "ชื่อไฟล์ที่อัปโหลด"},
+          "file_sha256": {"type": "string", "description": "SHA-256 of the file.", "x-description-th": "SHA-256 ของไฟล์"},
+          "mode": {"type": "string", "enum": ["create", "update"], "description": "create registers new samples; update adds results to existing ones.", "x-description-th": "create ลงทะเบียนตัวอย่างใหม่ update เพิ่มผลให้ตัวอย่างเดิม"},
+          "duplicate_policy": {"type": ["string", "null"], "enum": ["skip", "overwrite", null], "description": "create mode only.", "x-description-th": "เฉพาะโหมด create"},
+          "status": {"type": "string", "enum": ["queued", "processing", "completed", "failed"], "description": "completed also when some rows failed; failed means it stopped early.", "x-description-th": "completed รวมกรณีที่บางแถวไม่สำเร็จ ส่วน failed คือหยุดกลางทาง"},
+          "error_code": {"type": ["string", "null"], "description": "Why a failed import stopped. Rows saved before that stay saved.", "x-description-th": "สาเหตุที่หยุดกลางทาง แถวที่บันทึกก่อนหน้านั้นยังอยู่"},
+          "total_rows": {"type": "integer", "description": "Rows in the file.", "x-description-th": "จำนวนแถวในไฟล์"},
+          "processed_rows": {"type": "integer", "description": "Rows handled so far.", "x-description-th": "จำนวนแถวที่ทำแล้ว"},
           "created_count": {"type": "integer", "description": "Samples newly registered.", "x-description-th": "จำนวนตัวอย่างที่ลงทะเบียนใหม่"},
-          "overwritten_count": {
-            "type": "integer",
-            "description": "create mode: existing samples overwritten.",
-            "x-description-th": "โหมด create: จำนวนตัวอย่างเดิมที่ถูกเขียนทับ"
-          },
-          "updated_count": {
-            "type": "integer",
-            "description": "update mode: samples whose results were saved.",
-            "x-description-th": "โหมด update: จำนวนตัวอย่างที่บันทึกผลแล้ว"
-          },
+          "overwritten_count": {"type": "integer", "description": "create mode: existing samples overwritten.", "x-description-th": "โหมด create: จำนวนตัวอย่างเดิมที่ถูกเขียนทับ"},
+          "updated_count": {"type": "integer", "description": "update mode: samples whose results were saved.", "x-description-th": "โหมด update: จำนวนตัวอย่างที่บันทึกผลแล้ว"},
           "skipped_count": {"type": "integer", "description": "Duplicates left as they were.", "x-description-th": "จำนวนรหัสซ้ำที่ข้ามไป"},
+          "unmatched_count": {"type": "integer", "description": "update mode: IDs that no sample has.", "x-description-th": "โหมด update: จำนวนรหัสที่ไม่พบตัวอย่าง"},
+          "failed_count": {"type": "integer", "description": "Rows that were not saved because of an error.", "x-description-th": "จำนวนแถวที่ไม่ได้บันทึกเพราะมีข้อผิดพลาด"},
+          "created_at": {"type": "string", "format": "date-time", "description": "When the file was queued.", "x-description-th": "เวลาที่เข้าคิว"},
+          "started_at": {"type": ["string", "null"], "format": "date-time", "description": "When saving began.", "x-description-th": "เวลาที่เริ่มบันทึก"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time", "description": "When it ended.", "x-description-th": "เวลาที่จบ"}
+        },
+        "required": ["id", "user_id", "user_name", "filename", "file_sha256", "mode", "duplicate_policy", "status", "error_code", "total_rows", "processed_rows", "created_count", "overwritten_count", "updated_count", "skipped_count", "unmatched_count", "failed_count", "created_at", "started_at", "finished_at"]
+      },
+      "ImportJobDetail": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer", "description": "Import number.", "x-description-th": "เลขที่การนำเข้า"},
+          "user_id": {"type": ["integer", "null"], "description": "Who sent the file; null once the account is gone.", "x-description-th": "ผู้ส่งไฟล์ เป็น null เมื่อบัญชีถูกลบแล้ว"},
+          "user_name": {"type": ["string", "null"], "description": "Name of that person.", "x-description-th": "ชื่อผู้ส่งไฟล์"},
+          "filename": {"type": "string", "description": "Name of the uploaded file.", "x-description-th": "ชื่อไฟล์ที่อัปโหลด"},
+          "file_sha256": {"type": "string", "description": "SHA-256 of the file.", "x-description-th": "SHA-256 ของไฟล์"},
+          "mode": {"type": "string", "enum": ["create", "update"], "description": "create registers new samples; update adds results to existing ones.", "x-description-th": "create ลงทะเบียนตัวอย่างใหม่ update เพิ่มผลให้ตัวอย่างเดิม"},
+          "duplicate_policy": {"type": ["string", "null"], "enum": ["skip", "overwrite", null], "description": "create mode only.", "x-description-th": "เฉพาะโหมด create"},
+          "status": {"type": "string", "enum": ["queued", "processing", "completed", "failed"], "description": "completed also when some rows failed; failed means it stopped early.", "x-description-th": "completed รวมกรณีที่บางแถวไม่สำเร็จ ส่วน failed คือหยุดกลางทาง"},
+          "error_code": {"type": ["string", "null"], "description": "Why a failed import stopped. Rows saved before that stay saved.", "x-description-th": "สาเหตุที่หยุดกลางทาง แถวที่บันทึกก่อนหน้านั้นยังอยู่"},
+          "total_rows": {"type": "integer", "description": "Rows in the file.", "x-description-th": "จำนวนแถวในไฟล์"},
+          "processed_rows": {"type": "integer", "description": "Rows handled so far.", "x-description-th": "จำนวนแถวที่ทำแล้ว"},
+          "created_count": {"type": "integer", "description": "Samples newly registered.", "x-description-th": "จำนวนตัวอย่างที่ลงทะเบียนใหม่"},
+          "overwritten_count": {"type": "integer", "description": "create mode: existing samples overwritten.", "x-description-th": "โหมด create: จำนวนตัวอย่างเดิมที่ถูกเขียนทับ"},
+          "updated_count": {"type": "integer", "description": "update mode: samples whose results were saved.", "x-description-th": "โหมด update: จำนวนตัวอย่างที่บันทึกผลแล้ว"},
+          "skipped_count": {"type": "integer", "description": "Duplicates left as they were.", "x-description-th": "จำนวนรหัสซ้ำที่ข้ามไป"},
+          "unmatched_count": {"type": "integer", "description": "update mode: IDs that no sample has.", "x-description-th": "โหมด update: จำนวนรหัสที่ไม่พบตัวอย่าง"},
+          "failed_count": {"type": "integer", "description": "Rows that were not saved because of an error.", "x-description-th": "จำนวนแถวที่ไม่ได้บันทึกเพราะมีข้อผิดพลาด"},
+          "created_at": {"type": "string", "format": "date-time", "description": "When the file was queued.", "x-description-th": "เวลาที่เข้าคิว"},
+          "started_at": {"type": ["string", "null"], "format": "date-time", "description": "When saving began.", "x-description-th": "เวลาที่เริ่มบันทึก"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time", "description": "When it ended.", "x-description-th": "เวลาที่จบ"},
           "unmatched_sample_ids": {
             "type": "array",
             "items": {"type": "string"},
@@ -3922,7 +4167,15 @@
           },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}}
         },
-        "required": ["created_count", "overwritten_count", "updated_count", "skipped_count", "unmatched_sample_ids", "failed_rows"]
+        "required": ["id", "user_id", "user_name", "filename", "file_sha256", "mode", "duplicate_policy", "status", "error_code", "total_rows", "processed_rows", "created_count", "overwritten_count", "updated_count", "skipped_count", "unmatched_count", "failed_count", "created_at", "started_at", "finished_at", "unmatched_sample_ids", "failed_rows"]
+      },
+      "ImportJobPage": {
+        "type": "object",
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ImportJob"}},
+          "next_before": {"type": ["integer", "null"], "description": "Send as before to read the next page; null on the last one.", "x-description-th": "ส่งเป็น before เพื่ออ่านหน้าถัดไป เป็น null ที่หน้าสุดท้าย"}
+        },
+        "required": ["items", "next_before"]
       },
       "PreviewUpload": {
         "type": "object",
@@ -4534,6 +4787,11 @@
       "status": [413],
       "description": "The upload is over 20 MiB, or its rows would make a report too large to return. Split the file.",
       "x-description-th": "ไฟล์เกิน 20 MiB หรือรายงานข้อผิดพลาดจะใหญ่เกินไป ให้แบ่งไฟล์"
+    },
+    "IMPORT_IN_PROGRESS": {
+      "status": [409],
+      "description": "Your previous import is still being saved. Wait for it to finish, then send this one.",
+      "x-description-th": "ระบบยังบันทึกไฟล์ก่อนหน้าของคุณไม่เสร็จ รอให้เสร็จแล้วค่อยส่งไฟล์นี้"
     },
     "INVALID_FILE_FORMAT": {
       "status": [422],

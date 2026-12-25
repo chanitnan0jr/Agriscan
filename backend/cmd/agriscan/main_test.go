@@ -688,3 +688,49 @@ func TestOpenAPIRateLimits(t *testing.T) {
 		}
 	}
 }
+
+// The server itself must do the queued imports, and stop the worker before the last backup request goes out.
+func TestServeWorksThroughImportJobs(t *testing.T) {
+	pool, dsn := newTestSchema(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, email, name, role) VALUES (7, 'ann@lab.th', 'Ann', 'researcher');
+		INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id) VALUES ('LAB-1', 'Rice', 'Central', 'Bangkok', 7);
+		INSERT INTO import_jobs (user_id, filename, file_sha256, mode, file_data, total_rows)
+		VALUES (7, 'results.csv', '', 'update', convert_to(E'sample_id,AFB1\nLAB-1,0.00001\n', 'UTF8'), 1)`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen free port: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	_ = ln.Close()
+	marker := filepath.Join(t.TempDir(), "request")
+	for name, value := range map[string]string{
+		"DATABASE_URL": dsn, "PORT": port, "JWT_SECRET": "valid-test-jwt-secret-at-least-32-chars", "BACKUP_REQUEST_FILE": marker,
+	} {
+		t.Setenv(name, value)
+	}
+	srvCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runServe(srvCtx) }()
+
+	var status, value string
+	for deadline := time.Now().Add(10 * time.Second); status != "completed" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT status FROM import_jobs`).Scan(&status); err != nil {
+			t.Fatalf("job status: %v", err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM mycotoxin_results WHERE toxin_code = 'AFB1'`).Scan(&value); err != nil || status != "completed" || value != "0.00001" {
+		t.Fatalf("status=%q value=%q err=%v, want the queued file saved", status, value, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the import must leave a backup request on shutdown: %v", err)
+	}
+}

@@ -37,6 +37,7 @@ type Store interface {
 	CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error
 	OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
+	JobStore
 }
 
 // PGStore implements Store backed by PostgreSQL 16.
@@ -151,6 +152,7 @@ func (s *PGStore) changeSampleRow(
 }
 
 // withSampleTx commits what write did together with its audit row: the changes write returns plus the row's own numbers.
+// A restarted worker reads import_id and row_number back to know that this row is saved.
 func (s *PGStore) withSampleTx(ctx context.Context, op string, action audit.Action, actorID int64, row ParsedRow, write func(pgx.Tx) (map[string]any, error)) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -162,7 +164,7 @@ func (s *PGStore) withSampleTx(ctx context.Context, op string, action audit.Acti
 	if err != nil {
 		return err
 	}
-	metadata["toxins_count"], metadata["row_number"] = len(row.Results), row.RowNumber
+	metadata["toxins_count"], metadata["import_id"], metadata["row_number"] = len(row.Results), row.ImportID, row.RowNumber
 	if err := audit.Write(ctx, tx, audit.Entry{
 		ActorID: &actorID, Action: action, ResourceType: audit.ResourceSample, ResourceID: row.SampleID, Metadata: metadata,
 	}); err != nil {

@@ -122,6 +122,13 @@
 .import-id-list { list-style: disc; padding-inline-start: 1.3rem; font-size: 0.875rem; overflow-wrap: anywhere; }
 .samples-import .ws-table tr > th:first-child { min-width: 0; font-variant-numeric: tabular-nums; }
 .import-reason { min-width: 12rem; overflow-wrap: anywhere; }
+.import-progress { display: block; width: 100%; height: 0.5rem; overflow: hidden; border-radius: 999px; background: var(--ws-border); appearance: none; }
+.import-progress::-webkit-progress-bar { background: transparent; }
+.import-progress::-webkit-progress-value { background: var(--color-brand); }
+.import-progress::-moz-progress-bar { background: var(--color-brand); }
+.import-progress-text { display: block; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.import-history-file { min-width: 10rem; max-width: 18rem; overflow-wrap: anywhere; }
+.import-history-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (width >= 1024px) {
   .import-intake { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.75rem; }
 }

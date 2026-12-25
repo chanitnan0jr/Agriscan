@@ -1,6 +1,6 @@
 # Sequence Diagrams และแผนลดความซับซ้อนจากระบบเดิม (AgriScan Pro รุ่น Rewrite)
 
-แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, Sync Commit, `token_version`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `token_version`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
 
 > **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` ใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพย่อ ส่วน AWS (CloudFront/S3, SSM, systemd) มีเทมเพลตและสคริปต์ใน `infra/aws` แต่ยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
 >
@@ -18,7 +18,7 @@
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **3 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (Sync Commit + ตรวจ `own/lab` + คืน `failed_rows[]` + ปลุก On-Demand DB Backup `+5m`) |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกทีละแถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
 | **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน แล้วปกปิดกลุ่ม `< 5` ใน `internal/snapshot` (ห้าม fallback), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
@@ -30,18 +30,20 @@
 
 ใน `create` เซิร์ฟเวอร์ตรวจไฟล์เดิมกับ `preview_token` และ `confirmed_duplicate_ids` เฉพาะรหัสที่ยืนยันจึงเขียนทับได้หลังตรวจสิทธิ์ใน transaction ของแถว หากเพิ่งชนให้คืน `DUPLICATE_REQUIRES_CONFIRMATION` แล้วบันทึกแถวอื่นต่อ `update` ตรวจสิทธิ์ผลรายแถวและคงเจ้าของกับเวลารับเดิม เมื่องานเขียนสำเร็จให้ตั้ง timer สำรอง 5 นาทีซึ่งเลื่อนได้ถึง 15 นาทีหลัง commit แรกของชุด [US-IMP-01..03](../UserStory/Import.md) · [สัญญา Import](../APIContract/README.md#import-confirmation) · [จุดกู้คืน](../TechStack/Infrastructure.md#backup-recovery-point)
 
-![ลำดับการนำเข้า Sample แบบ Stateless Preview + Sync Commit และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
+![ลำดับการนำเข้า Sample แบบเดิมที่ตอบหลังบันทึกครบ และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
 
+> **STALE บางส่วน:** `seq-import-backup.svg` แสดง Commit แบบตอบหลังบันทึกครบ ซึ่งเปลี่ยนเป็นงานเบื้องหลังแล้ว (25 ธันวาคม 2026) หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่าง
 
-### 2.1 Mermaid: Preview → Commit (IMPLEMENTED)
+### 2.1 Mermaid: Preview → งานเบื้องหลัง (IMPLEMENTED)
 
-ที่มา: [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) · [`service.go`](../../backend/internal/ingestion/service.go) `Preview`/`Commit` · [`token.go`](../../backend/internal/ingestion/token.go) · [`store.go`](../../backend/internal/ingestion/store.go)
+ที่มา: [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) · [`service.go`](../../backend/internal/ingestion/service.go) `Preview` · [`job.go`](../../backend/internal/ingestion/job.go) `Start` · [`runner.go`](../../backend/internal/ingestion/runner.go) `RunJobs` · [`token.go`](../../backend/internal/ingestion/token.go) · [`store.go`](../../backend/internal/ingestion/store.go)
 
 ```mermaid
 sequenceDiagram
   actor U as Researcher or Admin
   participant H as ingestion Handler
   participant S as ingestion Service
+  participant W as import worker
   participant DB as PostgreSQL
   U->>H: POST /api/v1/imports/preview multipart file and mode
   H->>H: rate limit 2 rps, one upload at a time, MaxBytesReader 20 MiB plus 2 MiB
@@ -60,24 +62,38 @@ sequenceDiagram
     H-->>U: 200 duplicates, failed_rows, preview_token create mode only
   end
   U->>H: POST /api/v1/imports same file, preview_token, confirmed_duplicate_ids
-  H->>S: Commit
-  S->>S: preflight scan of whole file before first write
+  H->>S: Start
+  S->>S: scan of whole file before the job is accepted
   alt create mode and token invalid, expired or file changed
     S-->>H: ErrPreviewInvalid
     H-->>U: 422 PREVIEW_INVALID
-  else create mode
-    loop each row
-      S->>DB: row transaction samples, mycotoxin_results, audit_logs
-      Note over S,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
-    end
-    H-->>U: 200 created, updated, skipped, failed_rows
-  else update mode
-    loop each row
-      S->>DB: lock sample, check CanAccessOwner, update provided columns, audit_logs
-    end
-    H-->>U: 200 updated, unmatched_sample_ids, failed_rows
+  else an unfinished job of the same account exists
+    DB-->>S: unique violation
+    H-->>U: 409 IMPORT_IN_PROGRESS
+  else ok
+    S->>DB: insert import_jobs with the file
+    S->>W: wake
+    H-->>U: 202 job id, status queued
   end
-  Note over S,DB: rows written: backup.Request debounces 5m (max 15m) then writes a marker file for the host
+  W->>DB: advisory lock, claim oldest unfinished job, read current role
+  opt job was started before
+    W->>DB: row numbers already saved, from audit_logs import_id
+  end
+  loop each row not saved yet
+    alt create mode
+      W->>DB: row transaction samples, mycotoxin_results, audit_logs with import_id
+      Note over W,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
+    else update mode
+      W->>DB: lock sample, check CanAccessOwner, update provided columns, audit_logs
+    end
+    W->>DB: every second save progress and read current role
+  end
+  W->>DB: completed or failed, counts and report, file removed
+  W->>W: request a backup when rows were written (debounce 5m, max 15m, marker file for the host)
+  loop until the job has ended, or later from the history
+    U->>H: GET /api/v1/imports/id
+    H-->>U: 200 progress, then unmatched_sample_ids and failed_rows
+  end
 ```
 
 ---

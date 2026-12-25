@@ -132,6 +132,9 @@ func runServe(ctx context.Context) error {
 	}
 	defer stopBackup()
 
+	imports := ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})
+	defer startWorker(ctx, imports.RunJobs)() // deferred after stopBackup, so it ends before the last backup request
+
 	tokens := auth.NewTokenManager(signer)
 	handlers := appHandlers{
 		auth: auth.NewHandler(auth.NewService(auth.NewPGStore(pool), tokens, auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
@@ -142,7 +145,7 @@ func runServe(ctx context.Context) error {
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
 		users:     users.NewHandler(users.NewService(users.NewPGStore(pool), users.Config{})),
 		audit:     audit.NewHandler(audit.NewService(audit.NewPGStore(pool))),
-		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})),
+		ingestion: ingestion.NewHandler(imports),
 		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
 		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
 		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{MaxWindow: weatherWindow, MaxFilterValues: maxFilterValues})),
@@ -175,6 +178,20 @@ func runServe(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		return errors.Join(srv.Shutdown(shutdownCtx), <-errCh)
+	}
+}
+
+// startWorker runs work in the background. The returned stop ends its context and waits until it has returned.
+func startWorker(ctx context.Context, work func(context.Context)) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		work(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
 	}
 }
 

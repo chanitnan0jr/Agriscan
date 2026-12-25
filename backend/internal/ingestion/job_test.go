@@ -1,0 +1,281 @@
+package ingestion
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+type stubJob struct {
+	NewJob
+	job     Job
+	started bool
+	outcome *JobOutcome
+}
+
+// stubJobs keeps jobs in memory the way import_jobs and audit_logs do.
+type stubJobs struct {
+	mu       sync.Mutex
+	jobs     []*stubJob
+	written  map[int]audit.Action
+	role     rbac.Role // role of every account now; "" reads as researcher, "gone" as no account
+	progress []JobCounts
+	// errs makes the named method fail once per error listed.
+	errs   map[string][]error
+	scopes []rbac.ScopeFilter
+	report []byte
+}
+
+func (s *stubJobs) fail(method string) error {
+	if len(s.errs[method]) == 0 {
+		return nil
+	}
+	err := s.errs[method][0]
+	s.errs[method] = s.errs[method][1:]
+	return err
+}
+
+func (s *stubJobs) roleNow() rbac.Role {
+	if s.role == "gone" {
+		return ""
+	}
+	return cmp.Or(s.role, rbac.RoleResearcher)
+}
+
+func (s *stubJobs) CreateJob(_ context.Context, in NewJob) (Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail("create"); err != nil {
+		return Job{}, err
+	}
+	job := Job{ID: int64(len(s.jobs) + 1), UserID: &in.UserID, Filename: in.Filename, Mode: in.Mode, Status: JobQueued, TotalRows: in.TotalRows}
+	s.jobs = append(s.jobs, &stubJob{NewJob: in, job: job})
+	return job, nil
+}
+
+func (s *stubJobs) ListJobs(_ context.Context, scope rbac.ScopeFilter, before int64, limit int) ([]Job, error) {
+	s.scopes = append(s.scopes, scope)
+	out := []Job{}
+	for _, j := range slices.Backward(s.jobs) {
+		if (before == 0 || j.job.ID < before) && len(out) < limit {
+			out = append(out, j.job)
+		}
+	}
+	return out, s.fail("list")
+}
+
+func (s *stubJobs) FindJob(_ context.Context, scope rbac.ScopeFilter, id int64) (Job, []byte, error) {
+	s.scopes = append(s.scopes, scope)
+	if err := s.fail("find"); err != nil {
+		return Job{}, nil, err
+	}
+	return s.jobs[id-1].job, s.report, nil
+}
+
+func (s *stubJobs) WithJobLock(_ context.Context, work func() error) error {
+	s.mu.Lock()
+	err := s.fail("lock")
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return work()
+}
+
+func (s *stubJobs) ClaimJob(context.Context) (*ClaimedJob, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail("claim"); err != nil {
+		return nil, err
+	}
+	for i, j := range s.jobs {
+		if j.outcome != nil {
+			continue
+		}
+		claimed := &ClaimedJob{
+			ID: int64(i + 1), UserID: j.UserID, Role: s.roleNow(), Filename: j.Filename, Mode: j.Mode,
+			DuplicatePolicy: j.DuplicatePolicy, ConfirmedIDs: j.ConfirmedIDs, File: j.File, Resumed: j.started,
+		}
+		j.started = true
+		return claimed, nil
+	}
+	return nil, nil //nolint:nilnil // no job to do is an answer, not an error
+}
+
+func (s *stubJobs) WrittenRows(context.Context, ClaimedJob) (map[int]audit.Action, error) {
+	return s.written, s.fail("written")
+}
+
+func (s *stubJobs) SaveProgress(_ context.Context, _ int64, counts JobCounts) (rbac.Role, error) {
+	s.progress = append(s.progress, counts)
+	return s.roleNow(), s.fail("progress")
+}
+
+func (s *stubJobs) FinishJob(_ context.Context, id int64, outcome JobOutcome) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail("finish"); err != nil {
+		return err
+	}
+	s.jobs[id-1].outcome = &outcome
+	return nil
+}
+
+func testSigner(t *testing.T) *platform.HMACSigner {
+	t.Helper()
+	signer, err := platform.NewHMACSigner("import-job-test-preview-token-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer
+}
+
+// createRequest is a confirmed "create" import: the proof is what Preview would have issued for file and ids.
+func createRequest(signer *platform.HMACSigner, userID int64, file string, policy DuplicatePolicy, ids ...string) CommitRequest {
+	return CommitRequest{
+		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), ConfirmedDuplicateIDs: ids, DuplicatePolicy: policy,
+		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, sha256.Sum256([]byte(file)), ids, time.Now()),
+	}
+}
+
+func updateRequest(file string) CommitRequest {
+	return CommitRequest{Mode: ModeUpdate, Filename: "results.csv", File: strings.NewReader(file), DuplicatePolicy: "ignored", ConfirmedDuplicateIDs: []string{"ignored"}}
+}
+
+var researcher10 = rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+
+func TestServiceStartQueuesACheckedFile(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	store := &stubStore{} // a row written here would panic: starting only queues
+	svc := NewService(store, signer, Config{})
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nTEST-1,Rice,Central,Bangkok,2\n"
+	job, err := svc.Start(t.Context(), researcher10, true, createRequest(signer, 10, file, PolicyOverwrite, "DUP", " DUP ", ""))
+	if err != nil || job.ID != 1 || job.Status != JobQueued {
+		t.Fatalf("Start = %+v, %v", job, err)
+	}
+	sum := sha256.Sum256([]byte(file))
+	got := store.jobs[0].NewJob
+	if got.UserID != 10 || got.Filename != "new.csv" || got.FileSHA256 != hex.EncodeToString(sum[:]) || got.Mode != ModeCreate ||
+		got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"DUP"}) || string(got.File) != file || got.TotalRows != 2 {
+		t.Fatalf("queued = %+v", got)
+	}
+
+	if _, err := svc.Start(t.Context(), researcher10, true, updateRequest("sample_id,AFB1\nLAB-1,1\n")); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if got := store.jobs[1].NewJob; got.Mode != ModeUpdate || got.DuplicatePolicy != "" || got.ConfirmedIDs != nil || got.TotalRows != 1 {
+		t.Fatalf("queued update = %+v, want no duplicate choice", got)
+	}
+}
+
+func TestServiceStartRefusesBeforeQueueing(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nLAB-1,Rice,Central,Bangkok,1\n"
+	valid := func() CommitRequest { return createRequest(signer, 10, file, PolicySkip) }
+	with := func(change func(*CommitRequest)) CommitRequest { req := valid(); change(&req); return req }
+	for _, tc := range []struct {
+		name   string
+		actor  rbac.Identity
+		guest  bool
+		req    CommitRequest
+		budget int64
+		queue  error
+		want   error
+	}{
+		{name: "not signed in", guest: true, req: valid(), want: ErrUnauthenticated},
+		{name: "no permission", actor: rbac.Identity{Role: rbac.RoleGuest}, req: valid(), want: ErrInsufficientPermission},
+		{name: "unknown policy", actor: researcher10, req: with(func(r *CommitRequest) { r.DuplicatePolicy = "other" }), want: ErrValidation},
+		{name: "not a spreadsheet", actor: researcher10, req: with(func(r *CommitRequest) { r.Filename = "a.txt" }), want: ErrInvalidFileFormat},
+		{name: "syntax error in the last row", actor: researcher10, req: updateRequest("sample_id,AFB1\nLAB-1,1\nLAB-2,\""), want: ErrInvalidFileFormat},
+		{name: "report could be too large", actor: researcher10, req: updateRequest("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"), budget: 500, want: ErrReportTooLarge},
+		{name: "forged preview", actor: researcher10, req: with(func(r *CommitRequest) { r.PreviewToken = "bad" }), want: ErrPreviewInvalid},
+		{name: "duplicates changed", actor: researcher10, req: with(func(r *CommitRequest) { r.ConfirmedDuplicateIDs = []string{"LAB-1"} }), want: ErrPreviewInvalid},
+		{name: "another import is running", actor: researcher10, req: valid(), queue: ErrImportInProgress, want: ErrImportInProgress},
+	} {
+		store := &stubStore{stubJobs: stubJobs{errs: map[string][]error{"create": {tc.queue}}}}
+		svc := NewService(store, signer, Config{MaxReportCost: tc.budget})
+		if job, err := svc.Start(t.Context(), tc.actor, !tc.guest, tc.req); !errors.Is(err, tc.want) || job != (Job{}) || len(store.jobs) != 0 {
+			t.Errorf("%s: job=%+v err=%v queued=%d, want %v and nothing queued", tc.name, job, err, len(store.jobs), tc.want)
+		}
+	}
+}
+
+func TestJobFilenameFitsTheColumn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{"  ผลตรวจ.csv ", "ผลตรวจ.csv"},
+		{"bad\xffname\x00.csv", "bad\uFFFDname.csv"},
+		{strings.Repeat("ก", 300) + ".xlsx", strings.Repeat("ก", 250) + ".xlsx"},
+	} {
+		if got := jobFilename(tc.in); got != tc.want {
+			t.Errorf("jobFilename(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestServiceJobHistoryPages(t *testing.T) {
+	t.Parallel()
+	store := &stubStore{}
+	for i := range 3 {
+		store.jobs = append(store.jobs, &stubJob{job: Job{ID: int64(i + 1)}})
+	}
+	svc := NewService(store, nil, Config{})
+	page, err := svc.Jobs(t.Context(), researcher10, true, 0, 2)
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID != 3 || page.NextBefore == nil || *page.NextBefore != 2 {
+		t.Fatalf("first page = %+v, %v", page, err)
+	}
+	page, err = svc.Jobs(t.Context(), researcher10, true, *page.NextBefore, 0)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != 1 || page.NextBefore != nil {
+		t.Fatalf("last page = %+v, %v", page, err)
+	}
+	for _, limit := range []int{3, maxJobPage} { // exactly as many as there are, and the most that may be asked for
+		if page, err := svc.Jobs(t.Context(), researcher10, true, 0, limit); err != nil || len(page.Items) != 3 || page.NextBefore != nil {
+			t.Errorf("limit %d = %+v, %v", limit, page, err)
+		}
+	}
+	if want := (rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}); store.scopes[0] != want {
+		t.Fatalf("researcher scope = %+v, want %+v", store.scopes[0], want)
+	}
+
+	if _, err := svc.Jobs(t.Context(), rbac.Identity{}, false, 0, 0); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("guest: %v", err)
+	}
+	if _, err := svc.Jobs(t.Context(), researcher10, true, 0, maxJobPage+1); !errors.Is(err, ErrValidation) {
+		t.Errorf("limit over the maximum: %v", err)
+	}
+	down := errors.New("db down")
+	store.errs = map[string][]error{"list": {down}}
+	if _, err := svc.Jobs(t.Context(), researcher10, true, 0, 0); !errors.Is(err, down) {
+		t.Errorf("store error: %v", err)
+	}
+}
+
+func TestServiceJobReadsOneInScope(t *testing.T) {
+	t.Parallel()
+	store := &stubStore{stubJobs: stubJobs{jobs: []*stubJob{{job: Job{ID: 1, Filename: "a.csv"}}}, report: []byte("packed")}}
+	svc := NewService(store, nil, Config{})
+	job, report, err := svc.Job(t.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}, true, 1)
+	if err != nil || job.Filename != "a.csv" || string(report) != "packed" || store.scopes[0].Scope != rbac.ScopeLabAllSamples {
+		t.Fatalf("Job = %+v, %q, %v scope=%+v", job, report, err, store.scopes)
+	}
+	if _, _, err := svc.Job(t.Context(), rbac.Identity{Role: rbac.RoleGuest}, true, 1); !errors.Is(err, ErrInsufficientPermission) {
+		t.Errorf("no permission: %v", err)
+	}
+	store.errs = map[string][]error{"find": {ErrJobNotFound}}
+	if _, _, err := svc.Job(t.Context(), researcher10, true, 1); !errors.Is(err, ErrJobNotFound) {
+		t.Errorf("missing: %v", err)
+	}
+}

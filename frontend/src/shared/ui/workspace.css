@@ -131,7 +131,7 @@
 .ws-tabs a:hover { color: var(--color-brand); }
 .ws-tabs a:focus-visible { outline-offset: -2px; }
 .ws-table-frame { background: var(--color-surface); margin-top: 0.6rem; }
-.ws-table-scroll { overflow-x: auto; }
+.ws-table-scroll { position: relative; overflow-x: auto; }
 .ws-table-scroll:focus-visible { outline-offset: -2px; }
 .ws-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; text-align: start; }
 .ws-table thead { background: var(--color-canvas); color: var(--color-muted); font-size: 0.8125rem; font-weight: 500; letter-spacing: normal; text-transform: none; }

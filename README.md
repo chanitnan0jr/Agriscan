@@ -5,7 +5,7 @@
 | ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
 |---|---|---|
 | **Backend Runtime** | Go `1.27.5` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
-| **Database** | PostgreSQL 16 (7 ตารางหลัก, `goose` SQL migrations `00001`–`00006`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
+| **Database** | PostgreSQL 16 (8 ตารางหลัก, `goose` SQL migrations `00001`–`00007`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
 | **Quality gates** | Backend และ Frontend ต้องผ่าน coverage `100%`, lint และ mutation score `>= 90%` ตรวจ Go เพิ่มด้วย race detector และ govulncheck | [สคริปต์ตรวจสอบ](scripts/verify.sh) · [CI](.github/workflows/ci.yml) |
 | **Load & Resource Benchmark** | จำลอง One-Box EC2 `t3.medium` (`1.0` vCPU + `512 MiB` RAM/container, no swap): Go API **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX upload storm `OOMKilled=false` (`RAM <= 133.0 MiB`), Go API image `53.7 MB` content / `231 MB` disk | [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) |
@@ -61,7 +61,7 @@
    docker compose up -d --build db api
    ```
 
-3. รัน SQL migrations (`00001`–`00006`) ด้วย `goose`:
+3. รัน SQL migrations (`00001`–`00007`) ด้วย `goose`:
 
    ```bash
    set -a && source .env && set +a

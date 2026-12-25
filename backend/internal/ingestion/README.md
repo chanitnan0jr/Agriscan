@@ -1,8 +1,8 @@
-# `internal/ingestion` — Templates, Streaming Import & Atomic Per-Row Commit
+# `internal/ingestion` — Templates, Streaming Import & Background Per-Row Saving
 
-โมดูลสร้างแม่แบบไฟล์ (CSV UTF-8 BOM / XLSX), ตรวจ Preview แบบ Stateless พร้อม Signed Token ยืนยันรหัสซ้ำ และบันทึกข้อมูลรายแถวลง PostgreSQL 16 แบบ Atomic โดยคงความละเอียดทศนิยมฐาน 10 และกติกา `<LOD` ตามสเปก
+โมดูลสร้างแม่แบบไฟล์ (CSV UTF-8 BOM / XLSX), ตรวจ Preview แบบ Stateless พร้อม Signed Token ยืนยันรหัสซ้ำ และบันทึกข้อมูลรายแถวลง PostgreSQL 16 แบบ Atomic ในตัวทำงานเบื้องหลัง โดยคงความละเอียดทศนิยมฐาน 10 และกติกา `<LOD` ตามสเปก
 
-> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#import-confirmation) · [Import User Story](../../../doc/UserStory/Import.md) · [`toxins.go`](../samples/toxins.go)
+> **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#import-confirmation) · [งานนำเข้าเบื้องหลัง](../../../doc/APIContract/README.md#import-jobs) · [Import User Story](../../../doc/UserStory/Import.md) · [`toxins.go`](../samples/toxins.go)
 
 ---
 
@@ -11,8 +11,12 @@
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
-| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด ค้นรหัสซ้ำเป็นชุด และประมวลผลทีละแถวผ่าน `createCommitter` (`createNewRow`, `skipConfirmedRow`, `overwriteConfirmedRow`) หลังตรวจไฟล์ครบ |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด (`requireModeScope`) แม่แบบ และ Preview ที่ค้นรหัสซ้ำเป็นชุด |
+| Import Jobs | [`job.go`](./job.go) | [`job_test.go`](./job_test.go) | `Start` ตรวจทั้งไฟล์และการยืนยันแล้วเข้าคิว, `Jobs`/`Job` อ่านประวัติและผลตามขอบเขต, นิยาม `JobStore` |
+| Worker | [`runner.go`](./runner.go) | [`runner_test.go`](./runner_test.go) | `RunJobs` ทำงานทีละงาน บันทึกทีละแถว ทำต่อหลังหยุด ตรวจสิทธิ์ปัจจุบัน และสั่งสำรองข้อมูล |
+| Report | [`report.go`](./report.go) | [`report_test.go`](./report_test.go) | เก็บแถวที่ไม่ได้บันทึกเป็น gzip JSON และส่งออกแบบสตรีม |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ `pgx.CollectRows`, `FOR UPDATE` row lock และ `audit_logs` เขียนฟิลด์และผลตรวจผ่าน [`internal/samples`](../samples/store_write.go) |
+| Persistence (งาน) | [`job_store.go`](./job_store.go) | [`job_store_test.go`](./job_store_test.go) | ตาราง `import_jobs`, advisory lock ของตัวทำงาน และแถวที่บันทึกแล้วจาก `audit_logs` |
 | Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ, แยก `forEachCSVRecord`/`forEachXLSXRecord`, ตรวจหัวตาราง LC-MS/MS (`resolveTwoRowColumnDef`), `applyColumnCell`, UTF-8 และจำนวนช่อง CSV |
 | XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ชีตแรกแบบสตรีม (`resolveCellStyle` สแกน attribute รอบเดียว, `parseTypedXLSXDate`/`parseExcelSerialDate` และ hoisted `xlsxDateLayouts`) |
 | Exact Decimal | [`decimal.go`](./decimal.go) | [`decimal_test.go`](./decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
@@ -28,7 +32,9 @@
 | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | — | คืนชื่อคอลัมน์ผลตรวจสำหรับตัวเลือกของแม่แบบ XLSX |
 | `POST /api/v1/import-templates` | `sample:view_list_detail` และ `sample:import_results` รายรหัส | `2 req/s, burst 5` | สร้างแม่แบบ Update XLSX จาก `sample_ids` สูงสุด 100 รายการและ `columns` ที่เลือก |
 | `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `blank_toxin_cells`, `duplicate_sample_ids`, `unmatched_sample_ids`, `ignored_columns`, `failed_rows` และ `preview_token` สำหรับ `create` |
-| `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | บันทึกทีละแถว คืน `created_count`, `overwritten_count`, `updated_count`, `skipped_count`, `unmatched_sample_ids` และ `failed_rows` |
+| `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | ตรวจทั้งไฟล์ เข้าคิว แล้วตอบ `202` พร้อมเลขงานก่อนบันทึกแถวแรก |
+| `GET /api/v1/imports` | `sample:import_results` (`own`/`lab`) | — | ประวัติการนำเข้า ใหม่ไปเก่า (`before`, `limit`) |
+| `GET /api/v1/imports/{id}` | `sample:import_results` (`own`/`lab`) | — | ความคืบหน้า และเมื่อจบแล้วมี `unmatched_sample_ids` กับ `failed_rows` |
 
 คำขอ `POST` ใช้ rate limiter ต่อ IP ร่วมกัน ทุกเส้นทางต้องมี Bearer token และตั้ง `Cache-Control: no-store` สำหรับผลตอบกลับ [จุดลงทะเบียน routes](../../cmd/agriscan/main.go)
 
@@ -62,11 +68,17 @@ curl --fail-with-body --silent --show-error "$API_URL/api/v1/imports" \
   --form-string 'duplicate_policy=skip'
 ```
 
+คำตอบคือ `202` พร้อม `id` ของงาน ดูความคืบหน้าและผลได้ที่
+
+```bash
+curl --fail-with-body --silent --show-error "$API_URL/api/v1/imports/$IMPORT_ID" -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
 โหมด `update` ส่ง `mode=update` และ `file` ได้โดยตรง ใช้หัวตาราง `sample_id` กับ `screening_result` หรือคอลัมน์สารพิษอย่างน้อยหนึ่งคอลัมน์ หาก API เปิดใช้ `ORIGIN_VERIFY_SECRET` ให้ส่ง `X-Origin-Verify` ตามการตั้งค่าของเซิร์ฟเวอร์ [การตั้งค่า API](../../cmd/agriscan/README.md)
 
 ---
 
-## 3. Flow การนำเข้าข้อมูล (Stateless Preview → Commit)
+## 3. Flow การนำเข้าข้อมูล (Stateless Preview → งานเบื้องหลัง)
 
 ```mermaid
 flowchart TD
@@ -78,17 +90,29 @@ flowchart TD
     F --> P["ตรวจไฟล์และประมาณขนาดรายงานทั้งชุด"]
     P --> G{"ยืนยัน Preview สำเร็จหรือไม่"}
     G -->|"Mismatch / Expired"| H["422 PREVIEW_INVALID"]
-    G -->|"Valid"| I["อ่านไฟล์ซ้ำและประมวลผลทีละแถว"]
+    G -->|"Valid"| JOB["CreateJob ใน import_jobs แล้วตอบ 202"]
+    JOB --> I["RunJobs: อ่านไฟล์จากงานและประมวลผลทีละแถว ข้ามแถวที่บันทึกแล้ว"]
     I -->|"New row"| J["CreateSampleRow + mycotoxin_results + audit_logs"]
     I -->|"Confirmed & policy = overwrite"| K["Lock FOR UPDATE + Check Scope -> OverwriteSampleRow (keep recorded_by_id & received_at)"]
     I -->|"Confirmed & policy = skip"| L["ตรวจว่ารหัสยังอยู่ก่อนนับ skipped_count"]
     M["POST /api/v1/imports (mode = update + file)"] --> Q["ตรวจไฟล์และประมาณขนาดรายงานทั้งชุด"]
-    Q --> N["Lock FOR UPDATE + Check Scope -> UpdateResultsRow (keep flagged, COALESCE screening_result)"]
+    Q --> JOB
+    I -->|"mode = update"| N["Lock FOR UPDATE + Check Scope -> UpdateResultsRow (keep flagged, COALESCE screening_result)"]
 ```
 
-`create` นับแถวที่ผ่านการตรวจไฟล์ใน `valid_rows` รวมรหัสซ้ำ ส่วน `update` นับเฉพาะรหัสที่มีอยู่และอยู่ในขอบเขตของผู้ใช้ Researcher แก้หรือเขียนทับเฉพาะ Sample ของตน Administrator ทำได้ทั้งแล็บ เมื่อรหัสซ้ำเปลี่ยนไประหว่าง Preview และ Commit แถวที่เกี่ยวข้องได้ `DUPLICATE_REQUIRES_CONFIRMATION` และแถวอื่นทำต่อได้ [ตารางสิทธิ์](../rbac/README.md) · [กติกาการยืนยัน](../../../doc/APIContract/README.md#import-confirmation)
+`create` นับแถวที่ผ่านการตรวจไฟล์ใน `valid_rows` รวมรหัสซ้ำ ส่วน `update` นับเฉพาะรหัสที่มีอยู่และอยู่ในขอบเขตของผู้ใช้ Researcher แก้หรือเขียนทับเฉพาะ Sample ของตน Administrator ทำได้ทั้งแล็บ เมื่อรหัสซ้ำเปลี่ยนไประหว่าง Preview และตอนบันทึก แถวที่เกี่ยวข้องได้ `DUPLICATE_REQUIRES_CONFIRMATION` และแถวอื่นทำต่อได้ [ตารางสิทธิ์](../rbac/README.md) · [กติกาการยืนยัน](../../../doc/APIContract/README.md#import-confirmation)
 
-ระบบบันทึก audit log ร่วมกับข้อมูลที่เขียนในแต่ละ transaction การเขียนทับและการอัปเดตผลใช้ `samples.SaveChanges` จึงเก็บค่าก่อนและหลังของทุกฟิลด์และสารพิษที่เปลี่ยน ส่วนการตั้งเวลาสำรองหลัง Import เป็นงาน MVP ที่ยังรอพัฒนา [Backup](../backup/README.md)
+ระบบบันทึก audit log ร่วมกับข้อมูลที่เขียนในแต่ละ transaction พร้อม `import_id` และ `row_number` การเขียนทับและการอัปเดตผลใช้ `samples.SaveChanges` จึงเก็บค่าก่อนและหลังของทุกฟิลด์และสารพิษที่เปลี่ยน
+
+### ตัวทำงานเบื้องหลัง ([`runner.go`](./runner.go))
+
+- `runServe` เริ่ม `RunJobs` ในหนึ่ง goroutine ของ API งานใหม่ปลุกตัวทำงานทันที และตัวทำงานมองหางานเองทุก `Config.PollEvery` (`10s`) advisory lock ของตาราง `import_jobs` กันสอง process ทำพร้อมกัน
+- `Start` อ่านทั้งไฟล์ก่อนรับงาน ข้อผิดพลาดระดับไฟล์จึงตอบเป็น `4xx` ทันทีเหมือนเดิม
+- ทุก `Config.ProgressEvery` (`1s`) ตัวทำงานบันทึกความคืบหน้าและอ่าน role ปัจจุบันของบัญชี role ที่เปลี่ยนมีผลกับแถวถัดไป บัญชีที่ถูกปิดหรือหมดสิทธิ์ทำให้งานจบเป็น `failed` โดยแถวที่บันทึกแล้วยังอยู่
+- เมื่อ process หยุดหรือฐานข้อมูลขัดข้อง งานคงสถานะ `processing` และถูกหยิบมาทำต่อ `WrittenRows` อ่าน `row_number` ที่บันทึกแล้วจาก `audit_logs` แถวเหล่านั้นถูกนับแต่ไม่เขียนซ้ำ
+- panic ทำให้งานนั้นจบเป็น `INTERNAL_ERROR` และทำงานถัดไปต่อ
+- วัดเมื่อ 25 ธันวาคม 2026 บนเครื่องพัฒนา (`GOMAXPROCS=2`, `GOMEMLIMIT=400MiB`, ทุกแถวมีผล 40 สาร): 5,000 แถวใช้ 45 วินาที · 25,000 แถว (9.7 MB) ใช้ 163 วินาที รวมการปิดแบบ `SIGKILL` และ `SIGTERM` กลางงานอย่างละครั้ง ได้ครบ 25,000 แถวไม่ซ้ำ · หน่วยความจำสูงสุด 194 MB
+- เมื่อมีแถวที่เขียนในรอบนั้น ตัวทำงานสั่งสำรองข้อมูล แม้รอบนั้นจบด้วย error [Backup](../backup/README.md)
 
 ---
 
@@ -101,8 +125,8 @@ flowchart TD
   - ปฏิเสธค่าติดลบ (`-0`, `-1`), `NaN`, `Inf` และข้อความที่ขึ้นต้นด้วย `<` แต่ตามด้วยค่าที่อ่านไม่ได้ ทั้งหมดรายงานเป็น `INVALID_TOXIN_VALUE`
 - **ขีดจำกัดการอ่านไฟล์** ([`parser.go`](./parser.go) · [`service.go`](./service.go))
   - `MaxFileBytes` มีค่าเริ่มต้น `20 MiB` และ handler เผื่ออีก `2 MiB` สำหรับ multipart ทั้งคำขอ เมื่อเสร็จงาน handler ปิดไฟล์และลบไฟล์ multipart ชั่วคราว
-  - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ Commit คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
-  - `MaxConcurrentUploads` มีค่าเริ่มต้นหนึ่งคำขอต่อ instance รวม Preview และ Commit หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนช่องหลังส่งผลตอบกลับ
+  - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ `Start` คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
+  - `MaxConcurrentUploads` มีค่าเริ่มต้นหนึ่งคำขอต่อ instance รวม Preview และ `POST /imports` หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนช่องหลังส่งผลตอบกลับ
   - CSV อ่านทีละ record และจำกัด `16,384` คอลัมน์ต่อ record ส่วน XLSX อ่านค่าดิบจากชีตแรก โดยจำกัดขนาดรวมหลังคลาย ZIP ที่ `50 MiB` และใช้ไฟล์ชั่วคราวเมื่อ XML ของ worksheet หรือ shared strings เกินเกณฑ์ `32 MiB`
 - **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
   - ตรวจแถวที่ 2 จากตำแหน่งหัวกลุ่ม Sample และสารพิษ และรองรับหัวกลุ่มที่ Merge ใน XLSX
@@ -132,10 +156,12 @@ flowchart TD
 | Body, file, or estimated failure report over configured limit | `413 FILE_TOO_LARGE` |
 | Corrupt/unsupported file, missing required headers (`ErrInvalidFileFormat`) | `422 INVALID_FILE_FORMAT` |
 | Invalid/expired/mismatched preview proof (`ErrPreviewInvalid`) | `422 PREVIEW_INVALID` |
+| งานก่อนหน้าของบัญชีเดียวกันยังไม่จบ (`ErrImportInProgress`) | `409 IMPORT_IN_PROGRESS` |
+| ไม่มีงานนั้นหรืออยู่นอกขอบเขต (`ErrJobNotFound`) | `404 RESOURCE_NOT_FOUND` |
 | Request rate or concurrent upload limit reached | `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After` |
 | คำขอดำเนินต่อไม่ได้ เช่น Preview ค้นข้อมูลจากฐานข้อมูลไม่สำเร็จ | `503 SERVICE_UNAVAILABLE` |
 
-คำขอที่ประมวลผลสำเร็จคืน `200` พร้อม `failed_rows` รายการหนึ่งมี `row_number`, `sample_id`, `code`, `import_error` และ `raw_row` ตัวอย่าง `code` ได้แก่ `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `DUPLICATE_IN_FILE`, `DUPLICATE_REQUIRES_CONFIRMATION`, `SCOPE_FORBIDDEN` และ `INTERNAL_ERROR` รหัสที่ค้นไม่พบในโหมด `update` อยู่ใน `unmatched_sample_ids`
+Preview และผลของงานที่จบแล้วมี `failed_rows` รายการหนึ่งมี `row_number`, `sample_id`, `code`, `import_error` และ `raw_row` ตัวอย่าง `code` ได้แก่ `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `DUPLICATE_IN_FILE`, `DUPLICATE_REQUIRES_CONFIRMATION`, `SCOPE_FORBIDDEN` และ `INTERNAL_ERROR` รหัสที่ค้นไม่พบในโหมด `update` อยู่ใน `unmatched_sample_ids`
 
 ---
 
