@@ -1,24 +1,21 @@
 package snapshot
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 type fakeSource struct {
@@ -205,45 +202,18 @@ func TestServicePublishErrors(t *testing.T) {
 }
 
 // TestServicePublishAgainstPostgres runs the real dashboard.PGStore queries over an isolated schema
-// (copies of samples and mycotoxin_results found first on the search_path) and checks the published payload.
+// and checks the published payload.
 func TestServicePublishAgainstPostgres(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	pool, _ := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	admin, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(admin.Close)
-	if err := admin.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-
-	schema := fmt.Sprintf("snap_it_%d", time.Now().UnixNano())
-	for _, stmt := range []string{
-		"CREATE SCHEMA " + schema,
-		"CREATE TABLE " + schema + ".samples (LIKE public.samples INCLUDING DEFAULTS INCLUDING CONSTRAINTS)",
-		"CREATE TABLE " + schema + ".mycotoxin_results (LIKE public.mycotoxin_results INCLUDING DEFAULTS INCLUDING CONSTRAINTS)",
-	} {
-		if _, err := admin.Exec(ctx, stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
-
-	cfg, _ := pgxpool.ParseConfig(dsn)
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	ns := fmt.Sprintf("snap_it_%d", time.Now().UnixNano())
 
 	seed := func(region, province, subType string, total, positive int) {
 		for i := range total {
 			var id int64
 			err := pool.QueryRow(ctx, `INSERT INTO samples (sample_id, sub_type, region, province, collection_date)
-				VALUES ($1, $2, $3, $4, '2026-03-10') RETURNING id`, fmt.Sprintf("%s-%s-%d", schema, province, i), subType, region, province).Scan(&id)
+				VALUES ($1, $2, $3, $4, '2026-03-10') RETURNING id`, fmt.Sprintf("%s-%s-%d", ns, province, i), subType, region, province).Scan(&id)
 			if err != nil {
 				t.Fatal(err)
 			}

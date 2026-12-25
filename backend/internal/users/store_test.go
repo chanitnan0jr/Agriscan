@@ -2,11 +2,8 @@ package users
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,10 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
-// testDB is a throwaway schema built from the real migrations: administrator counts, failure triggers and
-// renamed columns there cannot touch the shared database or the tests of other packages.
+// testDB is a throwaway schema built from the real migrations, with a DSN that sees only that schema.
 type testDB struct {
 	*pgxpool.Pool
 	dsn string // connects to the same schema
@@ -27,44 +24,8 @@ type testDB struct {
 
 func newTestDB(t *testing.T) testDB {
 	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	ctx := t.Context()
-	admin, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(admin.Close)
-	if err := admin.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-	ns := fmt.Sprintf("it_users_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(ctx, `CREATE SCHEMA `+ns); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA `+ns+` CASCADE`) })
-
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	db := testDB{dsn: dsn + sep + "search_path=" + ns}
-	if db.Pool, err = pgxpool.New(ctx, db.dsn); err != nil {
-		t.Fatalf("schema pool: %v", err)
-	}
-	t.Cleanup(db.Close)
-	files, err := filepath.Glob("../../db/migrations/*.sql") // sorted, so in migration order
-	if err != nil || len(files) == 0 {
-		t.Fatalf("migrations: %v %v", files, err)
-	}
-	for _, name := range files {
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatalf("read migration: %v", err)
-		}
-		up, _, _ := strings.Cut(string(raw), "-- +goose Down")
-		db.exec(t, up)
-	}
-	return db
+	pool, dsn := testdb.New(t)
+	return testDB{Pool: pool, dsn: dsn}
 }
 
 func (db testDB) exec(t *testing.T, sql string, args ...any) {

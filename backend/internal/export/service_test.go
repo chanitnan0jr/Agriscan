@@ -248,16 +248,6 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 	ctx := t.Context()
 	ns := fmt.Sprintf("IT-E2E-%d", time.Now().UnixNano())
 
-	var userIDs []int64
-	t.Cleanup(func() {
-		if len(userIDs) > 0 {
-			_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE actor_id = ANY($1)`, userIDs)
-		}
-		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
-
 	mustUser := func(suffix, name, role string) int64 {
 		var id int64
 		if err := pool.QueryRow(ctx,
@@ -271,7 +261,6 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 	resAID := mustUser("-a@lab.th", "Researcher A", "researcher")
 	resBID := mustUser("-b@lab.th", "Researcher B", "researcher")
 	adminID := mustUser("-admin@lab.th", "Lab Admin", "administrator")
-	userIDs = []int64{resAID, resBID, adminID}
 
 	ingStore := ingestion.NewPGStore(pool)
 	sidMain := ns + "-LAB-001"

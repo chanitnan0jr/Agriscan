@@ -1,11 +1,9 @@
 package weather
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,22 +12,12 @@ import (
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func openWeatherTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
+	pool, _ := testdb.New(t)
 	return pool
 }
 
@@ -37,12 +25,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	pool := openWeatherTestPool(t)
 	ctx := t.Context()
 	ns := fmt.Sprintf("IT-WEA-%d", time.Now().UnixNano())
-
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM external_weather_cache WHERE cache_key LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
 
 	var userAID, userBID int64
 	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Wea A', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-a@lab.th")).Scan(&userAID); err != nil {

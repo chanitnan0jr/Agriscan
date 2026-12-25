@@ -16,7 +16,7 @@
 | `scripts/verify.sh frontend` | **PASS** | pairing, `tsc`, `oxlint`, vitest `Test Files 152 passed (152)` · `Tests 1546 passed (1546)` · `151 files fully covered` (per-file 100%), `vite build` สำเร็จ |
 | `--full` (mutation) | **ไม่ได้รัน** (CI รันรายสัปดาห์ใน `mutation.yml`) | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
 
-หมายเหตุ: ใช้ Go 1.27.5 และ migrate ด้วย `goose` ก่อนรัน ฐานข้อมูลที่ยัง migrate ไม่ครบจะทำให้เทส store ล้ม
+หมายเหตุ: ใช้ Go 1.27.5 และ migrate ด้วย `goose` ก่อนรัน (ปัจจุบันเทสสร้าง schema เองจาก migration จึงไม่ต้อง migrate ก่อนแล้ว ดู "เทสละหนึ่ง schema" ด้านล่าง)
 
 ขนาดชุดโค้ด ณ `91f113d`: backend `70` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `70` ไฟล์ `_test.go` (`main.tsx` กับ `testSetup.ts` ของ frontend ได้รับยกเว้นจาก pairing)
 
@@ -60,10 +60,11 @@ CI รายคอมมิตและ release gate **ไม่รัน** `--f
 | Backend coverage | statement coverage รวม `100.0%` | `verify.sh` เทียบ `go tool cover -func` `total:` กับ `100.0%` |
 | Frontend coverage | `statements/branches/functions/lines = 100` แบบ `perFile: true` (v8 provider) | [`frontend/vitest.config.ts`](../../frontend/vitest.config.ts) |
 | Store ใช้ PostgreSQL จริง | `store_test.go` เชื่อม PG16 ผ่าน `DATABASE_URL` (ค่าสำรอง `postgres://agriscan:agriscan@127.0.0.1:5436/agriscan`) ไม่ใช้ fake DB | `store_test.go` ในแต่ละแพ็กเกจ |
+| เทสละหนึ่ง schema | เทสที่ใช้ฐานข้อมูลเรียก `testdb.New(t)` ซึ่งสร้าง schema ใหม่จาก migration ทุกไฟล์และลบทิ้งเมื่อเทสจบ เทสจึงรันพร้อมกันหลายชุดได้ (gremlins ทำแบบนั้น) และไม่แตะข้อมูลของนักพัฒนา | [`internal/testdb`](../../backend/internal/testdb/testdb.go) (ตรวจโดย review) |
 | ไม่มี DB = ไม่ผ่าน | ถ้าเชื่อม DB ไม่ได้ เทส store จะ `t.Skipf` แต่ coverage จะต่ำกว่า 100% และ `verify.sh` ล้ม จึงไม่มีทางผ่านโดยไม่มี DB | `t.Skipf` + gate coverage |
 | ไม่ทดสอบเพื่อปั่นตัวเลข | ต้องมี assertion จริงทั้ง happy path, `ErrNoRows`, constraint, UTF-8, rollback, commit failure; service/handler ครอบคลุม `401/403/400/422` | [`AGENTS.md`](../../AGENTS.md) §2.3 (ตรวจโดย review ไม่ใช่เครื่องมือ) |
 
-ก่อนรัน backend ต้องมี schema ใน DB (`goose -dir backend/db/migrations postgres "$DATABASE_URL" up`) ดูขั้นตอนใน [Root README](../../README.md)
+เทส backend ต้องการแค่ PostgreSQL 16 ที่ user สร้าง schema ได้ ไม่ต้องรัน `goose up` ก่อน (ส่วนการรันแอปยังต้องรัน ดู [Root README](../../README.md))
 
 ### Fuzz และ Benchmark ระดับ Go
 
@@ -82,10 +83,10 @@ CI รายคอมมิตและ release gate **ไม่รัน** `--f
 
 | ฝั่ง | เครื่องมือ | เกณฑ์ | ที่มาของค่า |
 |---|---|---|---|
-| Backend | `gremlins unleash --timeout-coefficient=5 --threshold-efficacy=90 ./...` | efficacy `>= 90%` | อาร์กิวเมนต์ใน `verify.sh` (ไม่พบไฟล์ `.gremlins.yaml` ใน repo) |
+| Backend | `gremlins unleash --timeout-coefficient=5 --threshold-efficacy=90 ./...` รุ่น `v0.8.0` เท่ากับ CI (รุ่น `0.6.0` ไม่รู้จัก `./...` จึงจบแบบผ่านโดยไม่ทดสอบอะไร) | efficacy `>= 90%` | อาร์กิวเมนต์ใน `verify.sh` (ไม่พบไฟล์ `.gremlins.yaml` ใน repo) |
 | Frontend | StrykerJS (`vitest` runner, `coverageAnalysis: perTest`) | `high 90`, `low 80`, `break 90` | [`frontend/stryker.config.mjs`](../../frontend/stryker.config.mjs); ยกเว้น `*.test.*`, `main.tsx`, `testSetup.ts`, `features/*/copy.ts`, `homepage/storyData.ts` |
 
-Mutation ไม่อยู่ใน CI รายคอมมิตและ release gate (ใช้เวลาหลายชั่วโมง) รันรายสัปดาห์และสั่งเองได้ด้วย workflow [`mutation.yml`](../../.github/workflows/mutation.yml) ผลยังไม่ได้ยืนยันใหม่ในรอบนี้ ให้รัน `scripts/verify.sh <backend|frontend> --full` เพื่อดูผลปัจจุบัน
+Mutation ไม่อยู่ใน CI รายคอมมิตและ release gate (ใช้เวลาหลายชั่วโมง) รันรายสัปดาห์และสั่งเองได้ด้วย workflow [`mutation.yml`](../../.github/workflows/mutation.yml) ผล backend วันที่ 2026-12-26: efficacy `93.30%` (จับได้ 1,268 หลุด 91 หมดเวลา 44) ส่วน frontend ยังไม่ได้ยืนยันใหม่ ให้รัน `scripts/verify.sh <backend|frontend> --full` เพื่อดูผลปัจจุบัน
 
 ---
 

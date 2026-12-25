@@ -1,11 +1,9 @@
 package export
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -15,22 +13,12 @@ import (
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func openExportTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close) // LIFO: runs after DB row cleanup
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
+	pool, _ := testdb.New(t)
 	return pool
 }
 
@@ -38,15 +26,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	pool := openExportTestPool(t)
 	ctx := t.Context()
 	ns := fmt.Sprintf("IT-EXP-%d", time.Now().UnixNano())
-
-	var createdUserIDs []int64
-	t.Cleanup(func() {
-		if len(createdUserIDs) > 0 {
-			_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE actor_id = ANY($1)`, createdUserIDs)
-		}
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
 
 	mustID := func(q string, args ...any) int64 {
 		var id int64
@@ -59,7 +38,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	userAID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher A', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-a@lab.th"))
 	userBID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, '   ', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-b@lab.th"))
 	adminID := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Lab Admin', 'administrator', TRUE) RETURNING id`, strings.ToLower(ns+"-admin@lab.th"))
-	createdUserIDs = []int64{userAID, userBID, adminID}
 
 	sidA := ns + "-A/ข้าว+1,001"
 	sidB := ns + "-B-002"

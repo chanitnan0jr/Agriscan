@@ -1,7 +1,6 @@
 package samples
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,33 +13,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func TestPGStoreProcess(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	pool, dsn := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-
 	ns := fmt.Sprintf("IT-SPL-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		bg := context.Background()
-		for _, on := range []string{"trg_spl_log ON sample_process_logs", "trg_spl_upd ON samples", "trg_spl_audit ON audit_logs", "trg_spl_commit ON audit_logs", "trg_spl_reload ON audit_logs"} {
-			_, _ = pool.Exec(bg, "DROP TRIGGER IF EXISTS "+on)
-		}
-		_, _ = pool.Exec(bg, `DROP FUNCTION IF EXISTS spl_log_fn(), spl_upd_fn(), spl_audit_fn(), spl_commit_fn(), spl_reload_fn()`)
-		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(bg, `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(bg, `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns)+"%")
-	})
 
 	mustID := func(q string, args ...any) int64 {
 		var id int64
@@ -52,20 +33,19 @@ func TestPGStoreProcess(t *testing.T) {
 	// Failure injection keyed by sample_id: "-LF-<state>" fails that state's log insert, "-UPF" fails any sample update,
 	// "-AF" fails the audit insert, "-CF" fails at commit, "-RL" removes the row before the reload.
 	if _, err := pool.Exec(ctx, fmt.Sprintf(`
-		CREATE OR REPLACE FUNCTION spl_log_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION spl_log_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF EXISTS (SELECT 1 FROM samples WHERE id = NEW.sample_id AND sample_id LIKE '%[1]s-LF-' || NEW.state || '%%') THEN RAISE EXCEPTION 'simulated log failure'; END IF; RETURN NEW; END $$;
-		CREATE OR REPLACE FUNCTION spl_upd_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION spl_upd_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.sample_id LIKE '%[1]s-UPF%%' THEN RAISE EXCEPTION 'simulated update failure'; END IF; RETURN NEW; END $$;
-		CREATE OR REPLACE FUNCTION spl_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION spl_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-AF%%' THEN RAISE EXCEPTION 'simulated audit failure'; END IF; RETURN NEW; END $$;
-		CREATE OR REPLACE FUNCTION spl_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION spl_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-CF%%' THEN RAISE EXCEPTION 'simulated commit failure'; END IF; RETURN NULL; END $$;
-		CREATE OR REPLACE FUNCTION spl_reload_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION spl_reload_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-RL%%' THEN DELETE FROM samples WHERE sample_id = NEW.resource_id; END IF; RETURN NULL; END $$;
 	`, ns)); err != nil {
 		t.Fatalf("failure injection: %v", err)
 	}
-	// One statement per call: a transaction that locks two tables here can deadlock with packages testing in parallel.
 	for _, q := range []string{
 		`CREATE TRIGGER trg_spl_log BEFORE INSERT ON sample_process_logs FOR EACH ROW EXECUTE FUNCTION spl_log_fn()`,
 		`CREATE TRIGGER trg_spl_upd BEFORE UPDATE ON samples FOR EACH ROW EXECUTE FUNCTION spl_upd_fn()`,
@@ -155,7 +135,7 @@ func TestPGStoreProcess(t *testing.T) {
 		id := ns + "-RACE"
 		d := create(id, "pending")
 		const callers = 4
-		// Hold the row until every caller waits on it, so that they really overlap; the pool's name tells them apart from other tests.
+		// Hold the row until every caller waits on it, so that they really overlap; the pool's name is the sample id.
 		cfg, err := pgxpool.ParseConfig(dsn)
 		if err != nil {
 			t.Fatalf("race config: %v", err)

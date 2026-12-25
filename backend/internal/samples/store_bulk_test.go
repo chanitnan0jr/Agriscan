@@ -1,38 +1,24 @@
 package samples
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func TestInsertSamples(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	pool, _ := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
 	ns := fmt.Sprintf("IT-BLK-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		bg := context.Background()
-		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(bg, `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns)+"%")
-	})
 	var actor int64
 	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role) VALUES ($1, 'Bulk', 'researcher') RETURNING id`, strings.ToLower(ns)+"@lab.th").Scan(&actor); err != nil {
 		t.Fatalf("seed user: %v", err)

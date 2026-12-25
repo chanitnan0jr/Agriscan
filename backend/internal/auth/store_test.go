@@ -1,12 +1,9 @@
 package auth
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,23 +14,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func TestPGStoreIntegration(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-
+	pool, _ := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close) // registered first so LIFO executes it AFTER row/trigger cleanup
-
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
 
 	email := fmt.Sprintf("it-auth-%d@lab.th", time.Now().UnixNano())
 	argonHash := testHashPassword(t, "secretPass")
@@ -45,10 +32,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	).Scan(&userID); err != nil {
 		t.Fatalf("insert test user: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1::bigint::text`, userID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
-	})
 
 	store := NewPGStore(pool)
 
@@ -142,10 +125,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	).Scan(&user2ID); err != nil {
 		t.Fatalf("insert second test user: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1::bigint::text`, user2ID)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, user2ID)
-	})
 
 	// Active unlinked user with >255-char provider_user_id fails upsert VARCHAR(255).
 	if _, _, err := store.SignInWithGoogle(ctx, strings.Repeat("x", 260), email2, true, inAWeek()); err == nil {
@@ -157,10 +136,10 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("expected lookup google user error on NUL byte email, got %v", err)
 	}
 
-	// Deferred constraint trigger (registered cleanly with t.Cleanup) fails tx.Commit after lookup & upsert succeed.
+	// Deferred constraint trigger fails tx.Commit after lookup & upsert succeed.
 	commitSub := "trigger-commit-fail-" + email2
 	if _, err := pool.Exec(ctx, `
-		CREATE OR REPLACE FUNCTION fail_auth_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION fail_auth_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.provider_user_id LIKE 'trigger-commit-fail-%' THEN
 				RAISE EXCEPTION 'simulated deferred commit failure';
@@ -168,7 +147,6 @@ func TestPGStoreIntegration(t *testing.T) {
 			RETURN NEW;
 		END;
 		$$;
-		DROP TRIGGER IF EXISTS trg_fail_auth_commit ON user_auth_providers;
 		CREATE CONSTRAINT TRIGGER trg_fail_auth_commit
 		AFTER INSERT OR UPDATE ON user_auth_providers
 		DEFERRABLE INITIALLY DEFERRED
@@ -176,14 +154,11 @@ func TestPGStoreIntegration(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("create deferred constraint trigger: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_auth_commit ON user_auth_providers; DROP FUNCTION IF EXISTS fail_auth_commit_fn();`)
-	})
 
 	if _, _, commitErr := store.SignInWithGoogle(ctx, commitSub, email2, true, inAWeek()); commitErr == nil || !strings.Contains(commitErr.Error(), "commit google auth tx") {
 		t.Fatalf("expected commit google auth tx error, got %v", commitErr)
 	}
-	_, _ = pool.Exec(ctx, `DROP TRIGGER IF EXISTS trg_fail_auth_commit ON user_auth_providers`)
+	_, _ = pool.Exec(ctx, `DROP TRIGGER trg_fail_auth_commit ON user_auth_providers`)
 
 	// Inactive user rejected by SignInWithGoogle -> ErrAccountInactive.
 	if _, err := pool.Exec(ctx, `UPDATE users SET is_active = FALSE WHERE id = $1`, userID); err != nil {
@@ -202,51 +177,6 @@ func TestPGStoreIntegration(t *testing.T) {
 	if _, _, err := store.SignInWithGoogle(cancelCtx, sub, email, true, inAWeek()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from SignInWithGoogle, got %v", err)
 	}
-}
-
-// newSchemaPool applies the real migrations to a throwaway schema, so that failure triggers and locks cannot
-// touch the shared database. It returns a pool and a DSN that both see only that schema.
-func newSchemaPool(t *testing.T) (*pgxpool.Pool, string) {
-	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	ctx := t.Context()
-	admin, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(admin.Close)
-	if err := admin.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-	ns := fmt.Sprintf("it_auth_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(ctx, `CREATE SCHEMA `+ns); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA `+ns+` CASCADE`) })
-
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	scoped := dsn + sep + "search_path=" + ns
-	pool, err := pgxpool.New(ctx, scoped)
-	if err != nil {
-		t.Fatalf("schema pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	files, err := filepath.Glob("../../db/migrations/*.sql") // sorted, so in migration order
-	if err != nil || len(files) == 0 {
-		t.Fatalf("migrations: %v %v", files, err)
-	}
-	for _, name := range files {
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatalf("read migration: %v", err)
-		}
-		up, _, _ := strings.Cut(string(raw), "-- +goose Down")
-		mustExec(t, pool, up)
-	}
-	return pool, scoped
 }
 
 func mustExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
@@ -278,7 +208,7 @@ func auditRows(t *testing.T, pool *pgxpool.Pool) []string {
 }
 
 func TestPGStoreOwnAccount(t *testing.T) {
-	pool, _ := newSchemaPool(t)
+	pool, _ := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	expires := time.Now().Add(time.Hour).Truncate(time.Microsecond)
@@ -369,7 +299,7 @@ func openSessions(t *testing.T, pool *pgxpool.Pool, userID int64) []int64 {
 }
 
 func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
-	pool, _ := newSchemaPool(t)
+	pool, _ := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	expires := time.Now().Add(time.Hour)
@@ -411,7 +341,7 @@ func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 }
 
 func TestPGStoreSessions(t *testing.T) {
-	pool, dsn := newSchemaPool(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	hash := "old-hash"
@@ -520,7 +450,7 @@ func TestPGStoreSessions(t *testing.T) {
 }
 
 func TestPGStoreSignInRecords(t *testing.T) {
-	pool, _ := newSchemaPool(t)
+	pool, _ := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	id := seedUser(t, pool, "me@lab.th", nil, nil)
@@ -587,7 +517,7 @@ func TestPGStoreSignInRecords(t *testing.T) {
 
 // Failures that arrive together for one account leave one row for the minute.
 func TestPGStoreSignInFailureThrottle(t *testing.T) {
-	pool, _ := newSchemaPool(t)
+	pool, _ := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	a := seedUser(t, pool, "a@lab.th", nil, nil)
@@ -629,7 +559,7 @@ func TestPGStoreSignInFailureThrottle(t *testing.T) {
 }
 
 func TestPGStoreAccountFailuresRollBack(t *testing.T) {
-	pool, dsn := newSchemaPool(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	hash := "old-hash"
@@ -727,7 +657,7 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 }
 
 func TestPGStoreParallelPasswordChanges(t *testing.T) {
-	pool, dsn := newSchemaPool(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 	hash := "old-hash"
 	id := seedUser(t, pool, "me@lab.th", &hash, nil)
@@ -790,7 +720,7 @@ func TestPGStoreGoogleSignInAfterEmailChangeWait(t *testing.T) {
 		takeover bool
 	}{{"address freed", false}, {"address moved to another account", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			pool, dsn := newSchemaPool(t)
+			pool, dsn := testdb.New(t)
 			ctx := t.Context()
 			id := seedUser(t, pool, "old@gmail.com", nil, nil)
 			other := seedUser(t, pool, "other@lab.th", nil, nil)

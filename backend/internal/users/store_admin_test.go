@@ -237,7 +237,13 @@ func TestPGStoreCreateFirstAdminFailuresRollBack(t *testing.T) {
 	if _, err := hold.Exec(ctx, `SELECT 1 FROM users FOR UPDATE`); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	_, _, err = NewPGStore(impatient).CreateFirstAdmin(ctx, input("x@lab.th", rbac.RoleAdministrator, nil))
+	// The lock before the rows is one per server, so another test run can hold it for a moment: ask again then.
+	for range 50 {
+		_, _, err = NewPGStore(impatient).CreateFirstAdmin(ctx, input("x@lab.th", rbac.RoleAdministrator, nil))
+		if err == nil || !strings.Contains(err.Error(), "lock first administrator") {
+			break
+		}
+	}
 	if err == nil || !strings.Contains(err.Error(), "lock administrators") {
 		t.Errorf("locked rows = %v", err)
 	}
