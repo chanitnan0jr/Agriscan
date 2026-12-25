@@ -10,7 +10,7 @@
 
 | กติกา | บังคับที่ DB | บังคับที่โค้ด |
 |---|---|---|
-| ความเข้มข้นเก็บเป็นทศนิยมแม่นยำ ไม่ผ่าน `float64` | `mycotoxin_results.value NUMERIC` (ไม่กำหนด scale) | ส่งค่าเป็น string แล้ว cast `$3::numeric[]` ใน [`ingestion/store.go`](../../backend/internal/ingestion/store.go) (`upsertResultsAndAudit`); parse ด้วย [`ingestion/decimal.go`](../../backend/internal/ingestion/decimal.go) `ParseToxinCell` |
+| ความเข้มข้นเก็บเป็นทศนิยมแม่นยำ ไม่ผ่าน `float64` | `mycotoxin_results.value NUMERIC` (ไม่กำหนด scale) | ส่งค่าเป็น string แล้ว cast `$3::numeric[]` ใน [`samples/store_write.go`](../../backend/internal/samples/store_write.go) (`UpsertResults`, ใช้ร่วมกับ Import); parse ด้วย [`ingestion/decimal.go`](../../backend/internal/ingestion/decimal.go) `ParseToxinCell` |
 | ค่าต้องไม่ติดลบและจำกัด | `CHECK (value >= 0 AND value < 'Infinity'::numeric)` | `ErrInvalidToxinValue` ใน `ingestion/decimal.go` |
 | `is_below_lod = TRUE` ต้องมี `value = 0` | `chk_below_lod_zero CHECK (NOT is_below_lod OR value = 0)` | ช่องว่าง/`LOD`/`<LOD`/`ND`/`BDL`/`<x` → `0, true`; เลข `0` ตรง ๆ → `0, false` ใน `ParseToxinCell` |
 | Positive = `concentration_ug_kg > 0 AND is_below_lod = FALSE` (DB ใช้คอลัมน์ `value`) | partial index `WHERE value > 0`; `chk_below_lod_zero` ทำให้ `value > 0` หมายถึง `is_below_lod = FALSE` เสมอ | Dashboard ใช้ `FILTER (WHERE mr.value > 0 AND NOT mr.is_below_lod)` ใน [`dashboard/store.go`](../../backend/internal/dashboard/store.go) |
