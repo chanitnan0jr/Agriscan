@@ -520,11 +520,15 @@ export default function SamplesPage() {
   } else {
     const { data, total, page, page_size } = result.data
     const pages = Math.max(1, Math.ceil(total / page_size))
-    if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
-    body = total === 0
-      ? <EmptyState filtered={filtered} criteria={criteria} />
-      : <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
+    if (total === 0) {
+      body = <EmptyState filtered={filtered} criteria={criteria} />
+    } else if (page > pages && !result.isPlaceholderData) {
+      // In the body, not instead of the page: an open pop-up has to stay mounted.
+      body = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
+    } else {
+      body = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
         updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} onSize={changePageSize} />
+    }
   }
 
   return (
