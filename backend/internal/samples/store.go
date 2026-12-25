@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -183,10 +184,15 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 	orderExpr := OrderBySQL(f.Sort)
 	args = append(args, f.PageSize, offset)
 
-	// NOT MATERIALIZED: both readers of matched must reach the indexes of samples, not a copy of every matching row.
+	// A text search costs much per row, so its matches are computed once. Without one, matched stays inline: each reader
+	// of it can then use an index of samples instead of a copy of every matching row.
+	materialize := "NOT MATERIALIZED"
+	if strings.TrimSpace(f.Search) != "" {
+		materialize = "MATERIALIZED"
+	}
 	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
 	query := fmt.Sprintf(`
-		WITH matched AS NOT MATERIALIZED (
+		WITH matched AS %s (
 			SELECT s.* FROM samples s WHERE %s
 		),
 		paged AS (
@@ -247,7 +253,7 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 				COUNT(*) FILTER (WHERE status = 'flagged') AS flagged
 			FROM matched s
 		) c
-	`, where, orderExpr, statusWhere, orderExpr, limitPos, offsetPos, statusWhere)
+	`, materialize, where, orderExpr, statusWhere, orderExpr, limitPos, offsetPos, statusWhere)
 
 	var (
 		total  int64
