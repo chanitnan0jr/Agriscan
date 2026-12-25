@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -428,5 +429,54 @@ func testStatusCountsAndSubTypes(ctx context.Context, t *testing.T, pool *pgxpoo
 		return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
 	}) || !slices.Contains(opts.SubTypes, "Barley") || !slices.Contains(opts.SubTypes, "Zea") || slices.Contains(opts.SubTypes, "") {
 		t.Fatalf("lab sub_types = %+v err=%v", opts.SubTypes, err)
+	}
+}
+
+type queryRecorder struct{ sql []string }
+
+func (r *queryRecorder) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	r.sql = append(r.sql, data.SQL)
+	return ctx
+}
+
+func (r *queryRecorder) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// A text search costs much per row, so the list query must run it once. Without one the CTE stays inline, so that
+// the count and the page can each use their own index of samples.
+func TestPGStoreListRunsATextSearchOnce(t *testing.T) {
+	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Skipf("skipping PG integration test (dsn): %v", err)
+	}
+	recorder := &queryRecorder{}
+	cfg.ConnConfig.Tracer = recorder
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Skipf("skipping PG integration test (pool create): %v", err)
+	}
+	t.Cleanup(pool.Close)
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("skipping PG integration test (db unreachable): %v", err)
+	}
+
+	for _, tc := range []struct{ search, want string }{
+		{"", "matched AS NOT MATERIALIZED"},
+		{"  ", "matched AS NOT MATERIALIZED"},
+		{"LAB", "matched AS MATERIALIZED"},
+	} {
+		recorder.sql = nil
+		_, _, _, err := NewPGStore(pool).List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, Search: tc.search}, Page: 1, PageSize: 10,
+		})
+		if err != nil {
+			t.Fatalf("list with search %q: %v", tc.search, err)
+		}
+		if sent := strings.Join(recorder.sql, "\n"); !strings.Contains(sent, tc.want) {
+			t.Errorf("search %q: want %q in the query, got:\n%s", tc.search, tc.want, sent)
+		}
 	}
 }
