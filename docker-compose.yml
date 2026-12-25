@@ -49,7 +49,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=128m
     environment:
       PORT: "8080"
       GOMEMLIMIT: "400MiB"
