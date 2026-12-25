@@ -11,7 +11,7 @@
 | [`UsersPage.tsx`](./UsersPage.tsx) | ด่านสิทธิ์และ `QueryClient` ของฟีเจอร์ |
 | [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | ลิสต์และตัวกรองใน URL, วาง dialog |
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
-| [`useModalDialog.ts`](./useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
+| [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
 | [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง ปุ่มต่อแถว และแบ่งหน้า |
 | [`UserFilters.tsx`](./UserFilters.tsx) | ค้นหา (debounce), บทบาท, สถานะ เก็บใน URL |
 | [`UserFormDialog.tsx`](./UserFormDialog.tsx) | สร้าง/แก้ไข; แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |

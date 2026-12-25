@@ -4,7 +4,7 @@ import { failureText, roleLabel, useLocale, type Locale } from '../../shared/i18
 import { FormField } from '../../shared/ui/FormField'
 import { createUser, updateUser, userRoles, type ManagedUser, type TemporaryPassword, type UserPatchBody } from './usersApi'
 import { usersCopy, userErrorKeys, userRuleKeys, type UsersText } from './usersCopy'
-import { useModalDialog } from './useModalDialog'
+import { useModalDialog } from '../../shared/ui/useModalDialog'
 import {
   classifyUserError, createUserBody, emptyUserValues, patchUserBody, validateUserValues, valuesFromUser,
   type UserFailure, type UserFormValues,
