@@ -440,8 +440,8 @@
         "operationId": "startGoogleSignIn",
         "summary": "Start Google sign-in",
         "x-summary-th": "เริ่มเข้าสู่ระบบด้วย Google",
-        "description": "Redirects to Google. Open it in the browser, not with fetch. Answers 503 when the server has no Google client configured.",
-        "x-description-th": "พาไปยังหน้าของ Google ให้เปิดในเบราว์เซอร์โดยตรง ไม่ใช่เรียกด้วย fetch ตอบ 503 ถ้าเซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Google",
+        "description": "Redirects to Google. Open it in the browser, not with fetch. When the server has no Google client configured it redirects to /?signin_error=SERVICE_UNAVAILABLE.",
+        "x-description-th": "พาไปยังหน้าของ Google ให้เปิดในเบราว์เซอร์โดยตรง ไม่ใช่เรียกด้วย fetch ถ้าเซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Google จะกลับไป /?signin_error=SERVICE_UNAVAILABLE",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [],
@@ -457,10 +457,10 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to Google.",
-            "x-description-th": "ไปหน้า Google",
+            "description": "Redirect to Google, or back to the site with signin_error.",
+            "x-description-th": "ไปหน้า Google หรือกลับหน้าเว็บพร้อม signin_error",
             "headers": {
-              "Location": {"schema": {"type": "string"}, "description": "Google sign-in page.", "x-description-th": "หน้าเข้าสู่ระบบของ Google"},
+              "Location": {"schema": {"type": "string"}, "description": "Google sign-in page, or /?signin_error=SERVICE_UNAVAILABLE.", "x-description-th": "หน้าเข้าสู่ระบบของ Google หรือ /?signin_error=SERVICE_UNAVAILABLE"},
               "Set-Cookie": {
                 "schema": {"type": "string"},
                 "description": "Sets the httpOnly ag_oauth_state cookie (path /api/v1/auth/google, 10 minutes) that the callback checks.",
@@ -492,12 +492,6 @@
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INTERNAL_ERROR"]
-          },
-          "503": {
-            "description": "Temporarily unavailable.",
-            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["SERVICE_UNAVAILABLE"]
           }
         }
       }
@@ -508,8 +502,8 @@
         "operationId": "finishGoogleSignIn",
         "summary": "Google sign-in callback",
         "x-summary-th": "รับผลจาก Google",
-        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Every answer clears the ag_oauth_state cookie.",
-        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว ทุกคำตอบจะล้างคุกกี้ ag_oauth_state",
+        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Every answer clears the ag_oauth_state cookie. A failed sign-in redirects to /?signin_error=CODE, where CODE is ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (the state is wrong or expired), SERVICE_UNAVAILABLE or INTERNAL_ERROR.",
+        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว ทุกคำตอบจะล้างคุกกี้ ag_oauth_state ถ้าไม่สำเร็จจะไป /?signin_error=CODE โดย CODE คือ ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (state ผิดหรือหมดอายุ), SERVICE_UNAVAILABLE หรือ INTERNAL_ERROR",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [],
@@ -533,33 +527,27 @@
         ],
         "responses": {
           "302": {
-            "description": "Signed in; redirect to the requested page.",
-            "x-description-th": "เข้าสู่ระบบแล้ว ไปหน้าที่ขอไว้",
+            "description": "Signed in: redirect to the requested page. Failed: redirect to /?signin_error=CODE.",
+            "x-description-th": "สำเร็จ: ไปหน้าที่ขอไว้ ไม่สำเร็จ: ไป /?signin_error=CODE",
             "headers": {
               "Set-Cookie": {
                 "schema": {"type": "string"},
-                "description": "Sets the ag_refresh cookie and clears ag_oauth_state.",
-                "x-description-th": "ตั้งคุกกี้ ag_refresh และล้าง ag_oauth_state"
+                "description": "Clears ag_oauth_state, and on success sets the ag_refresh cookie.",
+                "x-description-th": "ล้าง ag_oauth_state และเมื่อสำเร็จจะตั้งคุกกี้ ag_refresh"
               }
             }
-          },
-          "400": {
-            "description": "Invalid request.",
-            "x-description-th": "คำขอไม่ถูกต้อง",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["VALIDATION_ERROR"]
           },
           "401": {
             "description": "Not signed in.",
             "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["INVALID_CREDENTIALS", "INVALID_TOKEN"]
+            "x-error-codes": ["INVALID_TOKEN"]
           },
           "403": {
             "description": "Not allowed.",
             "x-description-th": "ไม่อนุญาต",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["ACCOUNT_NOT_INVITED", "ORIGIN_VERIFY_FAILED"]
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
           },
           "429": {
             "description": "Too many requests.",
@@ -573,12 +561,6 @@
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INTERNAL_ERROR"]
-          },
-          "503": {
-            "description": "Temporarily unavailable.",
-            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["SERVICE_UNAVAILABLE"]
           }
         }
       }
@@ -4774,8 +4756,8 @@
     },
     "INVALID_CREDENTIALS": {
       "status": [401],
-      "description": "The email or password is wrong, or the Google identity could not be verified.",
-      "x-description-th": "อีเมลหรือรหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ได้"
+      "description": "The email or password is wrong.",
+      "x-description-th": "อีเมลหรือรหัสผ่านผิด"
     },
     "TEMPORARY_PASSWORD_EXPIRED": {
       "status": [401],
@@ -4801,11 +4783,6 @@
       "status": [403],
       "description": "What you asked for is outside your data scope (a researcher reaches only their own samples).",
       "x-description-th": "สิ่งที่ขออยู่นอกขอบเขตข้อมูลของคุณ (นักวิจัยเข้าถึงได้เฉพาะตัวอย่างของตน)"
-    },
-    "ACCOUNT_NOT_INVITED": {
-      "status": [403],
-      "description": "This Google account has not been invited, or the account is switched off.",
-      "x-description-th": "บัญชี Google นี้ไม่ได้รับเชิญ หรือบัญชีถูกปิดการใช้งาน"
     },
     "RESOURCE_NOT_FOUND": {"status": [404], "description": "No sample has this ID.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้"},
     "USER_NOT_FOUND": {"status": [404], "description": "No account has this id.", "x-description-th": "ไม่พบบัญชีนี้"},

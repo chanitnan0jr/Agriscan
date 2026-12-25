@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -260,11 +261,18 @@ func writeAccountProblem(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// signInFailed sends the browser back to the site with code, which the sign-in dialog explains. Both Google
+// endpoints are opened by navigation, so a problem+json body would be all that the visitor sees.
+func signInFailed(w http.ResponseWriter, r *http.Request, code string) {
+	// #nosec G710 -- a local path with one of the fixed codes above.
+	http.Redirect(w, r, "/?signin_error="+code, http.StatusFound)
+}
+
 // GoogleStart handles GET /api/v1/auth/google/start.
 func (h *Handler) GoogleStart(w http.ResponseWriter, r *http.Request) {
 	authURL, stateTok, err := h.svc.StartGoogleOAuth(r.URL.Query().Get("redirect_to"))
 	if err != nil {
-		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Google OIDC is not configured")
+		signInFailed(w, r, "SERVICE_UNAVAILABLE")
 		return
 	}
 	h.setCookie(w, OAuthStateCookieName, stateTok, "/api/v1/auth/google", oauthStateCookieMaxAge)
@@ -285,15 +293,17 @@ func (h *Handler) GoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrOAuthUnconfigured):
-			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Google OIDC is not configured")
+			signInFailed(w, r, "SERVICE_UNAVAILABLE")
 		case errors.Is(err, ErrInvalidOAuthState):
-			platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "invalid or expired oauth state")
+			signInFailed(w, r, "VALIDATION_ERROR")
 		case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrProviderMismatch):
-			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "failed to verify Google identity")
+			signInFailed(w, r, "INVALID_CREDENTIALS")
 		case errors.Is(err, ErrAccountNotInvited), errors.Is(err, ErrAccountInactive):
-			platform.WriteProblem(w, r, http.StatusForbidden, "ACCOUNT_NOT_INVITED", "account is not invited or is inactive")
+			signInFailed(w, r, "ACCOUNT_NOT_INVITED")
 		default:
-			platform.WriteProblem(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to resolve Google account")
+			// The visitor gets a redirect, so the request log shows 302: record the failure itself.
+			slog.ErrorContext(r.Context(), "google sign-in failed", "error", err, "request_id", platform.RequestIDFromContext(r.Context()))
+			signInFailed(w, r, "INTERNAL_ERROR")
 		}
 		return
 	}

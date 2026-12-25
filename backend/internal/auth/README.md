@@ -117,20 +117,20 @@ sequenceDiagram
 
 | Domain Error | HTTP Status | Problem `code` |
 |---|---|---|
-| Bad JSON / missing field / `ErrInvalidOAuthState` | `400` | `VALIDATION_ERROR` |
+| Bad JSON / missing field | `400` | `VALIDATION_ERROR` |
 | Refresh ไม่มี cookie หรือ `/me`, `/logout-all` ไม่มี identity | `401` | `MISSING_TOKEN` |
 | Expired/invalid/revoked token / malformed Bearer | `401` | `INVALID_TOKEN` |
-| `ErrInvalidCredentials` / `ErrProviderMismatch` | `401` | `INVALID_CREDENTIALS` |
+| `ErrInvalidCredentials` | `401` | `INVALID_CREDENTIALS` |
 | `ErrTemporaryPasswordExpired` | `401` | `TEMPORARY_PASSWORD_EXPIRED` |
 | `ErrSignInNotRecorded` (login) | `503` | `SERVICE_UNAVAILABLE` |
 | Session ที่ต้องเปลี่ยนรหัสเรียกนอก `/api/v1/auth/` | `403` | `PASSWORD_CHANGE_REQUIRED` |
 | `InvalidError` (บัญชี / รหัสผ่าน) | `422` | `ACCOUNT_INVALID` / `PASSWORD_INVALID` |
 | `ErrPasswordChangeConflict` | `401` | `INVALID_TOKEN` |
-| `ErrAccountNotInvited` / `ErrAccountInactive` | `403` | `ACCOUNT_NOT_INVITED` |
 | Rate limiter exceeded | `429` | `RATE_LIMIT_EXCEEDED` |
-| Unresolved DB failure on OIDC lookup | `500` | `INTERNAL_ERROR` |
 | ความล้มเหลวอื่นของ route บัญชี | `503` | `SERVICE_UNAVAILABLE` |
-| Google OIDC credentials not configured (`ErrOAuthUnconfigured`) or logout write failure | `503` | `SERVICE_UNAVAILABLE` |
+
+`GET /google/start` และ `/google/callback` เปิดด้วยการนำทางของเบราว์เซอร์ จึงไม่ตอบ problem+json: ตอบ `302 /?signin_error=CODE` แทน โดย `ErrOAuthUnconfigured` → `SERVICE_UNAVAILABLE`, `ErrInvalidOAuthState` → `VALIDATION_ERROR`, `ErrInvalidCredentials` / `ErrProviderMismatch` → `INVALID_CREDENTIALS`, `ErrAccountNotInvited` / `ErrAccountInactive` → `ACCOUNT_NOT_INVITED`, อื่นๆ → `INTERNAL_ERROR` (บันทึกลง log)
+| Logout write failure | `503` | `SERVICE_UNAVAILABLE` |
 
 ---
 

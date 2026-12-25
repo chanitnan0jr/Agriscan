@@ -29,11 +29,11 @@ flowchart TD
     G1 --> G2["ตั้ง cookie ag_oauth_state แล้ว 302 ไป Google"]
     G2 --> G3["GET /api/v1/auth/google/callback"]
     G3 --> ST{"state และ code ถูกต้อง"}
-    ST -->|"ไม่"| E2["400 VALIDATION_ERROR"]
+    ST -->|"ไม่"| E2["302 /?signin_error=VALIDATION_ERROR"]
     ST -->|"ใช่"| EX{"แลก code ได้ และอีเมลยืนยันแล้ว"}
-    EX -->|"ไม่"| E1G["401 INVALID_CREDENTIALS"]
+    EX -->|"ไม่"| E1G["302 /?signin_error=INVALID_CREDENTIALS"]
     EX -->|"ใช่"| INV{"มีบัญชีที่เชิญไว้ และ active"}
-    INV -->|"ไม่"| E3["403 ACCOUNT_NOT_INVITED"]
+    INV -->|"ไม่"| E3["302 /?signin_error=ACCOUNT_NOT_INVITED"]
     INV -->|"ใช่"| RT["ตั้ง ag_refresh แล้ว 302 ไป redirect_to"]
     RT --> BOOT["หน้าเว็บเรียก POST /api/v1/auth/refresh"]
     OK --> HAS["เก็บ access token ในหน่วยความจำ แล้ว can ตรวจสิทธิ์"]
