@@ -4,8 +4,7 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่ |
 |---|---|---|
-| [`debouncer.go`](./debouncer.go) | [`debouncer_test.go`](./debouncer_test.go) | `Debouncer.Request()` นับ `Delay` (ค่าเริ่มต้น `5m`) จาก commit ล่าสุด และไม่เกิน `MaxWait` (`15m`) จาก commit แรกของชุด `Close()` ส่งคำขอที่ค้างทันทีตอน shutdown |
-| [`marker.go`](./marker.go) | [`marker_test.go`](./marker_test.go) | `MarkerTrigger` เขียนเวลา RFC 3339 ลงไฟล์ marker (`0600`) host ตรวจเฉพาะว่าไฟล์มีอยู่ ไม่อ่านเนื้อหา |
+| [`debouncer.go`](./debouncer.go) | [`debouncer_test.go`](./debouncer_test.go) | `Debouncer.Request()` นับ `Delay` (ค่าเริ่มต้น `5m`) จาก commit ล่าสุด และไม่เกิน `MaxWait` (`15m`) จาก commit แรกของชุด `Close()` ส่งคำขอที่ค้างทันทีตอน shutdown พร้อม `MarkerTrigger` ที่เขียนเวลา RFC 3339 ลงไฟล์ marker (`0600`) |
 
 ## การเชื่อมต่อ
 
