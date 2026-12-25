@@ -2,14 +2,14 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useOutletContext } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
-import { useLocale, type Locale } from '../../shared/i18n/locale'
+import { fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { errorCodeKeys, formCopy } from './formCopy'
 import {
   advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, emptyApprovalInputs, nextProcessState,
   type AdvanceFailure, type ApprovalInputs, type ProcessState,
 } from './process'
-import { fillCopy, processCopy, stateDescription, stateLabel } from './processCopy'
+import { processCopy, stateDescription, stateLabel } from './processCopy'
 import { Field } from './SampleForm'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { advanceProcess, type SampleDetail } from './samplesApi'
@@ -105,7 +105,7 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
         open={open}
         tone="primary"
         title={t.confirmTitle}
-        description={fillCopy(t.confirmBody, { id: detail.sample_id, state: stateLabel(locale, next) })}
+        description={fillTemplate(t.confirmBody, { id: detail.sample_id, state: stateLabel(locale, next) })}
         confirmLabel={approve.isPending ? t.approving : t.confirm}
         cancelLabel={t.cancel}
         pending={approve.isPending}
@@ -154,7 +154,7 @@ export function ProcessApproval({ detail, onSaved, onReload }: {
                 onReload()
               }}
               onApproved={(saved) => {
-                setApproved(fillCopy(t.approved, { state: stateLabel(locale, next) }))
+                setApproved(fillTemplate(t.approved, { state: stateLabel(locale, next) }))
                 onSaved(saved)
               }} />
           </>

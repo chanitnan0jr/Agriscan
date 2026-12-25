@@ -24,16 +24,16 @@ frontend/
         ├── assets/                 # โลโก้/ภาพที่ใช้ร่วมหลายชั้น (เช่น thammasat-emblem.webp)
         ├── api/                    # typed fetch wrapper และ RFC 9457 error parser
         ├── i18n/                   # Locale type, LocaleProvider, useLocale, appCopy (TH/EN)
-        └── ui/                     # Pure UI primitives (ActionLink, LanguageSwitch, shadcn/ui)
+        └── ui/                     # Pure UI primitives (LanguageSwitch, PageHeading, StatStrip, Disclosure)
 ```
 
 ### กติกา Dependency และการวางไฟล์
 - **ทิศทางเดียวเด็ดขาด `app → features → shared`**:
   - `shared/` ห้าม import จาก `features/` หรือ `app/`
   - `features/<A>/` ห้าม import ข้ามไป `features/<B>/` เมื่อประกอบที่ `app/` ได้ (เช่น `AppLayout` เป็นเจ้าของ `SignInDialog` ไม่ใช่ `HomePage`)
-  - ไฟล์ที่หลาย feature ใช้ร่วมกัน (โลโก้กลาง, `Locale`, `LanguageSwitch`, `ActionLink`) วางใน `shared/`
+  - ไฟล์ที่หลาย feature ใช้ร่วมกัน (โลโก้กลาง, `Locale`, `LanguageSwitch`, `fillTemplate`, `isIsoDate`) วางใน `shared/`
 - **Single App Shell (`src/app/`)**:
-  - Header, Footer และ Layout ระดับแอปมี **ชุดเดียว** ใน `src/app/` โดยมี 2 variant (`workspace` เป็นค่าเริ่มต้น และ `editorial`) สลับได้ที่ `SHELL_VARIANT` และเมนูทั้งหมดมาจาก `navItems` ใน [`app/shell.ts`](./src/app/shell.ts) ห้ามแตก 2 ร่าง (`CoeHeader` vs `AppHeader`) หรือสลับพฤติกรรมด้วย `if (pathname === '/')` และห้ามใช้ `window.dispatchEvent` ข้าม feature
+  - Header, Footer และ Layout ระดับแอปมี **ชุดเดียว** ใน `src/app/` โดยมี 2 variant (`workspace` เป็นค่าเริ่มต้น และ `editorial`) และเมนูทั้งหมดมาจาก `navItems` ใน [`app/shell.ts`](./src/app/shell.ts) ห้ามแตก 2 ร่าง (`CoeHeader` vs `AppHeader`) หรือสลับพฤติกรรมด้วย `if (pathname === '/')` และห้ามใช้ `window.dispatchEvent` ข้าม feature
   - ถ้าหน้าใดต้องการพฤติกรรมพิเศษ (เช่นซ่อน Header ตอนเห็น `HeroBanner`) ให้สื่อสารผ่าน prop/callback ชัดเจนพร้อม cleanup ตอน unmount
 - **ปรัชญา `/ponytail` (Zero Bloat & No Speculative Layers)**:
   - เริ่มวางไฟล์ข้างเจ้าของก่อน แยกไฟล์/abstraction เมื่อมีผู้เรียกมากกว่า 1 จุดหรือมีขอบเขต state/logic ชัดเจน ห้ามสร้าง wrapper file ที่มีผู้เรียกจุดเดียว (เช่น `navigation.ts` ก่อนมี Router/RBAC) และห้ามทิ้ง prop หรือ data field ที่ไม่ได้ใช้งาน

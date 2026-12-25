@@ -129,7 +129,6 @@
 }
 
 .dash-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
-.dash-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .dash-geo { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 @media (width >= 1024px) { .dash-geo { grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); } }
 .dash-collapse { min-height: 2.75rem; width: 2.75rem; padding: 0; flex-shrink: 0; }
@@ -152,9 +151,6 @@
 .dash-rank a:hover { background: var(--color-canvas); }
 .dash-rank a[aria-current="true"] { border-inline-start-color: var(--color-brand); background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)); }
 .dash-rank-n { color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.dash-rank-meta { color: var(--color-muted); font-size: 0.8125rem; }
-.dash-rank-num { text-align: end; font-variant-numeric: tabular-nums; }
-.dash-rank-num b { font-weight: 650; }
 
 .dash-map { position: relative; isolation: isolate; min-height: 30rem; flex: 1; overflow: hidden; border: 1px solid var(--ws-border); border-radius: 8px; }
 .dash-map-select { position: absolute; z-index: 1000; inset-inline-end: 0.75rem; top: 0.75rem; display: grid; justify-items: end; gap: 0.5rem; }

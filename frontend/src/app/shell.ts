@@ -1,12 +1,11 @@
 import type { AppMessages } from '../shared/i18n/locale'
 
 /**
- * Both shells stay supported. Flip this one constant (or pass `variant` to AppLayout) to switch the whole app:
- * - `workspace`: flat header with breadcrumb + left icon rail + workspace palette (`.ws-shell`)
- * - `editorial`: rounded marketing header with top-level links, no rail, original brand palette
+ * App shell variants passed via `variant` on AppLayout:
+ * - `workspace`: flat header with breadcrumb + collapsible sidebar + workspace palette (`.ws-shell`)
+ * - `editorial`: translucent marketing header with top-level links, no sidebar, original brand palette
  */
 export type ShellVariant = 'workspace' | 'editorial'
-export const SHELL_VARIANT: ShellVariant = 'workspace'
 
 type MessageKey = keyof AppMessages
 

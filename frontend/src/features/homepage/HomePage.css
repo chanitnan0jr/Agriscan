@@ -1,16 +1,15 @@
 .home-hub {
-  background: radial-gradient(ellipse at 88% 4%, rgb(255 199 44 / 16%), transparent 28%);
+  background: var(--color-canvas);
 }
 
 .home-eyebrow {
   color: var(--color-brand);
   font-size: .75rem;
-  font-weight: 800;
-  letter-spacing: .1em;
+  font-weight: 700;
+  letter-spacing: .09em;
   text-transform: uppercase;
 }
 
 .home-metrics {
-  background: linear-gradient(135deg, var(--color-brand-surface), #5f1717);
-  box-shadow: 0 18px 40px rgb(82 24 24 / 16%);
+  background: #5f151d;
 }

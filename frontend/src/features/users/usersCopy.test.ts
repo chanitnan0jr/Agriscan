@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fillCopy, userErrorKeys, userRuleKeys, usersCopy } from './usersCopy'
+import { userErrorKeys, userRuleKeys, usersCopy } from './usersCopy'
 
 it('has the same non-empty keys in English and Thai, with the same placeholders', () => {
   expect(Object.keys(usersCopy.th)).toEqual(Object.keys(usersCopy.en))
@@ -19,8 +19,4 @@ it('has the same non-empty keys in English and Thai, with the same placeholders'
 it('localizes every user error code of the API contract', () => {
   expect(Object.keys(userErrorKeys)).toEqual(['MISSING_REQUIRED_FIELD', 'INVALID_EMAIL', 'DUPLICATE_EMAIL', 'INVALID_ENUM', 'VALIDATION_ERROR', 'NO_UPDATABLE_FIELDS'])
   expect(Object.keys(userRuleKeys)).toEqual(['USER_HAS_ACTIVITY', 'SELF_CHANGE_FORBIDDEN'])
-})
-
-it('fills known placeholders and leaves unknown ones', () => {
-  expect(fillCopy('{name} <{email}> {other}', { name: 'Bee', email: 'b@lab.example' })).toBe('Bee <b@lab.example> {other}')
 })

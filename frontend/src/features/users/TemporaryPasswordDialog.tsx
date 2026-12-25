@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
 import { formatDateTime } from '../../shared/i18n/date'
-import { useLocale } from '../../shared/i18n/locale'
+import { fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { useModalDialog } from './useModalDialog'
-import { fillCopy, usersCopy } from './usersCopy'
+import { usersCopy } from './usersCopy'
 
 type CopyState = 'idle' | 'copied' | 'failed'
 
@@ -41,7 +41,7 @@ export function TemporaryPasswordDialog({ kind, name, password, expiresAt, onClo
   return (
     <dialog {...dialog} aria-labelledby={titleId} aria-describedby={`${introId} ${onceId}`} className="ws-dialog users-dialog">
       <h2 id={titleId} className="ws-section-title">{kind === 'created' ? t.tempCreatedTitle : t.tempResetTitle}</h2>
-      <p id={introId} className="ws-section-note">{fillCopy(t.tempIntro, { name, expires: formatDateTime(expiresAt) })}</p>
+      <p id={introId} className="ws-section-note">{fillTemplate(t.tempIntro, { name, expires: formatDateTime(expiresAt) })}</p>
       <label className="users-secret">
         <span>{t.tempLabel}</span>
         <input readOnly value={password} className="ws-field font-mono" translate="no" spellCheck={false} autoComplete="off"

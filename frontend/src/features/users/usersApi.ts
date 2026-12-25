@@ -1,4 +1,4 @@
-import { apiRequest, isRecord } from '../../shared/api/client'
+import { apiRequest, isCount, isRecord } from '../../shared/api/client'
 
 export const userRoles = ['researcher', 'administrator'] as const
 export const userStatuses = ['active', 'inactive'] as const
@@ -27,10 +27,6 @@ export type TemporaryPassword = {
 }
 
 export type UserPage = { readonly data: readonly ManagedUser[]; readonly total: number; readonly page: number; readonly page_size: number }
-
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
 
 function isManagedUser(value: unknown): value is ManagedUser {
   if (!isRecord(value)) return false

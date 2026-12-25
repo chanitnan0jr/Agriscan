@@ -1,8 +1,11 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { Search } from 'lucide-react'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { isRecord } from '../../shared/api/client'
+import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
+import { Disclosure } from '../../shared/ui/Disclosure'
 import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
@@ -10,7 +13,7 @@ import type { SampleLocation } from './samplesApi'
 const TEXT_DELAY = 350
 const emptyLocations: readonly SampleLocation[] = []
 const emptyVarieties: readonly string[] = []
-type DateField = 'from' | 'to'
+type DateFieldName = 'from' | 'to'
 type LocationFieldName = 'region' | 'province'
 type LocationOptions =
   | { status: 'pending' }
@@ -31,14 +34,6 @@ function readDraft(criteria: URLSearchParams) {
 }
 
 type ChipField = SampleFilterField
-
-function FilterIcon({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {children}
-    </svg>
-  )
-}
 
 function FilterSelect({ name, label, value, options, labels, all, disabled, onChange }: {
   name: string; label: string; value: string; options: readonly string[]; labels?: Readonly<Record<string, string>>
@@ -86,7 +81,7 @@ function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; 
 type Draft = ReturnType<typeof readDraft>
 
 function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: {
-  draft: Draft; resets: number; error: boolean; errorId: string; onChange: (field: DateField, value: string) => void
+  draft: Draft; resets: number; error: boolean; errorId: string; onChange: (field: DateFieldName, value: string) => void
   onKey: (event: KeyboardEvent<HTMLInputElement>) => void; onBlur: (event: FocusEvent<HTMLElement>) => void
 }) {
   const { locale } = useLocale()
@@ -94,7 +89,7 @@ function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: 
   return (
     <fieldset className="samples-date-fields">
       <legend className="sr-only">{t.dateRange}</legend>
-      {(['from', 'to'] as const).map((field: DateField) => (
+      {(['from', 'to'] as const).map((field: DateFieldName) => (
         <DateField key={`${field}-${resets}`} className="samples-filter-field" label={t[field]} name={field} value={draft[field]}
           calendarLabel={t.openCalendar} aria-invalid={error} aria-describedby={error ? errorId : undefined}
           onChange={(value) => onChange(field, value)} onKeyDown={onKey} onBlur={onBlur} />
@@ -102,6 +97,13 @@ function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: 
       {error && <p id={errorId} role="alert" className="samples-date-error">{t.invalidDates}</p>}
     </fieldset>
   )
+}
+
+function dateSummary(criteria: URLSearchParams, fallback: string) {
+  const from = criteria.get('from')
+  const to = criteria.get('to')
+  if (!from && !to) return fallback
+  return `${from ? formatDate(from) : '…'} – ${to ? formatDate(to) : '…'}`
 }
 
 function OptionsNotice({ options }: { options: LocationOptions }) {
@@ -252,39 +254,30 @@ export function SampleFilters({ criteria, options, onChange }: {
 
   return (
     <section aria-labelledby={headingId} className="samples-filters">
-      <div className="ws-surface samples-filter-surface">
-        <div className="samples-filter-heading">
-          <span className="samples-filter-icon">
-            <FilterIcon className="size-4"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z" /></FilterIcon>
-          </span>
-          <h2 id={headingId} className="ws-section-title">{t.filtersHeading}</h2>
-        </div>
-        <div className="samples-filter-row samples-filter-main">
-          <label className="samples-search">
-            <span className="sr-only">{t.search}</span>
-            <FilterIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted">
-              <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-            </FilterIcon>
-            <input className="ws-field ws-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
-              onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
-              onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
-          </label>
+      <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
+      <div className="ws-surface samples-filter-bar">
+        <label className="samples-search">
+          <span className="sr-only">{t.search}</span>
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+          <input className="ws-field ws-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
+            onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
+            onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
+        </label>
+        <Disclosure label={dateSummary(criteria, t.dateRange)} className="samples-date-disclosure">
           <DateFields draft={draft} resets={resets} error={dateError} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
             onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
-        </div>
-        <div className="samples-filter-row samples-filter-selects">
-          <FilterSelect name="region" label={t.region} value={region} options={regions} all={t.allRegions}
-            disabled={unavailable} onChange={(value) => choose('region', value)} />
-          <FilterSelect name="province" label={t.province} value={province} options={provinces} all={t.allProvinces}
-            disabled={unavailable} onChange={(value) => choose('province', value)} />
-          <FilterSelect name="sub_type" label={t.variety} value={criteria.get('sub_type') ?? ''} options={varieties} all={t.allVarieties}
-            disabled={unavailable} onChange={(value) => choose('sub_type', value)} />
-          <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
-            options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => choose('food_feed_type', value)} />
-        </div>
-        <OptionsNotice options={options} />
+        </Disclosure>
+        <FilterSelect name="region" label={t.region} value={region} options={regions} all={t.allRegions}
+          disabled={unavailable} onChange={(value) => choose('region', value)} />
+        <FilterSelect name="province" label={t.province} value={province} options={provinces} all={t.allProvinces}
+          disabled={unavailable} onChange={(value) => choose('province', value)} />
+        <FilterSelect name="sub_type" label={t.variety} value={criteria.get('sub_type') ?? ''} options={varieties} all={t.allVarieties}
+          disabled={unavailable} onChange={(value) => choose('sub_type', value)} />
+        <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
+          options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => choose('food_feed_type', value)} />
       </div>
-      {provinceCleared && <output className="mt-3 block text-sm text-muted">{t.provinceCleared}</output>}
+      <OptionsNotice options={options} />
+      {provinceCleared && <output className="mt-2 block text-sm text-muted">{t.provinceCleared}</output>}
       <div className="samples-filter-chips">
         <ActiveFilterChips criteria={criteria} onRemove={remove} />
         {hasFilters && <Link to={samplesUrl(clearedSampleFilters(criteria))} onClick={() => window.clearTimeout(timer.current)} className="samples-clear-filters">{t.clear}</Link>}

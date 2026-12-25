@@ -44,7 +44,8 @@ function definitions() {
 
 afterEach(() => vi.restoreAllMocks())
 
-it('preserves decimal strings, distinguishes true zero from below LOD, and returns with criteria', async () => {
+it('preserves decimal strings, distinguishes true zero from below LOD, filters results, and returns with criteria', async () => {
+  const user = userEvent.setup()
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
     ...detail,
     mycotoxin_results: [
@@ -59,10 +60,11 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
   expect(await screen.findByText('0.00001')).toBeVisible()
   expect(screen.getByText('0')).toHaveAttribute('data-tone', 'zero')
   expect(screen.getByText('<LOD')).toHaveAttribute('data-tone', 'lod')
-  expect(terms().slice(0, 4)).toEqual(['Toxins tested', 'Toxins detected', 'Status', 'Screening result'])
-  expect(definitions().slice(0, 4)).toEqual(['3', '1', 'Completed', 'Positive'])
   expect(screen.getByText('Completed')).toHaveAttribute('data-tone', 'completed')
   expect(screen.getByText('Positive')).toHaveAttribute('data-tone', 'positive')
+  expect(screen.getByText('Rice · Bangkok, Central')).toBeVisible()
+  expect(terms().slice(0, 4)).toEqual(['Toxins tested', 'Toxins detected', 'Zero (0.0)', 'Below LOD'])
+  expect(definitions().slice(0, 4)).toEqual(['3', '1', '1', '1'])
   const table = within(screen.getByRole('table', { name: 'Mycotoxin results' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Toxin', 'Concentration', 'Unit', 'Updated'])
   const aflatoxin = table.getByRole('row', { name: /Aflatoxin B1/ })
@@ -73,11 +75,38 @@ it('preserves decimal strings, distinguishes true zero from below LOD, and retur
     'Commodity', 'Region', 'Province', 'District', 'Collection date', 'Received at', 'Notes',
   ])
   expect(definitions().slice(4)).toEqual([
-    'Rice', 'Central', 'Bangkok', 'Not specified', 'Not specified', '01/05/2026', 'Not specified',
+    'RiceFood', 'Central', 'Bangkok', 'Not specified', 'Not specified', '01/05/2026', 'Not specified',
   ])
+
+  const pills = within(screen.getByRole('group', { name: 'Mycotoxin results' }))
+  await user.click(pills.getByRole('button', { name: 'Detected (1)' }))
+  expect(within(screen.getByRole('table', { name: 'Mycotoxin results' })).getAllByRole('row')).toHaveLength(2)
+  await user.click(pills.getByRole('button', { name: 'Zero (1)' }))
+  expect(screen.getByText('Deoxynivalenol')).toBeVisible()
+  expect(screen.queryByText('Aflatoxin B1')).not.toBeInTheDocument()
+  await user.click(pills.getByRole('button', { name: '<LOD (1)' }))
+  expect(screen.getByText('Ochratoxin A')).toBeVisible()
+  await user.click(pills.getByRole('button', { name: 'All (3)' }))
+  expect(within(screen.getByRole('table', { name: 'Mycotoxin results' })).getAllByRole('row')).toHaveLength(4)
+
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
   expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.any(Object))
+})
+
+it('shows an empty-filter notice when a result filter pill has zero matches', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    ...detail,
+    food_feed_type: null,
+    mycotoxin_results: [{ ...shared, label: 'Aflatoxin B1', toxin_code: 'AFB1', value: '0.00001', is_below_lod: false }],
+  }))
+  open('/samples/detail?sample_id=A%2BB')
+  await screen.findByText('0.00001')
+  expect(definitions()[4]).toBe('Rice')
+  const pills = within(screen.getByRole('group', { name: 'Mycotoxin results' }))
+  await user.click(pills.getByRole('button', { name: '<LOD (0)' }))
+  expect(screen.getByText('No mycotoxin results match this filter.')).toBeVisible()
 })
 
 it('offers an export link only to users with export permission', async () => {
@@ -135,8 +164,9 @@ it('renders a negative screening result and isolates cache entries when switchin
 
   expect(await screen.findByText('Negative')).toHaveAttribute('data-tone', 'negative')
   await userEvent.click(screen.getByRole('link', { name: 'next-sample' }))
-  expect(await screen.findByText('Maize')).toBeVisible()
-  expect(definitions().slice(0, 4)).toEqual(['0', '0', 'Completed', 'Not specified'])
+  expect(await screen.findByText('Maize · Bangkok, Central')).toBeVisible()
+  expect(screen.getByText('Not specified', { selector: '.ws-badge' })).toBeVisible()
+  expect(definitions().slice(0, 4)).toEqual(['0', '0', '0', '0'])
   expect(screen.getByText('Stored at 4C')).toBeVisible()
   expect(request.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/sample-details?sample_id=A%2BB',
@@ -153,13 +183,13 @@ it('renders the detail in Thai', async () => {
   expect(screen.getByRole('heading', { level: 1, name: 'TH-1' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'กลับรายการตัวอย่าง' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'ส่งออกตัวอย่างนี้' })).toBeVisible()
-  expect(terms().slice(0, 4)).toEqual(['สารที่ตรวจ', 'สารที่ตรวจพบ', 'สถานะ', 'ผลคัดกรอง'])
-  expect(definitions().slice(0, 4)).toEqual(['3', '1', 'เสร็จแล้ว', 'ผลบวก'])
+  expect(terms().slice(0, 4)).toEqual(['สารที่ตรวจ', 'สารที่ตรวจพบ', 'ค่าศูนย์ (0.0)', 'ต่ำกว่า LOD'])
+  expect(definitions().slice(0, 4)).toEqual(['3', '1', '0', '0'])
   expect(terms().slice(4)).toEqual([
     'ชนิดสินค้า', 'ภูมิภาค', 'จังหวัด', 'อำเภอหรือเขต', 'วันที่เก็บตัวอย่าง', 'เวลารับตัวอย่าง', 'หมายเหตุ',
   ])
   expect(definitions().slice(4)).toEqual([
-    'Rice', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '01/05/2026', 'ไม่ระบุ',
+    'Riceอาหาร', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '01/05/2026', 'ไม่ระบุ',
   ])
   const table = within(screen.getByRole('table', { name: 'ผลตรวจสารพิษจากเชื้อรา' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['สารพิษ', 'ความเข้มข้น', 'หน่วย', 'อัปเดตเมื่อ'])

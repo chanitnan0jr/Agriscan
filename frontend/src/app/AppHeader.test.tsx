@@ -24,6 +24,8 @@ function renderHeader(options: {
   dark?: boolean
   session?: AuthSession | null
   initializing?: boolean
+  subLabel?: string | undefined
+  subLabelMono?: boolean | undefined
   homeSectionPrefix?: string
 } = {}) {
   const onToggleDark = vi.fn()
@@ -46,6 +48,8 @@ function renderHeader(options: {
             variant={options.variant ?? 'editorial'}
             items={options.items ?? home}
             active={activeNavItem(path)}
+            subLabel={options.subLabel}
+            subLabelMono={options.subLabelMono}
             dark={options.dark ?? false}
             onToggleDark={onToggleDark}
             onOpenSignIn={onOpenSignIn}
@@ -71,7 +75,7 @@ describe('AppHeader (editorial)', () => {
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
     const banner = screen.getByRole('banner')
-    expect(banner).toHaveClass('shadow-header', 'fixed')
+    expect(banner).toHaveClass('border-b', 'fixed', 'backdrop-blur-md')
     expect(banner.firstElementChild).toHaveClass('py-3')
     expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('flex-col')
     expect(within(banner).getByText('Thammasat University')).toHaveClass('sm:block')
@@ -179,11 +183,11 @@ describe('AppHeader (workspace)', () => {
     expect(root).not.toHaveAttribute('aria-current')
     expect(nav.getByText('/ Laboratory /')).toBeVisible()
     expect(nav.getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
-    expect(navigation).toHaveClass('border-l', 'gap-3')
+    expect(navigation).toHaveClass('border-l', 'gap-2.5')
     const banner = screen.getByRole('banner')
     expect(banner).toHaveClass('fixed', 'border-b')
     expect(banner).not.toHaveClass('shadow-header')
-    expect(banner.firstElementChild).toHaveClass('min-h-15')
+    expect(banner.firstElementChild).toHaveClass('min-h-14')
     expect(within(banner).getByText('CoE-GFS').parentElement).toHaveClass('gap-2.5')
     expect(within(banner).getByText('Thammasat University')).toHaveClass('border-l')
     const avatar = screen.getByRole('button', { name: 'Lab Admin — Administrator' })
@@ -221,6 +225,21 @@ describe('AppHeader (workspace)', () => {
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Dashboard'])
     expect(nav.queryByText(/\//)).not.toBeInTheDocument()
+  })
+
+  it('shows a trailing breadcrumb sub-label with monospace styling when provided', () => {
+    renderHeader({ variant: 'workspace', items: labItems, path: '/samples/detail', subLabel: 'DEV-MOCK-1', subLabelMono: true, homeSectionPrefix: '/' })
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    expect(nav.getByRole('link', { name: 'Samples' })).not.toHaveAttribute('aria-current')
+    const leaf = nav.getByText('DEV-MOCK-1')
+    expect(leaf).toHaveAttribute('aria-current', 'page')
+    expect(leaf).toHaveClass('font-mono')
+    cleanup()
+
+    renderHeader({ variant: 'workspace', items: labItems, path: '/samples/new', subLabel: 'Add sample', homeSectionPrefix: '/' })
+    const plainLeaf = within(screen.getByRole('navigation', { name: 'Main navigation' })).getByText('Add sample')
+    expect(plainLeaf).toHaveAttribute('aria-current', 'page')
+    expect(plainLeaf).not.toHaveClass('font-mono')
   })
 })
 

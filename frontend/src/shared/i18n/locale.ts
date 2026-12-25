@@ -33,6 +33,8 @@ const en = {
   samples: 'Samples',
   dashboard: 'Dashboard', importData: 'Import', exportData: 'Export', surveillance: 'Surveillance',
   workspace: 'Workspace', laboratory: 'Laboratory', administrator: 'Administrator', researcher: 'Researcher', guest: 'Guest',
+  collapseSidebar: 'Collapse rail', expandSidebar: 'Expand rail', publicHome: 'Public Home',
+  addSample: 'Add sample', editSample: 'Edit sample',
   dismiss: 'Dismiss', sessionExpired: 'Your session has expired. Sign in again to continue.', permissionDenied: 'You do not have permission to do this.',
   tooManyRequests: 'Too many requests. Wait a minute and try again.', requestFailed: 'Something went wrong. Try again.',
   account: 'Account', users: 'Users', administration: 'Administration',
@@ -78,6 +80,8 @@ export const appCopy = {
     samples: 'ตัวอย่าง',
     dashboard: 'แดชบอร์ด', importData: 'นำเข้าข้อมูล', exportData: 'ส่งออกข้อมูล', surveillance: 'การเฝ้าระวัง',
     workspace: 'พื้นที่ทำงาน', laboratory: 'ห้องปฏิบัติการ', administrator: 'ผู้ดูแลระบบ', researcher: 'นักวิจัย', guest: 'ผู้เยี่ยมชม',
+    collapseSidebar: 'ย่อแถบเมนู', expandSidebar: 'ขยายแถบเมนู', publicHome: 'หน้าแรกสาธารณะ',
+    addSample: 'เพิ่มตัวอย่าง', editSample: 'แก้ไขตัวอย่าง',
     dismiss: 'ปิดข้อความ', sessionExpired: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้งเพื่อดำเนินการต่อ', permissionDenied: 'คุณไม่มีสิทธิ์ดำเนินการนี้',
     tooManyRequests: 'ส่งคำขอมากเกินไป กรุณารอสักครู่แล้วลองใหม่', requestFailed: 'เกิดข้อผิดพลาด กรุณาลองอีกครั้ง',
     account: 'บัญชี', users: 'ผู้ใช้', administration: 'การดูแลระบบ',
@@ -124,4 +128,9 @@ const failureKeys = {
 /** The general message for a failed request, for pages with nothing more specific to say. */
 export function failureText(kind: RequestFailure['kind'], locale: Locale): string {
   return appCopy[locale][failureKeys[kind]]
+}
+
+/** Replaces `{key}` placeholders with values, leaving unknown placeholders intact. */
+export function fillTemplate(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 }

@@ -120,7 +120,3 @@ export const userRuleKeys = {
   USER_HAS_ACTIVITY: 'ruleHasActivity',
   SELF_CHANGE_FORBIDDEN: 'ruleSelf',
 } as const satisfies Record<string, keyof typeof en>
-
-export function fillCopy(template: string, values: Readonly<Record<string, string>>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
-}

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { processStates } from './process'
-import { fillCopy, processCopy, processStateCopy, stateDescription, stateLabel } from './processCopy'
+import { processCopy, processStateCopy, stateDescription, stateLabel } from './processCopy'
 
 it('keeps every process string available and non-empty in both languages', () => {
   expect(Object.keys(processCopy.th)).toEqual(Object.keys(processCopy.en))
@@ -22,9 +22,4 @@ it('describes every state in both languages, in approval order', () => {
 it('shows a state this app does not know as sent, without a description', () => {
   expect(stateLabel('en', 'archived')).toBe('archived')
   expect(stateDescription('th', 'archived')).toBe('')
-})
-
-it('fills placeholders and leaves unknown ones untouched', () => {
-  expect(fillCopy('Move {id} to "{state}"', { id: 'A-1', state: 'Prepared' })).toBe('Move A-1 to "Prepared"')
-  expect(fillCopy('{id} {other}', { id: 'A-1' })).toBe('A-1 {other}')
 })

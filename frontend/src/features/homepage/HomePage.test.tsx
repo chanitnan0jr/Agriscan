@@ -11,9 +11,11 @@ afterEach(() => {
 describe('HomePage', () => {
   it('renders the hero and every home section without a dashboard link by default', () => {
     render(
-      <LocaleProvider>
-        <HomePage />
-      </LocaleProvider>,
+      <MemoryRouter>
+        <LocaleProvider>
+          <HomePage />
+        </LocaleProvider>
+      </MemoryRouter>,
     )
 
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
@@ -27,6 +29,6 @@ describe('HomePage', () => {
     expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.getByRole('link', { name: /Explore Public Dashboard/ })).toHaveAttribute('href', '/dashboard')
   })
 })
-

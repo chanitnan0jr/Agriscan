@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { appCopy } from '../shared/i18n/locale'
-import { activeNavItem, navItems, SHELL_VARIANT, visibleNavItems } from './shell'
+import { activeNavItem, navItems, visibleNavItems } from './shell'
 
 describe('shell catalog', () => {
-  it('defaults the whole app to the workspace shell', () => {
-    expect(SHELL_VARIANT).toBe('workspace')
-  })
-
   it('keeps ids and paths unique and every label/section translated', () => {
     expect(new Set(navItems.map(({ id }) => id)).size).toBe(navItems.length)
     expect(new Set(navItems.map(({ path }) => path)).size).toBe(navItems.length)

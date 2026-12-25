@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { appCopy, isLocale, LocaleContext, useLocale, failureText, roleLabel } from './locale'
+import { appCopy, fillTemplate, isLocale, LocaleContext, useLocale, failureText, roleLabel } from './locale'
 
 function Consumer() {
   const { locale } = useLocale()
@@ -47,4 +47,8 @@ it('has one general sentence for each kind of failed request', () => {
     'Too many requests. Wait a minute and try again.', 'Something went wrong. Try again.', 'Something went wrong. Try again.', 'Something went wrong. Try again.',
   ])
   expect(failureText('rate', 'th')).toBe('ส่งคำขอมากเกินไป กรุณารอสักครู่แล้วลองใหม่')
+})
+
+it('fills known placeholders and leaves unknown ones untouched', () => {
+  expect(fillTemplate('Move {id} to "{state}" {other}', { id: 'A-1', state: 'Prepared' })).toBe('Move A-1 to "Prepared" {other}')
 })

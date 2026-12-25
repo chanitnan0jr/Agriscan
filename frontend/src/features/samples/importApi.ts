@@ -1,4 +1,4 @@
-import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
+import { apiDownload, apiRequest, isCount, isNullableString, isRecord, isStringList } from '../../shared/api/client'
 import { readSampleDownload, type SampleFileFormat } from './samplesApi'
 
 export type ImportMode = 'create' | 'update'
@@ -62,14 +62,6 @@ export function isRunning({ status }: Pick<ImportJob, 'status'>) {
   return status === 'queued' || status === 'processing'
 }
 
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === 'string')
-}
-
 function isFailure(value: unknown): value is FailedRow {
   if (!isRecord(value)) return false
   const { row_number, sample_id, code, import_error, raw_row } = value
@@ -80,7 +72,7 @@ function isFailure(value: unknown): value is FailedRow {
 
 function isDiagnostics(value: unknown): value is Diagnostics & Record<string, unknown> {
   if (!isRecord(value)) return false
-  return isStringArray(value['unmatched_sample_ids'])
+  return isStringList(value['unmatched_sample_ids'])
     && Array.isArray(value['failed_rows']) && value['failed_rows'].every(isFailure)
 }
 
@@ -88,7 +80,7 @@ function isPreview(value: unknown, mode: ImportMode): value is ImportPreview {
   if (!isDiagnostics(value)) return false
   const { total_rows, valid_rows, preview_token, duplicate_sample_ids } = value
   return isCount(total_rows) && isCount(valid_rows) && valid_rows <= total_rows
-    && isStringArray(duplicate_sample_ids)
+    && isStringList(duplicate_sample_ids)
     && (mode === 'create'
       ? typeof preview_token === 'string' && preview_token.length > 0
       : preview_token === undefined)
@@ -98,16 +90,12 @@ const jobStatuses: ReadonlySet<unknown> = new Set<ImportJobStatus>(['queued', 'p
 const jobCounts = ['total_rows', 'processed_rows', 'created_count', 'overwritten_count', 'updated_count', 'skipped_count',
   'unmatched_count', 'failed_count'] as const
 
-function isTextOrNull(value: unknown) {
-  return value === null || typeof value === 'string'
-}
-
 function isJob(value: unknown): value is ImportJob {
   if (!isRecord(value)) return false
   const { id, user_name, filename, mode, status, error_code, created_at } = value
   return isCount(id) && id > 0 && typeof filename === 'string' && typeof created_at === 'string'
     && (mode === 'create' || mode === 'update') && jobStatuses.has(status)
-    && isTextOrNull(user_name) && isTextOrNull(error_code) && jobCounts.every(key => isCount(value[key]))
+    && isNullableString(user_name) && isNullableString(error_code) && jobCounts.every(key => isCount(value[key]))
 }
 
 function importForm(mode: ImportMode, file: File) {
@@ -162,7 +150,7 @@ export async function downloadTemplate(mode: ImportMode, format: SampleFileForma
 
 export async function listTemplateColumns(accessToken: string, signal: AbortSignal): Promise<string[]> {
   const result = await apiRequest(templatePath + '?mode=update&format=columns', { accessToken, signal })
-  if (isRecord(result) && isStringArray(result['columns'])) return result['columns']
+  if (isRecord(result) && isStringList(result['columns'])) return result['columns']
   throw new Error('Invalid import template columns')
 }
 

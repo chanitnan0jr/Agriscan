@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { formatDateTime } from '../../shared/i18n/date'
-import { appCopy, useLocale, type Locale } from '../../shared/i18n/locale'
+import { appCopy, fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { PublicCoContamination } from './PublicCoContamination'
@@ -9,7 +9,7 @@ import { PublicHeatmap } from './PublicHeatmap'
 import { PublicRateTable } from './PublicRateTable'
 import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
-import { fill, formatCount, formatPercent, publicCopy } from './publicCopy'
+import { formatCount, formatPercent, publicCopy } from './publicCopy'
 import { getConfiguredSnapshotUrl, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
 import './chartTokens.css'
 import './PublicDashboard.css'
@@ -43,7 +43,7 @@ function Notices({ result }: { result: PublicSnapshotResult }) {
   const t = publicCopy[locale]
   return (
     <output className="public-notices">
-      {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fill(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
+      {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fillTemplate(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
       {result.source === 'cache' && <p className="public-notice" data-tone="info">{t.cachedNote}</p>}
       <p className="public-notice">{t.privacyNote}</p>
       {isFullySuppressed(result.snapshot.sections) && <p className="public-notice" data-tone="warning">{t.allSuppressed}</p>}
@@ -54,7 +54,7 @@ function Notices({ result }: { result: PublicSnapshotResult }) {
 function suppressedNote(locale: Locale, count: number | null | undefined): string | null {
   if (count === undefined || count === 0) return null
   const t = publicCopy[locale]
-  return count === null ? t.suppressedUnknown : fill(t.suppressedGroups, { count: new Intl.NumberFormat(locale).format(count) })
+  return count === null ? t.suppressedUnknown : fillTemplate(t.suppressedGroups, { count: new Intl.NumberFormat(locale).format(count) })
 }
 
 function Section({ id, title, suppressed, empty, children }: {

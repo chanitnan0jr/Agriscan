@@ -42,16 +42,24 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
+it('links Home hero and editorial nav to Dashboard and gates analytics for guests', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const guest = { ...signedIn, session: null, can: () => false }
   open('/', guest)
-  const dashboard = within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' })
+  expect(within(screen.getByRole('banner')).queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  const dashboard = within(screen.getByRole('main')).getByRole('link', { name: /Explore Public Dashboard/ })
   await userEvent.click(dashboard)
   expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
   expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
+})
+
+it('opens SignInDialog from the Hero researcher sign-in CTA on Home', async () => {
+  const guest = { ...signedIn, session: null, can: () => false }
+  open('/', guest)
+  await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Researcher Sign In' }))
+  expect(screen.getByRole('dialog')).toBeVisible()
 })
 
 it.each([
@@ -89,10 +97,10 @@ it('gates direct export links with the export action independently from the list
   expect(request).not.toHaveBeenCalled()
 })
 
-it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
+it('offers the Export shortcut only with export permission, without a Home downloads section', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const viewer = open('/', signedIn)
-  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
+  expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
   viewer.unmount()
 
   const action = 'sample:export_records'
@@ -102,7 +110,7 @@ it('offers the Workspace export shortcut only with export permission, without a 
     can: (candidate) => candidate === action,
   })
   expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Export' }))
+  await userEvent.click(within(screen.getByRole('banner')).getByRole('link', { name: 'Export' }))
   expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })
@@ -178,8 +186,8 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   expect(screen.getByRole('banner')).toBeInTheDocument()
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
-  // Returning Home keeps the header (language, theme, sign-in) available over the hero
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Samples' }))
+  // Returning Home uses the editorial header (no workspace rail) while Samples remains reachable from it
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
@@ -206,9 +214,17 @@ it('shows a localized shell around an unknown route', () => {
   expect(scrollIntoView).not.toHaveBeenCalled()
 })
 
-it.each(['/', '/samples/detail', '/x/samples', '/samples/export/unknown'])('uses the workspace shell on %s too', (path) => {
-  const view = open(path, { ...signedIn, session: null, can: () => false })
-  expect(view.container.firstElementChild).toHaveClass('ws-shell')
+it('uses the editorial shell on Home and the workspace shell on inner routes', () => {
+  const home = open('/', { ...signedIn, session: null, can: () => false })
+  expect(home.container.firstElementChild).not.toHaveClass('ws-shell')
+  expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  home.unmount()
+
+  for (const path of ['/samples/detail', '/x/samples', '/samples/export/unknown']) {
+    const view = open(path, { ...signedIn, session: null, can: () => false })
+    expect(view.container.firstElementChild).toHaveClass('ws-shell')
+    view.unmount()
+  }
 })
 
 it('waits for auth before choosing between the public and internal dashboard', () => {

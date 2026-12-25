@@ -41,9 +41,21 @@ function FooterSectionLink({
   return <a href={href} className={className}>{children}</a>
 }
 
-export function AppFooter({ homeSectionPrefix = '' }: { homeSectionPrefix?: string }) {
+export function AppFooter({ homeSectionPrefix = '', compact = false }: { homeSectionPrefix?: string; compact?: boolean }) {
   const { locale } = useLocale()
   const t = appCopy[locale]
+
+  if (compact) {
+    return (
+      <footer className="ws-quiet-footer">
+        <span>© 2026 CoE-GFS · {t.university}</span>
+        <div className="flex items-center gap-4">
+          <FooterSectionLink prefix={homeSectionPrefix} href="#main-content" className="hover:text-brand">{t.home}</FooterSectionLink>
+          <FooterSectionLink prefix={homeSectionPrefix} href="#highlights" className="hover:text-brand">{t.overview}</FooterSectionLink>
+        </div>
+      </footer>
+    )
+  }
 
   return (
     <footer className="bg-brand-surface px-6 py-12 text-white lg:px-8">

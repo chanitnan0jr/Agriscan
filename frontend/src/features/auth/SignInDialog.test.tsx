@@ -82,6 +82,25 @@ describe('SignInDialog', () => {
     expect(dialog).not.toHaveAttribute('open')
   })
 
+  it('toggles password visibility and resets it when the dialog closes', async () => {
+    const user = userEvent.setup()
+    renderDialog({ locale: 'en' })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+
+    const passwordInput = screen.getByLabelText('Password')
+    expect(passwordInput).toHaveAttribute('type', 'password')
+    const toggle = screen.getByRole('button', { name: 'Show password' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(toggle)
+    expect(passwordInput).toHaveAttribute('type', 'text')
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
+  })
+
   it('renders Thai labels when locale is th', async () => {
     const user = userEvent.setup()
     renderDialog({ locale: 'th' })
@@ -90,8 +109,10 @@ describe('SignInDialog', () => {
     expect(screen.getByRole('heading', { name: 'เข้าสู่ระบบ' })).toBeInTheDocument()
     expect(screen.getByLabelText('อีเมล')).toBeInTheDocument()
     expect(screen.getByLabelText('รหัสผ่าน')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'แสดงรหัสผ่าน' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'เข้าสู่ระบบด้วย Google' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ปิด' })).toBeInTheDocument()
+    expect(screen.getByText('หรือ')).toBeInTheDocument()
   })
 
   it('shows alert on login failure and clears alert when dialog closes', async () => {

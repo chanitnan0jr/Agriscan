@@ -19,7 +19,7 @@ import './chartTokens.css'
 import './Dashboard.css'
 
 const DashboardAnalytics = lazy(() => import('./DashboardAnalytics').then((module) => ({ default: module.DashboardAnalytics })))
-const WeatherPanel = lazy(() => import('./WeatherPanel').then((module) => ({ default: module.WeatherPanel })))
+const WeatherPanel = lazy(() => import('./EnvironmentalKinetics').then((module) => ({ default: module.WeatherPanel })))
 
 type IconType = LucideIcon
 type DashboardProps = { onOpenSignIn: () => void; sampleExportPath: string | undefined }

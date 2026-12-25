@@ -6,7 +6,7 @@ function StoryCard({ item, locale, funder }: { item: Story; locale: Locale; fund
   const { date, title, body } = item.copy[locale]
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-brand/15 bg-surface shadow-card">
+    <article className="overflow-hidden rounded-lg border border-[var(--ws-border)] bg-surface">
       <img
         src={item.image}
         alt=""
@@ -14,12 +14,12 @@ function StoryCard({ item, locale, funder }: { item: Story; locale: Locale; fund
         height={item.height}
         loading="lazy"
         decoding="async"
-        className="aspect-[16/10] w-full object-cover"
+        className="aspect-[16/10] w-full border-b border-[var(--ws-border)] object-cover"
       />
-      <div className="flex flex-col items-start gap-3 p-5 md:p-6">
-        <p className="rounded-full bg-story-accent px-3 py-1 text-xs font-semibold text-[#251607]">{date}</p>
-        <h3 className="text-lg leading-snug font-bold text-editorial">{title}</h3>
-        <p className="text-sm leading-relaxed">{body}</p>
+      <div className="flex flex-col items-start gap-2.5 p-5">
+        <p className="rounded-sm bg-story-accent/20 px-2.5 py-0.5 text-xs font-semibold text-editorial">{date}</p>
+        <h3 className="text-base leading-snug font-semibold text-editorial">{title}</h3>
+        <p className="text-sm leading-relaxed text-muted">{body}</p>
         {item.kind === 'project' && <p className="text-xs font-semibold text-muted">{funder} · {item.funder}</p>}
       </div>
     </article>
@@ -52,7 +52,7 @@ function StoryGroup({ id, title, description, entries, locale, funder }: {
 
 export function Stories({ copy, locale }: { copy: HomeCopy; locale: Locale }) {
   return (
-    <div className="border-y border-brand/10 bg-brand/3 px-4 py-16 md:py-20 lg:px-8">
+    <div className="border-y border-[var(--ws-border)] bg-[var(--ws-surface-subtle)]/60 px-4 py-16 md:py-20 lg:px-8">
       <div className="mx-auto max-w-[1280px]">
         <StoryGroup id="news" title={copy.news} description={copy.newsIntro} entries={news} locale={locale} funder={copy.funder} />
         <div className="mt-16 border-t border-brand/10 pt-16 md:mt-20">

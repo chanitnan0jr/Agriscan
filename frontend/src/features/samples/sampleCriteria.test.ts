@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, sampleStatusUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
   it('preserves filters and encodes IDs and punctuation separately', () => {
@@ -9,6 +9,8 @@ describe('sample URLs', () => {
     expect(samplesUrl(filtered)).toBe('/samples?search=%E0%B8%82%E0%B9%89%E0%B8%B2%E0%B8%A7+%26+%2B+%25&page=2')
     expect(sampleDetailUrl('A+B', filtered)).toContain('/samples/detail?sample_id=A%2BB&search=')
     expect(samplesUrl(new URLSearchParams())).toBe('/samples')
+    expect(sampleStatusUrl(new URLSearchParams('province=Bangkok&page=2&status=flagged'), 'completed')).toBe('/samples?province=Bangkok&status=completed')
+    expect(sampleStatusUrl(new URLSearchParams('province=Bangkok&page=2&status=flagged'), '')).toBe('/samples?province=Bangkok')
     expect(parseSampleCriteria(new URLSearchParams('page=1&sort=received_at_desc&page_size=25&ignored=1&search='))?.toString()).toBe('')
     expect(parseSampleCriteria(new URLSearchParams('from=2026-05-01'))?.toString()).toBe('from=2026-05-01')
     expect(parseSampleCriteria(new URLSearchParams('to=2026-05-01'))?.toString()).toBe('to=2026-05-01')

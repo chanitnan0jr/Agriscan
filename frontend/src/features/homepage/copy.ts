@@ -11,11 +11,14 @@ type FeatureCard = {
 }
 
 export type HomeCopy = AppMessages & {
+  readonly heroEyebrow: string
   readonly heroTitle: readonly [string, string]
   readonly intro: string
   readonly heroImageAlt: string
   readonly discover: string
-  readonly explore: string
+  readonly exploreDashboard: string
+  readonly researcherSignIn: string
+  readonly openWorkspace: string
   readonly heroWorkflow: {
     readonly title: string
     readonly steps: readonly [WorkflowStep, WorkflowStep, WorkflowStep]
@@ -44,17 +47,20 @@ export type HomeCopy = AppMessages & {
 export const homeCopy = {
   en: {
     ...appCopy.en,
+    heroEyebrow: 'Thammasat University · Center of Excellence in Global Food Security',
     heroTitle: ['Unleash Global', 'Food Security'],
     intro: 'CoE-GFS advances science, innovation, and partnerships for safe and sustainable food systems.',
     heroImageAlt: 'Gloved hands collect rice panicles for sampling in a field.',
     discover: 'Discover more',
-    explore: 'Explore the platform',
+    exploreDashboard: 'Explore Public Dashboard',
+    researcherSignIn: 'Researcher Sign In',
+    openWorkspace: 'Open Lab Workspace',
     heroWorkflow: {
       title: 'From sample to dashboard',
       steps: [
-        { title: 'Rice samples', detail: 'Record sample details and collection location.' },
-        { title: 'Lab results', detail: 'Review mycotoxin concentrations.' },
-        { title: 'Research dashboard', detail: 'Explore trends across samples.' },
+        { title: 'Register & Track Samples', detail: 'Record collection location, commodity, and lifecycle status.' },
+        { title: '41-Toxin LC-MS/MS Results', detail: 'Exact decimal concentrations (µg/kg) and <LOD tracking.' },
+        { title: 'Surveillance Dashboard', detail: 'Explore detection rates, provincial risk, and weather trends.' },
       ],
     },
     highlightsEyebrow: 'It all starts here',
@@ -83,17 +89,20 @@ export const homeCopy = {
   },
   th: {
     ...appCopy.th,
+    heroEyebrow: 'มหาวิทยาลัยธรรมศาสตร์ · ศูนย์ความเป็นเลิศด้านความมั่นคงทางอาหารระดับโลก',
     heroTitle: ['ปลดล็อก', 'ความมั่นคงทางอาหารระดับโลก'],
     intro: 'CoE-GFS ขับเคลื่อนวิทยาศาสตร์ นวัตกรรม และเครือข่ายความร่วมมือ เพื่อระบบอาหารที่ปลอดภัยและยั่งยืน',
     heroImageAlt: 'มือที่สวมถุงมือกำลังเก็บตัวอย่างรวงข้าวในนา',
     discover: 'ค้นพบเพิ่มเติม',
-    explore: 'สำรวจแพลตฟอร์ม',
+    exploreDashboard: 'ดูแดชบอร์ดสาธารณะ',
+    researcherSignIn: 'เข้าสู่ระบบนักวิจัย',
+    openWorkspace: 'เปิดพื้นที่ห้องแล็บ',
     heroWorkflow: {
       title: 'จากตัวอย่างข้าวสู่แดชบอร์ด',
       steps: [
-        { title: 'ตัวอย่างข้าว', detail: 'บันทึกรายละเอียดและสถานที่เก็บตัวอย่าง' },
-        { title: 'ผลตรวจจากห้องปฏิบัติการ', detail: 'ตรวจดูความเข้มข้นของสารพิษจากเชื้อรา' },
-        { title: 'แดชบอร์ดงานวิจัย', detail: 'ดูแนวโน้มจากผลตรวจหลายตัวอย่าง' },
+        { title: 'ลงทะเบียนและติดตามตัวอย่าง', detail: 'บันทึกพื้นที่เก็บ ชนิดสินค้า และสถานะการทำงาน' },
+        { title: 'ผลวิเคราะห์สารพิษ 41 ชนิด', detail: 'รักษาค่าทศนิยมแม่นยำ (µg/kg) และสถานะ <LOD' },
+        { title: 'แดชบอร์ดเฝ้าระวังความเสี่ยง', detail: 'วิเคราะห์อัตราการตรวจพบ พื้นที่เสี่ยง และสภาพอากาศ' },
       ],
     },
     highlightsEyebrow: 'จุดเริ่มต้นของทุกอย่าง',

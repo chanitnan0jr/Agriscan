@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { auditUrl, parseAuditCriteria, toggleGroup, withDate, withFilters } from './auditCriteria'
+import { parseAuditCriteria, toggleGroup, withDate, withFilters } from './auditCriteria'
 
 const parse = (query: string) => parseAuditCriteria(new URLSearchParams(query))?.toString() ?? null
 
@@ -17,11 +17,6 @@ it.each([
   'date_from=2026-02-02&date_to=2026-02-01',
 ])('rejects %s', (query) => {
   expect(parse(query)).toBeNull()
-})
-
-it('builds the page URL', () => {
-  expect(auditUrl(new URLSearchParams())).toBe('/audit')
-  expect(auditUrl(new URLSearchParams('user_id=2'))).toBe('/audit?user_id=2')
 })
 
 it('adds and removes a group, and sets or clears other filters', () => {

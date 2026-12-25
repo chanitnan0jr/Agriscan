@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { useLocale } from '../../shared/i18n/locale'
+import { fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import type { ManagedUser } from './usersApi'
-import { fillCopy, usersCopy } from './usersCopy'
+import { usersCopy } from './usersCopy'
 
 export type ConfirmKind = 'reset' | 'deactivate' | 'reactivate' | 'delete'
 export type ConfirmTarget = { readonly kind: ConfirmKind; readonly user: ManagedUser }
@@ -31,8 +31,8 @@ export function UserConfirmDialog({ target, pending, error, onConfirm, onCancel 
     <ConfirmDialog
       open={target !== null}
       tone={target?.kind === 'reactivate' ? 'primary' : 'danger'}
-      title={copy ? fillCopy(t[copy.title], values) : ''}
-      description={copy ? fillCopy(t[copy.body], values) : ''}
+      title={copy ? fillTemplate(t[copy.title], values) : ''}
+      description={copy ? fillTemplate(t[copy.body], values) : ''}
       confirmLabel={pending ? t.working : idleLabel}
       cancelLabel={t.confirmCancel}
       pending={pending}

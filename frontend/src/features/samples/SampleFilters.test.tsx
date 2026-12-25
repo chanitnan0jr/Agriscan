@@ -48,8 +48,10 @@ it('waits while typing, applies with Enter, normalizes values and preserves focu
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
   expect(screen.getByRole('region', { name: 'Sample filters' })).toBeVisible()
   expect(screen.queryByRole('button', { name: /^Filters/ })).not.toBeInTheDocument()
+  await user.click(screen.getByLabelText('Date range'))
   expect(screen.getByLabelText('Start date')).toHaveValue('')
   expect(screen.getByLabelText('End date')).toHaveValue('')
+  await user.click(search)
   await user.type(search, ' Rice ')
   expect(change).not.toHaveBeenCalled()
   await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('search=Rice&sort=sample_id_asc', true))
@@ -77,6 +79,7 @@ it('waits for composition to finish and ignores Enter from the IME', async () =>
 it('validates the date group, keeps the last valid dates when another filter changes and accepts one boundary', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?from=2026-05-01&to=2026-05-20')
+  await user.click(screen.getByLabelText('01/05/2026 – 20/05/2026'))
   const from = screen.getByLabelText('Start date')
   const to = screen.getByLabelText('End date')
   await user.click(from)
@@ -127,9 +130,10 @@ it('feeds Variety from the options, keeps an unlisted current value and commits 
   expect(screen.getByText('Variety: Legacy')).toBeVisible()
 })
 
-it('renders every filter at once with self-describing selects and no status or free-text variety field', () => {
+it('renders every filter in one compact row with a date range disclosure', async () => {
+  const user = userEvent.setup()
   open('/samples')
-  expect(screen.getByRole('heading', { level: 2, name: 'Sample filters' })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 2, name: 'Sample filters' })).toHaveClass('sr-only')
   for (const [name, empty] of [['Region', 'All regions'], ['Province', 'All provinces'], ['Variety', 'All varieties'], ['Food or feed', 'All food / feed']] as const) {
     const select = screen.getByRole('combobox', { name })
     expect(within(select).getByRole('option', { name: empty })).toHaveValue('')
@@ -138,6 +142,7 @@ it('renders every filter at once with self-describing selects and no status or f
   expect(screen.getAllByRole('combobox')).toHaveLength(4)
   expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: 'Commodity' })).not.toBeInTheDocument()
+  await user.click(screen.getByLabelText('Date range'))
   expect(screen.getByLabelText('Start date')).toHaveAttribute('placeholder', 'dd/mm/yyyy')
   expect(screen.getByLabelText('End date')).toHaveAttribute('placeholder', 'dd/mm/yyyy')
   expect(screen.getAllByRole('button', { name: 'Open calendar' })).toHaveLength(2)
@@ -228,6 +233,7 @@ it('discards a pending search when navigating back', () => {
 it('restores every editable value from a deep link and updates control text when chips are removed', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice&sub_type=Maize&from=2026-05-01&to=2026-05-06')
+  await user.click(screen.getByLabelText('01/05/2026 – 06/05/2026'))
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
   const variety = screen.getByRole('combobox', { name: 'Variety' })
   const from = screen.getByLabelText('Start date')
@@ -316,6 +322,7 @@ it('preserves pending search text while clearing a different filter', () => {
 it('keeps the date draft editable until Enter, and clears an error only when its date filter changes', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?search=Rice&from=2026-05-01&to=2026-05-31')
+  await user.click(screen.getByLabelText('01/05/2026 – 31/05/2026'))
   const from = screen.getByLabelText('Start date')
   const to = screen.getByLabelText('End date')
   await user.click(from)
@@ -355,6 +362,7 @@ it('restores a prior form navigation on Back and accepts query links with unrela
 it('rejects native invalid dates on blur and clears a date error when removing the end boundary', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?to=2026-05-31')
+  await user.click(screen.getByLabelText('… – 31/05/2026'))
   const from = screen.getByLabelText<HTMLInputElement>('Start date')
   await user.click(from)
   fireEvent.change(from, { target: { value: '01/05/2026' } })
@@ -384,11 +392,13 @@ it('clears filters while keeping sort and the chosen page size', async () => {
   expect(screen.queryByText('Province: Bangkok')).not.toBeInTheDocument()
 })
 
-it('localizes the headings, labels and empty options in Thai', () => {
+it('localizes the headings, labels and empty options in Thai', async () => {
+  const user = userEvent.setup()
   render(<MemoryRouter initialEntries={['/samples']}><LocaleContext value={{ locale: 'th', setLocale: () => undefined }}>
     <SampleFilters criteria={new URLSearchParams()} options={ready} onChange={vi.fn()} />
   </LocaleContext></MemoryRouter>)
-  expect(screen.getByRole('heading', { level: 2, name: 'ตัวกรองตัวอย่าง' })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 2, name: 'ตัวกรองตัวอย่าง' })).toHaveClass('sr-only')
+  await user.click(screen.getByLabelText('ช่วงวันที่'))
   expect(screen.getByLabelText('วันที่เริ่ม')).toBeVisible()
   expect(screen.getByLabelText('วันที่สิ้นสุด')).toBeVisible()
   const empties = screen.getAllByRole('combobox').map((select) => within(select).getAllByRole('option')[0]?.textContent)
@@ -406,6 +416,7 @@ it('treats an incomplete typed date as invalid on blur and applies a calendar-pi
   vi.setSystemTime(new Date('2026-05-20T05:00:00Z'))
   const user = userEvent.setup()
   const { change } = open('/samples')
+  await user.click(screen.getByLabelText('Date range'))
   const from = screen.getByLabelText('Start date')
   await user.type(from, '0105')
   await user.tab()
@@ -425,6 +436,7 @@ it('treats an incomplete typed date as invalid on blur and applies a calendar-pi
 it('clears the URL and the partial date text with one click on Clear filters', async () => {
   const user = userEvent.setup()
   open('/samples?from=2026-05-20')
+  await user.click(screen.getByLabelText('20/05/2026 – …'))
   const to = screen.getByLabelText('End date')
   await user.type(to, '120')
   expect(to).toHaveValue('12/0')
@@ -438,6 +450,7 @@ it('clears the URL and the partial date text with one click on Clear filters', a
 it('removes a chip in one click while another date holds partial text', async () => {
   const user = userEvent.setup()
   const { change } = open('/samples?from=2026-05-20')
+  await user.click(screen.getByLabelText('20/05/2026 – …'))
   await user.type(screen.getByLabelText('End date'), '120')
   await user.click(screen.getByRole('button', { name: 'Remove filter: Start date' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -448,6 +461,7 @@ it('removes a chip in one click while another date holds partial text', async ()
 it('drops partial date text when an external navigation resets the filters', async () => {
   const user = userEvent.setup()
   open('/samples')
+  await user.click(screen.getByLabelText('Date range'))
   const to = screen.getByLabelText('End date')
   await user.type(to, '120')
   await user.click(screen.getByRole('button', { name: 'Open external query' }))

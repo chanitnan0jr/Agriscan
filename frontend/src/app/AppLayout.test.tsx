@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../features/auth/auth'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppLayout } from './AppLayout'
@@ -30,8 +30,12 @@ beforeEach(() => {
   window.localStorage.clear()
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('AppLayout', () => {
-  it('defaults to the workspace shell: palette, rail offset, skip link, footer and sign-in dialog', async () => {
+  it('defaults to the workspace shell with expanded labeled sidebar, compact footer, skip link and sign-in dialog', async () => {
     const user = userEvent.setup()
     renderLayout()
 
@@ -40,8 +44,9 @@ describe('AppLayout', () => {
     expect(main).toHaveTextContent('page body')
     expect(main).toHaveAttribute('tabindex', '-1')
     expect(main.parentElement?.className).toBe('flex min-h-screen flex-col bg-canvas text-body ws-shell')
-    expect(main).toHaveClass('min-w-0', 'flex-1', 'sm:ml-16')
-    expect(screen.getByRole('contentinfo').parentElement).toHaveClass('sm:ml-16')
+    expect(main).toHaveClass('min-w-0', 'flex-1', 'md:ml-[14.25rem]')
+    expect(screen.getByRole('contentinfo')).toHaveClass('ws-quiet-footer')
+    expect(screen.getByRole('contentinfo').parentElement).toHaveClass('md:ml-[14.25rem]')
     expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Workspace')
     expect(main).not.toHaveFocus()
 
@@ -49,26 +54,76 @@ describe('AppLayout', () => {
     expect(screen.getByRole('dialog')).toHaveAttribute('open')
   })
 
-  it('renders the rail from the catalog filtered by permissions and marks the active page', () => {
-    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' })
+  it('renders the grouped labeled sidebar from the catalog filtered by permissions and persists collapse state', async () => {
+    const user = userEvent.setup()
+    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' || action === 'sample:view_list_detail' })
     const rail = screen.getByRole('navigation', { name: 'Workspace' })
-    expect(screen.getByRole('banner')).toBeInTheDocument()
+    expect(rail).toHaveAttribute('data-collapsed', 'false')
+    expect(within(rail).getByText('Surveillance')).toBeVisible()
+    expect(within(rail).getByText('Laboratory')).toBeVisible()
+
     const links = within(rail).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Home', 'Dashboard', 'Export'])
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/dashboard', '/samples/export'])
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Dashboard', 'Samples', 'Export', 'Public Home'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/dashboard', '/samples', '/samples/export', '/'])
     expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('aria-current', 'page')
     expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('title', 'Export')
-    expect(within(rail).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    expect(within(rail).getByRole('link', { name: 'Public Home' })).not.toHaveAttribute('aria-current')
+
+    const toggle = within(rail).getByRole('button', { name: 'Collapse rail' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await user.click(toggle)
+    expect(rail).toHaveAttribute('data-collapsed', 'true')
+    expect(screen.getByRole('main')).toHaveClass('md:ml-16')
+    expect(localStorage.getItem('agriscan.sidebar-collapsed')).toBe('true')
+    expect(within(rail).getByRole('button', { name: 'Expand rail' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('switches to the editorial shell without rail, offset or workspace palette', () => {
+  it('falls back safely when localStorage throws', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    renderLayout({ path: '/dashboard' })
+    const rail = screen.getByRole('navigation', { name: 'Workspace' })
+    expect(rail).toHaveAttribute('data-collapsed', 'false')
+    await user.click(within(rail).getByRole('button', { name: 'Collapse rail' }))
+    expect(rail).toHaveAttribute('data-collapsed', 'true')
+  })
+
+  it('derives breadcrumb sub-labels for sample detail, new, and edit routes', () => {
+    const detail = renderLayout({ path: '/samples/detail?sample_id=%20A%2BB%20' })
+    const detailNav = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })
+    expect(within(detailNav).getByText('A+B')).toHaveClass('font-mono')
+    detail.unmount()
+
+    const badDetail = renderLayout({ path: '/samples/detail?sample_id=a&sample_id=b' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('/ Laboratory /Samples')
+    badDetail.unmount()
+
+    const emptyDetail = renderLayout({ path: '/samples/detail?sample_id=%20%20' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('/ Laboratory /Samples')
+    emptyDetail.unmount()
+
+    const create = renderLayout({ path: '/samples/new' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Add sample')
+    create.unmount()
+
+    const editId = renderLayout({ path: '/samples/edit?sample_id=S-9' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('S-9')
+    editId.unmount()
+
+    renderLayout({ path: '/samples/edit' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Edit sample')
+  })
+
+  it('switches to the editorial shell without rail, offset or workspace palette and keeps the full footer', () => {
     renderLayout({ variant: 'editorial' })
     const main = screen.getByRole('main')
     expect(main.parentElement?.className).toBe('flex min-h-screen flex-col bg-canvas text-body')
     expect(main.className).toBe('flex-1')
-    expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('sm:ml-16')
+    expect(screen.getByRole('contentinfo')).not.toHaveClass('ws-quiet-footer')
+    expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('md:ml-[14.25rem]')
     expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
-    expect(screen.getByRole('banner')).toHaveClass('shadow-header')
+    expect(screen.getByRole('banner')).toHaveClass('backdrop-blur-md')
     expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
   })
 })
@@ -80,6 +135,6 @@ it('hides the rail, menu links and page crumb while locked', () => {
   expect(within(crumbs).getAllByRole('link')).toHaveLength(1)
   expect(screen.queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Samples' })).not.toBeInTheDocument()
-  expect(screen.getByRole('main')).not.toHaveClass('sm:ml-16')
-  expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('sm:ml-16')
+  expect(screen.getByRole('main')).not.toHaveClass('md:ml-[14.25rem]')
+  expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('md:ml-[14.25rem]')
 })

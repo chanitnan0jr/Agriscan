@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest } from './client'
+import { ApiError, apiRequest, isCount, isNullableString, isPositiveInt, isStringList } from './client'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -19,6 +19,15 @@ describe('ApiError', () => {
     expect(codeOnly.message).toBe('INTERNAL_ERROR')
     expect(codeOnly.requestId).toBeNull()
     expect(codeOnly.fieldErrors).toEqual([])
+  })
+})
+
+describe('shared guards', () => {
+  it('validates counts, nullable strings, string lists, and positive integer text', () => {
+    expect([0, 42, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1', null].map(isCount)).toEqual([true, true, false, false, false, false, false])
+    expect([null, '', 'abc', 1, undefined].map(isNullableString)).toEqual([true, true, true, false, false])
+    expect([[], ['a', 'b'], ['a', 1], 'a', null].map(isStringList)).toEqual([true, true, false, false, false])
+    expect(['1', '42', '0', '01', '-1', '1.2', '99999999999999999999', ''].map(isPositiveInt)).toEqual([true, true, false, false, false, false, false, false])
   })
 })
 

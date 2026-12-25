@@ -48,7 +48,3 @@ export const processCopy = {
 export function stateDescription(locale: Locale, state: string): string {
   return (processStateCopy[locale] as Readonly<Record<string, { description: string }>>)[state]?.description ?? ''
 }
-
-export function fillCopy(template: string, values: Readonly<Record<string, string>>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
-}

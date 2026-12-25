@@ -58,11 +58,12 @@ function DashboardRoute({ onOpenSignIn, sampleExportPath }: { onOpenSignIn: () =
 }
 
 function AppPages({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: ThemeControl }) {
-  const { can } = useAuth()
+  const { can, session } = useAuth()
   const sampleExportPath = can(EXPORT_SAMPLES_ACTION) ? '/samples/export' : undefined
+  const samplesPath = can('sample:view_list_detail') ? '/samples' : undefined
   return (
     <Routes>
-      <Route index element={<HomePage dashboardPath="/dashboard" />} />
+      <Route index element={<HomePage dashboardPath="/dashboard" samplesPath={samplesPath} onOpenSignIn={session ? undefined : onOpenSignIn} />} />
       <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />} />
       <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
         <Route index element={<SamplesPage />} />
@@ -118,6 +119,7 @@ export function AppRoutes() {
 
   return (
     <AppLayout
+      variant={home && !forced ? 'editorial' : 'workspace'}
       homeSectionPrefix={home ? '' : '/'}
       focusKey={focusKey}
       locked={forced !== null}

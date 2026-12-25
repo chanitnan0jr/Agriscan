@@ -11,6 +11,8 @@ type AppHeaderProps = {
   variant: ShellVariant
   items: readonly NavItem[]
   active: NavItem | null
+  subLabel?: string | undefined
+  subLabelMono?: boolean | undefined
   homeSectionPrefix?: string
   dark: boolean
   onToggleDark: () => void
@@ -83,7 +85,7 @@ function MobileNav({
       id="app-menu"
       aria-label={messages.menu}
       hidden={!open}
-      className="border-t border-brand/10 bg-canvas/95 px-4 py-3 backdrop-blur-xl md:hidden"
+      className="border-t border-[var(--ws-border)] bg-surface/95 px-4 py-3 backdrop-blur-xl md:hidden"
     >
       {items.map((item) => (
         <NavItemLink
@@ -92,7 +94,7 @@ function MobileNav({
           active={active}
           homeSectionPrefix={homeSectionPrefix}
           onClick={onClose}
-          className="block border-b border-brand/10 py-2.5 text-sm font-semibold text-brand last:border-0 aria-[current=page]:underline"
+          className="block border-b border-[var(--ws-border)] py-2.5 text-sm font-semibold text-brand last:border-0 aria-[current=page]:underline"
         >
           {messages[item.label]}
         </NavItemLink>
@@ -104,22 +106,32 @@ function MobileNav({
   )
 }
 
-function WorkspaceBreadcrumb({ messages, active, homeSectionPrefix, onClose }: {
+function WorkspaceBreadcrumb({ messages, active, subLabel, subLabelMono, homeSectionPrefix, onClose }: {
   messages: AppMessages
   active: NavItem | null
+  subLabel?: string | undefined
+  subLabelMono?: boolean | undefined
   homeSectionPrefix: string
   onClose: () => void
 }) {
   const page = active && active.id !== 'home' ? active : null
   return (
-    <nav aria-label={messages.mainNav} className="mr-auto hidden items-center gap-3 border-l border-black/10 pl-4 text-sm md:flex">
-      <HomeLink prefix={homeSectionPrefix} ariaLabel={messages.home} ariaCurrent={active?.id === 'home' ? 'page' : undefined} onClick={onClose} className="hover:text-brand">
+    <nav aria-label={messages.mainNav} className="mr-auto hidden min-w-0 items-center gap-2.5 border-l border-[var(--ws-border)] pl-4 text-sm md:flex">
+      <HomeLink prefix={homeSectionPrefix} ariaLabel={messages.home} ariaCurrent={active?.id === 'home' ? 'page' : undefined} onClick={onClose} className="shrink-0 text-muted hover:text-body">
         {messages.workspace}
       </HomeLink>
       {page && (
         <>
-          {page.section && <span className="text-muted">/ {messages[page.section]} /</span>}
-          <Link to={page.path} aria-current="page" className="font-semibold text-brand">{messages[page.label]}</Link>
+          {page.section && <span className="shrink-0 text-muted">/ {messages[page.section]} /</span>}
+          {subLabel ? (
+            <>
+              <Link to={page.path} className="shrink-0 text-muted hover:text-body">{messages[page.label]}</Link>
+              <span className="shrink-0 text-muted" aria-hidden="true">/</span>
+              <span aria-current="page" className={`truncate font-semibold text-body${subLabelMono ? ' font-mono text-[13px]' : ''}`}>{subLabel}</span>
+            </>
+          ) : (
+            <Link to={page.path} aria-current="page" className="truncate font-semibold text-brand">{messages[page.label]}</Link>
+          )}
         </>
       )}
     </nav>
@@ -185,7 +197,7 @@ function ProfileButton({ session, initializing, messages, onOpen }: {
   )
 }
 
-export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSignIn, homeSectionPrefix = '' }: AppHeaderProps) {
+export function AppHeader({ variant, items, active, subLabel, subLabelMono, dark, onToggleDark, onOpenSignIn, homeSectionPrefix = '' }: AppHeaderProps) {
   const { locale } = useLocale()
   const { session, initializing, login, logout } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -195,22 +207,22 @@ export function AppHeader({ variant, items, active, dark, onToggleDark, onOpenSi
   const navProps = { messages: t, active, homeSectionPrefix, onClose: closeMobile }
 
   return (
-    <header className={workspace ? 'fixed inset-x-0 top-0 z-20 w-full border-b border-black/10 bg-surface' : 'fixed inset-x-0 top-0 z-20 w-full border-b border-brand/15 bg-surface/95 shadow-header backdrop-blur-xl'}>
-      <div className={workspace ? 'flex min-h-15 w-full items-center justify-between gap-3 px-4 sm:px-6' : 'flex w-full items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8'}>
+    <header className={workspace ? 'fixed inset-x-0 top-0 z-20 w-full border-b border-[var(--ws-border)] bg-surface' : 'fixed inset-x-0 top-0 z-20 w-full border-b border-[var(--ws-border)] bg-surface/92 backdrop-blur-md'}>
+      <div className={workspace ? 'flex min-h-14 w-full items-center justify-between gap-3 px-4 sm:px-6' : 'mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8'}>
         <HomeLink
           prefix={homeSectionPrefix}
           ariaLabel={`CoE-GFS — ${t.university}`}
           onClick={closeMobile}
           className="flex shrink-0 items-center gap-2.5"
         >
-          <img src={emblem} alt="" width={500} height={500} className="h-8 w-auto sm:h-[38px]" />
+          <img src={emblem} alt="" width={500} height={500} className="h-8 w-auto sm:h-[34px]" />
           <span className={workspace ? 'flex items-center gap-2.5 leading-tight max-[359px]:hidden' : 'flex flex-col leading-tight max-[359px]:hidden'}>
             <span className="text-lg font-bold tracking-tight text-brand">CoE-GFS</span>
-            <span className={workspace ? 'hidden border-l border-current/15 pl-2.5 text-sm font-medium lg:block' : 'hidden text-[11px] font-semibold text-muted sm:block'}>{t.university}</span>
+            <span className={workspace ? 'hidden border-l border-[var(--ws-border)] pl-2.5 text-sm font-medium text-muted lg:block' : 'hidden text-[11px] font-semibold text-muted sm:block'}>{t.university}</span>
           </span>
         </HomeLink>
 
-        {workspace ? <WorkspaceBreadcrumb {...navProps} /> : <EditorialNav {...navProps} items={items} />}
+        {workspace ? <WorkspaceBreadcrumb {...navProps} subLabel={subLabel} subLabelMono={subLabelMono} /> : <EditorialNav {...navProps} items={items} />}
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:block">

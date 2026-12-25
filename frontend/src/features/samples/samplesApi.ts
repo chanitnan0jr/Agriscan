@@ -1,13 +1,5 @@
-import { apiDownload, apiRequest, isRecord } from '../../shared/api/client'
+import { apiDownload, apiRequest, isCount, isNullableString, isRecord, isStringList } from '../../shared/api/client'
 import { isSampleStatus, sampleFoodTypes, type sampleStatuses } from './sampleCriteria'
-
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-function isNullableText(value: unknown): value is string | null {
-  return value === null || typeof value === 'string'
-}
 
 function isSummary(value: unknown): value is SampleSummary {
   if (!isRecord(value)) return false
@@ -17,7 +9,7 @@ function isSummary(value: unknown): value is SampleSummary {
     && typeof value['region'] === 'string'
     && typeof value['district'] === 'string'
     && (value['food_feed_type'] === null || sampleFoodTypes.some((type) => type === value['food_feed_type']))
-    && isNullableText(value['collection_date'])
+    && isNullableString(value['collection_date'])
     && typeof value['received_at'] === 'string'
     && isSampleStatus(value['status'])
     && isCount(value['tested_toxin_count'])
@@ -72,7 +64,7 @@ export type ProcessLog = {
 function isProcessLog(value: unknown): value is ProcessLog {
   if (!isRecord(value)) return false
   return typeof value['state'] === 'string' && typeof value['test_id'] === 'string' && typeof value['notes'] === 'string'
-    && isNullableText(value['conducted_by']) && typeof value['performed_by'] === 'string' && typeof value['created_at'] === 'string'
+    && isNullableString(value['conducted_by']) && typeof value['performed_by'] === 'string' && typeof value['created_at'] === 'string'
 }
 
 export type SampleDetail = SampleSummary & {
@@ -94,9 +86,9 @@ function isDetail(value: unknown): value is SampleDetail {
   const results = value['mycotoxin_results']
   const logs = value['process_logs']
   const recordedBy = value['recorded_by_id']
-  return isNullableText(value['screening_result']) && isNullableText(value['additional_info'])
-    && isNullableText(value['purpose']) && isNullableText(value['sample_type']) && isNullableText(value['processing_type'])
-    && isNullableText(value['collected_by']) && (recordedBy === null || typeof recordedBy === 'number')
+  return isNullableString(value['screening_result']) && isNullableString(value['additional_info'])
+    && isNullableString(value['purpose']) && isNullableString(value['sample_type']) && isNullableString(value['processing_type'])
+    && isNullableString(value['collected_by']) && (recordedBy === null || typeof recordedBy === 'number')
     && typeof value['updated_at'] === 'string'
     && Array.isArray(results) && results.every(isToxin) && Array.isArray(logs) && logs.every(isProcessLog) && isSummary(value)
 }
@@ -142,19 +134,15 @@ export type ProvinceOption = { province: string; province_th: string; region: st
 
 function isProvinceOption(value: unknown): value is ProvinceOption {
   return isRecord(value) && typeof value['province'] === 'string' && typeof value['province_th'] === 'string'
-    && typeof value['region'] === 'string' && isTextList(value['districts'])
+    && typeof value['region'] === 'string' && isStringList(value['districts'])
 }
 
 export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: string[]; toxins: ToxinOption[]; provinces: ProvinceOption[] }
 
-function isTextList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string')
-}
-
 export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
   if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
-    && isTextList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)
+    && isStringList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)
     && Array.isArray(result['provinces']) && result['provinces'].every(isProvinceOption)) {
     return { locations: result['locations'], sub_types: result['sub_types'], toxins: result['toxins'], provinces: result['provinces'] }
   }

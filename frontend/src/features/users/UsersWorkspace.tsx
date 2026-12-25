@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { failureText, useLocale, type Locale } from '../../shared/i18n/locale'
+import { failureText, fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
 import type { AuthSession } from '../auth/auth'
@@ -10,7 +10,7 @@ import { UserConfirmDialog } from './UserConfirmDialog'
 import { UserFilters } from './UserFilters'
 import { UserFormDialog } from './UserFormDialog'
 import { listUsers, type ManagedUser } from './usersApi'
-import { fillCopy, usersCopy, userRuleKeys } from './usersCopy'
+import { usersCopy, userRuleKeys } from './usersCopy'
 import { clearedUserFilters, parseUserCriteria, userPageUrl, usersUrl } from './usersCriteria'
 import { classifyUserError } from './usersWrite'
 import { UsersTable, type RowAction } from './UsersTable'
@@ -96,8 +96,7 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
   const t = usersCopy[locale]
   const token = session.accessToken
   const list = useUserList(token)
-  const actions = useUserActions(session, onSignIn)
-  const { form, confirm, notice, secret } = actions
+  const { form, confirm, choose, notice, noticeRef, secret, dropSecret } = useUserActions(session, onSignIn)
   const editing = form.form?.user ?? null
 
   return (
@@ -107,9 +106,9 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
         description={t.subtitle}
         actions={<button type="button" className="ws-control ws-primary" onClick={() => form.open(null)}>{t.addUser}</button>}
       />
-      <output ref={actions.noticeRef} tabIndex={-1} className={notice ? 'ws-notice' : 'sr-only'}>{notice && fillCopy(t[notice.key], { name: notice.name })}</output>
+      <output ref={noticeRef} tabIndex={-1} className={notice ? 'ws-notice' : 'sr-only'}>{notice && fillTemplate(t[notice.key], { name: notice.name })}</output>
       <UserFilters criteria={list.criteria ?? emptyCriteria} onChange={(next, replace) => list.setCurrent(next, { replace })} />
-      <ListBody list={list} selfId={session.user.id} onAction={actions.choose} onSignIn={onSignIn} />
+      <ListBody list={list} selfId={session.user.id} onAction={choose} onSignIn={onSignIn} />
       {form.form && (
         <UserFormDialog key={form.form.nonce} user={editing} self={editing?.id === session.user.id} token={token} onClose={form.close} onSaved={form.saved}
           onReload={async () => { if (editing) await form.reloadLatest(editing) }} onSignIn={form.signIn} />
@@ -117,7 +116,7 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
       <UserConfirmDialog target={confirm.target} pending={confirm.pending} error={confirm.error && confirmFailure(confirm.error.error, locale, confirm.closeAndRefresh)}
         onConfirm={() => { void confirm.run() }} onCancel={confirm.cancel} />
       {secret && (
-        <TemporaryPasswordDialog kind={secret.kind} name={secret.name} password={secret.password} expiresAt={secret.expiresAt} onClose={actions.dropSecret} />
+        <TemporaryPasswordDialog kind={secret.kind} name={secret.name} password={secret.password} expiresAt={secret.expiresAt} onClose={dropSecret} />
       )}
     </section>
   )

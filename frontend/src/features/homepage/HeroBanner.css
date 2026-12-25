@@ -1,6 +1,6 @@
 .home-hero {
-  min-height: 100dvh;
-  background: #351817;
+  min-height: min(92dvh, 46rem);
+  background: #2b1313;
 }
 
 .home-hero::before {
@@ -9,10 +9,10 @@
   inset: 0;
   background: linear-gradient(
     145deg,
-    rgb(52 15 17 / 88%) 5%,
-    rgb(75 18 21 / 72%) 45%,
-    rgb(52 15 17 / 50%) 70%,
-    rgb(52 15 17 / 78%) 100%
+    rgb(44 12 16 / 90%) 5%,
+    rgb(68 16 20 / 78%) 45%,
+    rgb(44 14 16 / 52%) 72%,
+    rgb(44 14 16 / 74%) 100%
   );
   content: "";
 }
@@ -21,73 +21,73 @@
   object-position: 57% center;
 }
 
+.home-hero-eyebrow {
+  color: #f5ce7d;
+}
+
 .home-hero-title {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(2.75rem, 6.1vw, 6rem);
+  font-size: clamp(2.5rem, 5.4vw, 4.5rem);
   font-weight: 400;
-  line-height: 1.04;
-  letter-spacing: -0.035em;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 .home-hero:lang(th) .home-hero-title {
   font-family: var(--font-sans);
-  font-size: clamp(2rem, 4.55vw, 4.875rem);
+  font-size: clamp(2rem, 4.2vw, 3.6rem);
   font-weight: 650;
-  line-height: 1.22;
+  line-height: 1.24;
   letter-spacing: normal;
 }
 
 .home-hero .home-hero-primary {
-  border-color: var(--color-accent);
-  background-color: var(--color-accent);
-  color: #321511;
+  border-color: #eab64d;
+  background-color: #eab64d;
+  color: #2b150e;
 }
 
 .home-hero .home-hero-primary:hover {
-  border-color: #ffe08a;
-  background-color: #ffe08a;
+  border-color: #f2c668;
+  background-color: #f2c668;
+}
+
+.home-hero .home-hero-ghost {
+  border-color: rgb(255 255 255 / 34%);
+  background-color: rgb(255 255 255 / 10%);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.home-hero .home-hero-ghost:hover {
+  border-color: rgb(255 255 255 / 55%);
+  background-color: rgb(255 255 255 / 18%);
 }
 
 @media (width >= 64rem) {
   .home-hero::before {
     background: linear-gradient(
-      90deg,
-      rgb(58 10 15 / 97%) 0%,
-      rgb(96 16 25 / 91%) 19%,
-      rgb(79 17 20 / 77%) 38%,
-      rgb(61 21 21 / 28%) 62%,
-      rgb(48 19 17 / 16%) 100%
+      95deg,
+      rgb(46 10 14 / 96%) 0%,
+      rgb(78 14 22 / 86%) 38%,
+      rgb(54 18 20 / 34%) 68%,
+      rgb(42 16 16 / 28%) 100%
     );
   }
 
   .home-hero-image {
-    object-position: center 47%;
+    object-position: center 45%;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .home-hero-copy {
-    animation: home-hero-enter 360ms ease-out both;
+    animation: home-hero-enter 320ms ease-out both;
   }
 
   .home-hero-workflow {
-    animation: home-hero-enter 480ms 110ms ease-out both;
-  }
-
-  .home-hero a {
-    transition-duration: 180ms;
-    transition-property: color, background-color, translate;
-  }
-
-  @media (hover: hover) {
-    .home-hero a:hover {
-      translate: 0 -2px;
-    }
-  }
-
-  .home-hero a:active {
-    translate: 0 1px;
+    animation: home-hero-enter 420ms 90ms ease-out both;
   }
 }
 

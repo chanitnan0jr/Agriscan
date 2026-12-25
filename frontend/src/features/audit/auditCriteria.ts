@@ -1,24 +1,16 @@
+import { isPositiveInt } from '../../shared/api/client'
+import { isIsoDate } from '../../shared/i18n/date'
+
 export const auditGroups = ['sign_in', 'account', 'user', 'sample', 'import', 'export'] as const
 export type AuditGroup = (typeof auditGroups)[number]
 const resourceTypes = ['sample', 'user'] as const
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/
-
-function isDate(value: string): boolean {
-  const time = Date.parse(`${value}T00:00:00Z`)
-  return DATE.test(value) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(value)
-}
-
-function isId(value: string): boolean {
-  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
-}
-
 const checks: Readonly<Record<string, (value: string) => boolean>> = {
-  user_id: isId,
+  user_id: isPositiveInt,
   resource_type: (value) => resourceTypes.some((type) => type === value),
   resource_id: () => true,
-  date_from: isDate,
-  date_to: isDate,
+  date_from: isIsoDate,
+  date_to: isIsoDate,
 }
 
 /** Normalizes the URL's filters, or returns null when any value is not one the log understands (the page then says so). */
@@ -43,15 +35,10 @@ function isConsistent(criteria: URLSearchParams): boolean {
   const type = criteria.get('resource_type')
   const id = criteria.get('resource_id')
   if ((type === null) !== (id === null)) return false
-  if (type === 'user' && !isId(String(id))) return false
+  if (type === 'user' && !isPositiveInt(String(id))) return false
   const from = criteria.get('date_from')
   const to = criteria.get('date_to')
   return from === null || to === null || from <= to
-}
-
-export function auditUrl(criteria: URLSearchParams): string {
-  const query = criteria.toString()
-  return query ? '/audit?' + query : '/audit'
 }
 
 export function toggleGroup(criteria: URLSearchParams, group: AuditGroup): URLSearchParams {
