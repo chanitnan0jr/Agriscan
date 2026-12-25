@@ -18,7 +18,7 @@
 - เพิ่ม CI สำหรับ CloudFormation, Compose, ShellCheck และตัวตรวจ snapshot ตรวจสอบการกู้คืนบนฐานว่างด้วย client จาก image ที่ build โดยใส่ตัวอย่างพร้อมค่าทศนิยม `0.00001` ก่อนเปรียบเทียบยอด
 - เลือก ECR ตาม stack ใช้ tag นำหน้าด้วย `ci-`  ประกอบด้วย commit, run ID และ attempt จากนั้นส่ง digest SHA-256 เข้า SSM document ที่จำกัดรูปแบบพารามิเตอร์ ใช้ Goose v3.30.2 ใน image เดียวกับ migrations
 - อัปโหลดไฟล์ static ก่อน index แล้วเก็บ assets รุ่นก่อนสำหรับ browser ที่ยังเปิดหน้าเก่าไว้ ใช้ invalidation ทั้ง distribution หลังเปลี่ยน index
-- ตั้งเวลา snapshot เป็นนาทีที่ 17 UTC ของทุกชั่วโมงเพื่อเลี่ยงต้นชั่วโมง เริ่มต้นปิด schedule ระหว่างรอ CLI และการตรวจ privacy ตามสัญญา ตรวจผ่าน endpoint จริงก่อนเปิดรอบอัตโนมัติ
+- ตั้งเวลา snapshot เป็นนาทีที่ 17 UTC ของทุกชั่วโมงเพื่อเลี่ยงต้นชั่วโมง และคง `SNAPSHOT_ENABLED=false` ไว้จนกว่าจะทดสอบ publish และตรวจ v2 ผ่าน CloudFront บน AWS สำเร็จ
 
 ## ตั้งค่า GitHub
 
@@ -43,7 +43,7 @@ repo นี้เป็น private บน GitHub Pro (GitHub Education) จึ�
 | FRONTEND_BUCKET | FrontendBucket |
 | FRONTEND_DISTRIBUTION_ID | FrontendDistributionId |
 | SNAPSHOT_URL | SnapshotUrl รวม /v2 |
-| SNAPSHOT_ENABLED | `false` จนทดสอบสำเร็จ แล้วตั้ง `true` ควบคุมทั้งการรันด้วยมือ (`workflow_dispatch`) และตามเวลา (`schedule`) ต้องคงเป็นปิดไว้จนกว่าคำสั่ง `agriscan snapshot publish --stdout` จะมีใน CLI |
+| SNAPSHOT_ENABLED | `false` จนกว่าจะทดสอบ publish และตรวจ v2 ผ่าน CloudFront บน AWS สำเร็จ แล้วตั้ง `true` ควบคุมทั้งการรันด้วยมือ (`workflow_dispatch`) และตามเวลา (`schedule`) |
 
 ## เส้นทาง release และต้นทุนที่เพิ่ม
 
@@ -119,14 +119,14 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 
 ## การกู้เมื่อ deploy ล้มเหลว
 
-[สคริปต์ deploy](../../infra/aws/deploy) ดึง secrets ลงไฟล์ชั่วคราวที่ root อ่านได้ ตรวจ mount และรอ DB พร้อม ล็อกด้วย PostgreSQL advisory lock หมายเลข 26116001 ระหว่าง dump ใช้เลขนี้ร่วมกับงาน backup อื่นในอนาคต ตรวจสารบัญแล้วอัปโหลด S3 ก่อน goose up เมื่อ API healthy จึงเก็บ env พร้อม digest ที่ใช้ไว้ใน `/opt/agriscan/.env.ec2` สำหรับงานรอบต่อไป งานนี้ครอบคลุม pre-migration ส่วน backup หลัง import และรายวันยังอยู่ใน [แผนโมดูล backup](../../backend/internal/backup/README.md)
+[สคริปต์ deploy](../../infra/aws/deploy) ดึง secrets ลงไฟล์ชั่วคราวที่ root อ่านได้ ตรวจ mount และรอ DB พร้อม ล็อกด้วย PostgreSQL advisory lock หมายเลข 26116001 ระหว่าง dump ใช้เลขนี้ร่วมกับงาน backup อื่น ตรวจสารบัญแล้วอัปโหลด S3 ก่อน goose up เมื่อ API healthy จึงเก็บ env พร้อม digest ที่ใช้ไว้ใน `/opt/agriscan/.env.ec2` สำหรับงานรอบต่อไป งานนี้ครอบคลุม pre-migration ส่วน backup หลัง import รายวันและรายสัปดาห์ติดตั้งผ่าน [`backup-db`](../../infra/aws/backup-db) กับ [systemd](../../infra/aws/systemd) ตาม [โมดูล backup](../../backend/internal/backup/README.md)
 
 - เมื่อ SSM ล้มเหลวหรือ timeout ให้ตรวจ command ID และสถานะจริงบนเครื่องก่อน retry การยกเลิก workflow ไม่ได้ยกเลิกคำสั่งที่ EC2 รับไปแล้ว
 - ตรวจ API ผ่าน Docker healthcheck และ `SITE_URL/health` บนเครื่องก่อนบันทึก `.env.ec2` หากสลับแล้วไม่ผ่านและ version ใน goose ตรงกับไฟล์เดิม ระบบเรียก Compose ด้วย digest และ env เดิม ตรวจ health ซ้ำและคืนสถานะล้มเหลวให้ GitHub รับทราบ ต้องรักษาไฟล์ migration ที่ใช้งานแล้วให้เป็น immutable และตรวจความเข้ากันได้ของข้อมูลในแต่ละ release
 - หากเป็นรอบแรก รุ่นเดิมไม่มี SCHEMA_VERSION, schema เปลี่ยน หรือ rollback ไม่ผ่าน ให้หยุดเขียน ตรวจ log และเทียบ schema กับ image ที่จะใช้ก่อนกู้ด้วยมือ ดู [วิธีกู้ฐาน](../../infra/aws/README.md#ซ้อมกู้คืน-postgresql-16) การตรวจ CloudFront ซ้ำจาก runner หลัง SSM สำเร็จเป็นการตรวจภายนอกเท่านั้น
 - ECR เก็บ digest ที่ติด `keep-live` และ `keep-previous` โดยยกเว้นสอง tag นี้จาก immutability รูปแบบ `ci-*` เข้าเกณฑ์ลบหลัง 30 วันและ untagged หลัง 7 วัน ตรวจ lifecycle preview ก่อนใช้กับ repository เดิมและติด tag ป้องกัน image ที่ใช้งานก่อนเปิด policy
 - หาก frontend ล้มเหลวหลังเปลี่ยน index ให้ใช้ dist ที่ผ่านการตรวจของรุ่นก่อนจาก GitHub ภายใน 7 วัน อัปโหลด assets ตามด้วย index และ invalidate ตาม workflow
-- ใช้ [ตัวตรวจ v2](../../scripts/ci/snapshot.py) ทั้งบน host ก่อนอัปโหลดและผ่าน CloudFront หลังเผยแพร่ CLI ที่ต้องพัฒนาเพิ่มคือ `agriscan snapshot publish --stdout` ส่งเฉพาะ payload JSON v2 ที่ปกปิดแล้วทาง stdout ตัวตรวจเช็กจำนวน สัดส่วน กลุ่มเล็ก และยอดส่วนต่างที่อนุมานได้ จากนั้นเขียนไฟล์ version แบบห้ามทับก่อนเปลี่ยน manifest การเลือกกลุ่มเสริมจากข้อมูลดิบ การปกปิดป้ายและ weather ยังเป็นหน้าที่ของ publisher ตาม [API Contract](../APIContract/README.md#public-privacy) ปิด schedule ไว้จน CLI และ frontend พร้อม
+- ใช้ [ตัวตรวจ v2](../../scripts/ci/snapshot.py) ทั้งบน host ก่อนอัปโหลดและผ่าน CloudFront หลังเผยแพร่ คำสั่ง `agriscan snapshot publish --stdout` ส่งเฉพาะ payload JSON v2 ที่ปกปิดแล้วทาง stdout ตัวตรวจเช็กจำนวน สัดส่วน กลุ่มเล็ก และยอดส่วนต่างที่อนุมานได้ จากนั้นเขียนไฟล์ version แบบห้ามทับก่อนเปลี่ยน manifest การเลือกกลุ่มเสริมจากข้อมูลดิบ การปกปิดป้ายและ weather ยังเป็นหน้าที่ของ publisher ตาม [API Contract](../APIContract/README.md#public-privacy) คง `SNAPSHOT_ENABLED=false` ไว้จนกว่าจะทดสอบ publish และตรวจ v2 ผ่าน CloudFront
 
 ## ตรวจรับและแก้ปัญหา
 
@@ -134,4 +134,4 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 - [ ] ทดลอง deploy ด้วยแต่ละ Environment ถ้า AssumeRole ล้มเหลวให้เทียบชื่อ repo, branch rules, suffix และ role ARN
 - [ ] ยืนยัน backup ใน S3 และทดสอบ rollback บนเครื่องทดสอบทั้งกรณี schema เดิมและเปลี่ยนรุ่น ตรวจ `docker compose --env-file .env.ec2 -f docker-compose.ec2.yml ps`
 - [ ] ตรวจหน้าเว็บจริงและ API ผ่าน CloudFront หากได้ 502 ให้ตรวจ TLS origin และพอร์ต loopback
-- [ ] เปิด schedule เมื่อทดสอบการปกปิดก่อนเผยแพร่สำเร็จและตรวจ manifest, SHA-256, อายุข้อมูลและข้อมูลกลุ่มเล็กผ่าน CloudFront แล้ว
+- [ ] ตั้ง `SNAPSHOT_ENABLED=true` เมื่อทดสอบการปกปิดก่อนเผยแพร่สำเร็จและตรวจ manifest, SHA-256, อายุข้อมูลและข้อมูลกลุ่มเล็กผ่าน CloudFront แล้ว

@@ -34,7 +34,7 @@
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
 | ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 9 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
-| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 35 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
+| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 35 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot เป็น CLI `agriscan snapshot publish` ไม่มี route HTTP) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
 | ตรวจผล Load Benchmark และขีดจำกัด `t3.medium` | ผลทดสอบ `k6` ภายใต้ cgroup `1.0` vCPU / `512 MiB` RAM (Go `567.1 RPS` vs Django V2 `12.0 RPS`), concurrent CSV/XLSX OOM/tmpfs bounds และขนาด container image [Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml) |
 
 ## สรุปการตัดสินใจของทีม (Q1–Q7)
@@ -103,6 +103,8 @@
 
 > ดูมาตรการความปลอดภัยและ Quality Gate ได้ที่ [Security](Security/README.md) · [Testing](Testing/README.md)
 
+**100% cov** คือโค้ดใน `backend/` และ `frontend/src/` ที่ [verify.sh](../scripts/verify.sh) วัด ส่วนสคริปต์ใน `infra/aws` และ `scripts/ci` ไม่วัด coverage แต่ [CI](../.github/workflows/ci.yml) รันชุดทดสอบแยกและ ShellCheck
+
 | Phase | ฟีเจอร์ / โมดูล | สถานะ | เอกสารรายละเอียด |
 |---|---|---|---|
 | **Phase 1–2** | Single-Binary Entrypoint, Wiring, Timeouts & Docker Runtime | **เสร็จสมบูรณ์ (100% cov)** | [`backend/cmd/agriscan/README.md`](../backend/cmd/agriscan/README.md) |
@@ -111,7 +113,7 @@
 | **Phase 1** | Argon2id Auth, Refresh Cookie, Session ต่ออุปกรณ์ (`user_sessions`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
 | **Phase 2** | Sample List/Detail & 41-Mycotoxin Catalog | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/samples/README.md`](../backend/internal/samples/README.md) |
 | **Phase 2** | Templates, Stateless Preview & Streaming CSV/XLSX Import | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/ingestion/README.md`](../backend/internal/ingestion/README.md) |
-| **Scaffold** | React 19 + TypeScript + Vite + Tailwind CSS v4 + Caddy | **พร้อมเชื่อม API เฟสถัดไป** | [`frontend/README.md`](../frontend/README.md) · [Frontend Tech Stack](TechStack/Frontend.md) |
+| **Frontend** | React 19 + TypeScript + Vite + Tailwind CSS v4 + Caddy | **เสร็จสมบูรณ์ (100% cov) — ยังไม่ยืนยันการ deploy** | [`frontend/README.md`](../frontend/README.md) · [Frontend Tech Stack](TechStack/Frontend.md) |
 | **Phase 3** | Streaming Export CSV (UTF-8 BOM) & XLSX + Audit Log | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/export/README.md`](../backend/internal/export/README.md) |
-| **Phase 4** | Internal Dashboard, NASA POWER Cache & Public Snapshot v2 | เตรียมพัฒนา | [Dashboard Story](UserStory/Dashboard.md) · [API Contract](APIContract/README.md#31-internal-dashboard--public-snapshot-schema_version-2-ตัด-eu-threshold--llm-ออกตาม-q5) |
-| **Phase 5** | Debounced On-Demand & Daily `pg_dump` S3 Backup | เตรียมพัฒนา | [Infrastructure](TechStack/Infrastructure.md) |
+| **Phase 4** | Internal Dashboard, NASA POWER Cache & Public Snapshot v2 | **เสร็จสมบูรณ์ (100% cov) — ยังไม่ยืนยันการ deploy** | [Dashboard Story](UserStory/Dashboard.md) · [API Contract](APIContract/README.md#31-internal-dashboard--public-snapshot-schema_version-2-ตัด-eu-threshold--llm-ออกตาม-q5) |
+| **Phase 5** | Debounced On-Demand, Daily & Weekly `pg_dump` S3 Backup | **เสร็จสมบูรณ์ (100% cov) — ยังไม่ยืนยันการ deploy** | [Infrastructure](TechStack/Infrastructure.md) |
