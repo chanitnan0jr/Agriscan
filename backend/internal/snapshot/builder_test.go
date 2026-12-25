@@ -3,6 +3,7 @@ package snapshot
 import (
 	"encoding/json"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,6 +294,11 @@ func TestBuildRandomDatasetsKeepEveryPublishedGroupSafe(t *testing.T) {
 		checkRemainder(t, "regions", s.KPIs.TotalSamples, sumSamples(s.Regional.Regions, func(r Region) int { return r.SampleCount }))
 		checkRemainder(t, "provinces", s.KPIs.TotalSamples, sumSamples(s.Regional.Provinces, func(p Province) int { return p.SampleCount }))
 		checkRemainder(t, "commodities", s.KPIs.TotalSamples, sumSamples(s.Commodities.Distribution, func(c Commodity) int { return c.SampleCount }))
+		for _, p := range s.Regional.Provinces {
+			if !slices.ContainsFunc(s.Regional.Regions, func(r Region) bool { return r.Region == p.Region }) {
+				t.Fatalf("province of a hidden region: %+v", p)
+			}
+		}
 		for _, r := range s.Regional.Regions {
 			sum := 0
 			for _, p := range s.Regional.Provinces {
@@ -369,5 +375,28 @@ func TestDataThroughCapsAtToday(t *testing.T) {
 	}
 	if dataThrough(nil, time.Now()) != nil {
 		t.Fatal("no range means no data_through")
+	}
+}
+
+// A province of a hidden region gives the region away: total - published regions - that province pins down the rest.
+func TestBuildPublishesNoProvinceOfAHiddenRegion(t *testing.T) {
+	s := buildFrom(
+		group("Central", "Bangkok", "Corn", 1, 0),
+		group("Northern", "Chiang Mai", "Corn", 12, 0),
+		group("Eastern", "Chon Buri", "Corn", 15, 10),
+		group("Eastern", "Rayong", "Corn", 2, 0),
+		group("Eastern", "Trat", "Corn", 2, 0),
+	)
+	published := map[string]bool{}
+	for _, r := range s.Regional.Regions {
+		published[r.Region] = true
+	}
+	for _, p := range s.Regional.Provinces {
+		if !published[p.Region] {
+			t.Fatalf("province of a hidden region published: %s", mustJSON(t, s.Regional))
+		}
+	}
+	if len(published) == 0 {
+		t.Fatalf("expected a published region: %s", mustJSON(t, s.Regional))
 	}
 }

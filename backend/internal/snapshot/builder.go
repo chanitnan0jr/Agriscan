@@ -129,8 +129,9 @@ func publishCommodities(in []dashboard.CommodityStat, total child) []Commodity {
 	return shrink(total, rows, always, Commodity.view)
 }
 
-// publishProvinces keeps provinces consistent with both the grand total and their published region,
-// repeating until hiding a province for one parent does not unbalance the other.
+// publishProvinces publishes provinces of published regions only, because a province of a hidden region helps to
+// work that region out. It keeps them consistent with both the grand total and their region, repeating until
+// hiding a province for one parent does not unbalance the other.
 func publishProvinces(in []dashboard.ProvinceStat, total child, regions []Region, commodities []Commodity, toxins []Toxin) []Province {
 	commodityNames := make(map[string]struct{}, len(commodities))
 	for _, c := range commodities {
@@ -142,9 +143,13 @@ func publishProvinces(in []dashboard.ProvinceStat, total child, regions []Region
 			toxinCodes[t.ToxinCode] = struct{}{}
 		}
 	}
+	regionNames := make(map[string]struct{}, len(regions))
+	for _, r := range regions {
+		regionNames[r.Region] = struct{}{}
+	}
 	rows := make([]Province, 0, len(in))
 	for _, p := range in {
-		if p.SampleCount < MinGroupSize || p.Region == "" {
+		if _, shown := regionNames[p.Region]; !shown || p.SampleCount < MinGroupSize || p.Region == "" {
 			continue
 		}
 		count, pct := positiveFields(p.SampleCount, p.PositiveCount, p.PositivePct)

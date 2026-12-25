@@ -134,6 +134,8 @@ def check_regions(sections, kpis):
         check_partition(kpis, groups)
     for region in regions:
         check_partition(region, [p for p in provinces if p["region"] == region["region"]])
+    if {p["region"] for p in provinces} - {region["region"] for region in regions}:
+        raise ValueError("province of a hidden region gives that region away")
 
 
 def check_small_pct(pct, positive):
