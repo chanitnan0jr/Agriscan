@@ -1,6 +1,6 @@
 # `internal/ingestion` — Templates, Streaming Import & Background Per-Row Saving
 
-โมดูลสร้างแม่แบบไฟล์ (CSV UTF-8 BOM / XLSX), ตรวจ Preview แบบ Stateless พร้อม Signed Token ยืนยันรหัสซ้ำ และบันทึกข้อมูลรายแถวลง PostgreSQL 16 แบบ Atomic ในตัวทำงานเบื้องหลัง โดยคงความละเอียดทศนิยมฐาน 10 และกติกา `<LOD` ตามสเปก
+โมดูลสร้างแม่แบบไฟล์ (CSV UTF-8 BOM / XLSX), ตรวจ Preview แบบ Stateless พร้อม Signed Token ยืนยันรหัสซ้ำ และบันทึกลง PostgreSQL 16 ในตัวทำงานเบื้องหลังครั้งละชุด (แถวที่ไม่ผ่านถูกรายงานเป็นรายแถว) โดยคงความละเอียดทศนิยมฐาน 10 และกติกา `<LOD` ตามสเปก
 
 > **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md#import-confirmation) · [งานนำเข้าเบื้องหลัง](../../../doc/APIContract/README.md#import-jobs) · [Import User Story](../../../doc/UserStory/Import.md) · [`toxins.go`](../samples/toxins.go)
 
@@ -19,7 +19,7 @@
 | Persistence (งาน) | [`job_store.go`](./job_store.go) | [`job_store_test.go`](./job_store_test.go) | ตาราง `import_jobs`, advisory lock ของตัวทำงาน และแถวที่บันทึกแล้วจาก `audit_logs` |
 | Parser & Template | [`parser.go`](./parser.go) | [`parser_test.go`](./parser_test.go) | สร้างแม่แบบ, แยก `forEachCSVRecord`/`forEachXLSXRecord`, ตรวจหัวตาราง LC-MS/MS (`resolveTwoRowColumnDef`), `applyColumnCell`, UTF-8 และจำนวนช่อง CSV |
 | XLSX Date Reader | [`xlsx.go`](./xlsx.go) | [`xlsx_test.go`](./xlsx_test.go) | อ่านชนิดและรูปแบบเซลล์วันที่จาก XML ชีตแรกแบบสตรีม (`resolveCellStyle` สแกน attribute รอบเดียว, `parseTypedXLSXDate`/`parseExcelSerialDate` และ hoisted `xlsxDateLayouts`) |
-| Exact Decimal | [`decimal.go`](./decimal.go) | [`decimal_test.go`](./decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
+| Exact Decimal | [`samples/decimal.go`](../samples/decimal.go) | [`samples/decimal_test.go`](../samples/decimal_test.go) | แปลงค่าสารพิษเป็น fixed-point decimal string โดยไม่ผ่าน `float64` + sentinel `<LOD` |
 | Preview Proof | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | `issuePreviewToken`/`verifyPreviewToken` ใช้ `*platform.HMACSigner` ร่วมกับระบบกลาง (อายุตาม `Config.PreviewTTL`, default `15m`) |
 
 ---
@@ -122,7 +122,7 @@ flowchart TD
 
 ## 4. กติกา Domain, Security และ Parser Limits
 
-- **ความละเอียดทศนิยมและ `<LOD`** ([`decimal.go`](./decimal.go))
+- **ความละเอียดทศนิยมและ `<LOD`** ([`samples/decimal.go`](../samples/decimal.go))
   - ช่องว่าง, `"LOD"`, `"<LOD"`, `"ND"`, `"BDL"` และ `<` ตามด้วยตัวเลขที่รองรับ เช่น `"<0.5"` → `{Value: "0", IsBelowLOD: true}`
   - ตัวเลข `"0"`, `"0.0"`, `"+0"`, `"0e5"` → `{Value: "0", IsBelowLOD: false}`
   - รองรับตัวคั่นหลักพันและเลขวิทยาศาสตร์ (`e`/`E`) โดยจำกัดเลขชี้กำลังตั้งแต่ `-200` ถึง `200` และความยาวที่แปลงเป็นทศนิยมได้ไม่เกิน `100` หลัก สำหรับ CSV ให้ครอบค่าที่มี comma ด้วยเครื่องหมายคำพูด เช่น `"1,234.5"`

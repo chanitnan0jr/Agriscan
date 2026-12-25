@@ -8,7 +8,7 @@
 
 สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งแปดตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจคอลัมน์ให้ตรงกับ `00001`–`00006` เมื่อ 25 ธันวาคม 2026 ยังไม่มีตาราง `import_jobs` จาก `00007` กับ `user_sessions` จาก `00008` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00008` เมื่อ 25 ธันวาคม 2026 หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
@@ -138,7 +138,7 @@ erDiagram
 
 ภาพ SVG (แก้ด้วยมือ ตามหมายเหตุด้านบน):
 
-![แผนภาพ Database ERD รุ่น MVP จำนวน 7 ตารางหลัก (ก่อนเพิ่ม import_jobs และ user_sessions)](./erd.svg)
+![แผนภาพ Database ERD รุ่น MVP จำนวน 9 ตารางหลัก](./erd.svg)
 
 ---
 

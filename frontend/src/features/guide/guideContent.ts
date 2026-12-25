@@ -22,7 +22,7 @@ export type GuideLabels = {
     | 'ignoredColumns'
   >
   readonly process: Text<'approve' | 'timelineTitle' | 'performedBy'>
-  readonly account: Text<'title' | 'saveName' | 'changePassword' | 'setPassword' | 'passwordRule' | 'forcedTitle' | 'profileNote' | 'signOut'>
+  readonly account: Text<'title' | 'saveName' | 'changePassword' | 'setPassword' | 'passwordRule' | 'forcedTitle' | 'profileNote' | 'signOut' | 'signOutEverywhere'>
   readonly users: Text<'title' | 'addUser' | 'create' | 'edit' | 'resetPassword' | 'status' | 'delete' | 'viewActivity'> & { readonly statusLabels: Text<'active' | 'inactive'> }
   readonly audit: Text<'title' | 'subtitle' | 'loadOlder' | 'showDetails'>
   readonly dashboard: Text<'smallGroupNote'>
@@ -249,7 +249,7 @@ function importSteps({ t, say, q }: Context): GuideBlock {
     ),
     say(`${q(i.stepFile)}: choose the file and press ${q(i.preview)}. Nothing is saved yet.`, `${q(i.stepFile)}: เลือกไฟล์แล้วกด ${q(i.preview)} ขั้นนี้ยังไม่บันทึก`),
     say(`${q(i.stepReview)}: read the counts and the rows with errors, then press ${q(i.save)}. If the file has blank toxin cells, you confirm their number first. With ${q(i.create)}, do this within 15 minutes of checking, and if some IDs already exist, first answer ${q(i.duplicatePolicy)} with ${q(i.skip)} or ${q(i.overwrite)}.`, `${q(i.stepReview)}: ดูยอดและแถวที่ผิด แล้วกด ${q(i.save)} หากไฟล์มีช่องสารพิษที่ว่าง ต้องยืนยันจำนวนก่อน หากเลือก ${q(i.create)} ต้องกดภายใน 15 นาทีหลังตรวจไฟล์ และถ้ามีรหัสที่มีอยู่แล้ว ให้ตอบ ${q(i.duplicatePolicy)} ก่อน โดยเลือก ${q(i.skip)} หรือ ${q(i.overwrite)}`),
-    say(`${q(i.stepResult)}: rows are saved one by one, so some can fail while others are saved. ${q(i.downloadReport)} lists the failed rows. Import only those again after fixing them.`, `${q(i.stepResult)}: ระบบบันทึกทีละแถว บางแถวอาจไม่สำเร็จขณะที่แถวอื่นบันทึกแล้ว ${q(i.downloadReport)} จะได้รายการแถวที่ผิด แก้แล้วนำเข้าเฉพาะแถวเหล่านั้น`),
+    say(`${q(i.stepResult)}: rows are saved in batches, and a row that fails does not stop the others. ${q(i.downloadReport)} lists the failed rows. Import only those again after fixing them.`, `${q(i.stepResult)}: ระบบบันทึกเป็นชุด แถวที่ไม่สำเร็จไม่ทำให้แถวอื่นเสียไปด้วย ${q(i.downloadReport)} จะได้รายการแถวที่ผิด แก้แล้วนำเข้าเฉพาะแถวเหล่านั้น`),
   )
 }
 
@@ -384,6 +384,10 @@ function account({ t, say, q }: Context): GuideSection {
         `กดอักษรย่อของคุณที่มุมขวาบน แล้วกด ${q(a.signOut)} หรือกด ${q(a.title)} เพื่อเปิดหน้าที่เปลี่ยนชื่อ (${q(a.saveName)}) และรหัสผ่าน (${q(a.changePassword)} หรือ ${q(a.setPassword)}) ได้`,
       )),
       p(a.profileNote),
+      p(say(
+        `Signing out ends only the device you do it on. If you lost a device or used a shared computer, press ${q(a.signOutEverywhere)} on that page.`,
+        `การออกจากระบบมีผลเฉพาะอุปกรณ์ที่กด หากทำอุปกรณ์หายหรือเคยใช้เครื่องสาธารณะ ให้กด ${q(a.signOutEverywhere)} ในหน้านั้น`,
+      )),
       p(say(
         'You can also sign in with Google if your account email address is a Gmail address or belongs to an organization that uses Google Workspace. The Google account with that address is linked the first time. An administrator unlinks it by changing your email address.',
         'เข้าสู่ระบบด้วย Google ได้ด้วย หากอีเมลของบัญชีเป็น Gmail หรืออยู่ในองค์กรที่ใช้ Google Workspace ระบบจะเชื่อมบัญชี Google ที่ใช้อีเมลนั้นให้ในครั้งแรก ผู้ดูแลระบบยกเลิกการเชื่อมได้โดยเปลี่ยนอีเมลของคุณ',

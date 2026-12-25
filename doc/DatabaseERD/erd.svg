@@ -1,20 +1,20 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 816" width="1180" height="816" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
-  <title id="title">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (7 Tables · PostgreSQL 16)</title>
-  <desc id="desc">แผนภาพโครงสร้างฐานข้อมูล PostgreSQL 16 รุ่น MVP จำนวน 7 ตารางหลัก ลดทอนจาก 26 ตารางในระบบเดิม</desc>
+  <title id="title">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (9 Tables · PostgreSQL 16)</title>
+  <desc id="desc">แผนภาพโครงสร้างฐานข้อมูล PostgreSQL 16 รุ่น MVP จำนวน 9 ตารางหลัก ลดทอนจาก 26 ตารางในระบบเดิม</desc>
   <defs>
     <marker id="arr-b" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round"/></marker>
     <marker id="arr-g" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round"/></marker>
     <marker id="arr-p" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#6b4ca8" stroke-width="1.6" stroke-linecap="round"/></marker>
   </defs>
   <rect width="1180" height="816" fill="#ffffff" />
-  <text x="20" y="34" font-size="19.5" fill="#17343d" font-weight="700">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (7 Tables · PostgreSQL 16)</text>
+  <text x="20" y="34" font-size="19.5" fill="#17343d" font-weight="700">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (9 Tables · PostgreSQL 16)</text>
   <rect x="20" y="54" width="330" height="712" rx="8" fill="#f8fcff" stroke="#1e6f9f" stroke-width="1.4" stroke-dasharray="7 5" />
-  <text x="32" y="76" font-size="12.5" fill="#1e6f9f" font-weight="700">Auth &amp; Users (2 Tables)</text>
+  <text x="32" y="76" font-size="12.5" fill="#1e6f9f" font-weight="700">Auth &amp; Users (3 Tables)</text>
   <rect x="384" y="54" width="420" height="712" rx="8" fill="#f7fcfa" stroke="#1d7a5f" stroke-width="1.4" stroke-dasharray="7 5" />
   <text x="396" y="76" font-size="12.5" fill="#1d7a5f" font-weight="700">Core Lab Data (3 Tables · No EU Thresholds)</text>
   <rect x="838" y="54" width="322" height="712" rx="8" fill="#faf8ff" stroke="#6b4ca8" stroke-width="1.4" stroke-dasharray="7 5" />
-  <text x="850" y="76" font-size="12.5" fill="#6b4ca8" font-weight="700">Audit &amp; Weather Cache (2 Tables)</text>
+  <text x="850" y="76" font-size="12.5" fill="#6b4ca8" font-weight="700">Audit, Import &amp; Cache (3 Tables)</text>
   <g id="tbl-users">
     <rect x="36" y="90" width="298" height="202" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
     <path d="M 36 118 L 36 96 Q 36 90 42 90 L 328 90 Q 334 90 334 96 L 334 118 Z" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.2" />
@@ -204,9 +204,62 @@
   </g>
   <g id="r-u-l">
     <path d="M 334 260 L 358 260 L 358 702 L 402 702" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
-    <rect x="312.0" y="549" width="92" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
-    <text x="358" y="560" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (actor)</text>
+    <rect x="312.0" y="653" width="92" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="358" y="664" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (actor)</text>
+  </g>
+  <g id="tbl-user_sessions">
+    <rect x="36" y="510" width="298" height="112" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
+    <path d="M 36 538 L 36 516 Q 36 510 42 510 L 328 510 Q 334 510 334 516 L 334 538 Z" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.2" />
+    <text x="46" y="529" font-size="13" fill="#0f3a54" font-weight="700">user_sessions</text>
+    <text x="44" y="554" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
+    <text x="80" y="554" font-size="11" fill="#0f172a" font-weight="600">id</text>
+    <text x="326" y="554" font-size="10" fill="#64748b" text-anchor="end">BIGSERIAL</text>
+    <text x="44" y="572" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
+    <text x="80" y="572" font-size="11" fill="#0f172a" font-weight="600">user_id</text>
+    <text x="326" y="572" font-size="10" fill="#64748b" text-anchor="end">BIGINT -&gt; users(id) CASCADE</text>
+    <text x="80" y="590" font-size="11" fill="#0f172a" font-weight="600">created_at</text>
+    <text x="326" y="590" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+    <text x="80" y="608" font-size="11" fill="#0f172a" font-weight="600">expires_at</text>
+    <text x="326" y="608" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+  </g>
+  <g id="tbl-import_jobs">
+    <rect x="854" y="486" width="290" height="220" rx="6" fill="#ffffff" stroke="#6b4ca8" stroke-width="1.6" />
+    <path d="M 854 514 L 854 492 Q 854 486 860 486 L 1138 486 Q 1144 486 1144 492 L 1144 514 Z" fill="#f2eefc" stroke="#6b4ca8" stroke-width="1.2" />
+    <text x="864" y="505" font-size="13" fill="#2d1d4f" font-weight="700">import_jobs</text>
+    <text x="862" y="530" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
+    <text x="898" y="530" font-size="11" fill="#0f172a" font-weight="600">id</text>
+    <text x="1136" y="530" font-size="10" fill="#64748b" text-anchor="end">BIGSERIAL</text>
+    <text x="862" y="548" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
+    <text x="898" y="548" font-size="11" fill="#0f172a" font-weight="600">user_id</text>
+    <text x="1136" y="548" font-size="10" fill="#64748b" text-anchor="end">BIGINT NULL -&gt; users(id)</text>
+    <text x="898" y="566" font-size="11" fill="#0f172a" font-weight="600">filename / file_sha256</text>
+    <text x="1136" y="566" font-size="10" fill="#64748b" text-anchor="end">VARCHAR / CHAR(64)</text>
+    <text x="898" y="584" font-size="11" fill="#0f172a" font-weight="600">mode / duplicate_policy</text>
+    <text x="1136" y="584" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(10)</text>
+    <text x="862" y="602" font-size="9.5" fill="#6b4ca8" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">IDX</text>
+    <text x="898" y="602" font-size="11" fill="#0f172a" font-weight="600">status / error_code</text>
+    <text x="1136" y="602" font-size="10" fill="#64748b" text-anchor="end">VARCHAR</text>
+    <text x="898" y="620" font-size="11" fill="#0f172a" font-weight="600">confirmed_ids / file_data</text>
+    <text x="1136" y="620" font-size="10" fill="#64748b" text-anchor="end">TEXT[] / BYTEA NULL</text>
+    <text x="898" y="638" font-size="11" fill="#0f172a" font-weight="600">total_rows / processed_rows</text>
+    <text x="1136" y="638" font-size="10" fill="#64748b" text-anchor="end">INTEGER</text>
+    <text x="898" y="656" font-size="11" fill="#0f172a" font-weight="600">created_count ... failed_count</text>
+    <text x="1136" y="656" font-size="10" fill="#64748b" text-anchor="end">6 x INTEGER</text>
+    <text x="898" y="674" font-size="11" fill="#0f172a" font-weight="600">report</text>
+    <text x="1136" y="674" font-size="10" fill="#64748b" text-anchor="end">BYTEA NULL -- gzip JSON</text>
+    <text x="898" y="692" font-size="11" fill="#0f172a" font-weight="600">created_at ... finished_at</text>
+    <text x="1136" y="692" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+  </g>
+  <g id="r-u-ss">
+    <path d="M 36 270 L 28 270 L 28 550 L 36 550" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-b)" />
+    <rect x="37" y="483" width="58" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="66" y="494" font-size="10.5" fill="#1e6f9f" font-weight="700" text-anchor="middle">1 : 0..N</text>
+  </g>
+  <g id="r-u-j">
+    <path d="M 820 372 L 820 514 L 854 514" fill="none" stroke="#6b4ca8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-p)" />
+    <rect x="791" y="459" width="58" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="820" y="470" font-size="10.5" fill="#6b4ca8" font-weight="700" text-anchor="middle">1 : N</text>
   </g>
   <rect x="20" y="778" width="1140" height="28" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
-  <text x="590.0" y="796" font-size="11.5" fill="#334155" text-anchor="middle">ลดจาก 26 ตารางเดิมเหลือ 7 ตาราง · RBAC Policy Map อยู่ใน internal/rbac/policy.go · 41 Toxins อยู่ใน internal/samples/toxins.go · Import Preview เป็น Stateless</text>
+  <text x="590.0" y="796" font-size="11.5" fill="#334155" text-anchor="middle">ลดจาก 26 ตารางเดิมเหลือ 9 ตาราง · RBAC Policy Map อยู่ใน internal/rbac/policy.go · 41 Toxins อยู่ใน internal/samples/toxins.go · Import Preview เป็น Stateless</text>
 </svg>

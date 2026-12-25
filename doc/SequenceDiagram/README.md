@@ -26,13 +26,11 @@
 
 ---
 
-## 2. Sequence 1: Stateless Preview, Sync Import & On-Demand Backup (+5m)
+## 2. Sequence 1: Stateless Preview, Background Import & On-Demand Backup (+5m)
 
-ใน `create` เซิร์ฟเวอร์ตรวจไฟล์เดิมกับ `preview_token` และ `confirmed_duplicate_ids` เฉพาะรหัสที่ยืนยันจึงเขียนทับได้หลังตรวจสิทธิ์ใน transaction ของแถว หากเพิ่งชนให้คืน `DUPLICATE_REQUIRES_CONFIRMATION` แล้วบันทึกแถวอื่นต่อ `update` ตรวจสิทธิ์ผลรายแถวและคงเจ้าของกับเวลารับเดิม เมื่องานเขียนสำเร็จให้ตั้ง timer สำรอง 5 นาทีซึ่งเลื่อนได้ถึง 15 นาทีหลัง commit แรกของชุด [US-IMP-01..03](../UserStory/Import.md) · [สัญญา Import](../APIContract/README.md#import-confirmation) · [จุดกู้คืน](../TechStack/Infrastructure.md#backup-recovery-point)
+ใน `create` เซิร์ฟเวอร์ตรวจไฟล์เดิมกับ `preview_token` และ `confirmed_duplicate_ids` เฉพาะรหัสที่ยืนยันจึงเขียนทับได้หลังตรวจสิทธิ์ใน transaction ของชุดแถว หากเพิ่งชนให้คืน `DUPLICATE_REQUIRES_CONFIRMATION` แล้วบันทึกแถวอื่นต่อ `update` ตรวจสิทธิ์ผลรายแถวและคงเจ้าของกับเวลารับเดิม เมื่องานเขียนสำเร็จให้ตั้ง timer สำรอง 5 นาทีซึ่งเลื่อนได้ถึง 15 นาทีหลัง commit แรกของชุด [US-IMP-01..03](../UserStory/Import.md) · [สัญญา Import](../APIContract/README.md#import-confirmation) · [จุดกู้คืน](../TechStack/Infrastructure.md#backup-recovery-point)
 
-![ลำดับการนำเข้า Sample แบบเดิมที่ตอบหลังบันทึกครบ และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
-
-> **STALE บางส่วน:** `seq-import-backup.svg` แสดง Commit แบบตอบหลังบันทึกครบ ซึ่งเปลี่ยนเป็นงานเบื้องหลังแล้ว (25 ธันวาคม 2026) หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่าง
+![ลำดับการนำเข้า Sample: ตอบ 202 แล้วบันทึกเบื้องหลัง และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
 
 ### 2.1 Mermaid: Preview → งานเบื้องหลัง (IMPLEMENTED)
 
@@ -238,8 +236,6 @@ sequenceDiagram
 ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` แล้วเปิดแถวใน `user_sessions` หนึ่งแถวต่อหนึ่งอุปกรณ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
 
 ![ลำดับการเข้าสู่ระบบ การตรวจ token_version และส่งรายการ Action Permission ให้ Frontend](./seq-auth-rbac.svg)
-
-> **STALE:** `seq-auth-rbac.svg` ยังแสดงการออกจากระบบด้วย `token_version` ก่อนมี `user_sessions` ไม่ได้ regenerate ใช้ Mermaid ด้านล่าง
 
 ที่มา: [`auth/handler.go`](../../backend/internal/auth/handler.go) · [`service.go`](../../backend/internal/auth/service.go) · [`token.go`](../../backend/internal/auth/token.go) · [`google.go`](../../backend/internal/auth/google.go) · [`store.go`](../../backend/internal/auth/store.go)
 

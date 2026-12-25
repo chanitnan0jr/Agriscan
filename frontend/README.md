@@ -47,8 +47,8 @@ flowchart LR
 | **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และ `thammasat-emblem.webp` |
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
-- **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard ฝั่งอ่านพร้อม แต่ตัวเผยแพร่ Snapshot v2 ใน backend ยัง `PLANNED` และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
-- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/account`, `/users`, `*` (404)
+- **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard อ่าน Snapshot v2 ที่เผยแพร่ด้วย `agriscan snapshot publish` (โค้ดพร้อม ยังไม่ยืนยันการ deploy) และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
+- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/samples/new`, `/samples/edit`, `/account`, `/users`, `/audit`, `/guide`, `/guide/api`, `*` (404)
 
 ---
 

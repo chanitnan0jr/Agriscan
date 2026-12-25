@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 952" width="1160" height="952" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
-  <title id="title">Sequence 5  /  Auth, token_version Refresh &amp; Permission UI</title>
+  <title id="title">Sequence 5  /  Auth, Device Sessions &amp; Permission UI</title>
   <desc id="desc">ลำดับการเข้าสู่ระบบ การตรวจ token_version และส่งรายการ Action Permission ให้ Frontend</desc>
   <defs>
     <marker id="arr" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10 Z" fill="#334155" /></marker>
@@ -9,7 +9,7 @@
     <marker id="arr-aws" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10 Z" fill="#a86b18" /></marker>
   </defs>
   <rect width="1160" height="952" fill="#ffffff" />
-  <text x="26" y="32" font-size="18.5" fill="#17343d" font-weight="700">Sequence 5  /  Auth, token_version Refresh &amp; Permission UI</text>
+  <text x="26" y="32" font-size="18.5" fill="#17343d" font-weight="700">Sequence 5  /  Auth, Device Sessions &amp; Permission UI</text>
   <text x="26" y="54" font-size="12" fill="#64748b">View → Handler → AuthService (RBAC Map) → Repository (users) &amp; Google OIDC</text>
   <rect x="26" y="146" width="1108" height="236" rx="7" fill="#f4faff" fill-opacity="0.75" stroke="#1e6f9f" stroke-width="1.3" stroke-dasharray="6 4" />
   <rect x="26" y="146" width="46" height="21" rx="4" fill="#1e6f9f" />
@@ -33,7 +33,7 @@
   <text x="580.0" y="111" font-size="10.5" fill="#1d7a5f" text-anchor="middle">JWT / OIDC / RBAC Map</text>
   <rect x="731.0" y="74" width="176" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
   <text x="819.0" y="95" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
-  <text x="819.0" y="111" font-size="10.5" fill="#6b4ca8" text-anchor="middle">users (pgx + PG 16)</text>
+  <text x="819.0" y="111" font-size="10.5" fill="#6b4ca8" text-anchor="middle">users · user_sessions</text>
   <rect x="970.0" y="74" width="176" height="48" rx="7" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.7" />
   <text x="1058.0" y="95" font-size="13" fill="#1e293b" font-weight="700" text-anchor="middle">Google OIDC</text>
   <text x="1058.0" y="111" font-size="10.5" fill="#5c6b7a" text-anchor="middle">External Provider</text>
@@ -48,7 +48,7 @@
   <text x="580.0" y="917" font-size="10.5" fill="#1d7a5f" text-anchor="middle">JWT / OIDC / RBAC Map</text>
   <rect x="731.0" y="880" width="176" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
   <text x="819.0" y="901" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
-  <text x="819.0" y="917" font-size="10.5" fill="#6b4ca8" text-anchor="middle">users (pgx + PG 16)</text>
+  <text x="819.0" y="917" font-size="10.5" fill="#6b4ca8" text-anchor="middle">users · user_sessions</text>
   <rect x="970.0" y="880" width="176" height="48" rx="7" fill="#f1f3f6" stroke="#5c6b7a" stroke-width="1.7" />
   <text x="1058.0" y="901" font-size="13" fill="#1e293b" font-weight="700" text-anchor="middle">Google OIDC</text>
   <text x="1058.0" y="917" font-size="10.5" fill="#5c6b7a" text-anchor="middle">External Provider</text>
@@ -66,7 +66,7 @@
   <text x="819.0" y="336" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">ยืนยัน OIDC และตรวจบัญชีที่ยัง active</text>
   <line x1="580.0" y1="406" x2="819.0" y2="406" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
   <rect x="497.3" y="386" width="404.4" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="699.5" y="398" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">2. อ่าน user.role &amp; token_version → ดึง permissions จาก RBAC Map</text>
+  <text x="699.5" y="398" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">2. เปิด session ใน user_sessions → ดึง permissions จาก RBAC Map</text>
   <line x1="341.0" y1="448" x2="102.0" y2="448" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
   <rect x="36.0" y="428" width="416.6" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
   <text x="244.3" y="440" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">3. Email คืน JWT · Google ตั้ง cookie แล้ว redirect</text>
@@ -93,12 +93,12 @@
   <text x="460.5" y="666" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">ตรวจนโยบาย 12–128 ตัวอักษร · hash Argon2id</text>
   <line x1="580.0" y1="716" x2="819.0" y2="716" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
   <rect x="449.5" y="696" width="500" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="699.5" y="708" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">UPDATE users: password_hash, temporary_password_expires_at = NULL, token_version + 1</text>
+  <text x="699.5" y="708" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">UPDATE users: password_hash, temporary_password_expires_at = NULL, token_version + 1 · แทน session</text>
   <line x1="341.0" y1="758" x2="102.0" y2="758" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
   <rect x="71.5" y="738" width="300" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
   <text x="221.5" y="750" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">7. 200 Session ใหม่ · session อื่นทั้งหมดสิ้นสุด</text>
   <rect x="40.0" y="796" width="1080.0" height="62" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.2" />
-  <text x="580.0" y="814" font-size="11.5" fill="#78350f" font-weight="600" text-anchor="middle">• Access Token หมดอายุ → POST /api/v1/auth/refresh ตรวจลายเซ็น Cookie + users.token_version แล้วออก JWT ใหม่</text>
-  <text x="580.0" y="831" font-size="11.5" fill="#78350f" font-weight="600" text-anchor="middle">• Logout หรือเพิกถอนสิทธิ์ → UPDATE users SET token_version = token_version + 1 (เพิกถอนทันทีโดยไม่ต้องมีตาราง refresh_tokens)</text>
+  <text x="580.0" y="814" font-size="11.5" fill="#78350f" font-weight="600" text-anchor="middle">• Access Token หมดอายุ → POST /api/v1/auth/refresh ตรวจ Cookie + user_sessions + users.token_version แล้วต่ออายุ session</text>
+  <text x="580.0" y="831" font-size="11.5" fill="#78350f" font-weight="600" text-anchor="middle">• logout ลบ session ของอุปกรณ์นี้ · logout-all ลบทุกแถว · เปลี่ยน role หรือ reset เพิ่ม token_version (มีผลทันที)</text>
   <text x="580.0" y="848" font-size="11.5" fill="#78350f" font-weight="600" text-anchor="middle">• รหัสชั่วคราวออกโดย Administrator หรือ create-admin · หมดอายุแล้ว login ตอบ 401 TEMPORARY_PASSWORD_EXPIRED และ refresh ไม่ผ่าน</text>
 </svg>
