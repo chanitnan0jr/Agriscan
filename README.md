@@ -177,7 +177,7 @@ git apply /path/to/fixes.patch
 | [`src/features/samples`](./frontend/src/features/samples/README.md) | รายการ/รายละเอียด Sample (`/samples`, `/samples/detail`), `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | [`src/features/dashboard`](./frontend/src/features/dashboard/README.md) | Internal Dashboard `/dashboard` (legacy layout, แผนที่ความเสี่ยง, heatmap, co-contamination, สภาพอากาศ) และคอมโพเนนต์ Public Dashboard (ยังไม่มี route) |
 | [`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) | ตัวสลับบัญชี dev (`VITE_DEV_ACCOUNTS=true`, เฉพาะ dev server) |
-| [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และโลโก้ `.webp` |
+| [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `LanguageSwitch` และโลโก้ `.webp` |
 
 ---
 
