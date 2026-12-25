@@ -19,6 +19,11 @@ type stubStore struct {
 	createFn  func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
 	updateFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
 	deleteFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+	advanceFn func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
+}
+
+func (s *stubStore) AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
+	return s.advanceFn(ctx, sampleID, scope, in)
 }
 
 func (s *stubStore) CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
@@ -225,6 +230,25 @@ func TestServiceListFilterOptions(t *testing.T) {
 	if !slices.Equal(options.Toxins, WritableToxins()) || len(options.Toxins) != 40 {
 		t.Fatalf("toxins = %+v, want the writable catalog", options.Toxins)
 	}
+	if len(options.Provinces) != 77 {
+		t.Fatalf("provinces = %d, want 77", len(options.Provinces))
+	}
+	if first, last := options.Provinces[0], options.Provinces[76]; first.Province != "Chiang Mai" || last.Province != "Yala" {
+		t.Errorf("provinces run %s .. %s, want region order then name: Chiang Mai .. Yala", first.Province, last.Province)
+	}
+	byName := map[string]ProvinceOption{}
+	for _, p := range options.Provinces {
+		if p.Districts == nil {
+			t.Errorf("%s districts must be [] not null", p.Province)
+		}
+		byName[p.Province] = p
+	}
+	if cm := byName["Chiang Mai"]; cm.ProvinceTH != "เชียงใหม่" || cm.Region != "Northern" || len(cm.Districts) != 25 || cm.Districts[0] != "Mueang Chiang Mai" {
+		t.Errorf("Chiang Mai option = %+v", cm)
+	}
+	if yala := byName["Yala"]; yala.Region != "Southern" || len(yala.Districts) != 0 {
+		t.Errorf("Yala option = %+v", yala)
+	}
 	store.optionsFn = func(context.Context, rbac.ScopeFilter) (FilterOptions, error) { return FilterOptions{}, nil }
 	options, err = service.ListFilterOptions(t.Context(), scope)
 	if err != nil || options.Locations == nil || len(options.Locations) != 0 || options.SubTypes == nil || len(options.SubTypes) != 0 || len(options.Toxins) != 40 {
@@ -273,7 +297,7 @@ func TestServiceWrites(t *testing.T) {
 			return SampleDetail{MycotoxinResults: []MycotoxinResult{{ToxinCode: "AFB1"}}}, nil
 		}}, 20)
 		svc.now = func() time.Time { return clock }
-		detail, err := svc.Create(ctx, scope, CreateRequest{SubType: "Rice", Region: "R", Province: "P", MycotoxinResults: map[string]ToxinInput{"AFB1": "1.5"}})
+		detail, err := svc.Create(ctx, scope, CreateRequest{SubType: "Rice", Region: "Northern", Province: "Chiang Mai", MycotoxinResults: map[string]ToxinInput{"AFB1": "1.5"}})
 		if err != nil || gotActor != 7 || gotIn.IDPrefix != "RIC-2026-" || gotIn.Fields.Status != "completed" || detail.MycotoxinResults[0].Label == "" {
 			t.Fatalf("Create: in=%+v actor=%d detail=%+v err=%v", gotIn, gotActor, detail, err)
 		}
@@ -287,7 +311,7 @@ func TestServiceWrites(t *testing.T) {
 		if _, err := svc.Create(ctx, scope, CreateRequest{}); issueFields(t, err)["sub_type"] == "" {
 			t.Errorf("expected validation issues, got %v", err)
 		}
-		if _, err := svc.Create(ctx, scope, CreateRequest{SubType: "S", Region: "R", Province: "P"}); !errors.Is(err, ErrDuplicateSampleID) {
+		if _, err := svc.Create(ctx, scope, CreateRequest{SubType: "S", Region: "Northern", Province: "Chiang Mai"}); !errors.Is(err, ErrDuplicateSampleID) {
 			t.Errorf("err = %v, want ErrDuplicateSampleID", err)
 		}
 	})
@@ -307,17 +331,46 @@ func TestServiceWrites(t *testing.T) {
 		if _, err := svc.Update(ctx, scope, "  ", PatchRequest{}); !errors.Is(err, ErrValidation) {
 			t.Errorf("blank id err = %v", err)
 		}
-		if _, err := svc.Update(ctx, scope, "A", PatchRequest{}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "updated_at") {
+		if _, err := svc.Update(ctx, scope, "A", PatchRequest{}); !errors.Is(err, ErrVersionRequired) {
 			t.Errorf("missing updated_at err = %v", err)
 		}
 		if _, err := svc.Update(ctx, scope, "A", PatchRequest{UpdatedAt: stamp}); issueFields(t, err)["body"] != "NO_UPDATABLE_FIELDS" {
 			t.Errorf("empty patch err = %v", err)
 		}
-		detail, err := svc.Update(ctx, scope, " A ", PatchRequest{UpdatedAt: stamp, Region: Field[string]{Set: true, Value: strp("R2")}})
-		if err != nil || detail.MycotoxinResults == nil || gotID != "A" || gotScope != scope || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "R2" {
+		detail, err := svc.Update(ctx, scope, " A ", PatchRequest{UpdatedAt: stamp, Province: Field[string]{Set: true, Value: strp("จังหวัดเชียงราย")}})
+		if err != nil || detail.MycotoxinResults == nil || gotID != "A" || gotScope != scope || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "Northern" || *gotPatch.Province.Value != "Chiang Rai" {
 			t.Fatalf("Update: id=%q scope=%+v patch=%+v detail=%+v err=%v", gotID, gotScope, gotPatch, detail, err)
 		}
-		if _, err := svc.Update(ctx, scope, "ERR", PatchRequest{UpdatedAt: stamp, Region: Field[string]{Set: true, Value: strp("R2")}}); !errors.Is(err, boom) {
+		if _, err := svc.Update(ctx, scope, "ERR", PatchRequest{UpdatedAt: stamp, Province: Field[string]{Set: true, Value: strp("จังหวัดเชียงราย")}}); !errors.Is(err, boom) {
+			t.Errorf("store error not propagated: %v", err)
+		}
+	})
+
+	t.Run("AdvanceProcess validates id, updated_at and body before the store, then forwards the normalized step", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		var gotIn ProcessStepInput
+		svc := NewService(&stubStore{advanceFn: func(_ context.Context, id string, _ rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
+			gotID, gotIn = id, in
+			if id == "ERR" {
+				return SampleDetail{}, ErrProcessComplete
+			}
+			return SampleDetail{}, nil
+		}}, 20)
+		if _, err := svc.AdvanceProcess(ctx, scope, " ", ProcessStepRequest{}); !errors.Is(err, ErrValidation) {
+			t.Errorf("blank id err = %v", err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "A", ProcessStepRequest{State: "preparing"}); !errors.Is(err, ErrVersionRequired) {
+			t.Errorf("missing updated_at err = %v", err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "A", ProcessStepRequest{UpdatedAt: stamp, State: "done"}); issueFields(t, err)["state"] != "INVALID_ENUM" {
+			t.Errorf("bad state err = %v", err)
+		}
+		detail, err := svc.AdvanceProcess(ctx, scope, " A ", ProcessStepRequest{UpdatedAt: stamp, State: "Preparing", TestID: " T-1 "})
+		if err != nil || detail.ProcessLogs == nil || gotID != "A" || gotIn.State != "preparing" || gotIn.TestID != "T-1" || !gotIn.ExpectedUpdatedAt.Equal(stamp) {
+			t.Fatalf("AdvanceProcess: id=%q in=%+v detail=%+v err=%v", gotID, gotIn, detail, err)
+		}
+		if _, err := svc.AdvanceProcess(ctx, scope, "ERR", ProcessStepRequest{UpdatedAt: stamp, State: "preparing"}); !errors.Is(err, ErrProcessComplete) {
 			t.Errorf("store error not propagated: %v", err)
 		}
 	})

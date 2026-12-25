@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -53,7 +54,7 @@ func assertIngestionProblem(t *testing.T, rec *httptest.ResponseRecorder, wantSt
 	}
 }
 
-func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
+func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 	t.Parallel()
 	signer, err := platform.NewHMACSigner("handler-test-preview-token-secret-32b")
 	if err != nil {
@@ -64,7 +65,6 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 		return r.WithContext(rbac.WithIdentity(r.Context(), researcher))
 	}
 
-	var overwrittenIDs []string
 	store := &stubStore{
 		findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
 			if len(ids) > 0 && ids[0] == "DB-FAIL" {
@@ -72,12 +72,6 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 			}
 			return map[string]ExistingSample{}, nil
 		},
-		createFn: func(context.Context, ParsedRow, int64) error { return nil },
-		overwriteFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
-			overwrittenIDs = append(overwrittenIDs, row.SampleID)
-			return nil
-		},
-		updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return nil },
 	}
 	h := NewHandler(NewService(store, signer, Config{MaxFileBytes: 1024}))
 	h.maxBodyBytes = 2048
@@ -116,7 +110,7 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 		}
 	})
 
-	t.Run("Preview and Commit cover 400, 413 MaxBytesError, 413 ErrFileTooLarge, 422, 503, and 200", func(t *testing.T) {
+	t.Run("Preview and Start cover 400, 409, 413 MaxBytesError, 413 ErrFileTooLarge, 422, 503, 200 and 202", func(t *testing.T) {
 		assertIngestionProblem(t, do(withResearcher(httptest.NewRequest(http.MethodPost, "/api/v1/imports/preview", strings.NewReader("plain")))), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "", "", map[string]string{"mode": "create"}))), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "", "", map[string]string{"mode": "create"}))), http.StatusBadRequest, "VALIDATION_ERROR")
@@ -128,7 +122,9 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 		csvBody := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,0.00001\n"
 		recPrev := do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "ok.csv", csvBody, map[string]string{"mode": "create"})))
 		var prev PreviewResponse
-		if recPrev.Code != http.StatusOK || json.Unmarshal(recPrev.Body.Bytes(), &prev) != nil || prev.PreviewToken == "" {
+		if recPrev.Code != http.StatusOK || json.Unmarshal(recPrev.Body.Bytes(), &prev) != nil || prev.PreviewToken == "" ||
+			!bytes.Contains(recPrev.Body.Bytes(), []byte(`"blank_toxin_cells":0`)) ||
+			!bytes.Contains(recPrev.Body.Bytes(), []byte(`"ignored_columns":[]`)) {
 			t.Fatalf("preview mismatch: code=%d body=%s", recPrev.Code, recPrev.Body.String())
 		}
 
@@ -140,34 +136,38 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 			"mode": "create", "preview_token": "tampered", "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
 		}))), http.StatusUnprocessableEntity, "PREVIEW_INVALID")
 
-		recCommitOK := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
+		// The answer comes before any row is saved: the job carries the choices the person confirmed.
+		started := func(rec *httptest.ResponseRecorder) NewJob {
+			t.Helper()
+			var job Job
+			if rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &job) != nil || job.Status != JobQueued ||
+				rec.Header().Get("Location") != fmt.Sprintf("/api/v1/imports/%d", job.ID) || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("start: code=%d headers=%v body=%s", rec.Code, rec.Header(), rec.Body.String())
+			}
+			return store.jobs[job.ID-1].NewJob
+		}
+		if got := started(do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
 			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
-		})))
-		var resCreate CommitResponse
-		if recCommitOK.Code != http.StatusOK || json.Unmarshal(recCommitOK.Body.Bytes(), &resCreate) != nil || resCreate.CreatedCount != 1 {
-			t.Fatalf("commit create mismatch: code=%d body=%s", recCommitOK.Code, recCommitOK.Body.String())
+		})))); got.Mode != ModeCreate || got.DuplicatePolicy != PolicySkip || len(got.ConfirmedIDs) != 0 || string(got.File) != csvBody || got.Filename != "ok.csv" {
+			t.Fatalf("create job = %+v", got)
 		}
 
-		// Commit with non-empty confirmed_duplicate_ids & overwrite policy verifies multipart array parsing & overwrite delegation.
 		ovCSV := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,2\n"
 		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(ovCSV)), []string{"LAB-HTTP-1"}, time.Now())
-		recCommitOV := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ov.csv", ovCSV, map[string]string{
+		if got := started(do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ov.csv", ovCSV, map[string]string{
 			"mode": "create", "preview_token": tokOV, "confirmed_duplicate_ids": `["LAB-HTTP-1"]`, "duplicate_policy": "overwrite",
-		})))
-		var resOV CommitResponse
-		if recCommitOV.Code != http.StatusOK || json.Unmarshal(recCommitOV.Body.Bytes(), &resOV) != nil ||
-			resOV.OverwrittenCount != 1 || !slices.Equal(overwrittenIDs, []string{"LAB-HTTP-1"}) {
-			t.Fatalf("commit overwrite mismatch: code=%d body=%s overwrittenIDs=%v", recCommitOV.Code, recCommitOV.Body.String(), overwrittenIDs)
+		})))); got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"LAB-HTTP-1"}) {
+			t.Fatalf("overwrite job = %+v", got)
 		}
 
-		// Update commit without confirmed_duplicate_ids field succeeds & returns UpdatedCount=1.
-		recUpdateOK := do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "upd.csv", "sample_id,AFB1\nLAB-HTTP-1,2.5\n", map[string]string{
-			"mode": "update",
-		})))
-		var resUpd CommitResponse
-		if recUpdateOK.Code != http.StatusOK || json.Unmarshal(recUpdateOK.Body.Bytes(), &resUpd) != nil || resUpd.UpdatedCount != 1 {
-			t.Fatalf("update commit mismatch: code=%d body=%s", recUpdateOK.Code, recUpdateOK.Body.String())
+		update := func() *httptest.ResponseRecorder {
+			return do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "upd.csv", "sample_id,AFB1\nLAB-HTTP-1,2.5\n", map[string]string{"mode": "update"})))
 		}
+		if got := started(update()); got.Mode != ModeUpdate || got.TotalRows != 1 {
+			t.Fatalf("update job = %+v", got)
+		}
+		store.errs = map[string][]error{"create": {ErrImportInProgress}}
+		assertIngestionProblem(t, update(), http.StatusConflict, "IMPORT_IN_PROGRESS")
 	})
 
 	t.Run("Rate limiter enforces 429 RATE_LIMIT_EXCEEDED on preview upload", func(t *testing.T) {
@@ -325,4 +325,64 @@ func TestPrefilledTemplateRoutes(t *testing.T) {
 		!bytes.HasPrefix(rec.Body.Bytes(), []byte("PK")) {
 		t.Fatalf("unexpected prefilled workbook: %d %v", rec.Code, rec.Header())
 	}
+}
+
+func TestHandlerImportJobs(t *testing.T) {
+	t.Parallel()
+	store := &stubStore{stubJobs: stubJobs{
+		jobs:   []*stubJob{{job: Job{ID: 1, Filename: "old.csv"}}, {job: Job{ID: 2, Filename: "new.csv", Status: JobCompleted}}},
+		report: packReport([]string{"GONE-1"}, []FailedRow{{RowNumber: 4, SampleID: "LAB-4", Code: "INVALID_DATE"}}),
+	}}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, nil, Config{})).Register(mux, nil)
+	get := func(target string, actor *rbac.Identity) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		if actor != nil {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), *actor))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	var page struct {
+		Items      []map[string]any `json:"items"`
+		NextBefore *int64           `json:"next_before"`
+	}
+	rec := get("/api/v1/imports?limit=1", &researcher10)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0]["filename"] != "new.csv" ||
+		page.NextBefore == nil || *page.NextBefore != 2 || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("history: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, has := page.Items[0]["failed_rows"]; has {
+		t.Error("the history must not carry the reports")
+	}
+	if rec := get("/api/v1/imports?before=2", &researcher10); !strings.Contains(rec.Body.String(), "old.csv") || strings.Contains(rec.Body.String(), "new.csv") {
+		t.Errorf("next page = %s", rec.Body.String())
+	}
+
+	var detail struct {
+		Status     JobStatus   `json:"status"`
+		Unmatched  []string    `json:"unmatched_sample_ids"`
+		FailedRows []FailedRow `json:"failed_rows"`
+	}
+	rec = get("/api/v1/imports/2", &researcher10)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" || json.Unmarshal(rec.Body.Bytes(), &detail) != nil ||
+		detail.Status != JobCompleted || !slices.Equal(detail.Unmatched, []string{"GONE-1"}) || len(detail.FailedRows) != 1 || detail.FailedRows[0].RowNumber != 4 {
+		t.Fatalf("detail: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	for _, target := range []string{"/api/v1/imports", "/api/v1/imports/2"} {
+		assertIngestionProblem(t, get(target, nil), http.StatusUnauthorized, "MISSING_TOKEN")
+		assertIngestionProblem(t, get(target, &rbac.Identity{Role: rbac.RoleGuest}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+	}
+	if rec := get("/api/v1/imports/1", &researcher10); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "old.csv") {
+		t.Errorf("the first import ever: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	for _, target := range []string{"/api/v1/imports?before=x", "/api/v1/imports?limit=0", "/api/v1/imports?limit=101", "/api/v1/imports/x", "/api/v1/imports/0"} {
+		assertIngestionProblem(t, get(target, &researcher10), http.StatusBadRequest, "VALIDATION_ERROR")
+	}
+	store.errs = map[string][]error{"find": {ErrJobNotFound, errors.New("db down")}}
+	assertIngestionProblem(t, get("/api/v1/imports/2", &researcher10), http.StatusNotFound, "RESOURCE_NOT_FOUND")
+	assertIngestionProblem(t, get("/api/v1/imports/2", &researcher10), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }

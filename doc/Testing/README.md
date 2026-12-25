@@ -8,17 +8,17 @@
 
 ## 1. ผลการรันล่าสุด (บันทึกจริง)
 
-รันล่าสุดเมื่อ **21 ธันวาคม 2026** บน HEAD `215780d` ด้วย DB container `agriscan-rework-db-1` (`postgres:16-alpine`, พอร์ต `5436`, healthy) — แถว backend ในตารางด้านล่างคือผลรันนี้ ส่วน frontend เป็นผลรันเดิม 19 ธันวาคม 2026 (ยังไม่ได้รันซ้ำ)
+รันล่าสุดเมื่อ **25 ธันวาคม 2026** บน commit `91f113d` (หลังรวมทุก feature branch และ layout ใหม่ของ `dev`) ด้วย `scripts/verify.sh` ทั้งสองฝั่ง โดยใช้ฐานข้อมูลเปล่าที่ migrate ถึง `00008` บน `postgres:16-alpine` (พอร์ต `5436`)
 
 | คำสั่ง | ผล | รายละเอียดที่บันทึกได้ |
 |---|---|---|
-| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `11/11` packages ทุกแพ็กเกจ `coverage: 100.0% of statements`, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
-| `scripts/verify.sh frontend` | **PASS** | pairing, `tsc --noEmit`, `oxlint --deny-warnings`, vitest `Test Files 76 passed (76)` · `Tests 737 passed (737)` · `76 files fully covered` (per-file 100%), `vite build` สำเร็จ |
+| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `15/15` packages, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
+| `scripts/verify.sh frontend` | **PASS** | pairing, `tsc`, `oxlint`, vitest `Test Files 152 passed (152)` · `Tests 1546 passed (1546)` · `151 files fully covered` (per-file 100%), `vite build` สำเร็จ |
 | `--full` (mutation) | **ไม่ได้รัน** (CI รันรายสัปดาห์ใน `mutation.yml`) | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
 
-หมายเหตุ: backend รันนี้ผ่าน `scripts/verify.sh backend` ครบทุกขั้น (pairing, gofmt, `go test -race -count=1` coverage 100.0%, `golangci-lint` 0 issues, `govulncheck` ไม่พบช่องโหว่) ด้วย Go 1.27.5 และเครื่องมือ lint รุ่นเดียวกับ CI
+หมายเหตุ: ใช้ Go 1.27.5 และ migrate ด้วย `goose` ก่อนรัน ฐานข้อมูลที่ยัง migrate ไม่ครบจะทำให้เทส store ล้ม
 
-ขนาดชุดโค้ด ณ HEAD `215780d`: backend `47` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `47` ไฟล์ `_test.go` (frontend ตามผลรันเดิม 19 ธันวาคม 2026: `78` ไฟล์ `.ts/.tsx` ไม่รวมเทส โดย `76` ไฟล์มีเทส `main.tsx` กับ `testSetup.ts` ได้รับยกเว้นจาก pairing)
+ขนาดชุดโค้ด ณ `91f113d`: backend `70` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `70` ไฟล์ `_test.go` (`main.tsx` กับ `testSetup.ts` ของ frontend ได้รับยกเว้นจาก pairing)
 
 ---
 
@@ -69,7 +69,7 @@ CI รายคอมมิตและ release gate **ไม่รัน** `--f
 
 | ชื่อ | ไฟล์ |
 |---|---|
-| `FuzzParseToxinCell` | [`ingestion/decimal_test.go`](../../backend/internal/ingestion/decimal_test.go) |
+| `FuzzParseToxinCell` | [`samples/decimal_test.go`](../../backend/internal/samples/decimal_test.go) |
 | `FuzzCSVImportParser` | [`ingestion/parser_test.go`](../../backend/internal/ingestion/parser_test.go) |
 | `FuzzExcelNumericOrText`, `BenchmarkExportCSV`, `BenchmarkExportXLSX` | [`export/writer_test.go`](../../backend/internal/export/writer_test.go) |
 | `BenchmarkPreviewCSV20MB` | [`ingestion/service_test.go`](../../backend/internal/ingestion/service_test.go) |
@@ -111,16 +111,18 @@ Backend (`backend/`) ทุกแพ็กเกจมีคู่ 1:1 ตาม
 | `internal/dashboard` | `aggregator_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | KPI, heatmap, co-contamination |
 | `internal/weather` | `client_test.go`, `coords_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | NASA POWER, cache, window |
 | `internal/snapshot` | `builder_test.go`, `cocontamination_test.go`, `payload_test.go`, `privacy_test.go`, `publisher_test.go`, `service_test.go` | Public Snapshot v2, suppression <5 + complementary, publisher |
-| `internal/backup` | `debouncer_test.go`, `marker_test.go` | On-Demand Backup debounce +5m, marker file |
+| `internal/backup` | `debouncer_test.go` | On-Demand Backup debounce +5m / สูงสุด 15m, marker file (`testing/synctest`) |
 
-Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `76`)
+Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `152`)
 
 | โฟลเดอร์ | ไฟล์เทส | โฟลเดอร์ | ไฟล์เทส |
 |---|---|---|---|
-| `app` | 6 | `features/homepage` | 8 |
-| `shared` | 10 | `features/samples` (รวม Import/Export) | 17 |
-| `features/auth` | 3 | `features/dashboard` (รวม Public components) | 29 |
-| `features/dev-accounts` | 2 | | |
+| `app` | 8 | `features/homepage` | 8 |
+| `shared` | 19 | `features/samples` (รวม Import/Export) | 32 |
+| `features/account` | 11 | `features/dashboard` (รวม Public components) | 29 |
+| `features/audit` | 8 | `features/users` | 15 |
+| `features/auth` | 4 | `features/guide` | 15 |
+| `features/dev-accounts` | 2 | ราก `src/` | 1 |
 
 เทสอยู่ข้างไฟล์ต้นทาง (`Foo.tsx` ↔ `Foo.test.tsx`) ไม่มีโฟลเดอร์ `__tests__` แยก ยกเว้น fixture ใน `features/dashboard/__fixtures__`
 

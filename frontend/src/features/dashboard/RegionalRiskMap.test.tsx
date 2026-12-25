@@ -176,8 +176,8 @@ it('sizes the map on mount, listens to resizes, and hardens the leaflet options'
   expect(map.options.scrollWheelZoom).toBe(false)
   expect(map.options.zoomAnimation).toBe(false)
   expect(map.options.zoomControl).toBe(false)
-  // Fit is called once for the MapContainer bounds and once by MapResize on mount.
-  expect(fit).toHaveBeenCalledTimes(2)
+  // Fit is called once on mount by mountMap.
+  expect(fit).toHaveBeenCalledTimes(1)
   expect(fit.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
     _southWest: expect.objectContaining({ lat: 5.6, lng: 97.3 }),
     _northEast: expect.objectContaining({ lat: 20.5, lng: 105.7 }),

@@ -1,69 +1,69 @@
 import { render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { expect, it } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { SampleKpis, type SampleKpiStats } from './SampleKpis'
 
 const stats: SampleKpiStats = { total: 40, counts: { pending: 4, in_progress: 6, completed: 22, flagged: 8 } }
 
-function show(value: SampleKpiStats | null, locale: Locale = 'en') {
-  render(<LocaleContext value={{ locale, setLocale: () => undefined }}><SampleKpis stats={value} /></LocaleContext>)
+function show(value: SampleKpiStats | null, locale: Locale = 'en', query = '') {
+  render(
+    <MemoryRouter>
+      <LocaleContext value={{ locale, setLocale: () => undefined }}>
+        <SampleKpis stats={value} criteria={new URLSearchParams(query)} />
+      </LocaleContext>
+    </MemoryRouter>,
+  )
 }
 
-function card(label: string) {
-  const term = screen.getByText(label, { selector: 'dt' })
-  const root = term.parentElement
-  if (!root) throw new Error('Missing KPI card')
-  return within(root)
-}
+it('shows four clickable status KPI links preserving filters and dropping page', () => {
+  show(stats, 'en', 'province=Bangkok&status=completed&page=3')
+  const nav = screen.getByRole('navigation', { name: 'Sample status summary' })
+  expect(nav).toHaveAttribute('aria-busy', 'false')
 
-it('shows the four whole-set totals with shares, badges and tones in English', () => {
-  show(stats)
-  const cards = [
-    ['Total samples', '40', 'Matching current filters', 'Total', 'neutral'],
-    ['Completed', '22', '55% of total', 'Completed', 'completed'],
-    ['In analysis', '10', '25% in processing queue', 'In queue', 'in_progress'],
-    ['Flagged', '8', '20% need action', 'Action required', 'flagged'],
-  ] as const
-  for (const [label, value, caption, badge, tone] of cards) {
-    const kpi = card(label)
-    expect(kpi.getByText(value, { selector: 'dd' })).toBeVisible()
-    expect(kpi.getByText(caption)).toBeVisible()
-    expect(kpi.getByText(badge, { selector: '.ws-badge' })).toHaveAttribute('data-tone', tone)
-    expect(screen.getByText(label, { selector: 'dt' }).parentElement).toHaveAttribute('data-tone', tone)
-  }
-  expect(screen.getByRole('region', { name: 'Sample status summary' })).toHaveAttribute('aria-busy', 'false')
+  const total = within(nav).getByRole('link', { name: /Total samples/ })
+  expect(total).toHaveTextContent('Total samples40100%')
+  expect(total).toHaveAttribute('href', '/samples?province=Bangkok')
+  expect(total).not.toHaveAttribute('aria-current')
+
+  const completed = within(nav).getByRole('link', { name: /Completed/ })
+  expect(completed).toHaveTextContent('Completed2255%')
+  expect(completed).toHaveAttribute('href', '/samples?province=Bangkok&status=completed')
+  expect(completed).toHaveAttribute('aria-current', 'page')
+  expect(completed).toHaveAttribute('data-tone', 'completed')
+
+  const queue = within(nav).getByRole('link', { name: /In analysis/ })
+  expect(queue).toHaveTextContent('In analysis1025%')
+  expect(queue).toHaveAttribute('href', '/samples?province=Bangkok&status=in_analysis')
+  expect(queue).toHaveAttribute('data-tone', 'in_progress')
+
+  const flagged = within(nav).getByRole('link', { name: /Flagged/ })
+  expect(flagged).toHaveTextContent('Flagged820%')
+  expect(flagged).toHaveAttribute('href', '/samples?province=Bangkok&status=flagged')
+  expect(flagged).toHaveAttribute('data-tone', 'flagged')
 })
 
-it('localizes the cards in Thai', () => {
+it('marks Total samples active when no status filter is selected and localizes in Thai', () => {
   show(stats, 'th')
-  expect(card('ตัวอย่างทั้งหมด').getByText('ตามตัวกรองปัจจุบัน')).toBeVisible()
-  expect(card('เสร็จแล้ว').getByText('55% ของทั้งหมด')).toBeVisible()
-  expect(card('กำลังดำเนินการ').getByText('25% อยู่ในคิว')).toBeVisible()
-  expect(card('กำลังดำเนินการ').getByText('ในคิว', { selector: '.ws-badge' })).toBeVisible()
-  expect(card('ต้องตรวจสอบ').getByText('20% ต้องดำเนินการ')).toBeVisible()
-  expect(card('ต้องตรวจสอบ').getByText('ต้องดำเนินการ', { selector: '.ws-badge' })).toBeVisible()
+  const nav = screen.getByRole('navigation', { name: 'สรุปสถานะตัวอย่าง' })
+  expect(within(nav).getByRole('link', { name: /ตัวอย่างทั้งหมด/ })).toHaveAttribute('aria-current', 'page')
+  expect(within(nav).getByRole('link', { name: /เสร็จแล้ว/ })).toHaveTextContent('2255%')
+  expect(within(nav).getByRole('link', { name: /กำลังดำเนินการ/ })).toHaveTextContent('1025%')
+  expect(within(nav).getByRole('link', { name: /ต้องตรวจสอบ/ })).toHaveTextContent('820%')
 })
 
-it('rounds shares and reports 0% for every status when the total is 0', () => {
-  show({ total: 3, counts: { pending: 1, in_progress: 0, completed: 2, flagged: 0 } })
-  expect(card('Completed').getByText('67% of total')).toBeVisible()
-  expect(card('In analysis').getByText('33% in processing queue')).toBeVisible()
-  expect(card('Flagged').getByText('0% need action')).toBeVisible()
-})
-
-it('handles an empty set without dividing by zero', () => {
+it('rounds shares and reports 0% when total is 0 without dividing by zero', () => {
   show({ total: 0, counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
-  expect(card('Total samples').getByText('0', { selector: 'dd' })).toBeVisible()
-  expect(card('Completed').getByText('0% of total')).toBeVisible()
-  expect(card('In analysis').getByText('0% in processing queue')).toBeVisible()
+  const nav = screen.getByRole('navigation', { name: 'Sample status summary' })
+  expect(within(nav).getByRole('link', { name: /Total samples/ })).toHaveTextContent('00%')
+  expect(within(nav).getByRole('link', { name: /Completed/ })).toHaveTextContent('00%')
+  expect(within(nav).getByRole('link', { name: /In analysis/ })).toHaveTextContent('00%')
 })
 
-it('shows dashes without captions or badges while loading', () => {
+it('shows dashes without percentages while loading', () => {
   show(null)
+  const nav = screen.getByRole('navigation', { name: 'Sample status summary' })
+  expect(nav).toHaveAttribute('aria-busy', 'true')
   expect(screen.getAllByText('—')).toHaveLength(4)
   expect(screen.queryByText(/%/)).not.toBeInTheDocument()
-  expect(screen.queryByText('Matching current filters')).not.toBeInTheDocument()
-  expect(screen.getByRole('region', { name: 'Sample status summary' })).toHaveAttribute('aria-busy', 'true')
-  expect(screen.queryByText('Action required')).not.toBeInTheDocument()
-  expect(document.querySelector('.ws-badge')).toBeNull()
 })

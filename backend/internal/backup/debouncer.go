@@ -2,6 +2,8 @@
 package backup
 
 import (
+	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -24,18 +26,25 @@ type Config struct {
 // Trigger asks the host to run a backup. Implementations must be safe to call from any goroutine.
 type Trigger func() error
 
-type stopper interface{ Stop() bool }
+// MarkerTrigger returns a Trigger that writes a request marker file for the host to pick up.
+// The host only tests for the file's existence and deletes it; the content is informational.
+func MarkerTrigger(path string, now func() time.Time) Trigger {
+	return func() error {
+		if err := os.WriteFile(path, []byte(now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+			return fmt.Errorf("write backup request marker: %w", err)
+		}
+		return nil
+	}
+}
 
 // Debouncer coalesces bursts of Request calls into one Trigger call.
 type Debouncer struct {
 	delay, maxWait time.Duration
 	trigger        Trigger
 	onError        func(error)
-	now            func() time.Time
-	afterFunc      func(time.Duration, func()) stopper
 
 	mu      sync.Mutex
-	timer   stopper
+	timer   *time.Timer
 	first   time.Time
 	pending bool
 	closed  bool
@@ -49,10 +58,6 @@ func NewDebouncer(cfg Config, trigger Trigger, onError func(error)) *Debouncer {
 		maxWait: cfg.MaxWait,
 		trigger: trigger,
 		onError: onError,
-		now:     time.Now,
-		afterFunc: func(wait time.Duration, f func()) stopper {
-			return time.AfterFunc(wait, f)
-		},
 	}
 	if d.delay <= 0 {
 		d.delay = DefaultDelay
@@ -71,7 +76,7 @@ func (d *Debouncer) Request() {
 	if d.closed {
 		return
 	}
-	now := d.now()
+	now := time.Now()
 	if !d.pending {
 		d.pending, d.first = true, now
 	}
@@ -84,7 +89,7 @@ func (d *Debouncer) Request() {
 	}
 	d.gen++
 	gen := d.gen
-	d.timer = d.afterFunc(deadline.Sub(now), func() { d.fire(gen) })
+	d.timer = time.AfterFunc(deadline.Sub(now), func() { d.fire(gen) })
 }
 
 // Close flushes a pending request immediately so a shutdown does not lose it. Request calls that

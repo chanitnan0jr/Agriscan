@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
@@ -18,6 +19,27 @@ import (
 var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
+
+func TestToday(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name              string
+		year              int
+		month             time.Month
+		day, hour, minute int
+		want              string
+	}{
+		{"23:59 Bangkok", 2026, 12, 31, 23, 59, "2026-12-31"},
+		{"00:00 Bangkok across year end", 2027, 1, 1, 0, 0, "2027-01-01"},
+		{"06:59 Bangkok across year end", 2027, 1, 1, 6, 59, "2027-01-01"},
+	} {
+		now := time.Date(tc.year, tc.month, tc.day, tc.hour, tc.minute, 0, 0, platform.Bangkok).UTC()
+		got := platform.Today(now)
+		if got.Format(time.DateOnly) != tc.want || got.Location() != time.UTC || got.Hour() != 0 || got.Minute() != 0 || got.Second() != 0 || got.Nanosecond() != 0 {
+			t.Errorf("%s: Today(%s) = %s (%s), want %s UTC midnight", tc.name, now, got, got.Location(), tc.want)
+		}
+	}
+}
 
 func TestWriteJSONStream(t *testing.T) {
 	t.Parallel()
@@ -286,5 +308,102 @@ func TestWriteFieldProblem(t *testing.T) {
 	platform.WriteProblem(rec, req, http.StatusBadRequest, "VALIDATION_ERROR", "bad")
 	if strings.Contains(rec.Body.String(), `"errors"`) {
 		t.Fatalf("plain problems must omit errors: %s", rec.Body.String())
+	}
+}
+
+func TestDecodeJSONBody(t *testing.T) {
+	t.Parallel()
+	type body struct {
+		Name string `json:"name"`
+	}
+	for _, tc := range []struct {
+		name, raw string
+		maxBytes  int64
+		ok        bool
+		wantName  string
+	}{
+		{"valid object", `{"name":"a"}`, 64, true, "a"},
+		{"unknown field", `{"other":1}`, 64, false, ""},
+		{"not an object", `[1]`, 64, false, ""},
+		{"trailing second object", `{"name":"a"}{"name":"b"}`, 64, false, ""},
+		{"over the size cap", `{"name":"` + strings.Repeat("x", 80) + `"}`, 64, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(tc.raw))
+			var got body
+			ok := platform.DecodeJSONBody(rec, req, &got, tc.maxBytes)
+			if ok != tc.ok || (tc.ok && got.Name != tc.wantName) { // a rejected body may have filled dst partly
+				t.Fatalf("ok=%v body=%+v, want ok=%v name=%q", ok, got, tc.ok, tc.wantName)
+			}
+			if !tc.ok {
+				var prob platform.Problem
+				if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code != "VALIDATION_ERROR" {
+					t.Fatalf("status=%d problem=%+v", rec.Code, prob)
+				}
+			}
+		})
+	}
+}
+
+func TestContainsPattern(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"": "%%", "rice": "%rice%", `50%_\ off`: `%50\%\_\\ off%`} {
+		if got := platform.ContainsPattern(in); got != want {
+			t.Errorf("ContainsPattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestParsePositiveInt(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]int{"": 0, "  ": 0, "1": 1, " 25 ": 25} {
+		if got, err := platform.ParsePositiveInt(in, "page"); err != nil || got != want {
+			t.Errorf("ParsePositiveInt(%q) = %d %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0", "-1", "x", "1.5", "99999999999999999999"} {
+		if got, err := platform.ParsePositiveInt(in, "page"); got != 0 || err == nil || err.Error() != "page must be a positive integer" {
+			t.Errorf("ParsePositiveInt(%q) = %d %v", in, got, err)
+		}
+	}
+}
+
+// The detail of a refused body speaks of JSON fields, never of Go types.
+func TestDecodeJSONBody_Detail(t *testing.T) {
+	t.Parallel()
+	type body struct {
+		Name    string            `json:"name"`
+		Active  *bool             `json:"is_active"`
+		At      time.Time         `json:"updated_at"`
+		Results map[string]string `json:"mycotoxin_results"`
+	}
+	wrong := func(field string) string { return `the value of "` + field + `" has the wrong type or format` }
+	for raw, want := range map[string]string{
+		`{"name":5}`:                           wrong("name"),
+		`{"NAME":5}`:                           wrong("NAME"),
+		`{"name":"a","is_active":"yes"}`:       wrong("is_active"),
+		`{"updated_at":"tomorrow"}`:            wrong("updated_at"),
+		`{"mycotoxin_results":{"AFB1":true}}`:  wrong("mycotoxin_results"),
+		`{"other":1,"name":"a"}`:               `unknown field "other"`,
+		`{"other":1}`:                          `unknown field "other"`,
+		`{"name":5,"name":"a"}`:                "request body has a field of the wrong type",
+		`[1]`:                                  "request body must be a valid JSON object",
+		`{"name":`:                             "request body must be a valid JSON object",
+		``:                                     "request body must be a valid JSON object",
+		`{"name":"` + strings.Repeat("x", 300): "request body is too large or could not be read",
+		`{"name":"a"} {"name":"b"}`:            "request body must contain exactly one JSON object",
+	} {
+		rec := httptest.NewRecorder()
+		var got body
+		if platform.DecodeJSONBody(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(raw)), &got, 256) {
+			t.Errorf("%s was accepted", raw)
+			continue
+		}
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || rec.Code != http.StatusBadRequest || prob.Detail != want {
+			t.Errorf("%s: %d %q, want %q", raw, rec.Code, prob.Detail, want)
+		}
 	}
 }

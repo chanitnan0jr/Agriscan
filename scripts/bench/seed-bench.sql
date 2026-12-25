@@ -27,7 +27,7 @@ locations (idx, region, province, district) AS (
         (4,  'Northeastern', 'Khon Kaen',         'Mueang'),
         (5,  'Northeastern', 'Nakhon Ratchasima', 'Pak Chong'),
         (6,  'Northeastern', 'Ubon Ratchathani',  'Warin Chamrap'),
-        (7,  'Eastern',      'Chon Buri',         'Si Racha'),
+        (7,  'Eastern',      'Chonburi',          'Si Racha'),
         (8,  'Eastern',      'Rayong',            'Klaeng'),
         (9,  'Western',      'Kanchanaburi',      'Tha Maka'),
         (10, 'Southern',     'Songkhla',          'Hat Yai'),

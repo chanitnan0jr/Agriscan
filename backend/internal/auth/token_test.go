@@ -21,21 +21,21 @@ func TestTokenManagerAndRedirectSanitizer(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	u := User{ID: 7, TokenVersion: 3}
 
-	accTok := tm.issueUserToken(u, claimKindAccess, defaultAccessTTL, now)
+	accTok := tm.issueUserToken(u, 11, claimKindAccess, defaultAccessTTL, now)
 	if accessTTLSeconds != 900 || accTok == "" {
 		t.Fatalf("issueUserToken access: tok=%q accessTTLSeconds=%d", accTok, accessTTLSeconds)
 	}
 	accClaims, err := tm.parse(accTok, claimKindAccess, now.Add(15*time.Minute-time.Second))
-	if err != nil || accClaims.UserID != 7 || accClaims.TokenVersion != 3 || accClaims.TokenType != claimKindAccess {
+	if err != nil || accClaims.UserID != 7 || accClaims.TokenVersion != 3 || accClaims.SessionID != 11 || accClaims.TokenType != claimKindAccess {
 		t.Fatalf("parse access: %+v err=%v", accClaims, err)
 	}
 	if _, err := tm.parse(accTok, claimKindAccess, now.Add(15*time.Minute)); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken at exact 15m expiry, got %v", err)
 	}
 
-	refTok := tm.issueUserToken(u, claimKindRefresh, defaultRefreshTTL, now)
+	refTok := tm.issueUserToken(u, 11, claimKindRefresh, defaultRefreshTTL, now)
 	refClaims, err := tm.parse(refTok, claimKindRefresh, now.Add(7*24*time.Hour-time.Second))
-	if err != nil || refClaims.UserID != 7 || refClaims.TokenVersion != 3 || refClaims.TokenType != claimKindRefresh {
+	if err != nil || refClaims.UserID != 7 || refClaims.TokenVersion != 3 || refClaims.SessionID != 11 || refClaims.TokenType != claimKindRefresh {
 		t.Fatalf("parse refresh before 7d expiry: %+v err=%v", refClaims, err)
 	}
 	if _, err := tm.parse(refTok, claimKindRefresh, now.Add(7*24*time.Hour)); !errors.Is(err, ErrInvalidToken) {
@@ -51,8 +51,9 @@ func TestTokenManagerAndRedirectSanitizer(t *testing.T) {
 		{"access used as refresh", accTok, claimKindRefresh},
 		{"oauth used as access", tm.issueOAuthState("s", "/samples", now), claimKindAccess},
 		{"tampered sig", accTok + "tampered", claimKindAccess},
-		{"uid=0 claim", rawSigner.Sign(Claims{UserID: 0, TokenVersion: 1, TokenType: claimKindAccess, ExpiresAt: now.Add(time.Minute).Unix()}), claimKindAccess},
-		{"tv=0 claim", rawSigner.Sign(Claims{UserID: 7, TokenVersion: 0, TokenType: claimKindAccess, ExpiresAt: now.Add(time.Minute).Unix()}), claimKindAccess},
+		{"uid=0 claim", rawSigner.Sign(Claims{UserID: 0, SessionID: 1, TokenVersion: 1, TokenType: claimKindAccess, ExpiresAt: now.Add(time.Minute).Unix()}), claimKindAccess},
+		{"tv=0 claim", rawSigner.Sign(Claims{UserID: 7, SessionID: 1, TokenVersion: 0, TokenType: claimKindAccess, ExpiresAt: now.Add(time.Minute).Unix()}), claimKindAccess},
+		{"no session claim", rawSigner.Sign(Claims{UserID: 7, TokenVersion: 1, TokenType: claimKindAccess, ExpiresAt: now.Add(time.Minute).Unix()}), claimKindAccess},
 	} {
 		if _, parseErr := tm.parse(bad.raw, bad.kind, now); !errors.Is(parseErr, ErrInvalidToken) {
 			t.Errorf("%s: expected ErrInvalidToken, got %v", bad.name, parseErr)

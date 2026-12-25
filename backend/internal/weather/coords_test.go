@@ -10,12 +10,6 @@ import (
 func TestLookupProvince(t *testing.T) {
 	t.Parallel()
 
-	if len(provinceCatalog) != 77 {
-		t.Fatalf("provinceCatalog count = %d, want 77", len(provinceCatalog))
-	}
-	if got := normalizeProvinceKey("`@azAZ["); got != "azaz" {
-		t.Fatalf("normalizeProvinceKey boundary = %q, want azaz", got)
-	}
 	if !isValidDayStamp("20260309") || isValidDayStamp("2026030") {
 		t.Fatal("isValidDayStamp 8-char boundary failed")
 	}
@@ -30,6 +24,8 @@ func TestLookupProvince(t *testing.T) {
 		{"Chon Buri", "Chonburi", true},
 		{"Phra Nakhon Si Ayutthaya", "Ayutthaya", true},
 		{"Bangkok", "Bangkok", true},
+		{"กรุงเทพมหานคร", "Bangkok", true},
+		{"จังหวัดเชียงราย, Chiang Mai", "Chiang Rai", true},
 		{"", "Thailand centroid", false},
 		{"Unknown Province 99", "Thailand centroid", false},
 	} {
@@ -37,6 +33,9 @@ func TestLookupProvince(t *testing.T) {
 		if ok != tc.wantOK || loc.Label != tc.wantLabel {
 			t.Errorf("LookupProvince(%q) = (%+v, %v), want label=%q ok=%v", tc.raw, loc, ok, tc.wantLabel, tc.wantOK)
 		}
+	}
+	if loc, _ := LookupProvince("Chiang Mai"); loc.Latitude != 18.7883 || loc.Longitude != 98.9853 {
+		t.Fatalf("Chiang Mai coordinates = %+v", loc)
 	}
 }
 
@@ -154,5 +153,27 @@ func TestAggregateDailyPoints(t *testing.T) {
 		data.Summary.PrecipitationTotalMM != 12.0 ||
 		data.Summary.SoilTemperatureC == nil || *data.Summary.SoilTemperatureC != 29.4 {
 		t.Fatalf("unexpected summary=%+v", data.Summary)
+	}
+}
+
+// The default window ends on the Thai day, which turns over at 17:00 UTC.
+func TestResolveWindow_EndsOnTheThaiDay(t *testing.T) {
+	t.Parallel()
+	bangkok := time.FixedZone("test", 7*60*60)
+	for _, tc := range []struct {
+		hour, minute int
+		day          int
+		want         string
+	}{
+		{23, 59, 19, "2026-03-19"},
+		{0, 0, 20, "2026-03-20"},
+		{6, 59, 20, "2026-03-20"},
+	} {
+		now := time.Date(2026, 3, tc.day, tc.hour, tc.minute, 0, 0, bangkok).UTC()
+		start, end, capped := ResolveWindow(nil, nil, nil, now, 30)
+		if got := end.Format(time.DateOnly); got != tc.want || capped || end.Location() != time.UTC ||
+			!end.Equal(end.Truncate(24*time.Hour)) || !start.Equal(end.AddDate(0, 0, -29)) {
+			t.Errorf("%02d:%02d in Bangkok on day %d: window %s..%s capped=%v, want end %s", tc.hour, tc.minute, tc.day, start, end, capped, tc.want)
+		}
 	}
 }

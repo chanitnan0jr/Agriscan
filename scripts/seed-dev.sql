@@ -45,7 +45,14 @@ WITH owners (tag, email, name, region, province, sample_count) AS (
            'Synthetic development sample', owner_id, owner_id, received_at
     FROM fixtures
     ON CONFLICT (sample_id) DO NOTHING
-    RETURNING id, sample_id, status
+    RETURNING id, sample_id, status, recorded_by_id, received_at
+), new_process_logs AS (
+    INSERT INTO sample_process_logs (sample_id, state, conducted_by_id, created_at)
+    SELECT new_samples.id, step.state, new_samples.recorded_by_id, new_samples.received_at + (step.n - 1) * INTERVAL '1 hour'
+    FROM new_samples
+    JOIN (VALUES (1, 'registered'), (2, 'preparing'), (3, 'prepared'), (4, 'analyzing'), (5, 'recorded'), (6, 'completed')) AS step(n, state)
+      ON step.n = 1 OR new_samples.status = 'completed' OR (new_samples.status = 'in_progress' AND step.n = 2)
+    ORDER BY new_samples.id, step.n
 )
 INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
 SELECT new_samples.id, result.code, result.value, result.below_lod

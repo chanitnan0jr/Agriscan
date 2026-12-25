@@ -40,7 +40,9 @@ func TestPGStoreWrites(t *testing.T) {
 	ns := fmt.Sprintf("IT-SMW-%d", time.Now().UnixNano())
 	t.Cleanup(func() {
 		bg := context.Background()
-		_, _ = pool.Exec(bg, `DROP TRIGGER IF EXISTS trg_smw_audit ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_commit ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_reload ON audit_logs; DROP TRIGGER IF EXISTS trg_smw_delete ON samples`)
+		for _, on := range []string{"trg_smw_audit ON audit_logs", "trg_smw_commit ON audit_logs", "trg_smw_reload ON audit_logs", "trg_smw_delete ON samples"} {
+			_, _ = pool.Exec(bg, "DROP TRIGGER IF EXISTS "+on)
+		}
 		_, _ = pool.Exec(bg, `DROP FUNCTION IF EXISTS smw_audit_fn(), smw_commit_fn(), smw_reload_fn(), smw_delete_fn()`)
 		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
 		_, _ = pool.Exec(bg, `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
@@ -103,11 +105,16 @@ func TestPGStoreWrites(t *testing.T) {
 		BEGIN IF NEW.resource_id LIKE '%[1]s-RL%%' THEN DELETE FROM samples WHERE sample_id = NEW.resource_id; END IF; RETURN NULL; END $$;
 		CREATE OR REPLACE FUNCTION smw_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF OLD.sample_id LIKE '%[1]s-DF%%' THEN RAISE EXCEPTION 'simulated delete failure'; END IF; RETURN OLD; END $$;
-		CREATE TRIGGER trg_smw_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_audit_fn();
-		CREATE CONSTRAINT TRIGGER trg_smw_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smw_commit_fn();
-		CREATE TRIGGER trg_smw_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_reload_fn();
-		CREATE TRIGGER trg_smw_delete BEFORE DELETE ON samples FOR EACH ROW EXECUTE FUNCTION smw_delete_fn();
 	`, ns))
+	// One statement per call: a transaction that locks two tables here can deadlock with packages testing in parallel.
+	for _, q := range []string{
+		`CREATE TRIGGER trg_smw_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_audit_fn()`,
+		`CREATE CONSTRAINT TRIGGER trg_smw_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smw_commit_fn()`,
+		`CREATE TRIGGER trg_smw_reload AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_reload_fn()`,
+		`CREATE TRIGGER trg_smw_delete BEFORE DELETE ON samples FOR EACH ROW EXECUTE FUNCTION smw_delete_fn()`,
+	} {
+		mustExec(q)
+	}
 
 	store := NewPGStore(pool)
 	closedPool, err := pgxpool.New(ctx, dsn)
@@ -215,7 +222,7 @@ func TestPGStoreWrites(t *testing.T) {
 
 	t.Run("update applies a partial patch, preserves owner, audits the diff and rejects stale versions", func(t *testing.T) {
 		id := ns + "-U1"
-		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "1.5"}}})
+		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "1.5"}, {Code: "DON", Value: "0.00001"}}})
 		if err != nil {
 			t.Fatalf("seed: %v", err)
 		}
@@ -224,7 +231,7 @@ func TestPGStoreWrites(t *testing.T) {
 			Region:            Field[string]{Set: true, Value: strp("North")},
 			Purpose:           Field[string]{Set: true},
 			CollectionDate:    Field[time.Time]{Set: true},
-			Results:           []ToxinResultInput{{Code: "AFB1", Value: "0", IsBelowLOD: true}, {Code: "FB1", Value: "2.25"}},
+			Results:           []ToxinResultInput{{Code: "AFB1", Value: "0", IsBelowLOD: true}, {Code: "DON", Value: "0.00001"}, {Code: "FB1", Value: "2.25"}},
 		}
 		got, err := store.UpdateSample(ctx, id, scopeA, patch)
 		if err != nil {
@@ -238,7 +245,7 @@ func TestPGStoreWrites(t *testing.T) {
 		for _, r := range got.MycotoxinResults {
 			res[r.ToxinCode] = r
 		}
-		if len(res) != 2 || !res["AFB1"].IsBelowLOD || res["FB1"].Value != "2.25" {
+		if len(res) != 3 || !res["AFB1"].IsBelowLOD || res["DON"].Value != "0.00001" || res["FB1"].Value != "2.25" {
 			t.Fatalf("results = %+v", res)
 		}
 		a := audits(id)
@@ -247,17 +254,78 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 		fields := a[1].Metadata["fields"].(map[string]any)
 		results := a[1].Metadata["results"].(map[string]any)
-		if len(fields) != 3 || fields["region"].(map[string]any)["from"] != "Central" || fields["collection_date"].(map[string]any)["to"] != nil ||
+		if len(fields) != 3 || len(results) != 2 || fields["region"].(map[string]any)["from"] != "Central" || fields["collection_date"].(map[string]any)["to"] != nil ||
 			results["AFB1"].(map[string]any)["from"] != "1.5" || results["AFB1"].(map[string]any)["to"] != "<LOD" || results["FB1"].(map[string]any)["from"] != nil {
-			t.Fatalf("audit diff = %s", mustJSON(a[1].Metadata))
+			t.Fatalf("audit diff = %s (the unchanged DON must be omitted)", mustJSON(a[1].Metadata))
 		}
 
 		if _, err := store.UpdateSample(ctx, id, scopeA, patch); !errors.Is(err, ErrVersionConflict) {
 			t.Errorf("stale update err = %v, want ErrVersionConflict", err)
 		}
-		admin, err := store.UpdateSample(ctx, id, scopeAdmin, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Status: Field[string]{Set: true, Value: strp("flagged")}})
+		flagged := true
+		admin, err := store.UpdateSample(ctx, id, scopeAdmin, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Flagged: &flagged})
 		if err != nil || admin.Status != "flagged" || *admin.UpdatedByID != adminID || *admin.RecordedByID != ownerA {
 			t.Fatalf("admin update: %+v err=%v", admin.SampleSummary, err)
+		}
+	})
+
+	t.Run("update removes named results, keeps the rest and the status, and audits what was removed", func(t *testing.T) {
+		id := ns + "-R1"
+		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "0.00001"}, {Code: "DON", Value: "0", IsBelowLOD: true}, {Code: "OTA", Value: "3"}}})
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ppb', notes = 'old run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, first.ID))
+		got, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{
+			ExpectedUpdatedAt: first.UpdatedAt, Results: []ToxinResultInput{{Code: "OTA", Value: "4"}}, Removed: []string{"AFB1", "DON", "FB1"},
+		})
+		if err != nil {
+			t.Fatalf("UpdateSample: %v", err)
+		}
+		if len(got.MycotoxinResults) != 1 || got.MycotoxinResults[0].ToxinCode != "OTA" || got.MycotoxinResults[0].Value != "4" || got.Status != "completed" || !got.UpdatedAt.After(first.UpdatedAt) {
+			t.Fatalf("after removal = %+v results=%+v", got.SampleSummary, got.MycotoxinResults)
+		}
+		want := map[string]any{
+			"fields": map[string]any{},
+			"results": map[string]any{
+				"AFB1": map[string]any{"from": "0.00001", "to": nil}, "DON": map[string]any{"from": "<LOD", "to": nil}, "OTA": map[string]any{"from": "3", "to": "4"},
+			},
+			"result_units": map[string]any{"AFB1": "ppb"}, "result_notes": map[string]any{"AFB1": "old run"},
+		}
+		if a := audits(id); len(a) != 2 || a[1].Action != "sample.update" || !reflect.DeepEqual(a[1].Metadata, want) {
+			t.Fatalf("audit = %s (FB1 was never stored and must be left out)", mustJSON(a))
+		}
+
+		last, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Removed: []string{"OTA"}})
+		if err != nil || len(last.MycotoxinResults) != 0 || last.TestedToxinCount != 0 || last.Status != "completed" || len(last.ProcessLogs) != len(first.ProcessLogs) {
+			t.Fatalf("after the last result went = %+v logs=%d err=%v", last.SampleSummary, len(last.ProcessLogs), err)
+		}
+		if meta := audits(id)[2].Metadata; len(meta) != 2 {
+			t.Fatalf("audit of a default result = %s, want only fields and results", mustJSON(meta))
+		}
+		if _, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Removed: []string{"OTA"}}); !errors.Is(err, ErrVersionConflict) {
+			t.Errorf("stale removal err = %v, want ErrVersionConflict", err)
+		}
+	})
+
+	t.Run("a removal does not happen without its audit row", func(t *testing.T) {
+		id := ns + "-AF-R"
+		dbID := seed(id, ownerA)
+		mustExec(fmt.Sprintf(`INSERT INTO mycotoxin_results (sample_id, toxin_code, value) VALUES (%d, 'AFB1', 1)`, dbID))
+		before, err := store.GetBySampleID(ctx, id)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		patch := SamplePatch{ExpectedUpdatedAt: before.UpdatedAt, Removed: []string{"AFB1"}}
+		if _, err := store.UpdateSample(ctx, id, scopeA, patch); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+			t.Errorf("audit failure err = %v", err)
+		}
+		patch.Removed = []string{"bad\xff"}
+		if _, err := store.UpdateSample(ctx, id, scopeA, patch); err == nil || !strings.Contains(err.Error(), "remove mycotoxin results") {
+			t.Errorf("invalid UTF-8 code err = %v", err)
+		}
+		if after, err := store.GetBySampleID(ctx, id); err != nil || len(after.MycotoxinResults) != 1 {
+			t.Errorf("results after a rolled back removal = %+v err=%v", after.MycotoxinResults, err)
 		}
 	})
 
@@ -313,7 +381,7 @@ func TestPGStoreWrites(t *testing.T) {
 
 		id, p = fresh("-U5")
 		p.Results = []ToxinResultInput{{Code: "bad\xff", Value: "1"}}
-		if _, err := store.UpdateSample(ctx, id, scopeA, p); err == nil || !strings.Contains(err.Error(), "load sample results") {
+		if _, err := store.UpdateSample(ctx, id, scopeA, p); err == nil || !strings.Contains(err.Error(), "upsert mycotoxin results") {
 			t.Errorf("invalid toxin code err = %v", err)
 		}
 
@@ -352,6 +420,63 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("the delete audit row is a full copy of the sample", func(t *testing.T) {
+		id := ns + "-D2"
+		long := strings.Repeat("ก", 4096)
+		fields := baseFields
+		fields.AdditionalInfo = &long
+		created, err := store.CreateSample(ctx, CreateInput{SampleID: id, Fields: fields, Results: []ToxinResultInput{{Code: "AFB1", Value: "0.00001"}, {Code: "DON", IsBelowLOD: true, Value: "0"}}}, ownerA)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ng_g', notes = 'second run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, created.ID))
+		mustExec(fmt.Sprintf(`INSERT INTO sample_process_logs (sample_id, state, test_id, notes, performed_by) VALUES (%d, 'completed', 'T-9', 'no account', 'Nok')`, created.ID))
+		if err := store.DeleteSample(ctx, id, scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample: %v", err)
+		}
+
+		meta := audits(id)[1].Metadata
+		from := func(field string) any {
+			entry, _ := meta["fields"].(map[string]any)[field].(map[string]any)
+			return entry["from"]
+		}
+		if from("additional_info") != long || from("recorded_by_id") != float64(ownerA) ||
+			from("received_at") != created.ReceivedAt.UTC().Format(time.RFC3339Nano) || from("created_at") != created.CreatedAt.UTC().Format(time.RFC3339Nano) {
+			t.Fatalf("fields = %s", mustJSON(meta["fields"]))
+		}
+		if _, set := meta["fields"].(map[string]any)["sample_type"]; set {
+			t.Fatalf("unset fields must be left out: %s", mustJSON(meta["fields"]))
+		}
+		if !reflect.DeepEqual(meta["results_deleted"], map[string]any{"AFB1": "0.00001", "DON": "<LOD"}) ||
+			!reflect.DeepEqual(meta["result_units"], map[string]any{"AFB1": "ng_g"}) || !reflect.DeepEqual(meta["result_notes"], map[string]any{"AFB1": "second run"}) {
+			t.Fatalf("results = %s", mustJSON(meta))
+		}
+		logs, _ := meta["process_logs"].([]any)
+		if len(logs) != 3 {
+			t.Fatalf("process_logs = %s, want registered, completed and the inserted step", mustJSON(meta["process_logs"]))
+		}
+		first, last := logs[0].(map[string]any), logs[2].(map[string]any)
+		at, err := time.Parse(time.RFC3339, first["created_at"].(string))
+		if err != nil || !at.Equal(created.ProcessLogs[0].CreatedAt) || first["state"] != "registered" || first["conducted_by_id"] != float64(ownerA) {
+			t.Fatalf("first step = %s err=%v", mustJSON(first), err)
+		}
+		if _, set := last["conducted_by_id"]; set || last["test_id"] != "T-9" || last["notes"] != "no account" || last["performed_by"] != "Nok" {
+			t.Fatalf("last step = %s", mustJSON(last))
+		}
+	})
+
+	t.Run("a deleted sample without results or steps leaves no empty lists", func(t *testing.T) {
+		id := ns + "-D3"
+		seed(id, ownerA)
+		if err := store.DeleteSample(ctx, id, scopeA); err != nil {
+			t.Fatalf("DeleteSample: %v", err)
+		}
+		meta := audits(id)[0].Metadata
+		if len(meta) != 2 || meta["fields"] == nil || !reflect.DeepEqual(meta["results_deleted"], map[string]any{}) {
+			t.Fatalf("metadata = %s", mustJSON(meta))
+		}
+	})
+
 	t.Run("delete failures roll back", func(t *testing.T) {
 		for suffix, wantErr := range map[string]string{"-DF": "delete sample", "-AF-D": "insert audit log", "-CF-D": "commit delete sample tx"} {
 			id := ns + suffix
@@ -369,15 +494,4 @@ func TestPGStoreWrites(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func TestResultChanges(t *testing.T) {
-	t.Parallel()
-	got := resultChanges(
-		map[string]string{"AFB1": "1.5", "DON": "<LOD"},
-		[]ToxinResultInput{{Code: "AFB1", Value: "1.5"}, {Code: "DON", Value: "3"}, {Code: "OTA", Value: "0", IsBelowLOD: true}},
-	)
-	if len(got) != 2 || got["DON"]["from"] != "<LOD" || got["DON"]["to"] != "3" || got["OTA"]["from"] != nil || got["OTA"]["to"] != "<LOD" {
-		t.Fatalf("resultChanges = %v (unchanged AFB1 must be omitted)", got)
-	}
 }

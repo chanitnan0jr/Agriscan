@@ -18,7 +18,7 @@ const signInAgain = vi.fn()
 const csv = { blob: new Blob(['sample_id']), filename: 'template.csv' }
 const workbook = { blob: new Blob(['PK']), filename: 'template.xlsx' }
 
-function setup(mode: 'create' | 'update' = 'update', query: string | null = listQuery) {
+function setup(mode: 'create' | 'update' = 'update', query = listQuery) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = render(<LocaleProvider><QueryClientProvider client={client}>
     <ImportTemplate mode={mode} token={token} listQuery={query} signInAgain={signInAgain} />
@@ -31,6 +31,7 @@ afterEach(() => vi.resetAllMocks())
 it('offers standard CSV and Excel downloads, with no prefill for the create mode', async () => {
   vi.mocked(downloadTemplate).mockResolvedValueOnce(csv).mockResolvedValueOnce(workbook)
   const { user } = setup('create')
+  expect(screen.getByRole('region', { name: 'Download a template' })).toHaveTextContent('Columns for sample details')
   expect(screen.queryByRole('button', { name: /use sample ids/i })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'CSV' }))
   await user.click(screen.getByRole('button', { name: 'Excel (.xlsx)' }))
@@ -61,6 +62,12 @@ it('loads the previous server-filtered page on demand and exports only chosen re
   expect(saveSampleFile).toHaveBeenCalledWith(workbook.blob, workbook.filename)
 })
 
+it('says which columns the update template holds', () => {
+  setup()
+  expect(screen.getByRole('region', { name: 'Download a template' })).toHaveTextContent('Sample ID, screening result and toxin columns')
+  expect(screen.queryByText('Columns for sample details')).toBeNull()
+})
+
 it('shows an empty state for a page without samples', async () => {
   vi.mocked(listSamples).mockResolvedValue({ data: [], total: 0, page: 2, page_size: 25, status_counts })
   vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
@@ -78,10 +85,9 @@ it('shows failure if the selected page cannot be loaded', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not download the template')
 })
 
-it('shows a sign-in action and hides the prefill control for direct visits', async () => {
+it('shows a sign-in action when a template download finds the session ended', async () => {
   vi.mocked(downloadTemplate).mockRejectedValue(new ApiError(401, 'MISSING_TOKEN', ''))
-  const { user } = setup('update', null)
-  expect(screen.queryByRole('button', { name: /use sample ids/i })).toBeNull()
+  const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'CSV' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired')
   await user.click(screen.getByRole('button', { name: 'Sign in' }))

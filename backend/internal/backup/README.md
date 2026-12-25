@@ -4,13 +4,12 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่ |
 |---|---|---|
-| [`debouncer.go`](./debouncer.go) | [`debouncer_test.go`](./debouncer_test.go) | `Debouncer.Request()` นับ `Delay` (ค่าเริ่มต้น `5m`) จาก commit ล่าสุด และไม่เกิน `MaxWait` (`15m`) จาก commit แรกของชุด `Close()` ส่งคำขอที่ค้างทันทีตอน shutdown |
-| [`marker.go`](./marker.go) | [`marker_test.go`](./marker_test.go) | `MarkerTrigger` เขียนเวลา RFC 3339 ลงไฟล์ marker (`0600`) host ตรวจเฉพาะว่าไฟล์มีอยู่ ไม่อ่านเนื้อหา |
+| [`debouncer.go`](./debouncer.go) | [`debouncer_test.go`](./debouncer_test.go) | `Debouncer.Request()` นับ `Delay` (ค่าเริ่มต้น `5m`) จาก commit ล่าสุด และไม่เกิน `MaxWait` (`15m`) จาก commit แรกของชุด `Close()` ส่งคำขอที่ค้างทันทีตอน shutdown พร้อม `MarkerTrigger` ที่เขียนเวลา RFC 3339 ลงไฟล์ marker (`0600`) |
 
 ## การเชื่อมต่อ
 
-- [`ingestion`](../ingestion/README.md) นิยาม interface `BackupRequester` ของตัวเอง (`Request()`) และเรียกหลัง `Commit` เมื่อ `created + overwritten + updated > 0` แม้ commit จบด้วย error กลางไฟล์ เพราะแถวก่อนหน้าถูกบันทึกแล้ว ไม่ import แพ็กเกจนี้
-- [`cmd/agriscan/backup.go`](../../cmd/agriscan/backup.go) ต่อ `Debouncer` เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) และอ่าน `BACKUP_DEBOUNCE` / `BACKUP_MAX_WAIT` เป็น Go duration ตอน shutdown `defer` เรียก `Close()` หลัง HTTP server ปิดแล้ว
+- [`ingestion`](../ingestion/README.md) นิยาม interface `BackupRequester` ของตัวเอง (`Request()`) และตัวทำงานเบื้องหลังเรียกเมื่อรอบนั้นเขียนแถวใหม่อย่างน้อยหนึ่งแถว แม้จบด้วย error กลางไฟล์ เพราะแถวก่อนหน้าถูกบันทึกแล้ว ไม่ import แพ็กเกจนี้
+- [`cmd/agriscan/backup.go`](../../cmd/agriscan/backup.go) ต่อ `Debouncer` เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) และอ่าน `BACKUP_DEBOUNCE` / `BACKUP_MAX_WAIT` เป็น Go duration ตอน shutdown `defer` เรียก `Close()` หลัง HTTP server ปิดและตัวทำงานนำเข้าหยุดแล้ว
 - Compose ผูก `/opt/agriscan/backup-requests` (เจ้าของ UID 10001) เข้า API ที่ `/backup-requests` และตั้ง `BACKUP_REQUEST_FILE=/backup-requests/request`
 - ถ้าเขียน marker ไม่สำเร็จ API บันทึก `backup request failed` ใน log และไม่ retry รอบ Daily/Weekly และจุดกู้คืนก่อนหน้ายังใช้ได้ ถ้า process ถูกฆ่ากะทันหัน คำขอที่ค้างในหน่วยความจำสูญหายได้ตามแผน
 

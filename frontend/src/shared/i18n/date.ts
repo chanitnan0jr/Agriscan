@@ -4,6 +4,13 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
 
+/** True only for a real Gregorian calendar date formatted as `YYYY-MM-DD`. */
+export function isIsoDate(value: string): boolean {
+  if (!DATE_ONLY.test(value)) return false
+  const time = Date.parse(`${value}T00:00:00Z`)
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
+}
+
 /** `dd/mm/yyyy` (Gregorian, same in TH and EN). Date-only values are rearranged as-is; timestamps use Asia/Bangkok. */
 export function formatDate(value: string) {
   const match = DATE_ONLY.exec(value)

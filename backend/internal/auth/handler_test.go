@@ -3,12 +3,14 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -234,7 +236,7 @@ func TestAuthHandlersFlow(t *testing.T) {
 		})
 	}
 
-	// 8. Bearer-authenticated logout revokes that user's token version even without refresh cookie.
+	// 8. Bearer-authenticated logout ends that session even without the refresh cookie.
 	adminSess, err := svc.Login(t.Context(), "admin@lab.th", "researcherPass")
 	if err != nil {
 		t.Fatalf("admin Login: %v", err)
@@ -323,4 +325,243 @@ func TestAuthHandlersFlow(t *testing.T) {
 	if recNG2.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d", recNG2.Code)
 	}
+}
+
+func TestOwnAccountHandlers(t *testing.T) {
+	t.Parallel()
+	signer, err := platform.NewHMACSigner("test-jwt-secret-at-least-32-chars!!")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	tm := NewTokenManager(signer)
+	hash := testHashPassword(t, "current-Password-1")
+	later, earlier := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	store := newMemStore(
+		User{ID: 1, Email: "temp@lab.th", Name: "Temp User", Role: rbac.RoleAdministrator, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &later},
+		User{ID: 2, Email: "late@lab.th", Name: "Late User", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &earlier},
+	)
+	svc := NewService(store, tm, nil)
+	mux := http.NewServeMux()
+	NewHandler(svc, false).Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
+	mux.HandleFunc("GET /api/v1/samples/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	srv := platform.RequestID(NewHandler(svc, false).Middleware(mux))
+
+	do := func(method, target, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	login := func(email string) *httptest.ResponseRecorder {
+		return do("POST", "/api/v1/auth/login", "", `{"email":"`+email+`","password":"current-Password-1"}`)
+	}
+	assertProblem(t, login("late@lab.th"), 401, "TEMPORARY_PASSWORD_EXPIRED")
+	assertProblem(t, do("POST", "/api/v1/auth/login", "", `{"email":"late@lab.th","password":"wrong"}`), 401, "INVALID_CREDENTIALS")
+
+	var sess struct {
+		AccessToken string `json:"access_token"`
+		User        struct {
+			MustChangePassword bool `json:"must_change_password"`
+		} `json:"user"`
+	}
+	rec := login("temp@lab.th")
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &sess) != nil || !sess.User.MustChangePassword {
+		t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
+	}
+	token := sess.AccessToken
+
+	t.Run("a session with a temporary password stays inside the auth routes", func(t *testing.T) {
+		for _, target := range []string{
+			"/api/v1/samples/1", "/api/v1/nowhere", "/api/v1/auth", "/api/v1/auth/../samples/1", "/api/v1/auth/%2e%2e/samples/1",
+			"/api/v1/auth/..%2Fsamples", "/api/v1/samples/%2E%2E%2Fauth%2Fme", "//api/v1/samples/1",
+		} {
+			rec := do("GET", target, token, "")
+			if rec.Code != 403 || !strings.Contains(rec.Body.String(), `"PASSWORD_CHANGE_REQUIRED"`) {
+				t.Errorf("%s = %d %s", target, rec.Code, rec.Body.String())
+			}
+		}
+		if rec := do("GET", "/api/v1/auth/me", token, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"must_change_password":true`) {
+			t.Errorf("me = %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	for _, route := range [][2]string{{"GET", "/api/v1/auth/account"}, {"PATCH", "/api/v1/auth/account"}, {"POST", "/api/v1/auth/password"}} {
+		assertProblem(t, do(route[0], route[1], "", `{}`), 401, "MISSING_TOKEN")
+	}
+	// An account removed after its token was checked ends the session.
+	gone := httptest.NewRequest(http.MethodGet, "/api/v1/auth/account", nil)
+	recGone := httptest.NewRecorder()
+	recGone.Header().Set("Cache-Control", "no-store")
+	NewHandler(svc, false).Account(recGone, gone.WithContext(rbac.WithIdentity(gone.Context(), rbac.Identity{UserID: 99})))
+	assertProblem(t, recGone, 401, "INVALID_TOKEN")
+	rec = do("GET", "/api/v1/auth/account", token, "")
+	want := `{"email":"temp@lab.th","name":"Temp User","role":"administrator","has_password":true,"must_change_password":true,"google_email":null,"created_at":"0001-01-01T00:00:00Z"}` + "\n"
+	if rec.Code != 200 || rec.Body.String() != want || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("account = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do("PATCH", "/api/v1/auth/account", token, `{"name":" Renamed "}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Renamed"`) {
+		t.Fatalf("rename = %d %s", rec.Code, rec.Body.String())
+	}
+	assertProblem(t, do("PATCH", "/api/v1/auth/account", token, `{"name":" "}`), 422, "ACCOUNT_INVALID")
+	assertProblem(t, do("PATCH", "/api/v1/auth/account", token, `{"email":"x@lab.th"}`), 400, "VALIDATION_ERROR")
+	assertProblem(t, do("POST", "/api/v1/auth/password", token, `{"new_password":1}`), 400, "VALIDATION_ERROR")
+	rec = do("POST", "/api/v1/auth/password", token, `{"current_password":"wrong","new_password":"short"}`)
+	assertProblem(t, rec, 422, "PASSWORD_INVALID")
+	if body := rec.Body.String(); !strings.Contains(body, "INCORRECT_PASSWORD") || !strings.Contains(body, "PASSWORD_TOO_SHORT") {
+		t.Fatalf("field errors = %s", body)
+	}
+
+	rec = do("POST", "/api/v1/auth/password", token, `{"current_password":"current-Password-1","new_password":"a-brand-new-passphrase"}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &sess) != nil || sess.User.MustChangePassword || sess.AccessToken == token {
+		t.Fatalf("change = %d %s", rec.Code, rec.Body.String())
+	}
+	if c := findCookie(t, rec, RefreshCookieName); c.Value == "" || !c.HttpOnly || c.Path != "/api/v1/auth" {
+		t.Fatalf("cookie = %+v", c)
+	}
+	if strings.Contains(rec.Body.String(), "passphrase") || strings.Contains(rec.Body.String(), "argon2") {
+		t.Fatalf("the response carries a password or hash: %s", rec.Body.String())
+	}
+	assertProblem(t, do("GET", "/api/v1/auth/account", token, ""), 401, "INVALID_TOKEN")
+	if rec := do("GET", "/api/v1/samples/1", sess.AccessToken, ""); rec.Code != http.StatusTeapot {
+		t.Fatalf("after the change the application is open: %d", rec.Code)
+	}
+}
+
+func TestWriteAccountProblem(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{ErrPasswordChangeConflict, 401, "INVALID_TOKEN"},
+		{ErrUserNotFound, 401, "INVALID_TOKEN"},
+		{errors.New("db secret detail"), 503, "SERVICE_UNAVAILABLE"},
+	} {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Cache-Control", "no-store")
+		writeAccountProblem(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/account", nil), tc.err)
+		assertProblem(t, rec, tc.status, tc.code)
+		if strings.Contains(rec.Body.String(), "secret detail") || strings.Contains(rec.Body.String(), "update") {
+			t.Fatalf("body = %s", rec.Body.String())
+		}
+	}
+}
+
+func TestUnderAuthPath(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]bool{
+		"/api/v1/auth/me": true, "/api/v1/auth/google/start?x=1": true,
+		"/api/v1/auth": false, "/api/v1/samples": false, "/api/v1/auth/../samples": false,
+		"/api/v1/auth/%2e%2e/samples": false, "/api/v1/samples/%2e%2e%2fauth%2fme": false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil || underAuthPath(u) != want {
+			t.Errorf("underAuthPath(%q) = %v err=%v, want %v", raw, !want, err, want)
+		}
+	}
+}
+
+func TestLoginThatCannotBeRecorded(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "ok@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	store.signInErr = errors.New("audit broken")
+	svc, _ := newTestService(t, store)
+	rec := httptest.NewRecorder()
+	NewHandler(svc, false).Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"ok@lab.th","password":"right-password"}`)))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "SERVICE_UNAVAILABLE") || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("got %d %s cookies=%v", rec.Code, rec.Body.String(), rec.Result().Cookies())
+	}
+}
+
+// A caller cannot tell an unknown email from a wrong password, an inactive account or a Google-only one,
+// whether or not the refusal could be written.
+func TestRefusedSignInsAnswerAlike(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(
+		User{ID: 1, Email: "ok@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+		User{ID: 2, Email: "off@lab.th", PasswordHash: &hash, TokenVersion: 1},
+		User{ID: 3, Email: "google@lab.th", TokenVersion: 1, IsActive: true},
+	)
+	svc, _ := newTestService(t, store)
+	h := NewHandler(svc, false)
+	answers := map[string]bool{}
+	for _, broken := range []error{nil, errors.New("audit broken")} {
+		store.failureErr = broken
+		for _, email := range []string{"ok@lab.th", "off@lab.th", "google@lab.th", "nobody@lab.th"} {
+			rec := httptest.NewRecorder()
+			body := `{"email":"` + email + `","password":"wrong-password"}`
+			h.Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body)))
+			answers[fmt.Sprintf("%d %v %s", rec.Code, rec.Header(), rec.Body.String())] = true
+		}
+	}
+	if len(answers) != 1 || len(store.recorded) != 8 {
+		t.Fatalf("answers = %v, records = %q", answers, store.recorded)
+	}
+}
+
+// Two devices of one account: signing out of one leaves the other, and "all devices" ends both.
+func TestSignOutOneOrAllDevices(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "me@lab.th", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	svc, _ := newTestService(t, store)
+	mux := http.NewServeMux()
+	NewHandler(svc, false).Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(0.001, 4, 0))
+	srv := platform.RequestID(NewHandler(svc, false).Middleware(mux))
+	do := func(method, target, bearer string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	signIn := func() (string, *http.Cookie) {
+		sess, err := svc.Login(t.Context(), "me@lab.th", "right-password")
+		if err != nil {
+			t.Fatalf("sign in: %v", err)
+		}
+		return sess.AccessToken, &http.Cookie{Name: RefreshCookieName, Value: sess.RefreshToken}
+	}
+	const me, all = "/api/v1/auth/me", "/api/v1/auth/logout-all"
+	phone, phoneCookie := signIn()
+	laptop, laptopCookie := signIn()
+
+	if rec := do(http.MethodPost, "/api/v1/auth/logout", phone, phoneCookie); rec.Code != http.StatusNoContent {
+		t.Fatalf("sign out = %d", rec.Code)
+	}
+	assertProblem(t, do(http.MethodGet, me, phone, nil), http.StatusUnauthorized, "INVALID_TOKEN")
+	if rec := do(http.MethodGet, me, laptop, nil); rec.Code != http.StatusOK {
+		t.Fatalf("the other device = %d", rec.Code)
+	}
+
+	// It needs a signed-in caller: the cookie alone is not enough.
+	assertProblem(t, do(http.MethodPost, all, "", laptopCookie), http.StatusUnauthorized, "MISSING_TOKEN")
+	store.logoutErr = errors.New("database unavailable")
+	rec := do(http.MethodPost, all, laptop, laptopCookie)
+	assertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("a failed sign-out cleared the cookie: %v", rec.Result().Cookies())
+	}
+	store.logoutErr = nil
+
+	tablet, _ := signIn()
+	rec = do(http.MethodPost, all, laptop, laptopCookie)
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Cache-Control") != "no-store" || findCookie(t, rec, RefreshCookieName).MaxAge != -1 {
+		t.Fatalf("sign out everywhere = %d %v", rec.Code, rec.Header())
+	}
+	for _, token := range []string{laptop, tablet} {
+		assertProblem(t, do(http.MethodGet, me, token, nil), http.StatusUnauthorized, "INVALID_TOKEN")
+	}
+	assertProblem(t, do(http.MethodPost, all, "", nil), http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
 }

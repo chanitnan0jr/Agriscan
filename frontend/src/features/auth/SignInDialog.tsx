@@ -1,15 +1,25 @@
 import { useId, useState, type ComponentProps, type FormEvent, type RefObject } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
+import { Link } from 'react-router'
+import { ApiError } from '../../shared/api/client'
+import emblem from '../../shared/assets/thammasat-emblem.webp'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { useAuth } from './auth'
 
 const en = {
   signIn: 'Sign in',
+  subtitle: 'Use your invited researcher or administrator account.',
   email: 'Email address',
   password: 'Password',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
   close: 'Close',
   working: 'Please wait…',
   error: 'The request failed. Check your credentials or try again.',
   signOut: 'Sign out',
+  myAccount: 'My account',
+  temporaryExpired: 'Your temporary password has expired. Ask an administrator for a new one.',
+  or: 'or',
   google: 'Continue with Google',
 } as const
 
@@ -19,17 +29,23 @@ const text = {
   en,
   th: {
     signIn: 'เข้าสู่ระบบ',
+    subtitle: 'ใช้บัญชีนักวิจัยหรือผู้ดูแลระบบที่ได้รับเชิญเท่านั้น',
     email: 'อีเมล',
     password: 'รหัสผ่าน',
+    showPassword: 'แสดงรหัสผ่าน',
+    hidePassword: 'ซ่อนรหัสผ่าน',
     close: 'ปิด',
     working: 'กรุณารอสักครู่…',
     error: 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่',
     signOut: 'ออกจากระบบ',
+    myAccount: 'บัญชีของฉัน',
+    temporaryExpired: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
+    or: 'หรือ',
     google: 'เข้าสู่ระบบด้วย Google',
   },
 } as const satisfies Record<Locale, DialogText>
 
-type SubmitState = 'idle' | 'pending' | 'failed'
+type SubmitState = 'idle' | 'pending' | 'failed' | 'temporaryExpired'
 
 function readCredentials(form: HTMLFormElement): { readonly email: string; readonly password: string } | null {
   const credentials = new FormData(form)
@@ -39,7 +55,18 @@ function readCredentials(form: HTMLFormElement): { readonly email: string; reado
 }
 
 function Field(props: ComponentProps<'input'>) {
-  return <input {...props} className="mt-1 w-full rounded-lg border border-brand/25 bg-canvas px-3 py-2.5" required />
+  return <input {...props} className="ws-field mt-1 w-full rounded-md border border-[var(--ws-border-strong)] bg-surface px-3 py-2 text-sm" required />
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-4 shrink-0" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
+    </svg>
+  )
 }
 
 export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement | null> }) {
@@ -48,15 +75,17 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
   const titleId = useId()
   const labels = text[locale]
   const [submitState, setSubmitState] = useState<SubmitState>('idle')
+  const [showPassword, setShowPassword] = useState(false)
 
   async function runAction(action: () => Promise<void>) {
     setSubmitState('pending')
     try {
       await action()
       setSubmitState('idle')
+      setShowPassword(false)
       dialog.current?.close()
-    } catch {
-      setSubmitState('failed')
+    } catch (error) {
+      setSubmitState(error instanceof ApiError && error.code === 'TEMPORARY_PASSWORD_EXPIRED' ? 'temporaryExpired' : 'failed')
     }
   }
 
@@ -90,33 +119,66 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      onClose={() => setSubmitState((prev) => (prev === 'pending' ? prev : 'idle'))}
-      className="m-auto w-[min(92%,28rem)] rounded-2xl border border-brand/15 bg-surface p-6 text-body shadow-modal backdrop:bg-black/55"
+      onClose={() => {
+        setShowPassword(false)
+        setSubmitState((prev) => (prev === 'pending' ? prev : 'idle'))
+      }}
+      className="m-auto w-[min(92%,25.5rem)] rounded-xl border border-[var(--ws-border)] bg-surface p-6 text-body shadow-modal backdrop:bg-black/55"
     >
       <div className="flex items-start justify-between gap-4">
-        <h2 id={titleId} className="text-xl font-bold text-brand">{session ? session.user.name : labels.signIn}</h2>
-        <button type="button" onClick={() => dialog.current?.close()} aria-label={labels.close} className="cursor-pointer px-2 text-xl">×</button>
+        <div className="flex items-center gap-2.5">
+          <img src={emblem} alt="" width={32} height={32} className="size-8 shrink-0" />
+          <p className="text-xs font-semibold tracking-tight text-brand">CoE-GFS · AgriScan Pro</p>
+        </div>
+        <button type="button" onClick={() => dialog.current?.close()} aria-label={labels.close} className="grid size-8 cursor-pointer place-items-center rounded-md text-xl text-muted hover:bg-[var(--ws-surface-subtle)] hover:text-body">×</button>
       </div>
-      {session && <p className="mt-1 text-sm text-muted">{session.user.email}</p>}
-      <form aria-labelledby={titleId} onSubmit={submit} className="mt-4 grid gap-3">
+      <h2 id={titleId} className="mt-4 text-xl font-semibold tracking-tight text-body">{session ? session.user.name : labels.signIn}</h2>
+      <p className="mt-1 text-sm text-muted">{session ? session.user.email : labels.subtitle}</p>
+      <form aria-labelledby={titleId} onSubmit={submit} className="mt-5 grid gap-3.5">
         {!session && (
           <>
-            <label>{labels.email}<Field type="email" name="email" autoComplete="username" /></label>
-            <label>{labels.password}<Field type="password" name="password" autoComplete="current-password" /></label>
+            <label className="grid text-xs font-semibold text-muted">{labels.email}<Field type="email" name="email" autoComplete="username" /></label>
+            <div className="grid text-xs font-semibold text-muted">
+              <label htmlFor={`${titleId}-pw`}>{labels.password}</label>
+              <div className="relative">
+                <Field id={`${titleId}-pw`} type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" />
+                <button
+                  type="button"
+                  aria-label={showPassword ? labels.hidePassword : labels.showPassword}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-1.5 bottom-1.5 grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-[var(--ws-surface-subtle)] hover:text-body"
+                >
+                  {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
           </>
         )}
-        {submitState === 'failed' && <p role="alert" className="text-sm text-brand">{labels.error}</p>}
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={pending} className="w-fit cursor-pointer rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">
+        {submitState === 'failed' && <p role="alert" className="text-sm text-danger">{labels.error}</p>}
+        {submitState === 'temporaryExpired' && <p role="alert" className="text-sm text-danger">{labels.temporaryExpired}</p>}
+        <div className={session ? 'flex flex-wrap items-center gap-2.5' : 'grid gap-3'}>
+          <button type="submit" disabled={pending} className={`ws-control ws-primary${session ? '' : ' w-full'}`}>
             {submitLabel}
           </button>
+          {session && !session.user.must_change_password && (
+            <Link to="/account" onClick={() => dialog.current?.close()} className="ws-control">{labels.myAccount}</Link>
+          )}
           {!session && (
-            <a
-              href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
-              className="inline-flex min-h-10 items-center rounded-full border border-brand/30 px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/10"
-            >
-              {labels.google}
-            </a>
+            <>
+              <div className="flex items-center gap-3 text-xs text-muted">
+                <span className="h-px flex-1 bg-[var(--ws-border)]" aria-hidden="true" />
+                <span>{labels.or}</span>
+                <span className="h-px flex-1 bg-[var(--ws-border)]" aria-hidden="true" />
+              </div>
+              <a
+                href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
+                className="ws-control w-full"
+              >
+                <GoogleMark />
+                {labels.google}
+              </a>
+            </>
           )}
         </div>
       </form>

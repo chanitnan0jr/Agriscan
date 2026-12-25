@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/locations"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 // Enum catalogs and field limits shared by single-sample writes and file imports.
@@ -18,7 +21,6 @@ var (
 	ValidSampleType = []string{"field", "market", "storage", "export"}
 	ValidProcessing = []string{"raw", "dried", "milled", "processed", "fermented"}
 	ValidScreening  = []string{"positive", "negative"}
-	ValidStatus     = []string{"pending", "in_progress", "completed", "flagged"}
 )
 
 const (
@@ -34,6 +36,8 @@ const (
 var (
 	// ErrDuplicateSampleID indicates sample_id already exists (409 DUPLICATE_SAMPLE_ID).
 	ErrDuplicateSampleID = errors.New("sample_id already exists")
+	// ErrVersionRequired indicates a write without the updated_at the client read (400 VALIDATION_ERROR).
+	ErrVersionRequired = errors.New("updated_at is required in the request body")
 	// ErrVersionConflict indicates the sample changed since the client read it (409 VERSION_CONFLICT).
 	ErrVersionConflict = errors.New("sample was modified since it was read")
 )
@@ -134,8 +138,10 @@ type PatchRequest struct {
 	CollectedBy      Field[string]         `json:"collected_by"`
 	AdditionalInfo   Field[string]         `json:"additional_info"`
 	ScreeningResult  Field[string]         `json:"screening_result"`
-	Status           Field[string]         `json:"status"`
+	Flagged          *bool                 `json:"flagged"`
 	MycotoxinResults map[string]ToxinInput `json:"mycotoxin_results"`
+	// RemoveMycotoxinResults names stored results to delete: a null or blank value above means "<LOD", not "no result".
+	RemoveMycotoxinResults []string `json:"remove_mycotoxin_results"`
 }
 
 // SampleFields is the normalized, persisted metadata of one sample.
@@ -185,23 +191,25 @@ type SamplePatch struct {
 	CollectedBy       Field[string]
 	AdditionalInfo    Field[string]
 	ScreeningResult   Field[string]
-	Status            Field[string]
+	Flagged           *bool
 	Results           []ToxinResultInput
+	Removed           []string // toxin codes whose stored result is deleted
 }
 
 // DeriveStatus marks a sample completed once it has a screening result or toxin results; flagged is sticky.
 func DeriveStatus(current string, hasOutcome bool) string {
-	if current == "flagged" {
-		return "flagged"
+	if current == statusFlagged {
+		return statusFlagged
 	}
 	if hasOutcome {
-		return "completed"
+		return statusCompleted
 	}
 	return current
 }
 
 // Apply merges the patch into cur; absent fields stay, null clears nullable fields.
-func (p SamplePatch) Apply(cur SampleFields) SampleFields {
+// latestState is the sample's latest process state, which flagged:false restores the status from.
+func (p SamplePatch) Apply(cur SampleFields, latestState string) SampleFields {
 	next := cur
 	applyOpt(&next.FoodFeedType, p.FoodFeedType)
 	applyReq(&next.SubType, p.SubType)
@@ -215,21 +223,33 @@ func (p SamplePatch) Apply(cur SampleFields) SampleFields {
 	applyOpt(&next.CollectedBy, p.CollectedBy)
 	applyOpt(&next.AdditionalInfo, p.AdditionalInfo)
 	applyOpt(&next.ScreeningResult, p.ScreeningResult)
-	switch {
-	case p.Status.Set:
-		next.Status = *p.Status.Value
-	default:
-		hasOutcome := len(p.Results) > 0 || (p.ScreeningResult.Set && p.ScreeningResult.Value != nil)
-		next.Status = DeriveStatus(cur.Status, hasOutcome)
-	}
+	next.Status = DeriveStatus(p.flagStatus(cur.Status, latestState), p.hasOutcome())
 	return next
+}
+
+// hasOutcome reports whether the patch records a screening or toxin result.
+func (p SamplePatch) hasOutcome() bool {
+	return len(p.Results) > 0 || (p.ScreeningResult.Set && p.ScreeningResult.Value != nil)
+}
+
+// flagStatus applies the flagged toggle: true flags, false restores the status of the latest process step.
+func (p SamplePatch) flagStatus(current, latestState string) string {
+	switch {
+	case p.Flagged == nil:
+		return current
+	case *p.Flagged:
+		return statusFlagged
+	case current == statusFlagged:
+		return StatusForState(latestState)
+	}
+	return current
 }
 
 // Empty reports whether the patch changes nothing.
 func (p SamplePatch) Empty() bool {
-	return len(p.Results) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
+	return len(p.Results) == 0 && len(p.Removed) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
 		!p.District.Set && !p.CollectionDate.Set && !p.Purpose.Set && !p.SampleType.Set && !p.ProcessingType.Set &&
-		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && !p.Status.Set
+		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && p.Flagged == nil
 }
 
 func applyReq(dst *string, f Field[string]) {
@@ -281,6 +301,22 @@ func (v *validator) required(field, raw string, maxLen int) string {
 		v.add(field, "MISSING_REQUIRED_FIELD", "%s is required", field)
 	}
 	return s
+}
+
+// location validates the required region/province pair and returns the canonical region and province.
+func (v *validator) location(region, province string) (string, string) {
+	before := len(v.issues)
+	r := v.required("region", region, maxLabelLen)
+	p := v.required("province", province, maxLabelLen)
+	if len(v.issues) > before {
+		return r, p
+	}
+	prov, issue := locations.Validate(r, p)
+	if issue != nil {
+		v.add(issue.Field, issue.Code, "%s", issue.Message)
+		return r, p
+	}
+	return prov.Region, prov.Name
 }
 
 func (v *validator) optText(field string, raw *string, maxLen int) *string {
@@ -357,6 +393,27 @@ func (v *validator) results(in map[string]ToxinInput) []ToxinResultInput {
 	return out
 }
 
+// removals resolves the toxins to delete. UNKNOWN is allowed, unlike in results: an import can store it and only this removes it.
+func (v *validator) removals(in []string, results []ToxinResultInput) []string {
+	taken := codesOf(results)
+	var out []string
+	for _, name := range in {
+		field := "remove_mycotoxin_results." + name
+		code, ok := ResolveToxinCode(name)
+		if !ok {
+			v.add(field, "INVALID_TOXIN_CODE", "unknown toxin %q", name)
+			continue
+		}
+		if slices.Contains(taken, code) {
+			v.add(field, "DUPLICATE_TOXIN", "toxin %s appears more than once", code)
+			continue
+		}
+		taken = append(taken, code)
+		out = append(out, code)
+	}
+	return out
+}
+
 func codesOf(rs []ToxinResultInput) []string {
 	codes := make([]string, len(rs))
 	for i, r := range rs {
@@ -372,11 +429,10 @@ func (r CreateRequest) Normalize(now time.Time) (CreateInput, error) {
 	if strings.TrimSpace(r.SampleID) != "" {
 		in.SampleID = v.sampleID(r.SampleID)
 	}
-	f := SampleFields{Status: "pending"}
+	f := SampleFields{Status: statusPending}
 	f.FoodFeedType = v.optEnum("food_feed_type", r.FoodFeedType, ValidFoodFeed)
 	f.SubType = v.required("sub_type", r.SubType, maxLabelLen)
-	f.Region = v.required("region", r.Region, maxLabelLen)
-	f.Province = v.required("province", r.Province, maxLabelLen)
+	f.Region, f.Province = v.location(r.Region, r.Province)
 	f.District = v.text("district", r.District, maxLabelLen)
 	f.CollectionDate = v.optDate("collection_date", r.CollectionDate)
 	f.Purpose = v.optEnum("purpose", r.Purpose, ValidPurpose)
@@ -401,8 +457,7 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	p := SamplePatch{ExpectedUpdatedAt: r.UpdatedAt}
 	p.FoodFeedType = optEnumField(v, "food_feed_type", r.FoodFeedType, ValidFoodFeed)
 	p.SubType = requiredField(v, "sub_type", r.SubType, maxLabelLen)
-	p.Region = requiredField(v, "region", r.Region, maxLabelLen)
-	p.Province = requiredField(v, "province", r.Province, maxLabelLen)
+	p.Region, p.Province = locationFields(v, r.Region, r.Province)
 	p.District = districtField(v, r.District)
 	p.CollectionDate = dateField(v, "collection_date", r.CollectionDate)
 	p.Purpose = optEnumField(v, "purpose", r.Purpose, ValidPurpose)
@@ -411,8 +466,9 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	p.CollectedBy = optTextField(v, "collected_by", r.CollectedBy, maxCollectedByLen)
 	p.AdditionalInfo = optTextField(v, "additional_info", r.AdditionalInfo, maxAdditionalLen)
 	p.ScreeningResult = optEnumField(v, "screening_result", r.ScreeningResult, ValidScreening)
-	p.Status = statusField(v, r.Status)
+	p.Flagged = r.Flagged
 	p.Results = v.results(r.MycotoxinResults)
+	p.Removed = v.removals(r.RemoveMycotoxinResults, p.Results)
 	if err := v.err(); err != nil {
 		return SamplePatch{}, err
 	}
@@ -442,6 +498,33 @@ func requiredField(v *validator, field string, f Field[string], maxLen int) Fiel
 	return Field[string]{Set: true, Value: &s}
 }
 
+// locationFields validates the optional region/province pair of a patch. Province alone also sets the
+// region; region alone is rejected because it could silently contradict the stored province.
+func locationFields(v *validator, region, province Field[string]) (Field[string], Field[string]) {
+	before := len(v.issues)
+	region = requiredField(v, "region", region, maxLabelLen)
+	province = requiredField(v, "province", province, maxLabelLen)
+	if len(v.issues) > before {
+		return region, province
+	}
+	if !province.Set {
+		if region.Set {
+			v.add("region", locations.CodeRegionMismatch, "region cannot change alone: send province with region")
+		}
+		return region, province
+	}
+	given := ""
+	if region.Set {
+		given = *region.Value
+	}
+	p, issue := locations.Validate(given, *province.Value)
+	if issue != nil {
+		v.add(issue.Field, issue.Code, "%s", issue.Message)
+		return region, province
+	}
+	return Field[string]{Set: true, Value: &p.Region}, Field[string]{Set: true, Value: &p.Name}
+}
+
 func districtField(v *validator, f Field[string]) Field[string] {
 	if !f.Set {
 		return f
@@ -455,21 +538,6 @@ func districtField(v *validator, f Field[string]) Field[string] {
 
 func dateField(v *validator, field string, f Field[string]) Field[time.Time] {
 	return Field[time.Time]{Set: f.Set, Value: v.optDate(field, f.Value)}
-}
-
-func statusField(v *validator, f Field[string]) Field[string] {
-	if !f.Set {
-		return f
-	}
-	if f.Value == nil {
-		v.add("status", "MISSING_REQUIRED_FIELD", "status cannot be null")
-		return f
-	}
-	s := strings.ToLower(v.text("status", *f.Value, maxLabelLen))
-	if !slices.Contains(ValidStatus, s) {
-		v.add("status", "INVALID_ENUM", "invalid status %q", s)
-	}
-	return Field[string]{Set: true, Value: &s}
 }
 
 // idPrefix builds the generated-ID namespace "<SUB>-<YEAR>-" from the sub_type letters and the collection (or current) year.
@@ -488,7 +556,7 @@ func idPrefix(subType string, collected *time.Time, now time.Time) string {
 	if len(letters) >= 2 {
 		pfx = string(letters)
 	}
-	year := now.UTC().Year()
+	year := platform.Today(now).Year()
 	if collected != nil {
 		year = collected.Year()
 	}
@@ -507,7 +575,7 @@ func fieldMap(f SampleFields) map[string]any {
 		if p == nil {
 			return nil
 		}
-		return truncateAudit(*p)
+		return *p
 	}
 	var date any
 	if f.CollectionDate != nil {
@@ -529,12 +597,18 @@ func truncateAudit(s string) string {
 }
 
 // diffMaps returns {key: {from, to}} for every key whose value differs; a nil map means "absent".
+// The old value is the last copy, so it stays whole; the new one is stored in the sample, so long text is shortened.
 func diffMaps(before, after map[string]any) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	for k, to := range after {
-		if from := before[k]; from != to {
-			out[k] = map[string]any{"from": from, "to": to}
+		from := before[k]
+		if from == to {
+			continue
 		}
+		if text, ok := to.(string); ok {
+			to = truncateAudit(text)
+		}
+		out[k] = map[string]any{"from": from, "to": to}
 	}
 	for k, from := range before {
 		if _, ok := after[k]; !ok && from != nil {
@@ -542,12 +616,4 @@ func diffMaps(before, after map[string]any) map[string]map[string]any {
 		}
 	}
 	return out
-}
-
-// resultText renders a stored toxin result the way exports do.
-func resultText(value string, belowLOD bool) string {
-	if belowLOD {
-		return "<LOD"
-	}
-	return value
 }

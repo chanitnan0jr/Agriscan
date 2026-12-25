@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { formatDate } from '../../shared/i18n/date'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
-import type { WeatherResponse } from './dashboardApi'
+import { weatherQueryOptions, type DashboardScope, type WeatherResponse } from './dashboardApi'
 import { AlertCircle, ChevronDown, CloudRain, Droplets, Loader2, MapPin, Thermometer, Waves } from 'lucide-react'
 import { chartVar } from './chartColors'
 import { DashboardCard } from './DashboardCard'
@@ -23,6 +24,14 @@ const metricConfig = [
   { key: 'precipitation_mm_hour', unit: 'mm/h', axis: 'rain', stroke: chartVar('rain'), dash: '2 3', weight: 2, Icon: CloudRain },
   { key: 'soil_temperature_c', unit: '°C', axis: 'temp', stroke: chartVar('soil'), dash: '', weight: 2, Icon: Waves },
 ] as const
+
+export function WeatherPanel({ query, scope, token }: { query: string; scope: DashboardScope; token: string }) {
+  const result = useQuery(weatherQueryOptions(query, scope, token))
+
+  if (result.isPending) return <EnvironmentalKinetics weather={{ status: 'pending' }} />
+  if (result.isError) return <EnvironmentalKinetics weather={{ status: 'error', retry: () => { void result.refetch() } }} />
+  return <EnvironmentalKinetics weather={result.data} />
+}
 
 export default function EnvironmentalKinetics({ weather }: { weather: WeatherState }) {
   const [isOpen, setIsOpen] = useState(true)

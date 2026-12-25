@@ -61,7 +61,7 @@ flowchart LR
 | Invalid filter date, enum, or `from > to` | `400` | `VALIDATION_ERROR` |
 | Unauthenticated (`Guest`) | `401` | `MISSING_TOKEN` |
 | Authenticated without `dashboard:view_internal` | `403` | `INSUFFICIENT_PERMISSION` |
-| Scope violation (`samples.ErrScopeForbidden`) | `403` | `FORBIDDEN` |
+| Scope violation (`samples.ErrScopeForbidden`) | `403` | `SCOPE_FORBIDDEN` |
 | Per-IP rate limit exceeded (`5 req/s, burst 10`) | `429` | `RATE_LIMIT_EXCEEDED` |
 | PostgreSQL query failure | `503` | `SERVICE_UNAVAILABLE` |
 

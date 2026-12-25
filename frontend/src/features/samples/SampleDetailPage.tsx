@@ -1,21 +1,26 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
-import { sampleCopy, statusCopy, unitLabel } from './copy'
+import { foodCopy, sampleCopy, statusCopy, unitLabel } from './copy'
 import { formCopy } from './formCopy'
-import { parseSampleCriteria, readSampleID, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { ProcessApproval } from './ProcessApproval'
+import { ProcessTimeline } from './ProcessTimeline'
+import { parseSampleCriteria, readSampleID, sampleEditUrl, samplesUrl } from './sampleCriteria'
 import { SampleDeleteButton } from './SampleDeleteButton'
 import { SampleError } from './SampleError'
+import { SampleExportDialog } from './SampleExportDialog'
 import { SampleNotice } from './SampleNotice'
-import { canEditSample } from './sampleWrite'
+import { canEditSample, invalidateSampleQueries } from './sampleWrite'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import { getSample, type SampleDetail } from './samplesApi'
 import './Samples.css'
 
 type ToxinResult = SampleDetail['mycotoxin_results'][number]
+type ResultFilter = 'all' | 'positive' | 'zero' | 'lod'
 
 const resultColumns = ['toxin', 'value', 'unit', 'updated'] as const
 
@@ -56,21 +61,65 @@ function ResultRow({ result }: { result: ToxinResult }) {
   )
 }
 
-function ResultsTable({ detail }: { detail: SampleDetail }) {
+type ToneCounts = { readonly positive: number; readonly zero: number; readonly lod: number }
+
+function countResultTones(results: readonly ToxinResult[]): ToneCounts {
+  let positive = 0
+  let zero = 0
+  let lod = 0
+  for (const item of results) {
+    const tone = concentrationTone(item)
+    if (tone === 'positive') positive++
+    else if (tone === 'zero') zero++
+    else lod++
+  }
+  return { positive, zero, lod }
+}
+
+function ResultsTable({ detail, tones }: { detail: SampleDetail; tones: ToneCounts }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
+  const [filter, setFilter] = useState<ResultFilter>('all')
+  const all = detail.mycotoxin_results
+  const visible = filter === 'all' ? all : all.filter((item) => concentrationTone(item) === filter)
+  const pills: readonly { key: ResultFilter; label: string; count: number }[] = [
+    { key: 'all', label: t.filterAll, count: all.length },
+    { key: 'positive', label: t.filterDetected, count: tones.positive },
+    { key: 'zero', label: t.filterZero, count: tones.zero },
+    { key: 'lod', label: t.filterLod, count: tones.lod },
+  ]
 
   return (
     <section className="ws-surface" aria-labelledby="sample-results">
-      <div className="ws-surface-body">
+      <div className="ws-surface-body sample-results-head">
         <h2 id="sample-results" className="ws-section-title">{t.results}</h2>
+        {all.length > 0 && (
+          <fieldset className="sample-result-pills">
+            <legend className="sr-only">{t.results}</legend>
+            {pills.map(({ key, label, count }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+                className="sample-result-pill"
+              >
+                {label} ({count})
+              </button>
+            ))}
+          </fieldset>
+        )}
       </div>
-      {detail.mycotoxin_results.length === 0 ? (
+      {all.length === 0 ? (
         <div className="ws-surface-body">
           <output className="ws-state">{t.noResults}</output>
         </div>
+      ) : visible.length === 0 ? (
+        <div className="ws-surface-body">
+          <output className="ws-state">{t.noFilterResults}</output>
+        </div>
       ) : (
-        <div className="ws-table-frame">
+        <div className="ws-table-frame mt-0">
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
           <section className="ws-table-scroll" aria-label={t.results} tabIndex={0}>
             <table className="ws-table">
@@ -79,7 +128,7 @@ function ResultsTable({ detail }: { detail: SampleDetail }) {
                 <tr>{resultColumns.map((column) => <th key={column} scope="col">{t[column]}</th>)}</tr>
               </thead>
               <tbody>
-                {detail.mycotoxin_results.map((result) => <ResultRow key={result.toxin_code} result={result} />)}
+                {visible.map((result) => <ResultRow key={result.toxin_code} result={result} />)}
               </tbody>
             </table>
           </section>
@@ -96,8 +145,14 @@ function day(iso: string | null) {
 function KeyInfo({ detail }: { detail: SampleDetail }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
+  const commodity = detail.food_feed_type ? (
+    <span className="samples-food-feed">
+      <span>{detail.sub_type}</span>
+      <span className="ws-badge" data-tone="neutral">{foodCopy[locale][detail.food_feed_type]}</span>
+    </span>
+  ) : detail.sub_type
   const fields = [
-    [t.commodity, detail.sub_type], [t.region, detail.region], [t.province, detail.province],
+    [t.commodity, commodity], [t.region, detail.region], [t.province, detail.province],
     [t.district, detail.district], [t.collected, day(detail.collection_date)], [t.received, day(detail.received_at)],
   ] as const
 
@@ -122,33 +177,24 @@ function KeyInfo({ detail }: { detail: SampleDetail }) {
   )
 }
 
-function DetailStats({ detail }: { detail: SampleDetail }) {
+function DetailStats({ detail, tones }: { detail: SampleDetail; tones: ToneCounts }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const screening = formatScreening(detail.screening_result, t.detected, t.notDetected, t.unspecified)
 
   return (
     <StatStrip stats={[
       { label: t.tested, value: detail.tested_toxin_count },
       { label: t.positive, value: <span className={detail.positive_toxin_count > 0 ? 'font-semibold text-danger' : undefined}>{detail.positive_toxin_count}</span> },
-      {
-        label: t.status,
-        value: (
-          <span className="ws-badge" data-tone={detail.status}>
-            <span className="ws-dot" data-tone={detail.status} aria-hidden="true" />
-            {statusCopy[locale][detail.status]}
-          </span>
-        ),
-      },
-      { label: t.screening, value: <span className="ws-badge" data-tone={screeningTone(detail.screening_result)}>{screening}</span> },
+      { label: t.statZero, value: <span className={tones.zero > 0 ? 'text-info' : undefined}>{tones.zero}</span> },
+      { label: t.statBelowLod, value: <span className={tones.lod > 0 ? 'text-muted' : undefined}>{tones.lod}</span> },
     ]} />
   )
 }
 
-function DetailContent({ query }: { query: UseQueryResult<SampleDetail> }) {
+function DetailContent({ query, onApproved }: { query: UseQueryResult<SampleDetail>; onApproved: (saved: SampleDetail) => void }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { signInAgain, canAdvanceProcess } = useOutletContext<SamplesOutletContext>()
 
   if (query.isPending) {
     return (
@@ -162,12 +208,33 @@ function DetailContent({ query }: { query: UseQueryResult<SampleDetail> }) {
   }
   if (query.isError) return <SampleError error={query.error} onRetry={() => { void query.refetch() }} onSignIn={signInAgain} />
 
+  const tones = countResultTones(query.data.mycotoxin_results)
+
   return (
     <div className="ws-stack">
-      <DetailStats detail={query.data} />
-      <KeyInfo detail={query.data} />
-      <ResultsTable detail={query.data} />
+      <DetailStats detail={query.data} tones={tones} />
+      <div className="sample-detail-grid">
+        <div className="sample-detail-main">
+          <KeyInfo detail={query.data} />
+          <ResultsTable detail={query.data} tones={tones} />
+        </div>
+        <aside className="sample-detail-aside">
+          {canAdvanceProcess && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
+          <ProcessTimeline logs={query.data.process_logs} flagged={query.data.status === 'flagged'} />
+        </aside>
+      </div>
     </div>
+  )
+}
+
+function DetailExport({ id, criteria }: { id: string; criteria: URLSearchParams }) {
+  const { locale } = useLocale()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="ws-control" onClick={() => setOpen(true)}>{sampleCopy[locale].exportThisSample}</button>
+      {open && <SampleExportDialog criteria={criteria} sampleId={id} onClose={() => setOpen(false)} />}
+    </>
   )
 }
 
@@ -180,7 +247,7 @@ function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSear
   return (
     <>
       <Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>
-      {canExport && <Link to={sampleExportUrl(id, criteria)} className="ws-control">{t.exportThisSample}</Link>}
+      {canExport && <DetailExport id={id} criteria={criteria} />}
       {editable && <Link to={sampleEditUrl(id, criteria)} className="ws-control ws-primary">{f.edit}</Link>}
       {canDelete && <SampleDeleteButton id={id} token={token} criteria={criteria} onSignIn={signInAgain} />}
     </>
@@ -188,13 +255,42 @@ function DetailActions({ id, criteria, detail }: { id: string; criteria: URLSear
 }
 
 function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams }) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
   const { token, scope } = useOutletContext<SamplesOutletContext>()
-  const query = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal) })
+  const client = useQueryClient()
+  const queryKey = ['sample-detail', scope, id]
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => getSample(id, token, signal) })
+  const detail = query.data
+  const meta = detail ? (
+    <>
+      <span className="ws-status" data-tone={detail.status}>
+        <i aria-hidden="true" />
+        {statusCopy[locale][detail.status]}
+      </span>
+      <span className="ws-badge" data-tone={screeningTone(detail.screening_result)}>
+        {formatScreening(detail.screening_result, t.detected, t.notDetected, t.unspecified)}
+      </span>
+    </>
+  ) : undefined
+  const description = detail ? `${detail.sub_type} · ${detail.province}, ${detail.region}` : undefined
+
+  // The approval answers with the refreshed detail: show it now and mark the list and counts stale.
+  function approved(saved: SampleDetail) {
+    invalidateSampleQueries(client)
+    client.setQueryData(queryKey, saved)
+  }
   return (
     <>
-      <PageHeading title={id} actions={<DetailActions id={id} criteria={criteria} detail={query.data} />} />
+      <PageHeading
+        title={id}
+        meta={meta}
+        description={description}
+        className="sample-detail-heading"
+        actions={<DetailActions id={id} criteria={criteria} detail={detail} />}
+      />
       <SampleNotice />
-      <DetailContent query={query} />
+      <DetailContent query={query} onApproved={approved} />
     </>
   )
 }

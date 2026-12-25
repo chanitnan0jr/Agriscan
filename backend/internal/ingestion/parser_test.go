@@ -8,12 +8,15 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
 	"unicode/utf8"
 
 	"github.com/xuri/excelize/v2"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
 var decimalPattern = regexp.MustCompile(`^(0|[1-9]\d*)(\.\d*[1-9])?$`)
@@ -54,7 +57,7 @@ func TestTemplatesAndRoundTripParsing(t *testing.T) {
 		t.Fatalf("expected errWriteFail on XLSX WriteTo, got %v", err)
 	}
 
-	// Real CSV create template (53 columns: 13 metadata + 40 active toxins) round-trips back through parseFile!
+	// Real CSV create template has only the 13 sample-detail columns.
 	var csvBuf bytes.Buffer
 	if err := writeTemplate(&csvBuf, ModeCreate, FormatCSV); err != nil {
 		t.Fatalf("writeTemplate CSV: %v", err)
@@ -63,15 +66,18 @@ func TestTemplatesAndRoundTripParsing(t *testing.T) {
 		t.Fatal("expected UTF-8 BOM prefix on CSV template")
 	}
 	hdrRows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(csvBuf.Bytes(), utf8BOM))).ReadAll()
-	if err != nil || len(hdrRows) != 1 || len(hdrRows[0]) != 53 {
-		t.Fatalf("writeTemplate(create) expected 53 cols, got rows=%v err=%v", hdrRows, err)
+	if err != nil || len(hdrRows) != 1 || len(hdrRows[0]) != 13 || !slices.Equal(hdrRows[0], createMetadataColumns) {
+		t.Fatalf("writeTemplate(create) expected 13 metadata cols, got rows=%v err=%v", hdrRows, err)
 	}
-	cols := hdrRows[0]
+	cols := slices.Concat(hdrRows[0], samples.TemplateToxinCodes())
 
-	// Append 2 rows to generated template CSV (preserving UTF-8 BOM):
+	// Add all 40 toxin columns by code, then append 2 rows:
 	// Row 1: blank collection_date + date-like sample_id -> stays nil; RFC 4180 Thai quotes; AFB1=0.00001; AFB2=0 (non-LOD); DON=500; 37 blank toxins -> <LOD.
 	// Row 2: explicit YYYY-MM-DD collection_date + feed/customer/market/dried/negative.
+	csvBuf.Reset()
+	_, _ = csvBuf.Write(utf8BOM)
 	cw := csv.NewWriter(&csvBuf)
+	_ = cw.Write(cols)
 	row1 := make([]string, len(cols))
 	row1[0], row1[1], row1[2], row1[3], row1[4], row1[5] = "13052026_Sample9_Rice_177.d", "food", "ข้าวหอมมะลิ", "Central", "Bangkok", `เขต"จตุจักร", กทม`
 	row1[7], row1[8], row1[9], row1[10], row1[11], row1[12] = "research", "field", "raw", "นักวิจัย เอ", "หมายเหตุ", "positive"
@@ -103,14 +109,30 @@ func TestTemplatesAndRoundTripParsing(t *testing.T) {
 		vr.Results[0] != (ParsedToxin{"AFB1", "0.00001", false}) ||
 		vr.Results[1] != (ParsedToxin{"AFB2", "0", false}) ||
 		vr.Results[2] != (ParsedToxin{"DON", "500", false}) ||
-		vr.Results[3] != (ParsedToxin{"FB1", "0", true}) {
-		t.Fatalf("CSV row 1 toxins mismatch: len=%d first4=%+v", len(vr.Results), vr.Results[:4])
+		vr.Results[3] != (ParsedToxin{"FB1", "0", true}) ||
+		vr.BlankToxinCells != 37 {
+		t.Fatalf("CSV row 1 toxins mismatch: len=%d blanks=%d first4=%+v", len(vr.Results), vr.BlankToxinCells, vr.Results[:4])
 	}
 	vr2 := parsedCSV.ValidRows[1]
 	if vr2.CollectionDate == nil || vr2.CollectionDate.Format("2006-01-02") != "2026-05-12" ||
-		*vr2.ScreeningResult != "negative" || *vr2.Purpose != "customer" {
+		*vr2.ScreeningResult != "negative" || *vr2.Purpose != "customer" || vr2.BlankToxinCells != 39 {
 		t.Fatalf("CSV row 2 mismatch: %+v", vr2)
 	}
+
+	// Create XLSX template also has only the 13 sample-detail columns.
+	var createXLSX bytes.Buffer
+	if err := writeTemplate(&createXLSX, ModeCreate, FormatXLSX); err != nil {
+		t.Fatalf("writeTemplate create XLSX: %v", err)
+	}
+	createXF, err := excelize.OpenReader(bytes.NewReader(createXLSX.Bytes()))
+	if err != nil {
+		t.Fatalf("open create xlsx template: %v", err)
+	}
+	createRows, err := createXF.GetRows("Sheet1")
+	if err != nil || len(createRows) != 1 || !slices.Equal(createRows[0], createMetadataColumns) {
+		t.Fatalf("create XLSX template headers = %v, err=%v", createRows, err)
+	}
+	_ = createXF.Close()
 
 	// Generate XLSX update template -> fill cells including 0.00001 float -> parse back cleanly.
 	var xlsxTmpl bytes.Buffer
@@ -120,6 +142,10 @@ func TestTemplatesAndRoundTripParsing(t *testing.T) {
 	xf, err := excelize.OpenReader(bytes.NewReader(xlsxTmpl.Bytes()))
 	if err != nil {
 		t.Fatalf("open generated xlsx: %v", err)
+	}
+	updateRows, err := xf.GetRows("Sheet1")
+	if err != nil || len(updateRows) != 1 || len(updateRows[0]) != 42 {
+		t.Fatalf("update XLSX template expected 42 cols: %v err=%v", updateRows, err)
 	}
 	_ = xf.SetCellValue("Sheet1", "A2", "LAB-2026-001")
 	_ = xf.SetCellValue("Sheet1", "B2", "positive")
@@ -379,9 +405,9 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 		t.Fatalf("expected LAB-WIDE-1 NO_UPDATABLE_FIELDS, got %+v err=%v", wideRes, err)
 	}
 
-	// Exact max UTF-8 character boundaries using 3-byte Thai "ก" (64 sample_id, 100 sub_type/region/province/district, 255 collected_by, 4096 additional_info).
+	// Exact max UTF-8 character boundaries using 3-byte Thai "ก" (64 sample_id, 100 sub_type/district, 255 collected_by, 4096 additional_info).
 	boundaryCSV := "sample_id,sub_type,region,province,district,collected_by,additional_info,AFB1\n" +
-		strings.Repeat("ก", 64) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 255) + "," + strings.Repeat("ก", 4096) + ",1\n"
+		strings.Repeat("ก", 64) + "," + strings.Repeat("ก", 100) + ",Central,Bangkok," + strings.Repeat("ก", 100) + "," + strings.Repeat("ก", 255) + "," + strings.Repeat("ก", 4096) + ",1\n"
 	bRes, err := parseFile("exact_bounds.csv", strings.NewReader(boundaryCSV), ModeCreate, DefaultMaxFileBytes)
 	if err != nil || len(bRes.ValidRows) != 1 || len(bRes.FailedRows) != 0 {
 		t.Fatalf("expected exact Thai UTF-8 rune boundary lengths to pass: %+v err=%v", bRes, err)
@@ -406,6 +432,43 @@ func TestLegacyDashboardScreeningHeader(t *testing.T) {
 	}
 	if _, err := upload.scan(ModeCreate, func(ParsedRow, *FailedRow) error { return nil }); !errors.Is(err, ErrInvalidFileFormat) {
 		t.Fatalf("create requires region and province: %v", err)
+	}
+}
+
+func TestCreateRowLocationValidation(t *testing.T) {
+	t.Parallel()
+	const header = "sample_id,sub_type,region,province,AFB1\n"
+	long := strings.Repeat("ก", 101)
+	res, err := parseFile("loc.csv", strings.NewReader(header+
+		"OK-EN,Rice,northern,chiang mai,1\n"+
+		"OK-TH,Rice,ภาคกลาง,จังหวัดกรุงเทพฯ,1\n"+
+		"BAD-PROV,Rice,Central,Atlantis,1\n"+
+		"BAD-REGION,Rice,Southern,Chiang Mai,1\n"+
+		"MADE-UP,Rice,R2,P,1\n"+
+		"NO-REGION,Rice,,Bangkok,1\n"+
+		"LONG-PROV,Rice,Central,"+long+",1\n"), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 2 || len(res.FailedRows) != 5 {
+		t.Fatalf("result = %+v err=%v", res, err)
+	}
+	for i, want := range [][2]string{{"Northern", "Chiang Mai"}, {"Central", "Bangkok"}} {
+		if row := res.ValidRows[i]; row.Region != want[0] || row.Province != want[1] {
+			t.Errorf("row %s stored %s/%s, want canonical %s/%s", row.SampleID, row.Region, row.Province, want[0], want[1])
+		}
+	}
+	for i, want := range []struct{ id, code, msg string }{
+		{"BAD-PROV", "INVALID_ENUM", `unknown province "Atlantis"`},
+		{"BAD-REGION", "REGION_MISMATCH", `region "Southern" does not match province Chiang Mai; expected Northern`},
+		{"MADE-UP", "INVALID_ENUM", `unknown province "P"`},
+		{"NO-REGION", "MISSING_REQUIRED_FIELD", "region is required"},
+		{"LONG-PROV", "VALIDATION_ERROR", "province exceeds 100 characters"},
+	} {
+		if f := res.FailedRows[i]; f.SampleID != want.id || f.Code != want.code || f.ImportError != want.msg {
+			t.Errorf("failed row %d = %+v, want %+v", i, f, want)
+		}
+	}
+	upd, err := parseFile("upd.csv", strings.NewReader("sample_id,region,province,AFB1\nUPD-1,R2,P,1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(upd.ValidRows) != 1 || upd.ValidRows[0].Region != "R2" || len(upd.FailedRows) != 0 {
+		t.Fatalf("update mode must not validate location: %+v err=%v", upd, err)
 	}
 }
 

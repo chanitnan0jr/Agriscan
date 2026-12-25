@@ -84,14 +84,14 @@ func TestHandlerGetWeather(t *testing.T) {
 		t.Fatalf("limit detail = %+v", limitProb)
 	}
 
-	// 4. ErrScopeForbidden from store -> 403 FORBIDDEN.
+	// 4. ErrScopeForbidden from store -> 403 SCOPE_FORBIDDEN.
 	muxForbidden := buildMux(&stubWeatherStore{statsErr: samples.ErrScopeForbidden}, validClient)
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/weather", nil)
 	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
 	rec = httptest.NewRecorder()
 	muxForbidden.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("scope forbidden status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"SCOPE_FORBIDDEN"`) {
+		t.Fatalf("scope forbidden = %d %s, want 403 SCOPE_FORBIDDEN", rec.Code, rec.Body)
 	}
 
 	// 5. Unexpected DB error -> 503 SERVICE_UNAVAILABLE.

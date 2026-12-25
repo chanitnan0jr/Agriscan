@@ -1,9 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../shared/api/zod'
 import { weatherSchema } from './dashboardApi'
 
-export const PUBLIC_DASHBOARD_ACTION = 'dashboard:view_public'
-export const PUBLIC_DASHBOARD_SCOPE = 'public_aggregate'
 const SNAPSHOT_CACHE_NAME = 'agriscan-public-snapshot-v2'
 const SNAPSHOT_TIMEOUT_MS = 15_000
 

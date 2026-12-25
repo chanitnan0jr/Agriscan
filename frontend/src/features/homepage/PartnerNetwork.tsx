@@ -41,7 +41,7 @@ function PartnerDirectoryEntry({ partner, locale, selected, onSelectCountry }: {
   const { country, thaiName, flag, institutions } = partner
 
   return (
-    <li className="rounded-xl border border-brand/15 bg-surface p-4 text-left">
+    <li className="rounded-lg border border-[var(--ws-border)] bg-surface p-4 text-left">
       <button type="button" onClick={() => onSelectCountry(country)} aria-pressed={selected} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-brand hover:underline">
         <span aria-hidden="true">{flag}</span>
         {locale === 'th' ? thaiName : country}
@@ -85,7 +85,7 @@ function PartnerDirectory({ country, copy, locale, onSelectCountry }: {
         sandbox="allow-scripts allow-same-origin"
         referrerPolicy="no-referrer"
         src={partnerMapUrl(country)}
-        className="mt-4 h-72 w-full rounded-2xl border border-brand/15 bg-surface shadow-card md:h-[440px]"
+        className="mt-4 h-72 w-full rounded-lg border border-[var(--ws-border)] bg-surface md:h-[440px]"
       />
       <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {partners.map((partner) => (
@@ -116,7 +116,7 @@ export function PartnerNetwork({ copy, locale }: { copy: HomeCopy; locale: Local
       <div className="mx-auto mt-8 max-w-[1280px] px-4 text-center lg:px-8">
         <button
           type="button"
-          className="min-h-12 cursor-pointer rounded-full border border-brand/40 bg-surface px-7 text-sm font-bold text-brand hover:border-brand"
+          className="min-h-11 cursor-pointer rounded-md border border-[var(--ws-border-strong)] bg-surface px-6 text-sm font-semibold text-brand hover:bg-[var(--ws-surface-subtle)]"
           aria-expanded={expanded}
           aria-controls="partner-directory"
           onClick={() => setExpanded((open) => !open)}

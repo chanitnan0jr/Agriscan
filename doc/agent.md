@@ -1,5 +1,9 @@
 # AgriScan Pro — บันทึกส่งต่องาน Rewrite
 
+**ความคืบหน้า 25 ธันวาคม 2026** นำเข้าไฟล์ทำงานเบื้องหลัง: ตาราง [`import_jobs`](DatabaseERD/DataDictionary.md) (migration `00007`), `POST /imports` ตอบ `202`, `GET /imports` กับ `GET /imports/{id}` สำหรับประวัติและผล, หน้า Import แสดงความคืบหน้าและรายการล่าสุด [สัญญา](APIContract/README.md#import-jobs) บันทึกทีละ 50 แถวต่อ transaction · ออกจากระบบทีละอุปกรณ์: ตาราง [`user_sessions`](DatabaseERD/DataDictionary.md) (migration `00008`), `POST /auth/logout-all` และปุ่ม "ออกจากระบบทุกอุปกรณ์" ในหน้าบัญชี token ที่ออกก่อนหน้านี้ต้องเข้าสู่ระบบใหม่หนึ่งครั้ง
+
+**ความคืบหน้า 24 ธันวาคม 2026** เพิ่ม activity log ([`internal/audit`](../backend/internal/audit/README.md), `GET /api/v1/audit-logs`, action `audit:view`) บันทึกการเข้าสู่ระบบ ออกจากระบบ และการผูก Google เพิ่ม migration `00005` (รวม 13 actions) [สัญญา API](APIContract/README.md#audit-log)
+
 **ความคืบหน้า 19 ธันวาคม 2026** ตัวกรอง `region`/`province`/`sub_type` ส่งซ้ำได้ (OR ในฟิลด์ AND ข้ามฟิลด์ AND `own_samples`, จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES`) ครอบ samples, export, dashboard และ weather; ช่วงสภาพอากาศกำหนดด้วย `WEATHER_MAX_WINDOW_DAYS` (`data.window`); Dashboard ปรับ layout ให้ตรง legacy พร้อม `positive_count` ใน heatmap; `scripts/verify.sh` ผ่านทั้ง backend/frontend ([Testing](Testing/README.md))
 
 **ความคืบหน้า 18 ธันวาคม 2026** เพิ่ม CloudFormation, production Compose และ [CI/CD บน GitHub Actions](TechStack/CICD.md) รอทดสอบสร้าง stack และกู้ข้อมูลจริง [คู่มือ AWS](../infra/aws/README.md)
@@ -24,13 +28,13 @@
 |---|---|
 | ตรวจเป้าหมาย เกณฑ์รับงาน และมติ Q1–Q7 | เริ่มที่สารบัญ 12 User Story (10 เรื่องในรุ่นแรก + 2 เรื่องที่เลื่อนไปหลังรุ่นแรก) แล้วเปิด Story ของงานนั้น เก็บป้าย `[ทีมยืนยัน]`, `[พบในระบบเดิม]`, `[ข้อเสนอรอยืนยัน]` และ `[เลื่อนไปหลังรุ่นแรก]` ไว้เมื่ออ้างกติกา [สารบัญ User Story](UserStory/USER_STORIES.md) |
 | ดูว่าใครทำอะไรและเงื่อนไขใดเป็นทางเลือก | Use Case ทั้ง 12 กรณีแบ่งเป็นสามภาพและจับคู่กับ Story ตามรหัส เช่น `UC-EXP-01` คู่กับ `US-EXP-01` วงรีสีฟ้าคืองานรุ่นแรก วงรีเส้นประคืองานที่เลื่อนไปหลังรุ่นแรก มีไฟล์สำหรับแก้แผนภาพทั้งสามหน้า [Use Case และภาพ SVG](UseCaseDiagram/README.md) · [ต้นฉบับ draw.io](UseCaseDiagram/AgriScan-Use-Cases.drawio) |
-| ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 7 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
+| ตรวจว่าใครมีสิทธิ์ใช้ข้อมูลชุดไหน | ตารางสิทธิ์ฉบับยืนยัน MVP ประกอบด้วย 13 Action สำหรับ `Guest`, `Researcher`, `Administrator` และรายการ 2 Action + `Custom Role (Future)` ที่เลื่อนไปหลังรุ่นแรก [Permission Matrix และกรณีตรวจรับ](PermissionMatrix/README.md#matrix) |
 | ดูการตัดสินใจ Tech Stack | React 19 + TypeScript + Bun/Vite, Go 1.27.5 + Excelize v2.11.1, PostgreSQL 16 และ `postgresql-client-16` สำหรับสำรอง/กู้คืน ระบบภายในรัน 2 containers บน EC2 ส่วนหน้า Guest อยู่บน S3/CloudFront [Frontend](TechStack/Frontend.md) · [Backend](TechStack/Backend.md) · [Database](TechStack/Database.md) · [Infrastructure](TechStack/Infrastructure.md) |
 | ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) |
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
-| ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 6 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
-| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 17 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
+| ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 9 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
+| ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 35 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
 | ตรวจผล Load Benchmark และขีดจำกัด `t3.medium` | ผลทดสอบ `k6` ภายใต้ cgroup `1.0` vCPU / `512 MiB` RAM (Go `567.1 RPS` vs Django V2 `12.0 RPS`), concurrent CSV/XLSX OOM/tmpfs bounds และขนาด container image [Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml) |
 
 ## สรุปการตัดสินใจของทีม (Q1–Q7)
@@ -62,7 +66,7 @@
 
 | ขั้น | สิ่งที่ต้องตรวจได้ |
 |---|---|
-| 1. นักวิจัย A ลงทะเบียน | `LAB-2026-001` เป็น Rice, `region=Central`, `province=Bangkok`, `district=Chatuchak`, `AFB1=7.5`, `DON=500` µg/kg คอลัมน์สารที่มีในแม่แบบและเว้นว่างเป็น `<LOD` ให้บันทึกเจ้าของ A และเวลารับแรกไว้เทียบ [แถวแม่แบบ](UserStory/Import.md#us-imp-01) |
+| 1. นักวิจัย A ลงทะเบียน | `LAB-2026-001` เป็น Rice, `region=Central`, `province=Bangkok`, `district=Chatuchak`, `AFB1=7.5`, `DON=500` µg/kg (แม่แบบมีเฉพาะรายละเอียดตัวอย่าง ผู้ใช้เพิ่มคอลัมน์ `AFB1` และ `DON` เอง) คอลัมน์สารพิษที่เพิ่มแต่เว้นว่างเป็น `<LOD` ให้บันทึกเจ้าของ A และเวลารับแรกไว้เทียบ [แถวแม่แบบ](UserStory/Import.md#us-imp-01) |
 | 2. Admin แก้เฉพาะ `AFB1` | ไฟล์ `update` มีเพียง `sample_id,AFB1` และค่าใหม่ `8` ค่า `DON` ยังเป็น `500` เจ้าของและเวลารับเดิม ส่วน `updated_by_id` เป็น Admin [การอัปเดตผล](UserStory/Import.md#us-imp-02) |
 | 3. A และ B ส่งออก | ทั้ง CSV และ XLSX ของ A มีรหัสเดิม `AFB1=8`, `DON=500` และ `<LOD` ตรงกับ flag ส่วน B ส่งออกทั้งหมดแล้วไม่มีแถวของ A [การตรวจไฟล์ส่งออก](UserStory/Export.md#us-exp-01) |
 | 4. เปิด Dashboard | ให้ B มีอีก 1 Sample ที่มีแต่ `<LOD` Dashboard ภายในของ A ได้ `1/1` Positive ของ B ได้ `0/1` และของ Admin ได้ `1/2 = 50%` จำนวนผลรายสารไม่เปลี่ยนตัวหาร Guest เห็นเฉพาะข้อมูลที่ผ่านการปกปิดแล้ว [สูตร KPI](APIContract/README.md#dashboard-counts) · [ตัวอย่าง JSON สาธารณะ](APIContract/README.md#public-privacy) |
@@ -104,7 +108,7 @@
 | **Phase 1–2** | Single-Binary Entrypoint, Wiring, Timeouts & Docker Runtime | **เสร็จสมบูรณ์ (100% cov)** | [`backend/cmd/agriscan/README.md`](../backend/cmd/agriscan/README.md) |
 | **Phase 1** | Core HTTP Platform, Security Headers, Rate Limiter & `HMACSigner` | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/platform/README.md`](../backend/internal/platform/README.md) |
 | **Phase 1** | RBAC Action × DataScope Policy & Middleware | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/rbac/README.md`](../backend/internal/rbac/README.md) |
-| **Phase 1** | Argon2id Auth, Refresh Rotation (`token_version`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
+| **Phase 1** | Argon2id Auth, Refresh Cookie, Session ต่ออุปกรณ์ (`user_sessions`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
 | **Phase 2** | Sample List/Detail & 41-Mycotoxin Catalog | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/samples/README.md`](../backend/internal/samples/README.md) |
 | **Phase 2** | Templates, Stateless Preview & Streaming CSV/XLSX Import | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/ingestion/README.md`](../backend/internal/ingestion/README.md) |
 | **Scaffold** | React 19 + TypeScript + Vite + Tailwind CSS v4 + Caddy | **พร้อมเชื่อม API เฟสถัดไป** | [`frontend/README.md`](../frontend/README.md) · [Frontend Tech Stack](TechStack/Frontend.md) |

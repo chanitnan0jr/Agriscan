@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
+import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SamplesPage from './SamplesPage'
@@ -13,15 +13,43 @@ const sample = {
 
 const status_counts = { pending: 1, in_progress: 2, completed: 3, flagged: 4 }
 
+// Stands in for the Import pop-up: the page only has to honour its contract.
+vi.mock('./ImportDialog', () => ({
+  default: ({ jobId, onJob, onClose }: { jobId: number | null; onJob: (id: number) => void; onClose: () => void }) => (
+    <section aria-label="Import pop-up">
+      <p>Job {jobId ?? 'none'}</p>
+      <button type="button" onClick={() => onJob(12)}>Send file</button>
+      <button type="button" onClick={onClose}>Close import</button>
+    </section>
+  ),
+}))
+
+/** Shows the address and acts as the browser's Back button. */
+function Browser() {
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <span data-testid="address">{pathname + search}</span>
+      <button type="button" onClick={() => { void navigate(-1) }}>Back</button>
+    </>
+  )
+}
+
 function open(path: string | { pathname: string; state: unknown }, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false, locale: Locale = 'en', canAddSample = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MemoryRouter initialEntries={[path]}><LocaleContext value={{ locale, setLocale: () => undefined }}><QueryClientProvider client={client}>
       <Routes>
         <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, canAddSample, signInAgain: vi.fn() }} />}>
-          <Route path="/samples" element={<SamplesPage />} />
+          <Route element={<SamplesPage />}>
+            <Route path="/samples" element={null} />
+            <Route path="/samples/import" element={null} />
+            <Route path="/samples/export" element={null} />
+          </Route>
         </Route>
       </Routes>
+      <Browser />
     </QueryClientProvider></LocaleContext></MemoryRouter>,
   )
 }
@@ -32,6 +60,7 @@ function mockList() {
     locations: [{ region: 'Central', province: 'Bangkok' }, { region: 'Northern', province: 'Chiang Mai' }],
     sub_types: ['Maize', 'Rice'],
     toxins: [],
+    provinces: [],
   }))
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     input === '/api/v1/sample-filter-options' ? locations(input, init) : list(input, init))
@@ -53,21 +82,22 @@ it('shows counts and moves between pages while preserving the filters and exact 
   expect(screen.getByText('Loading samples…')).toBeVisible()
   expect(screen.getAllByText('—')).toHaveLength(4)
   await screen.findByText('Page 1 / 2')
-  const kpis = within(screen.getByRole('region', { name: 'Sample status summary' }))
-  for (const [label, value, caption] of [
-    ['Total samples', '28', 'Matching current filters'], ['Completed', '3', '11% of total'],
-    ['In analysis', '3', '11% in processing queue'], ['Flagged', '4', '14% need action'],
+  const kpis = within(screen.getByRole('navigation', { name: 'Sample status summary' }))
+  for (const [label, value, pct] of [
+    ['Total samples', '28', '100%'], ['Completed', '3', '11%'],
+    ['In analysis', '3', '11%'], ['Flagged', '4', '14%'],
   ] as const) {
-    expect(kpis.getByText(label, { selector: 'dt' }).parentElement).toHaveTextContent(`${value}${caption}`)
+    expect(kpis.getByRole('link', { name: new RegExp(label) })).toHaveTextContent(`${label}${value}${pct}`)
   }
   expect(screen.queryByText(/counts are for this page/)).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Previous page' })).not.toBeInTheDocument()
   const table = within(screen.getByRole('table', { name: 'Samples' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
-    'Sample ID', 'Region', 'Province', 'District', 'Food / Feed', 'Collection date', 'Received at', 'Status', 'Risk', 'Actions',
+    'Sample ID', 'Food / Feed', 'Province', 'Collection date', 'Status', 'Toxins', 'Actions',
   ])
-  expect(table.getByText('02/05/2026')).toHaveAttribute('datetime', '2026-05-02T08:30:00Z')
-  expect(screen.getByText('Not specified')).toBeVisible()
+  expect(table.getByText('Not specified')).toBeVisible()
+  expect(table.getByRole('cell', { name: 'BangkokCentral' })).toBeVisible()
+  expect(table.getByRole('cell', { name: '1 / 3 det.' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok')
   await userEvent.click(screen.getByRole('link', { name: 'Next page' }))
   await screen.findByText('Page 2 / 2')
@@ -75,7 +105,7 @@ it('shows counts and moves between pages while preserving the filters and exact 
   expect(screen.getByRole('link', { name: 'Previous page' })).toHaveAttribute('href', '/samples?province=Bangkok')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&page=2', expect.any(Object))
   expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&province=Bangkok&page=2')
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Province' }), 'Chiang Mai')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Chiang Mai', hidden: true }))
   await screen.findByText('Page 1 / 2')
   expect(request).toHaveBeenLastCalledWith(expect.stringContaining('province=Chiang+Mai'), expect.any(Object))
 })
@@ -89,16 +119,14 @@ it('sorts through column headers, resets to the first page, and keeps the filter
   await screen.findByText('Page 2 / 2')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&page=2', expect.any(Object))
 
-  const received = screen.getByRole('columnheader', { name: 'Received at' })
-  expect(received).toHaveAttribute('aria-sort', 'descending')
+  const received = screen.getByRole('columnheader', { name: 'Sample ID' })
+  expect(received).not.toHaveAttribute('aria-sort')
   const id = screen.getByRole('columnheader', { name: 'Sample ID' })
-  expect(id).not.toHaveAttribute('aria-sort')
 
   await userEvent.click(within(id).getByRole('link'))
   await screen.findByText('Page 1 / 2')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=sample_id_asc', expect.any(Object))
   expect(screen.getByRole('columnheader', { name: 'Sample ID' })).toHaveAttribute('aria-sort', 'ascending')
-  expect(screen.getByRole('columnheader', { name: 'Received at' })).not.toHaveAttribute('aria-sort')
   expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', '/samples?province=Bangkok&sort=sample_id_asc&page=2')
 
   await userEvent.click(screen.getByRole('link', { name: /Sample ID Z–A/ }))
@@ -111,6 +139,8 @@ it('sorts through column headers, resets to the first page, and keeps the filter
   expect(screen.getByRole('columnheader', { name: 'Collection date' })).toHaveAttribute('aria-sort', 'ascending')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=collection_date_asc', expect.any(Object))
 
+  await userEvent.click(screen.getByLabelText('Customize view'))
+  await userEvent.click(screen.getByRole('switch', { name: 'Received at' }))
   await userEvent.click(screen.getByRole('link', { name: /Oldest received first/ }))
   const newest = await screen.findByRole('link', { name: /Newest received first/ })
   expect(newest).toHaveAttribute('href', '/samples?province=Bangkok')
@@ -129,6 +159,9 @@ it.each([
   open(url)
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.getByRole('region', { name: 'Sample filters' })).toBeVisible()
+  // Only an empty list, not a filter that matched nothing, points at the guide.
+  const guide = screen.queryByRole('link', { name: 'How to add or import samples' })
+  expect(guide?.getAttribute('href') ?? null).toBe(url.includes('status') ? null : '/guide#samples')
 })
 
 it('repairs an out-of-range page with one follow-up', async () => {
@@ -156,7 +189,7 @@ it('keeps a valid empty deep link instead of navigating or treating page as a fi
   const request = mockList().list.mockResolvedValue(Response.json({ data: [], total: 0, page: 4, page_size: 25, status_counts }))
   open('/samples?page=4')
   expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
-  expect(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: 'Flagged' })).toBeVisible()
+  expect(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: /Flagged/ })).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
   expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/v1/samples?page=4'])
 })
@@ -177,30 +210,31 @@ it('summarizes all statuses, lab scope, toxin indicators, and active-filter rese
   await screen.findByRole('link', { name: 'S-1' })
 
   const tabs = within(screen.getByRole('navigation', { name: 'Status' }))
-  expect(tabs.getByRole('link', { name: 'All samples' })).toHaveAttribute('aria-current', 'page')
-  const kpis = within(screen.getByRole('region', { name: 'Sample status summary' }))
+  expect(tabs.getByRole('link', { name: /All samples/ })).toHaveAttribute('aria-current', 'page')
+  expect(tabs.getByRole('link', { name: /All samples/ })).toHaveTextContent('All samples4')
+  const kpis = within(screen.getByRole('navigation', { name: 'Sample status summary' }))
   for (const [label, value] of [['Total samples', '4'], ['Completed', '1'], ['In analysis', '2'], ['Flagged', '1']] as const) {
-    expect(kpis.getByText(label, { selector: 'dt' }).nextElementSibling).toHaveTextContent(value)
+    expect(kpis.getByRole('link', { name: new RegExp(label) })).toHaveTextContent(value)
   }
-  expect(tabs.getByRole('link', { name: 'Completed' })).toHaveAttribute('href', '/samples?province=Bangkok&status=completed')
-  expect(tabs.getByRole('link', { name: 'In analysis' })).toHaveAttribute('href', '/samples?province=Bangkok&status=in_analysis')
-  expect(tabs.getByRole('link', { name: 'Flagged' })).toHaveAttribute('href', '/samples?province=Bangkok&status=flagged')
-  expect(tabs.getByRole('link', { name: 'Flagged' })).not.toHaveAttribute('aria-current')
+  expect(tabs.getByRole('link', { name: /Completed/ })).toHaveAttribute('href', '/samples?province=Bangkok&status=completed')
+  expect(tabs.getByRole('link', { name: /In analysis/ })).toHaveAttribute('href', '/samples?province=Bangkok&status=in_analysis')
+  expect(tabs.getByRole('link', { name: /Flagged/ })).toHaveAttribute('href', '/samples?province=Bangkok&status=flagged')
+  expect(tabs.getByRole('link', { name: /Flagged/ })).not.toHaveAttribute('aria-current')
   expect(screen.getByRole('status')).toHaveTextContent('1–4 of 4 matching samples')
   expect(within(screen.getByRole('table')).getByText('Chiang Mai')).toBeVisible()
 
   const s1Row = within(screen.getByRole('row', { name: /S-1/ }))
-  expect(s1Row.getByText('Positive')).toHaveAttribute('data-tone', 'positive')
   expect(s1Row.getByText('Completed')).toHaveAttribute('data-tone', 'completed')
+  expect(s1Row.getByRole('cell', { name: '2 / 4 det.' })).toBeVisible()
   expect(within(screen.getByRole('row', { name: /X-2/ })).getByText('In progress')).toHaveAttribute('data-tone', 'in_progress')
-  expect(within(screen.getByRole('row', { name: /X-2/ })).getByText('Not detected')).toHaveAttribute('data-tone', 'zero')
-  expect(within(screen.getByRole('row', { name: /X-3/ })).getByText('No results')).toHaveAttribute('data-tone', 'pending')
+  expect(within(screen.getByRole('row', { name: /X-2/ })).getByRole('cell', { name: '0 / 3' })).toBeVisible()
+  expect(within(screen.getByRole('row', { name: /X-3/ })).getByRole('cell', { name: '—' })).toBeVisible()
   expect(within(screen.getByRole('row', { name: /X-3/ })).getByText('Pending')).toHaveAttribute('data-tone', 'pending')
   expect(within(screen.getByRole('row', { name: /S-4/ })).getByText('Flagged')).toHaveAttribute('data-tone', 'flagged')
 
-  await userEvent.click(screen.getByRole('button', { name: 'Remove filter: Province' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove filter: Province Bangkok' }))
   expect(await screen.findByText('There are no samples in your scope yet.')).toBeVisible()
-  expect(tabs.getByRole('link', { name: 'All samples' })).toHaveAttribute('aria-current', 'page')
+  expect(tabs.getByRole('link', { name: /All samples/ })).toHaveAttribute('aria-current', 'page')
 })
 
 it('shows reset CTA when active filters return no matches', async () => {
@@ -247,7 +281,7 @@ it('lets users retry an options failure while keeping the list available', async
   await screen.findByRole('link', { name: 'A+B' })
   const retry = await screen.findByRole('button', { name: 'Retry loading locations' })
   await userEvent.click(retry)
-  await screen.findByRole('combobox', { name: 'Province' })
+  await screen.findByRole('checkbox', { name: 'Chiang Mai', hidden: true })
   expect(locations).toHaveBeenCalledTimes(2)
   expect(list).toHaveBeenCalledOnce()
 })
@@ -260,7 +294,7 @@ it('replaces an empty result with a loading status while the new filter and geog
   open('/samples')
   await screen.findByText('There are no samples in your scope yet.')
   expect(screen.getByText('Loading locations…')).toBeVisible()
-  expect(screen.getByRole('combobox', { name: 'Region' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Region' })).toBeDisabled()
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(await screen.findByText('Loading samples…')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
@@ -297,6 +331,7 @@ it('persists supported column visibility, keeps the ID and row detail action, an
   expect(screen.getByRole('switch', { name: 'District' })).toBeChecked()
   await user.click(screen.getByRole('button', { name: 'Restore defaults' }))
   expect(table.getByRole('columnheader', { name: 'Province' })).toBeVisible()
+  expect(table.queryByRole('columnheader', { name: 'District' })).not.toBeInTheDocument()
   const columnSearch = screen.getByRole('searchbox', { name: 'Search columns' })
   await user.clear(columnSearch)
   await user.type(columnSearch, 'no such column')
@@ -314,7 +349,7 @@ it('applies the selected status and page size, preserving other filters and rese
   open('/samples?province=Bangkok&page=2&page_size=50&sort=sample_id_asc')
   await screen.findByText('51–51 of 130 matching samples')
   const filters = within(screen.getByRole('navigation', { name: 'Status' }))
-  await userEvent.click(filters.getByRole('link', { name: 'In analysis' }))
+  await userEvent.click(filters.getByRole('link', { name: /In analysis/ }))
   await screen.findByText('1–1 of 130 matching samples')
   expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=in_analysis&sort=sample_id_asc&page_size=50', expect.any(Object))
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '100')
@@ -336,14 +371,14 @@ it('downloads a scoped CSV when permitted and exposes a retryable failure', asyn
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
   const { list } = mockList()
   list.mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
     .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
     .mockResolvedValueOnce(new Response('Sample ID', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="scoped.csv"' } }))
   open('/samples?province=Bangkok', 'own_samples', true)
   await screen.findByRole('link', { name: 'A+B' })
-  await user.click(screen.getByLabelText('Export'))
-  expect(screen.getByRole('link', { name: 'Export options' })).toHaveAttribute('href', '/samples/export?province=Bangkok')
-  expect(screen.getByRole('button', { name: 'Export as Excel (XLSX)' })).toBeVisible()
-  expect(screen.getByText('Uses the current filters.')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Export' }))
+  expect(screen.getByRole('dialog', { name: 'Export samples' })).toBeVisible()
+  await screen.findByText('1 records')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not export the samples.')
@@ -368,13 +403,15 @@ it('disables export while pending and aborts it when the workspace unmounts', as
   let rejectExport: ((error: Error) => void) | undefined
   mockList().list
     .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+    .mockResolvedValueOnce(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
     .mockImplementationOnce((_input, init) => {
       controller = init?.signal
       return new Promise((_resolve, reject) => { rejectExport = reject })
     })
   const view = open('/samples', 'own_samples', true)
   await screen.findByRole('link', { name: 'A+B' })
-  await user.click(screen.getByLabelText('Export'))
+  await user.click(screen.getByRole('link', { name: 'Export' }))
+  await screen.findByText('1 records')
   await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
   expect(screen.getByRole('button', { name: 'Exporting…' })).toBeDisabled()
   view.unmount()
@@ -398,16 +435,16 @@ function listOf(...rows: object[]) {
   mockList().list.mockImplementation(async () => Response.json({ data: rows, total: rows.length, page: 1, page_size: 25, status_counts }))
 }
 
-it('renders region, district, food or feed badge, UTC dates, and the toxin indicators hidden by default', async () => {
+it('renders compact default columns and toggles hidden location, date, risk, and toxin columns on demand', async () => {
+  const user = userEvent.setup()
   listOf(full, { ...full, sample_id: 'X-2', food_feed_type: 'food', sub_type: 'Wheat' }, { ...full, sample_id: 'X-3', food_feed_type: null, sub_type: 'Corn', collection_date: null })
   localStorage.clear()
   open('/samples')
   const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
-  expect(row.getAllByRole('cell').map((cell) => cell.textContent).slice(0, 4)).toEqual(['Southern', 'Phuket', 'Mueang', 'Animal feedCassava'])
+  expect(row.getAllByRole('cell').map((cell) => cell.textContent).slice(0, 3)).toEqual(['Animal feedCassava', 'PhuketSouthern', '30/08/2026'])
   expect(row.getByText('Animal feed')).toHaveAttribute('data-tone', 'neutral')
   expect(row.getByText('Animal feed')).toHaveClass('ws-badge')
   expect(row.getByText('30/08/2026', { selector: 'time[datetime="2026-08-30"]' })).toBeVisible()
-  expect(row.getByText('31/08/2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
   const wheat = within(screen.getByRole('row', { name: /X-2/ }))
   expect(wheat.getByText('Food')).toHaveAttribute('data-tone', 'neutral')
   const corn = within(screen.getByRole('row', { name: /X-3/ }))
@@ -416,47 +453,61 @@ it('renders region, district, food or feed badge, UTC dates, and the toxin indic
   expect(corn.queryByText('Animal feed')).not.toBeInTheDocument()
   expect(corn.getByText('Not specified')).toBeVisible()
   const table = within(screen.getByRole('table'))
-  expect(table.queryByRole('columnheader', { name: 'Toxins tested' })).not.toBeInTheDocument()
-  expect(table.queryByRole('columnheader', { name: 'Toxins detected' })).not.toBeInTheDocument()
+  for (const hiddenCol of ['Region', 'District', 'Received at', 'Risk', 'Toxins tested', 'Toxins detected']) {
+    expect(table.queryByRole('columnheader', { name: hiddenCol })).not.toBeInTheDocument()
+  }
+
+  await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'Region' }))
+  await user.click(screen.getByRole('switch', { name: 'District' }))
+  await user.click(screen.getByRole('switch', { name: 'Received at' }))
+  expect(row.getByText('31/08/2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
+  expect(row.getByText('Mueang')).toBeVisible()
+  expect(row.getByText('Phuket')).toBeVisible()
 })
 
-it('shows the unspecified copy for an empty district', async () => {
+it('shows the unspecified copy for an empty district when toggled on', async () => {
+  const user = userEvent.setup()
   listOf({ ...full, district: '  ' })
   open('/samples')
-  const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
-  expect(row.getAllByRole('cell')[2]).toHaveTextContent('Not specified')
+  await screen.findByRole('row', { name: /S-20260830-64/ })
+  await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'District' }))
+  expect(within(screen.getByRole('row', { name: /S-20260830-64/ })).getByText('Not specified')).toBeVisible()
 })
 
-it('formats dates, badges, risk and the toolbar count in Thai', async () => {
+it('formats dates, badges, toxin ratio and the toolbar count in Thai', async () => {
   listOf(full)
   open('/samples', 'own_samples', false, false, 'th')
   const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
   expect(row.getByText('30/08/2026', { selector: 'time[datetime="2026-08-30"]' })).toBeVisible()
-  expect(row.getByText('31/08/2026', { selector: 'time[datetime="2026-08-30T23:30:00Z"]' })).toBeVisible()
   expect(row.getByText('อาหารสัตว์')).toHaveAttribute('data-tone', 'neutral')
-  expect(row.getByText('พบสารพิษ')).toHaveAttribute('data-tone', 'positive')
+  expect(row.getByRole('cell', { name: '1 / 3 พบ' })).toBeVisible()
   expect(screen.getByText('แสดง 1 จาก 1 ตัวอย่าง')).toBeVisible()
 })
 
-it('keeps tested and positive toggleable and restores them to hidden on reset', async () => {
+it('keeps risk, tested and positive toggleable and restores defaults on reset', async () => {
   const user = userEvent.setup()
   listOf(full)
   open('/samples')
   const table = within(await screen.findByRole('table'))
   await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'Risk' }))
   const tested = screen.getByRole('switch', { name: 'Toxins tested' })
   const positive = screen.getByRole('switch', { name: 'Toxins detected' })
   expect(tested).not.toBeChecked()
   expect(positive).not.toBeChecked()
   await user.click(tested)
   await user.click(positive)
+  expect(table.getByRole('columnheader', { name: 'Risk' })).toBeVisible()
   expect(table.getByRole('columnheader', { name: 'Toxins tested' })).toBeVisible()
   expect(table.getByRole('columnheader', { name: 'Toxins detected' })).toBeVisible()
   expect(table.getAllByRole('columnheader').map((head) => head.textContent).slice(-4)).toEqual(['Risk', 'Toxins tested', 'Toxins detected', 'Actions'])
   await user.click(screen.getByRole('button', { name: 'Restore defaults' }))
+  expect(table.queryByRole('columnheader', { name: 'Risk' })).not.toBeInTheDocument()
   expect(table.queryByRole('columnheader', { name: 'Toxins tested' })).not.toBeInTheDocument()
   expect(table.queryByRole('columnheader', { name: 'Toxins detected' })).not.toBeInTheDocument()
-  expect(localStorage.getItem('agriscan.samples.hidden-columns')).toBe('["tested","positive"]')
+  expect(localStorage.getItem('agriscan.samples.hidden-columns')).toBe('["region","district","received","risk","tested","positive"]')
 })
 
 it.each([
@@ -464,35 +515,42 @@ it.each([
   [{ tested_toxin_count: 5, positive_toxin_count: 0 }, 'Not detected', 'zero'],
   [{ tested_toxin_count: 0, positive_toxin_count: 0 }, 'No results', 'pending'],
 ])('derives the risk badge and row dot from %o', async (counts, label, tone) => {
+  const user = userEvent.setup()
   listOf({ ...full, ...counts })
   open('/samples')
   const row = within(await screen.findByRole('row', { name: /S-20260830-64/ }))
-  expect(row.getByText(label)).toHaveAttribute('data-tone', tone)
-  expect(row.getByText(label)).toHaveClass('ws-badge')
   expect(within(row.getByRole('rowheader')).getByRole('link').previousElementSibling).toHaveAttribute('data-tone', tone)
   expect(within(row.getByRole('rowheader')).getByRole('link').previousElementSibling).toHaveClass('ws-dot')
+  await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'Risk' }))
+  expect(row.getByText(label)).toHaveAttribute('data-tone', tone)
+  expect(row.getByText(label)).toHaveClass('ws-badge')
 })
 
 it.each([
   ['Region', 'region'], ['Province', 'province'], ['District', 'district'], ['Food / Feed', 'food_feed_type'], ['Status', 'status'],
 ])('sorts by the %s header and toggles direction', async (name, key) => {
+  const user = userEvent.setup()
+  localStorage.setItem('agriscan.samples.hidden-columns', '[]')
   const { list } = mockList()
   list.mockImplementation(async () => Response.json({ data: [full], total: 1, page: 1, page_size: 25, status_counts }))
   open('/samples')
   const header = await screen.findByRole('columnheader', { name })
   expect(header).not.toHaveAttribute('aria-sort')
-  await userEvent.click(within(header).getByRole('link'))
+  await user.click(within(header).getByRole('link'))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?sort=${key}_asc`, expect.any(Object)))
   expect(screen.getByRole('columnheader', { name })).toHaveAttribute('aria-sort', 'ascending')
-  await userEvent.click(within(screen.getByRole('columnheader', { name })).getByRole('link'))
+  await user.click(within(screen.getByRole('columnheader', { name })).getByRole('link'))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?sort=${key}_desc`, expect.any(Object)))
   expect(screen.getByRole('columnheader', { name })).toHaveAttribute('aria-sort', 'descending')
 })
 
-it('does not offer sorting for the risk column', async () => {
+it('does not offer sorting for the risk or toxins columns', async () => {
+  localStorage.setItem('agriscan.samples.hidden-columns', '[]')
   listOf(full)
   open('/samples')
   expect(within(await screen.findByRole('columnheader', { name: 'Risk' })).queryByRole('link')).not.toBeInTheDocument()
+  expect(within(screen.getByRole('columnheader', { name: 'Toxins' })).queryByRole('link')).not.toBeInTheDocument()
 })
 
 it('shows the count toolbar with its actions in the loading, empty and error states', async () => {
@@ -502,7 +560,7 @@ it('shows the count toolbar with its actions in the loading, empty and error sta
   expect(screen.getByText('Loading samples…')).toBeVisible()
   expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
   expect(screen.getByLabelText('Customize view')).toBeVisible()
-  expect(screen.getByLabelText('Export')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Export' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Import Data' })).toBeVisible()
   first.unmount()
 
@@ -518,7 +576,7 @@ it('shows the count toolbar with its actions in the loading, empty and error sta
   expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Import Data' })).toBeVisible()
   expect(screen.getByLabelText('Customize view')).toBeVisible()
-  expect(screen.queryByLabelText('Export')).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
 })
 
 it('counts the rows on the current page against the total and hides actions without permission', async () => {
@@ -526,14 +584,14 @@ it('counts the rows on the current page against the total and hides actions with
   open('/samples')
   expect(await screen.findByText('Showing 2 of 30 samples')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Import Data' })).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Export')).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
 })
 
 it('keeps Import reachable but hides export when the filters are invalid', () => {
   mockList()
   open('/samples?page=bad', 'own_samples', true, true)
   expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', '/samples/import')
-  expect(screen.queryByLabelText('Export')).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
 })
 
 it('offers Add sample as the primary action to accounts that may create, demoting Import', async () => {
@@ -556,4 +614,127 @@ it('confirms a deleted sample after returning to the list', async () => {
   mockList().list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
   open({ pathname: '/samples', state: { notice: { kind: 'deleted', id: 'C-9' } } })
   expect(await screen.findByText('Sample C-9 was deleted.')).toBeVisible()
+})
+
+it('sends two values of one field and keeps them in tabs, sort, page, record and export links', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  list.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams
+    return Response.json({ data: [sample], total: 130, page: Number(params.get('page') ?? 1), page_size: Number(params.get('page_size') ?? 25), status_counts })
+  })
+  open('/samples?province=Bangkok', 'own_samples', true, true)
+  await screen.findByRole('link', { name: 'A+B' })
+  await user.click(await screen.findByRole('checkbox', { name: 'Chiang Mai', hidden: true }))
+  const both = 'province=Bangkok&province=Chiang+Mai'
+  expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?${both}`, expect.any(Object))
+  expect(await screen.findByRole('link', { name: 'A+B' })).toHaveAttribute('href', `/samples/detail?sample_id=A%2BB&${both}`)
+  expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', `/samples?${both}&page=2`)
+  expect(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: /^Flagged/ })).toHaveAttribute('href', `/samples?${both}&status=flagged`)
+  expect(within(screen.getByRole('columnheader', { name: 'Sample ID' })).getByRole('link')).toHaveAttribute('href', `/samples?${both}&sort=sample_id_asc`)
+  expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', `/samples/import?${both}`)
+  expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute('href', `/samples/export?${both}`)
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '50')
+  expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?${both}&page_size=50`, expect.any(Object))
+})
+
+const listBody = { data: [sample], total: 1, page: 1, page_size: 25, status_counts }
+const job = {
+  id: 12, user_name: 'Ann', filename: 'batch.csv', mode: 'create', status: 'processing', error_code: null, total_rows: 40, processed_rows: 10,
+  created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0, unmatched_count: 0, failed_count: 0,
+  created_at: '2026-12-25T08:00:00Z', unmatched_sample_ids: [], failed_rows: [],
+}
+const address = () => screen.getByTestId('address')
+
+it.each(['Export', 'Import Data'])('opens %s over the mounted list, keeping the filters, and Back closes it', async (name) => {
+  const { list } = mockList()
+  list.mockImplementation(async () => Response.json(listBody))
+  const user = userEvent.setup()
+  open('/samples?province=Bangkok', 'own_samples', true, true)
+  const record = await screen.findByRole('link', { name: 'A+B' })
+  await user.click(screen.getByRole('link', { name }))
+  expect(address()).toHaveTextContent(/^\/samples\/(export|import)\?province=Bangkok$/)
+  expect(record).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(address()).toHaveTextContent('/samples?province=Bangkok')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Import pop-up' })).not.toBeInTheDocument()
+  // The same nodes, so the page was never remounted; Export asks the list once more, to count what it would download.
+  expect(record).toBeInTheDocument()
+  expect(list.mock.calls.filter(([url]) => url === '/api/v1/samples?province=Bangkok')).toHaveLength(name === 'Export' ? 2 : 1)
+})
+
+it('closes the export pop-up in place of its own entry and gives focus back to Export', async () => {
+  mockList().list.mockImplementation(async () => Response.json(listBody))
+  const user = userEvent.setup()
+  open('/samples?province=Bangkok', 'own_samples', true)
+  await screen.findByRole('link', { name: 'A+B' })
+  const opener = screen.getByRole('link', { name: 'Export' })
+  await user.click(opener)
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(opener).toHaveFocus()
+  expect(address()).toHaveTextContent('/samples?province=Bangkok')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['/samples/export?province=Bangkok', true, 'Export samples', /Records matching the current filters/],
+  ['/samples/export?sample_id=A%2BB', true, 'Export this sample', /CSV/],
+] as const)('opens the export pop-up from the address %s', async (path, canExport, title, radio) => {
+  mockList().list.mockImplementation(async () => Response.json(listBody))
+  open(path, 'own_samples', canExport)
+  const dialog = within(screen.getByRole('dialog', { name: title }))
+  expect(dialog.getByRole('radio', { name: radio })).toBeVisible()
+  expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
+})
+
+it('says in the pop-up that the account may not export', () => {
+  mockList().list.mockImplementation(async () => Response.json(listBody))
+  open('/samples/export')
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('You do not have permission to export samples.')
+})
+
+it.each(['sample_id=', 'sample_id=A&sample_id=B', 'sample_ids=A,B', 'status=bad'])('exports nothing for the unusable address %s', (query) => {
+  mockList().list.mockImplementation(async () => Response.json(listBody))
+  open('/samples/export?' + query, 'own_samples', true)
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('The export filters are invalid.')
+  expect(screen.queryByRole('button', { name: /Export as/ })).not.toBeInTheDocument()
+})
+
+it('keeps the pop-up open when the page number is past the end', async () => {
+  mockList().list.mockImplementation(async (input) => Response.json({
+    ...listBody, total: 30, page: Number(new URL(String(input), 'http://localhost').searchParams.get('page') ?? 1),
+  }))
+  open('/samples/export?page=9', 'own_samples', true)
+  await waitFor(() => expect(address()).toHaveTextContent('/samples/export?page=2'))
+  expect(screen.getByRole('dialog', { name: 'Export samples' })).toBeVisible()
+})
+
+it('keeps a line about the import after its pop-up closes, refreshes the list when it ends, and reopens on it', async () => {
+  const { list } = mockList()
+  let ended = false
+  list.mockImplementation(async (input) => String(input) === '/api/v1/imports/12'
+    ? Response.json(ended ? { ...job, status: 'completed', processed_rows: 40, created_count: 3 } : job)
+    : Response.json(listBody))
+  const listed = () => list.mock.calls.filter(([url]) => url === '/api/v1/samples').length
+  const user = userEvent.setup()
+  open('/samples/import', 'own_samples', false, true)
+  await user.click(await screen.findByRole('button', { name: 'Send file' }))
+  await user.click(screen.getByRole('button', { name: 'Close import' }))
+  expect(await screen.findByText('10 of 40 rows handled')).toBeVisible()
+  expect(listed()).toBe(1)
+  ended = true
+  expect(await screen.findByText('Import finished: batch.csv · Samples saved: 3', {}, { timeout: 3000 })).toBeVisible()
+  await waitFor(() => expect(listed()).toBe(2))
+  await user.click(screen.getByRole('link', { name: 'View import' }))
+  expect(await screen.findByText('Job 12')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Close import' }))
+  await user.click(screen.getByRole('link', { name: 'Import Data' }))
+  expect(await screen.findByText('Job none')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Close import' }))
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/^Import finished/)).not.toBeInTheDocument()
+  expect(listed()).toBe(2)
 })

@@ -1,0 +1,91 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 805 842" width="805" height="842" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro  /  บัญชีและความช่วยเหลือ</title>
+  <desc id="desc">ทุกคนอ่านคู่มือได้ ผู้ที่เข้าสู่ระบบดู API reference และจัดการบัญชีของตน ส่วน Administrator จัดการบัญชีผู้ใช้และดู activity log</desc>
+  <rect width="805" height="842" fill="#ffffff" />
+  <rect x="238" y="15" width="551" height="810" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
+  <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  บัญชีและความช่วยเหลือ</text>
+  <g id="edge-guest-UC-HELP-01">
+    <title>guest — UC-HELP-01</title>
+    <path d="M 147.00 81.44 L 376.21 106.37" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-HELP-01">
+    <title>lab — UC-HELP-01</title>
+    <path d="M 147.00 332.44 L 456.97 171.89" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-HELP-02">
+    <title>lab — UC-HELP-02</title>
+    <path d="M 147.00 332.44 L 395.91 283.07" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-ACC-01">
+    <title>lab — UC-ACC-01</title>
+    <path d="M 147.00 332.44 L 378.63 360.52" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-ACC-02">
+    <title>lab — UC-ACC-02</title>
+    <path d="M 147.00 332.44 L 445.79 464.16" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-admin-UC-USR-01">
+    <title>admin — UC-USR-01</title>
+    <path d="M 147.00 688.44 L 380.09 658.50" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-admin-UC-AUD-01">
+    <title>admin — UC-AUD-01</title>
+    <path d="M 147.00 688.44 L 394.21 735.70" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="guest">
+    <circle cx="123" cy="67" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 75 V 98 M 100 81.5 H 146 M 123 98 L 107 123 M 123 98 L 139 123" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="146" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">Guest</text>
+    <text x="123.0" y="166" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ผู้เยี่ยมชมภายนอก</text>
+  </g>
+  <g id="lab">
+    <circle cx="123" cy="318" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 326 V 349 M 100 332.5 H 146 M 123 349 L 107 374 M 123 349 L 139 374" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="397" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้ที่เข้าสู่ระบบ</text>
+    <text x="123.0" y="417" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
+    <text x="123.0" y="437" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+  </g>
+  <g id="admin">
+    <circle cx="123" cy="674" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 682 V 705 M 100 688.5 H 146 M 123 705 L 107 730 M 123 705 L 139 730" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="753" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">Administrator</text>
+    <text x="123.0" y="773" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ขอบเขตทุกบัญชี</text>
+  </g>
+  <g id="UC-HELP-01">
+    <ellipse cx="547.5" cy="125" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="105" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-HELP-01</text>
+    <text x="547.5" y="131" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อ่านคู่มือการใช้งาน</text>
+    <text x="547.5" y="154" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">/guide · ไม่ต้องเข้าสู่ระบบ</text>
+  </g>
+  <g id="UC-HELP-02">
+    <ellipse cx="547.5" cy="253" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="233" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-HELP-02</text>
+    <text x="547.5" y="259" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อ่าน API reference</text>
+    <text x="547.5" y="282" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">/guide/api · ต้องเข้าสู่ระบบ</text>
+  </g>
+  <g id="UC-ACC-01">
+    <ellipse cx="547.5" cy="381" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="361" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-ACC-01</text>
+    <text x="547.5" y="387" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ดูและแก้บัญชีของตน</text>
+    <text x="547.5" y="410" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ชื่อที่แสดง · ต้องเข้าสู่ระบบ</text>
+  </g>
+  <g id="UC-ACC-02">
+    <ellipse cx="547.5" cy="509" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="489" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-ACC-02</text>
+    <text x="547.5" y="515" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">เปลี่ยนรหัสผ่าน</text>
+    <text x="547.5" y="538" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">บังคับเมื่อเป็นรหัสชั่วคราว</text>
+  </g>
+  <g id="UC-USR-01">
+    <ellipse cx="547.5" cy="637" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="617" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-USR-01</text>
+    <text x="547.5" y="643" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">จัดการบัญชีผู้ใช้</text>
+    <text x="547.5" y="666" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">user:manage · สร้าง แก้ ปิด รีเซ็ต ลบ</text>
+  </g>
+  <g id="UC-AUD-01">
+    <ellipse cx="547.5" cy="765" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="745" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-AUD-01</text>
+    <text x="547.5" y="771" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ดู activity log</text>
+    <text x="547.5" y="794" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">audit:view</text>
+  </g>
+</svg>

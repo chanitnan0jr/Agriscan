@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatDate, formatDateTime } from './date'
+import { formatDate, formatDateTime, isIsoDate } from './date'
 
 it('rearranges date-only values without a timezone shift', () => {
   expect(formatDate('2026-05-02')).toBe('02/05/2026')
@@ -16,4 +16,9 @@ it('formats timestamps in Asia/Bangkok, crossing midnight UTC', () => {
 it('returns unparseable input unchanged', () => {
   expect(formatDate('not a date')).toBe('not a date')
   expect(formatDateTime('')).toBe('')
+})
+
+it('accepts only real YYYY-MM-DD calendar dates', () => {
+  expect(['2024-02-29', '2026-05-02', '2025-02-29', '2026-13-01', '01/02/2026', '2026-05-02T00:00:00Z', ''].map(isIsoDate))
+    .toEqual([true, true, false, false, false, false, false])
 })

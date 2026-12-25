@@ -10,15 +10,15 @@
   </defs>
   <rect width="1160" height="652" fill="#ffffff" />
   <text x="26" y="32" font-size="18.5" fill="#17343d" font-weight="700">Sequence 4  /  Public Dashboard Snapshot v2 &amp; Guest Delivery</text>
-  <text x="26" y="54" font-size="12" fill="#64748b">SSM CLI → SnapshotService → Repository (pgx) → Snapshot S3/CloudFront (OAC) ← View (Guest)</text>
+  <text x="26" y="54" font-size="12" fill="#64748b">GitHub Actions → SSM → SnapshotService → Repository (pgx) · host script → S3/CloudFront ← View (Guest)</text>
   <line x1="102.0" y1="122" x2="102.0" y2="580" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="341.0" y1="122" x2="341.0" y2="580" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="580.0" y1="122" x2="580.0" y2="580" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="819.0" y1="122" x2="819.0" y2="580" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="1058.0" y1="122" x2="1058.0" y2="580" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <rect x="14.0" y="74" width="176" height="48" rx="7" fill="#fef6e6" stroke="#a86b18" stroke-width="1.7" />
-  <text x="102.0" y="95" font-size="13" fill="#4d3008" font-weight="700" text-anchor="middle">SSM Hourly Cron</text>
-  <text x="102.0" y="111" font-size="10.5" fill="#a86b18" text-anchor="middle">agriscan snapshot</text>
+  <text x="102.0" y="95" font-size="13" fill="#4d3008" font-weight="700" text-anchor="middle">GitHub Actions</text>
+  <text x="102.0" y="111" font-size="10.5" fill="#a86b18" text-anchor="middle">รายชั่วโมง → SSM</text>
   <rect x="253.0" y="74" width="176" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
   <text x="341.0" y="95" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">SnapshotService</text>
   <text x="341.0" y="111" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Privacy + SHA-256</text>
@@ -32,8 +32,8 @@
   <text x="1058.0" y="95" font-size="13" fill="#0f3a54" font-weight="700" text-anchor="middle">View (Guest)</text>
   <text x="1058.0" y="111" font-size="10.5" fill="#1e6f9f" text-anchor="middle">Zod + Checksum</text>
   <rect x="14.0" y="580" width="176" height="48" rx="7" fill="#fef6e6" stroke="#a86b18" stroke-width="1.7" />
-  <text x="102.0" y="601" font-size="13" fill="#4d3008" font-weight="700" text-anchor="middle">SSM Hourly Cron</text>
-  <text x="102.0" y="617" font-size="10.5" fill="#a86b18" text-anchor="middle">agriscan snapshot</text>
+  <text x="102.0" y="601" font-size="13" fill="#4d3008" font-weight="700" text-anchor="middle">GitHub Actions</text>
+  <text x="102.0" y="617" font-size="10.5" fill="#a86b18" text-anchor="middle">รายชั่วโมง → SSM</text>
   <rect x="253.0" y="580" width="176" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
   <text x="341.0" y="601" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">SnapshotService</text>
   <text x="341.0" y="617" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Privacy + SHA-256</text>
@@ -48,10 +48,10 @@
   <text x="1058.0" y="617" font-size="10.5" fill="#1e6f9f" text-anchor="middle">Zod + Checksum</text>
   <line x1="26" y1="156" x2="1134" y2="156" stroke="#cbd5e1" stroke-width="1.2" />
   <rect x="350.4" y="145" width="459.2" height="22" rx="11" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" />
-  <text x="580.0" y="160" font-size="11.5" fill="#334155" font-weight="700" text-anchor="middle">ส่วนที่ 1: สร้างและเผยแพร่ Snapshot v2 (SSM เรียก Go CLI บน EC2)</text>
+  <text x="580.0" y="160" font-size="11.5" fill="#334155" font-weight="700" text-anchor="middle">ส่วนที่ 1: สร้างและเผยแพร่ Snapshot v2 (SSM เรียก publish-snapshot บน EC2)</text>
   <line x1="102.0" y1="188" x2="341.0" y2="188" stroke="#a86b18" stroke-width="1.7" marker-end="url(#arr-aws)" />
   <rect x="95.6" y="168" width="251.9" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="221.5" y="180" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">1. PublishSnapshot() (pg_advisory_lock)</text>
+  <text x="221.5" y="180" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">1. agriscan snapshot publish --stdout</text>
   <line x1="341.0" y1="230" x2="580.0" y2="230" stroke="#1e293b" stroke-width="1.7" marker-end="url(#arr)" />
   <rect x="307.1" y="210" width="306.8" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
   <text x="460.5" y="222" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">2. นับทุก Sample และจำนวน Positive + แคชอากาศ</text>
@@ -60,10 +60,10 @@
   <text x="385.0" y="287" font-size="11.5" fill="#1d7a5f" font-weight="600" text-anchor="start">ปกปิดกลุ่มเล็ก รวม filter_options และกราฟ</text>
   <line x1="341.0" y1="322" x2="819.0" y2="322" stroke="#a86b18" stroke-width="1.7" marker-end="url(#arr-aws)" />
   <rect x="426.6" y="302" width="306.8" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="580.0" y="314" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">3. PutObject v2/versions/&lt;id&gt;.json</text>
+  <text x="580.0" y="314" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">3. host publish-snapshot: put-object v2/versions/&lt;id&gt;.json</text>
   <line x1="341.0" y1="364" x2="819.0" y2="364" stroke="#a86b18" stroke-width="1.7" marker-end="url(#arr-aws)" />
   <rect x="432.7" y="344" width="294.6" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="580.0" y="356" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">4. PutObject v2/manifest.json (schema_version: 2)</text>
+  <text x="580.0" y="356" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">4. แล้วจึงเขียน v2/manifest.json (schema_version: 2)</text>
   <line x1="26" y1="406" x2="1134" y2="406" stroke="#cbd5e1" stroke-width="1.2" />
   <rect x="370.8" y="395" width="418.4" height="22" rx="11" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" />
   <text x="580.0" y="410" font-size="11.5" fill="#334155" font-weight="700" text-anchor="middle">Guest อ่าน v2 ผ่าน CloudFront</text>

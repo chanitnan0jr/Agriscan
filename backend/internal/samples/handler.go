@@ -1,13 +1,9 @@
 package samples
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -31,6 +27,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	requireView := rbac.Require(rbac.ActionSampleViewList)
 	mux.Handle("POST /api/v1/samples", platform.NoStore(rbac.Require(rbac.ActionSampleCreate)(http.HandlerFunc(h.create))))
 	mux.Handle("PATCH /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(h.update))))
+	mux.Handle("POST /api/v1/samples/{sample_id}/process-steps", platform.NoStore(rbac.Require(rbac.ActionSampleAdvanceProcess)(http.HandlerFunc(h.advanceProcess))))
 	mux.Handle("DELETE /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.delete))))
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
 	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
@@ -112,32 +109,20 @@ func parseListFilter(r *http.Request, sf rbac.ScopeFilter) (ListFilter, error) {
 	if err != nil {
 		return ListFilter{}, err
 	}
-	page, err := parsePositiveIntParam(q, "page")
+	page, err := platform.ParsePositiveInt(q.Get("page"), "page")
 	if err != nil {
 		return ListFilter{}, err
 	}
-	pageSize, err := parsePositiveIntParam(q, "page_size")
+	pageSize, err := platform.ParsePositiveInt(q.Get("page_size"), "page_size")
 	if err != nil {
 		return ListFilter{}, err
 	}
 	return ListFilter{QueryFilter: qf, Page: page, PageSize: pageSize}, nil
 }
 
-func parsePositiveIntParam(q url.Values, key string) (int, error) {
-	raw := strings.TrimSpace(q.Get(key))
-	if raw == "" {
-		return 0, nil
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < 1 {
-		return 0, errors.New(key + " must be a positive integer")
-	}
-	return v, nil
-}
-
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	var req CreateRequest
-	if !decodeBody(w, r, &req) {
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
 		return
 	}
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
@@ -152,11 +137,25 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	var req PatchRequest
-	if !decodeBody(w, r, &req) {
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
 		return
 	}
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
 	detail, err := h.svc.Update(r.Context(), sf, r.PathValue("sample_id"), req)
+	if err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) advanceProcess(w http.ResponseWriter, r *http.Request) {
+	var req ProcessStepRequest
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	detail, err := h.svc.AdvanceProcess(r.Context(), sf, r.PathValue("sample_id"), req)
 	if err != nil {
 		writeMutationProblem(w, r, err)
 		return
@@ -173,21 +172,6 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// decodeBody strictly decodes one JSON object into dst, answering 400 VALIDATION_ERROR on any failure.
-func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWriteBodyBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must be a valid JSON object with known fields: "+err.Error())
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must contain exactly one JSON object")
-		return false
-	}
-	return true
-}
-
 func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 	if invalid, ok := errors.AsType[*InvalidError](err); ok {
 		fields := make([]platform.FieldError, len(invalid.Issues))
@@ -198,7 +182,7 @@ func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, ErrVersionRequired):
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, ErrScopeForbidden):
 		platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "sample is outside your data scope")
@@ -208,6 +192,10 @@ func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 		platform.WriteProblem(w, r, http.StatusConflict, "DUPLICATE_SAMPLE_ID", "sample_id already exists")
 	case errors.Is(err, ErrVersionConflict):
 		platform.WriteProblem(w, r, http.StatusConflict, "VERSION_CONFLICT", "sample was modified since you loaded it; reload and retry")
+	case errors.Is(err, ErrProcessOutOfOrder):
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER", "only the next process step can be approved; reload to see the current step")
+	case errors.Is(err, ErrProcessComplete):
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_COMPLETE", "all process steps are already completed")
 	default:
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to save sample")
 	}

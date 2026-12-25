@@ -17,18 +17,23 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/apidoc"
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/auth"
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 	"github.com/agriscan-pro/agriscan/backend/internal/export"
 	"github.com/agriscan-pro/agriscan/backend/internal/ingestion"
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/users"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
 type appHandlers struct {
 	auth      *auth.Handler
 	samples   *samples.Handler
+	users     *users.Handler
+	audit     *audit.Handler
 	ingestion *ingestion.Handler
 	export    *export.Handler
 	dashboard *dashboard.Handler
@@ -48,7 +53,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agriscan <serve|healthcheck|snapshot>")
+		return errors.New("usage: agriscan <serve|healthcheck|snapshot|create-admin>")
 	}
 	switch args[0] {
 	case "serve":
@@ -57,8 +62,10 @@ func run(ctx context.Context, args []string) error {
 		return runHealthcheck(ctx)
 	case "snapshot":
 		return runSnapshot(ctx, args[1:], os.Stdout)
+	case "create-admin":
+		return runCreateAdmin(ctx, args[1:], os.Stdout, os.Stderr)
 	default:
-		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot)", args[0])
+		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot, create-admin)", args[0])
 	}
 }
 
@@ -125,6 +132,9 @@ func runServe(ctx context.Context) error {
 	}
 	defer stopBackup()
 
+	imports := ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})
+	defer startWorker(ctx, imports.RunJobs)() // deferred after stopBackup, so it ends before the last backup request
+
 	tokens := auth.NewTokenManager(signer)
 	handlers := appHandlers{
 		auth: auth.NewHandler(auth.NewService(auth.NewPGStore(pool), tokens, auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
@@ -133,7 +143,9 @@ func runServe(ctx context.Context) error {
 			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
 		})), secureCookies),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), maxFilterValues)),
-		ingestion: ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})),
+		users:     users.NewHandler(users.NewService(users.NewPGStore(pool), users.Config{})),
+		audit:     audit.NewHandler(audit.NewService(audit.NewPGStore(pool))),
+		ingestion: ingestion.NewHandler(imports),
 		export:    export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{MaxFilterValues: maxFilterValues})),
 		dashboard: dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), maxFilterValues)),
 		weather:   weather.NewHandler(weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{MaxWindow: weatherWindow, MaxFilterValues: maxFilterValues})),
@@ -169,31 +181,22 @@ func runServe(ctx context.Context) error {
 	}
 }
 
-func newHandler(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		w.Header().Set("Cache-Control", "no-store")
-		if err := ping(ctx); err != nil {
-			logger.Warn("health ping failed", "error", err)
-			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database unavailable")
-			return
-		}
-		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	trustedHops := 0
-	if strings.TrimSpace(originSecret) != "" {
-		trustedHops = 1
+// startWorker runs work in the background. The returned stop ends its context and waits until it has returned.
+func startWorker(ctx context.Context, work func(context.Context)) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		work(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
 	}
+}
 
-	handlers.samples.Register(mux)
-	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
-	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
-	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
-	handlers.weather.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
-	handlers.auth.Register(mux, platform.NewIPRateLimiter(1, 5, trustedHops), platform.NewIPRateLimiter(10, 20, trustedHops))
+func newHandler(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) http.Handler {
+	mux := newMux(ping, originSecret, logger, handlers)
 
 	h := handlers.auth.Middleware(mux)
 	h = platform.OriginVerify(originSecret)(h)
@@ -228,4 +231,36 @@ func runHealthcheck(ctx context.Context) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// newMux registers every route. It is apart from the middleware so that tests can ask it which pattern serves a request.
+func newMux(ping func(context.Context) error, originSecret string, logger *slog.Logger, handlers appHandlers) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if err := ping(ctx); err != nil {
+			logger.Warn("health ping failed", "error", err)
+			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "database unavailable")
+			return
+		}
+		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	trustedHops := 0
+	if strings.TrimSpace(originSecret) != "" {
+		trustedHops = 1
+	}
+
+	handlers.samples.Register(mux)
+	handlers.users.Register(mux)
+	handlers.audit.Register(mux)
+	handlers.ingestion.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.export.Register(mux, platform.NewIPRateLimiter(2, 5, trustedHops))
+	handlers.dashboard.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.weather.Register(mux, platform.NewIPRateLimiter(5, 10, trustedHops))
+	handlers.auth.Register(mux, platform.NewIPRateLimiter(1, 5, trustedHops), platform.NewIPRateLimiter(10, 20, trustedHops))
+	apidoc.Register(mux)
+	return mux
 }

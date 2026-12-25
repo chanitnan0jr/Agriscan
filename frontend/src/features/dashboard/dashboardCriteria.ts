@@ -1,3 +1,5 @@
+import { isIsoDate } from '../../shared/i18n/date'
+
 export const multiFields = ['region', 'province', 'sub_type'] as const
 export const dateFields = ['from', 'to'] as const
 export type DashboardCriteria = Record<(typeof multiFields)[number], string[]> & Record<(typeof dateFields)[number], string>
@@ -6,13 +8,6 @@ type CriteriaResult = {
   criteria: DashboardCriteria
   query: string
   valid: boolean
-}
-
-function dateIsValid(value: string): boolean {
-  if (value === '') return true
-  if (value.length !== 10) return false
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) && date.toISOString().split('T', 1)[0] === value
 }
 
 export function hasCriteria({ region, province, sub_type, from, to }: DashboardCriteria): boolean {
@@ -39,7 +34,7 @@ export function parseDashboardCriteria(input: URLSearchParams): CriteriaResult {
     criteria[field] = values[0]?.trim() ?? ''
   }
   const { from, to } = criteria
-  valid = valid && dateIsValid(from) && dateIsValid(to) && (!from || !to || from <= to)
+  valid = valid && (from === '' || isIsoDate(from)) && (to === '' || isIsoDate(to)) && (!from || !to || from <= to)
   return { criteria, query: criteriaParams(criteria).toString(), valid }
 }
 

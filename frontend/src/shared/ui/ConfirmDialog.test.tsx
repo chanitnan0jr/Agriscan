@@ -50,3 +50,41 @@ it('disables both buttons while pending and announces errors', () => {
   expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-busy', 'true')
   expect(screen.getByRole('alert')).toHaveTextContent('Could not delete.')
 })
+
+it('styles the confirm button as destructive by default and as primary for a routine confirmation', () => {
+  const { rerender } = renderDialog({ open: true })
+  expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('ws-danger')
+  rerender(<ConfirmDialog open tone="primary" title="Approve?" description="x" confirmLabel="Approve" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={vi.fn()} />)
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveClass('ws-primary')
+  expect(screen.getByRole('button', { name: 'Approve' })).not.toHaveClass('ws-danger')
+})
+
+it('puts the focus back on Cancel when a pending attempt fails', () => {
+  const props = { title: 't', description: 'd', confirmLabel: 'Delete', cancelLabel: 'Cancel', onConfirm: vi.fn(), onCancel: vi.fn() }
+  const { rerender } = render(<ConfirmDialog open {...props} />)
+  screen.getByRole('button', { name: 'Delete' }).focus()
+  rerender(<ConfirmDialog open pending {...props} />)
+  expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveFocus()
+  rerender(<ConfirmDialog open error="Could not delete." {...props} />)
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+})
+
+function browserCloses(dialog: HTMLElement) {
+  dialog.removeAttribute('open')
+  fireEvent(dialog, new Event('close'))
+}
+
+it('comes back and asks the owner to cancel when the browser closes it anyway', () => {
+  const { onCancel, rerender } = renderDialog({ open: true })
+  const dialog = screen.getByRole('dialog')
+  browserCloses(dialog)
+  expect(dialog).toHaveAttribute('open')
+  expect(onCancel).toHaveBeenCalledOnce()
+  rerender(<ConfirmDialog open pending title="t" description="d" confirmLabel="Delete" cancelLabel="Cancel" onConfirm={vi.fn()} onCancel={onCancel} />)
+  browserCloses(dialog)
+  expect(dialog).toHaveAttribute('open')
+  expect(onCancel).toHaveBeenCalledOnce()
+  // A stale close event for a dialog that is open again changes nothing.
+  fireEvent(dialog, new Event('close'))
+  expect(onCancel).toHaveBeenCalledOnce()
+})

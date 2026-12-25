@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { appCopy, LocaleContext, useLocale } from './locale'
+import { appCopy, fillTemplate, isLocale, LocaleContext, useLocale, failureText, roleLabel } from './locale'
 
 function Consumer() {
   const { locale } = useLocale()
@@ -29,4 +29,26 @@ describe('locale module', () => {
       expect(value.trim().length).toBeGreaterThan(0)
     }
   })
+})
+
+it('accepts only the supported locales', () => {
+  expect(['en', 'th', 'EN', '', null, 1].map(isLocale)).toEqual([true, true, false, false, false, false])
+})
+
+it('names each role in the reader\'s language and shows an unknown one as sent', () => {
+  expect(['administrator', 'researcher', 'guest', 'auditor'].map((role) => roleLabel(role, 'en'))).toEqual(['Administrator', 'Researcher', 'Guest', 'auditor'])
+  expect(['administrator', 'researcher', 'guest'].map((role) => roleLabel(role, 'th'))).toEqual(['ผู้ดูแลระบบ', 'นักวิจัย', 'ผู้เยี่ยมชม'])
+})
+
+it('has one general sentence for each kind of failed request', () => {
+  const kinds = ['expired', 'denied', 'rate', 'failed', 'missing', 'invalid'] as const
+  expect(kinds.map((kind) => failureText(kind, 'en'))).toEqual([
+    'Your session has expired. Sign in again to continue.', 'You do not have permission to do this.',
+    'Too many requests. Wait a minute and try again.', 'Something went wrong. Try again.', 'Something went wrong. Try again.', 'Something went wrong. Try again.',
+  ])
+  expect(failureText('rate', 'th')).toBe('ส่งคำขอมากเกินไป กรุณารอสักครู่แล้วลองใหม่')
+})
+
+it('fills known placeholders and leaves unknown ones untouched', () => {
+  expect(fillTemplate('Move {id} to "{state}" {other}', { id: 'A-1', state: 'Prepared' })).toBe('Move A-1 to "Prepared" {other}')
 })

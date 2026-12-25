@@ -3,9 +3,12 @@ package samples
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 func strp(s string) *string { return &s }
@@ -64,7 +67,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 	t.Run("happy path trims, lowercases enums, derives status and ID prefix, orders toxins", func(t *testing.T) {
 		t.Parallel()
 		in, err := CreateRequest{
-			SampleID: "  LAB-1  ", FoodFeedType: strp(" FOOD "), SubType: " Rice ", Region: "Central", Province: "Nakhon", District: " Muang ",
+			SampleID: "  LAB-1  ", FoodFeedType: strp(" FOOD "), SubType: " Rice ", Region: "ภาคเหนือ", Province: "จังหวัดเชียงใหม่", District: " Muang ",
 			CollectionDate: strp("2025-03-04"), Purpose: strp("Research"), SampleType: strp(""), ProcessingType: strp("RAW"),
 			CollectedBy: strp(" Somchai "), AdditionalInfo: strp("  "), ScreeningResult: strp("Positive"),
 			MycotoxinResults: map[string]ToxinInput{"don": "<LOD", "AFB1": "0.00001", "Ochratoxin A": "0"},
@@ -75,7 +78,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 		f := in.Fields
 		if in.SampleID != "LAB-1" || *f.FoodFeedType != "food" || f.SubType != "Rice" || f.District != "Muang" || *f.Purpose != "research" ||
 			f.SampleType != nil || *f.ProcessingType != "raw" || *f.CollectedBy != "Somchai" || f.AdditionalInfo != nil ||
-			*f.ScreeningResult != "positive" || f.Status != "completed" || f.CollectionDate.Format("2006-01-02") != "2025-03-04" {
+			*f.ScreeningResult != "positive" || f.Region != "Northern" || f.Province != "Chiang Mai" || f.Status != "completed" || f.CollectionDate.Format("2006-01-02") != "2025-03-04" {
 			t.Fatalf("unexpected normalized fields: %+v", in)
 		}
 		if in.IDPrefix != "RIC-2025-" {
@@ -97,7 +100,7 @@ func TestCreateRequestNormalize(t *testing.T) {
 
 	t.Run("minimal request stays pending without a collection date and uses current year", func(t *testing.T) {
 		t.Parallel()
-		in, err := CreateRequest{SubType: "ข้าว", Region: "R", Province: "P"}.Normalize(now)
+		in, err := CreateRequest{SubType: "ข้าว", Region: "Central", Province: "Bangkok"}.Normalize(now)
 		if err != nil || in.SampleID != "" || in.Fields.Status != "pending" || in.Fields.CollectionDate != nil || in.IDPrefix != "SAM-2026-" || in.Results != nil {
 			t.Fatalf("minimal create = %+v err=%v", in, err)
 		}
@@ -129,9 +132,35 @@ func TestCreateRequestNormalize(t *testing.T) {
 		}
 	})
 
+	t.Run("stores canonical location and reports the right code per failure", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			region, province, wantRegion, wantProvince, field, code string
+		}{
+			{region: "southern", province: "Phuket", wantRegion: "Southern", wantProvince: "Phuket"},
+			{region: "ภาคกลาง", province: "กรุงเทพฯ", wantRegion: "Central", wantProvince: "Bangkok"},
+			{region: "Northern", province: "Atlantis", field: "province", code: "INVALID_ENUM"},
+			{region: "R2", province: "P", field: "province", code: "INVALID_ENUM"},
+			{region: "Southern", province: "Chiang Mai", field: "region", code: "REGION_MISMATCH"},
+			{region: "R2", province: "Tak", field: "region", code: "REGION_MISMATCH"},
+			{region: "", province: "Atlantis", field: "region", code: "MISSING_REQUIRED_FIELD"},
+		} {
+			in, err := CreateRequest{SubType: "Rice", Region: tc.region, Province: tc.province}.Normalize(now)
+			if tc.code == "" {
+				if err != nil || in.Fields.Region != tc.wantRegion || in.Fields.Province != tc.wantProvince {
+					t.Errorf("%q/%q = %+v err=%v, want %s/%s", tc.region, tc.province, in.Fields, err, tc.wantRegion, tc.wantProvince)
+				}
+				continue
+			}
+			if got := issueFields(t, err); len(got) != 1 || got[tc.field] != tc.code {
+				t.Errorf("%q/%q issues = %v, want only %s=%s", tc.region, tc.province, got, tc.field, tc.code)
+			}
+		}
+	})
+
 	t.Run("rejects the UNKNOWN catalog placeholder and an overlong sample_id", func(t *testing.T) {
 		t.Parallel()
-		_, err := CreateRequest{SampleID: strings.Repeat("x", 65), SubType: "S", Region: "R", Province: "P", MycotoxinResults: map[string]ToxinInput{"UNKNOWN": "1"}}.Normalize(now)
+		_, err := CreateRequest{SampleID: strings.Repeat("x", 65), SubType: "S", Region: "Central", Province: "Bangkok", MycotoxinResults: map[string]ToxinInput{"UNKNOWN": "1"}}.Normalize(now)
 		got := issueFields(t, err)
 		if got["sample_id"] != "VALIDATION_ERROR" || got["mycotoxin_results.UNKNOWN"] != "INVALID_TOXIN_CODE" {
 			t.Fatalf("issues = %v", got)
@@ -143,7 +172,7 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	cur := SampleFields{
-		FoodFeedType: strp("food"), SubType: "Rice", Region: "C", Province: "P", District: "D", CollectionDate: &stamp,
+		FoodFeedType: strp("food"), SubType: "Rice", Region: "Northern", Province: "Chiang Mai", District: "D", CollectionDate: &stamp,
 		Purpose: strp("research"), SampleType: strp("field"), ProcessingType: strp("raw"), ScreeningResult: nil,
 		CollectedBy: strp("A"), AdditionalInfo: strp("note"), Status: "pending",
 	}
@@ -162,9 +191,9 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Normalize: %v", err)
 		}
-		next := p.Apply(cur)
+		next := p.Apply(cur, "registered")
 		if next.SubType != "Corn" || next.CollectionDate != nil || next.Purpose != nil || next.District != "" || *next.ScreeningResult != "negative" ||
-			next.Status != "completed" || next.Region != "C" || *next.SampleType != "field" || *next.CollectedBy != "A" {
+			next.Status != "completed" || next.Region != "Northern" || *next.SampleType != "field" || *next.CollectedBy != "A" {
 			t.Fatalf("Apply = %+v", next)
 		}
 		if len(p.Results) != 1 || !p.Results[0].IsBelowLOD || p.Results[0].Value != "0" {
@@ -172,26 +201,113 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		}
 	})
 
-	t.Run("flagged is sticky and explicit status wins", func(t *testing.T) {
+	t.Run("flagged is sticky against derived completion", func(t *testing.T) {
 		t.Parallel()
 		flagged := cur
 		flagged.Status = "flagged"
 		p, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","mycotoxin_results":{"DON":"5"}}`).Normalize()
-		if got := p.Apply(flagged).Status; got != "flagged" {
+		if got := p.Apply(flagged, "registered").Status; got != "flagged" {
 			t.Errorf("status = %s, want flagged", got)
 		}
-		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","status":"In_Progress","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"R2","province":"P2"}`).Normalize()
-		next := p.Apply(cur)
-		if next.Status != "in_progress" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "R2" || next.Province != "P2" {
+		p, _ = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"2026-02-03","food_feed_type":"feed","sample_type":"market","processing_type":"dried","collected_by":"B","additional_info":"x","region":"Central","province":"กทม"}`).Normalize()
+		next := p.Apply(cur, "registered")
+		if next.Status != "pending" || next.CollectionDate.Format("2006-01-02") != "2026-02-03" || *next.FoodFeedType != "feed" || next.Region != "Central" || next.Province != "Bangkok" {
 			t.Errorf("explicit patch = %+v", next)
+		}
+	})
+
+	t.Run("province alone sets the region, region alone is rejected, pairs must match", func(t *testing.T) {
+		t.Parallel()
+		ok, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","province":"เชียงราย"}`).Normalize()
+		next := ok.Apply(SampleFields{Region: "Southern", Province: "Phuket"}, "registered")
+		if err != nil || next.Region != "Northern" || next.Province != "Chiang Rai" {
+			t.Fatalf("province only = %+v err=%v", next, err)
+		}
+		pair, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","region":"ภาคเหนือ","province":"Chiang Rai"}`).Normalize()
+		if err != nil || *pair.Region.Value != "Northern" || *pair.Province.Value != "Chiang Rai" {
+			t.Fatalf("matching pair = %+v err=%v", pair, err)
+		}
+		for body, want := range map[string]string{
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Southern"}`:                  "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Northern"}`:                  "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":"Southern","province":"Nan"}`: "region=REGION_MISMATCH",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":"Atlantis"}`:                "province=INVALID_ENUM",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":null}`:                      "province=MISSING_REQUIRED_FIELD",
+			`{"updated_at":"2026-01-02T03:04:05Z","province":" "}`:                       "province=MISSING_REQUIRED_FIELD",
+			`{"updated_at":"2026-01-02T03:04:05Z","region":null,"province":"Nan"}`:       "region=MISSING_REQUIRED_FIELD",
+		} {
+			_, err := decode(t, body).Normalize()
+			got := issueFields(t, err)
+			field, code, _ := strings.Cut(want, "=")
+			if len(got) != 1 || got[field] != code {
+				t.Errorf("%s issues = %v, want %s", body, got, want)
+			}
+		}
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","region":"Southern"}`).Normalize()
+		if !strings.Contains(err.Error(), "send province with region") {
+			t.Errorf("region-only message = %q", err.Error())
+		}
+	})
+
+	t.Run("flagged true flags and false restores the status of the latest process step", func(t *testing.T) {
+		t.Parallel()
+		on, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":true}`).Normalize()
+		off, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":false}`).Normalize()
+		flagged := cur
+		flagged.Status = "flagged"
+		for _, tc := range []struct {
+			name   string
+			patch  SamplePatch
+			from   SampleFields
+			latest string
+			want   string
+		}{
+			{"flag a pending sample", on, cur, "registered", "flagged"},
+			{"unflag to pending", off, flagged, "registered", "pending"},
+			{"unflag to in_progress", off, flagged, "analyzing", "in_progress"},
+			{"unflag to completed", off, flagged, "completed", "completed"},
+			{"unflag a sample that is not flagged changes nothing", off, cur, "analyzing", "pending"},
+		} {
+			if got := tc.patch.Apply(tc.from, tc.latest).Status; got != tc.want {
+				t.Errorf("%s: status = %s, want %s", tc.name, got, tc.want)
+			}
+		}
+		withResults, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","flagged":false,"mycotoxin_results":{"DON":"5"}}`).Normalize()
+		if got := withResults.Apply(flagged, "registered").Status; got != "completed" {
+			t.Errorf("unflag with results = %s, want completed", got)
 		}
 	})
 
 	t.Run("metadata-only edit leaves status alone", func(t *testing.T) {
 		t.Parallel()
 		p, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","additional_info":null}`).Normalize()
-		if next := p.Apply(cur); next.Status != "pending" || next.AdditionalInfo != nil {
+		if next := p.Apply(cur, "registered"); next.Status != "pending" || next.AdditionalInfo != nil {
 			t.Errorf("Apply = %+v", next)
+		}
+	})
+
+	t.Run("removes named results without completing the sample", func(t *testing.T) {
+		t.Parallel()
+		p, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","remove_mycotoxin_results":["don"," Unknown toxin "]}`).Normalize()
+		if err != nil || !slices.Equal(p.Removed, []string{"DON", "UNKNOWN"}) || len(p.Results) != 0 {
+			t.Fatalf("Removed = %v Results = %v err=%v", p.Removed, p.Results, err)
+		}
+		if got := p.Apply(cur, "registered").Status; got != "pending" {
+			t.Errorf("status = %s, want pending: a removal is not an outcome", got)
+		}
+	})
+
+	t.Run("rejects unknown, repeated and contradictory removals", func(t *testing.T) {
+		t.Parallel()
+		_, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","mycotoxin_results":{"AFB1":"1"},"remove_mycotoxin_results":["aflatoxin b1","bogus","DON","don"]}`).Normalize()
+		got := issueFields(t, err)
+		if len(got) != 3 || got["remove_mycotoxin_results.aflatoxin b1"] != "DUPLICATE_TOXIN" || got["remove_mycotoxin_results.bogus"] != "INVALID_TOXIN_CODE" ||
+			got["remove_mycotoxin_results.don"] != "DUPLICATE_TOXIN" {
+			t.Errorf("issues = %v", got)
+		}
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","remove_mycotoxin_results":[]}`).Normalize()
+		if got := issueFields(t, err); got["body"] != "NO_UPDATABLE_FIELDS" {
+			t.Errorf("empty removal issues = %v", got)
 		}
 	})
 
@@ -201,15 +317,15 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		if got := issueFields(t, err); got["body"] != "NO_UPDATABLE_FIELDS" {
 			t.Errorf("empty patch issues = %v", got)
 		}
-		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","sub_type":null,"region":" ","province":null,"status":null,"district":"`+strings.Repeat("d", 101)+`"}`).Normalize()
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","sub_type":null,"region":" ","province":null,"district":"`+strings.Repeat("d", 101)+`"}`).Normalize()
 		got := issueFields(t, err)
 		if got["sub_type"] != "MISSING_REQUIRED_FIELD" || got["region"] != "MISSING_REQUIRED_FIELD" || got["province"] != "MISSING_REQUIRED_FIELD" ||
-			got["status"] != "MISSING_REQUIRED_FIELD" || got["district"] != "VALIDATION_ERROR" {
+			got["district"] != "VALIDATION_ERROR" {
 			t.Errorf("null/blank issues = %v", got)
 		}
-		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","status":"done","collection_date":"x","purpose":"x","mycotoxin_results":{"AFB1":"abc"}}`).Normalize()
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","collection_date":"x","purpose":"x","mycotoxin_results":{"AFB1":"abc"}}`).Normalize()
 		got = issueFields(t, err)
-		if got["status"] != "INVALID_ENUM" || got["collection_date"] != "INVALID_DATE" || got["purpose"] != "INVALID_ENUM" || got["mycotoxin_results.AFB1"] != "INVALID_TOXIN_VALUE" {
+		if got["collection_date"] != "INVALID_DATE" || got["purpose"] != "INVALID_ENUM" || got["mycotoxin_results.AFB1"] != "INVALID_TOXIN_VALUE" {
 			t.Errorf("bad value issues = %v", got)
 		}
 	})
@@ -234,21 +350,33 @@ func TestMutationHelpers(t *testing.T) {
 			t.Errorf("idPrefix(%q) = %q, want %q", tc.sub, got, tc.want)
 		}
 	}
-
-	long := strings.Repeat("ก", 250)
-	fm := fieldMap(SampleFields{SubType: "S", AdditionalInfo: &long, CollectionDate: &d, Status: "pending"})
-	if got := fm["additional_info"].(string); len([]rune(got)) != 201 || !strings.HasSuffix(got, "…") {
-		t.Errorf("additional_info not truncated: %d runes", len([]rune(got)))
+	for _, tc := range []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 31, 23, 59, 0, 0, platform.Bangkok), "RIC-2026-"},
+		{time.Date(2027, 1, 1, 0, 0, 0, 0, platform.Bangkok), "RIC-2027-"},
+	} {
+		if got := idPrefix("Rice", nil, tc.now); got != tc.want {
+			t.Errorf("idPrefix at %s = %q, want %q", tc.now, got, tc.want)
+		}
 	}
+
+	fm := fieldMap(SampleFields{SubType: "S", CollectionDate: &d, Status: "pending"})
 	if fm["collection_date"] != "2024-01-01" || fm["purpose"] != nil {
 		t.Errorf("fieldMap = %v", fm)
 	}
 
 	diff := diffMaps(map[string]any{"a": "1", "b": nil, "c": "3", "gone": "x", "nilgone": nil}, map[string]any{"a": "2", "b": nil, "c": "3", "new": "n"})
-	if len(diff) != 3 || diff["a"]["from"] != "1" || diff["a"]["to"] != "2" || diff["new"]["from"] != nil || diff["gone"]["to"] != nil {
+	if len(diff) != 3 || diff["a"]["from"] != "1" || diff["a"]["to"] != "2" || diff["new"]["from"] != nil || diff["gone"]["from"] != "x" || diff["gone"]["to"] != nil {
 		t.Errorf("diffMaps = %v", diff)
 	}
-	if resultText("5", false) != "5" || resultText("0", true) != "<LOD" {
-		t.Error("resultText mismatch")
+
+	// The old value is the last copy and stays whole; the new one is in the sample, so it is shortened. A change past the cut is still a change.
+	long := strings.Repeat("ก", 250)
+	diff = diffMaps(map[string]any{"notes": long + "1"}, map[string]any{"notes": long + "2"})
+	to, _ := diff["notes"]["to"].(string)
+	if diff["notes"]["from"] != long+"1" || len([]rune(to)) != 201 || !strings.HasSuffix(to, "…") {
+		t.Errorf("long diff = %v", diff)
 	}
 }

@@ -1,10 +1,18 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AuthContext, type AuthContextValue } from '../features/auth/auth'
+import { AuthContext, type AuthContextValue, type AuthSession } from '../features/auth/auth'
+import apiSpecFixture from '../features/guide/__fixtures__/spec.json'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
+
+vi.mock('../features/samples/ImportDialog', () => ({
+  default: ({ onClose }: { onClose: () => void }) => (
+    <section aria-label="Import pop-up"><button type="button" onClick={onClose}>Close import</button></section>
+  ),
+}))
 
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
 
@@ -12,7 +20,7 @@ const signedIn: AuthContextValue = {
   session: {
     accessToken: 'access',
     expiresIn: 60,
-    user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+    user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
     permissions: [permission],
   },
   initializing: false,
@@ -20,6 +28,7 @@ const signedIn: AuthContextValue = {
   logout: vi.fn(async () => undefined),
   can: (action) => action === permission.action,
   forgetSession: vi.fn(),
+  replaceSession: () => undefined, renameUser: () => undefined,
 }
 
 function open(path: string, auth: AuthContextValue) {
@@ -40,16 +49,24 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-it('links Home and the laboratory workspace to the Dashboard and gates analytics for guests', async () => {
+it('links Home hero and editorial nav to Dashboard and gates analytics for guests', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
   const guest = { ...signedIn, session: null, can: () => false }
   open('/', guest)
-  const dashboard = within(screen.getByRole('main')).getByRole('link', { name: 'Dashboard' })
+  expect(within(screen.getByRole('banner')).queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  const dashboard = within(screen.getByRole('main')).getByRole('link', { name: /Explore Public Dashboard/ })
   await userEvent.click(dashboard)
   expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
   expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
+})
+
+it('opens SignInDialog from the Hero researcher sign-in CTA on Home', async () => {
+  const guest = { ...signedIn, session: null, can: () => false }
+  open('/', guest)
+  await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Researcher Sign In' }))
+  expect(screen.getByRole('dialog')).toBeVisible()
 })
 
 it.each([
@@ -64,45 +81,68 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
 })
 
-it('gates direct export links with the export action independently from the list action', async () => {
+const emptyList = { data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }
+
+function allowed(...actions: string[]): AuthContextValue {
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  return {
+    ...signedIn,
+    session: { ...session, permissions: actions.map((action) => ({ action, data_scope: 'own_samples' })) },
+    can: (candidate) => actions.includes(candidate),
+  }
+}
+
+function mockSamples() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => Response.json(
+    path === '/api/v1/sample-filter-options' ? { locations: [], sub_types: [], toxins: [], provinces: [] } : emptyList))
+}
+
+const listRequests = (request: ReturnType<typeof mockSamples>) => request.mock.calls.filter(([path]) => path === '/api/v1/samples?province=Bangkok')
+
+it.each(['/samples/export', '/samples/import'])('guards the deep link %s with the list permission', (path) => {
   const request = vi.spyOn(globalThis, 'fetch')
-  const path = '/samples/export?province=Bangkok'
   const guest = open(path, { ...signedIn, session: null, can: () => false })
-  expect(screen.getByRole('heading', { name: 'Sign in to export samples' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
   expect(guest.container.firstElementChild).toHaveClass('ws-shell')
   guest.unmount()
-
-  const viewer = open(path, signedIn)
-  expect(screen.getByRole('heading', { name: 'You do not have permission to export samples.' })).toBeVisible()
-  viewer.unmount()
-
-  const action = 'sample:export_records'
-  open(path, {
-    ...signedIn,
-    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
-    can: (candidate) => candidate === action,
-  })
-  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Back to samples' })).not.toBeInTheDocument()
+  open(path, allowed('sample:export_records', 'sample:import_create'))
+  expect(screen.getByRole('heading', { name: 'You do not have permission to view samples.' })).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 })
 
-it('offers the Workspace export shortcut only with export permission, without a Home downloads section', async () => {
-  const request = vi.spyOn(globalThis, 'fetch')
-  const viewer = open('/', signedIn)
-  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).queryByRole('link', { name: 'Export' })).not.toBeInTheDocument()
-  viewer.unmount()
+it('tells a viewer without the export right so inside the pop-up', async () => {
+  mockSamples()
+  open('/samples/export', signedIn)
+  const dialog = await screen.findByRole('dialog', { name: 'Export samples' }, { timeout: 4000 })
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('You do not have permission to export samples.')
+})
 
-  const action = 'sample:export_records'
-  open('/', {
-    ...signedIn,
-    session: signedIn.session ? { ...signedIn.session, permissions: [{ action, data_scope: 'own_samples' }] } : null,
-    can: (candidate) => candidate === action,
-  })
-  expect(screen.queryByRole('region', { name: 'Data downloads' })).not.toBeInTheDocument()
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Export' }))
-  expect(await screen.findByRole('heading', { name: 'Export samples' })).toBeVisible()
-  expect(request).not.toHaveBeenCalled()
+it('opens and closes the pop-ups over one mounted list, returning focus to the opener rather than the page', async () => {
+  const request = mockSamples()
+  open('/samples?province=Bangkok', allowed('sample:view_list_detail', 'sample:export_records', 'sample:import_create'))
+  expect(await screen.findByText('No samples match these filters.', {}, { timeout: 4000 })).toBeVisible()
+  const opener = screen.getByRole('link', { name: 'Export' })
+  await userEvent.click(opener)
+  expect(screen.getByRole('heading', { name: 'Export samples' })).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(opener).toHaveFocus()
+  await userEvent.click(screen.getByRole('link', { name: 'Import Data' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Close import' }))
+  expect(screen.getByRole('main')).not.toHaveFocus()
+  expect(screen.getByRole('link', { name: 'Export' })).toBe(opener)
+  // The second one is Export counting what it would download.
+  expect(listRequests(request).length).toBe(2)
+})
+
+it('keeps the dashboard filters in the export pop-up opened by its link', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => String(path).startsWith('/api/v1/samples/export')
+    ? Response.json({}, { status: 404 })
+    : Response.json(String(path) === '/api/v1/sample-filter-options' ? { locations: [], sub_types: [], toxins: [], provinces: [] } : { ...emptyList, total: 2 }))
+  open('/samples/export?region=Central&region=Northern&from=2026-01-01&to=2026-02-01', allowed('sample:view_list_detail', 'sample:export_records'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Export as CSV' }, { timeout: 4000 }))
+  expect(await screen.findByText('No samples match these filters.')).toBeVisible()
+  expect(request).toHaveBeenCalledWith('/api/v1/samples/export?region=Central&region=Northern&from=2026-01-01&to=2026-02-01&format=csv', expect.any(Object))
 })
 
 it('waits for auth and avoids requesting private data for Guest and denied states', async () => {
@@ -146,10 +186,10 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   const sampleRow = {
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
-    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
+    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
-    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [] })
+    if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })
     if (path === '/api/v1/sample-details?sample_id=A%2BB') return Response.json(sampleRow)
     return Response.json({ data: [sampleRow], total: 1, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
   })
@@ -176,8 +216,8 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   expect(screen.getByRole('banner')).toBeInTheDocument()
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
-  // Returning Home keeps the header (language, theme, sign-in) available over the hero
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Samples' }))
+  // Returning Home uses the editorial header (no workspace rail) while Samples remains reachable from it
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
@@ -204,9 +244,17 @@ it('shows a localized shell around an unknown route', () => {
   expect(scrollIntoView).not.toHaveBeenCalled()
 })
 
-it.each(['/', '/samples/detail', '/x/samples', '/samples/export/unknown'])('uses the workspace shell on %s too', (path) => {
-  const view = open(path, { ...signedIn, session: null, can: () => false })
-  expect(view.container.firstElementChild).toHaveClass('ws-shell')
+it('uses the editorial shell on Home and the workspace shell on inner routes', () => {
+  const home = open('/', { ...signedIn, session: null, can: () => false })
+  expect(home.container.firstElementChild).not.toHaveClass('ws-shell')
+  expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  home.unmount()
+
+  for (const path of ['/samples/detail', '/x/samples', '/samples/export/unknown']) {
+    const view = open(path, { ...signedIn, session: null, can: () => false })
+    expect(view.container.firstElementChild).toHaveClass('ws-shell')
+    view.unmount()
+  }
 })
 
 it('waits for auth before choosing between the public and internal dashboard', () => {
@@ -242,7 +290,7 @@ it('renders the homepage when a deep-linked section no longer exists', () => {
 it('cancels list fetches when the route is unmounted', async () => {
   let captured: AbortSignal | null | undefined
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [], toxins: [] }))
+    if (input === '/api/v1/sample-filter-options') return Promise.resolve(Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] }))
     captured = init?.signal
     return new Promise(() => {})
   })
@@ -262,7 +310,7 @@ it('aborts private sample and location requests when the account changes', async
       return new Promise<Response>((resolve) => delayed.push(resolve))
     }
     if (path === '/api/v1/sample-filter-options') {
-      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [], toxins: [] }))
+      return Promise.resolve(Response.json({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: [], toxins: [], provinces: [] }))
     }
     return Promise.resolve(Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } }))
   })
@@ -284,31 +332,10 @@ it('aborts private sample and location requests when the account changes', async
   expect(previousSignals.every((signal) => signal.aborted)).toBe(true)
   await act(async () => {
     for (const resolve of delayed) {
-      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [], toxins: [] }))
+      resolve(Response.json({ locations: [{ region: 'Northern', province: 'Chiang Mai' }], sub_types: [], toxins: [], provinces: [] }))
     }
   })
   expect(screen.queryByText('Chiang Mai')).not.toBeInTheDocument()
-})
-
-it('guards the Import deep link with either import action independently of list access', async () => {
-  const action = 'sample:import_results'
-  const guest = open('/samples/import', { ...signedIn, session: null, can: () => false })
-  expect(screen.getByRole('heading', { name: 'Sign in to import samples' })).toBeVisible()
-  guest.unmount()
-
-  const denied = open('/samples/import', signedIn)
-  expect(screen.getByRole('heading', { name: 'You do not have permission to import samples.' })).toBeVisible()
-  denied.unmount()
-
-  const session = signedIn.session
-  if (!session) throw new Error('Expected the signed-in test fixture')
-  open('/samples/import', {
-    ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] },
-    can: value => value === action,
-  })
-  expect(await screen.findByRole('heading', { name: 'Import samples' })).toBeVisible()
-  expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
-  expect(screen.queryByRole('radio', { name: 'Register new samples' })).toBeNull()
 })
 
 it.each([
@@ -321,10 +348,10 @@ it.each([
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0, received_at: '2026-05-01T00:00:00Z',
     screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
-    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [],
+    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
-    url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [] })))
+    url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })))
 
   const guest = open(path, { ...signedIn, session: null, can: () => false })
   expect(screen.getByRole('heading', { name: signInTitle })).toBeVisible()
@@ -334,4 +361,135 @@ it.each([
   denied.unmount()
   open(path, { ...signedIn, session: { ...session, permissions: [{ action, data_scope: 'own_samples' }] }, can: (value) => value === action })
   expect(await screen.findByRole('heading', { level: 1, name: page }, { timeout: 4000 })).toBeVisible()
+})
+
+const pageTimeout = { timeout: 4000 }
+const temporary: AuthContextValue = {
+  ...signedIn,
+  session: { accessToken: 'access', expiresIn: 60, permissions: [permission], user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: true } },
+  can: () => true,
+}
+
+it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/audit', '/account', '/guide', '/guide/api', '/nowhere'])(
+  'shows only the set-password screen at %s while the password is temporary, and asks the API for nothing', async (path) => {
+    const request = vi.spyOn(globalThis, 'fetch')
+    open(path, temporary)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Set your own password' }, pageTimeout)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveFocus()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+it('opens the account page and the users page on their routes', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 500 }))
+  const account = open('/account', signedIn)
+  expect(await screen.findByRole('heading', { level: 1, name: 'My account' }, pageTimeout)).toBeVisible()
+  account.unmount()
+  open('/users', signedIn)
+  expect(await screen.findByRole('heading', { name: 'Only administrators can manage users.' }, pageTimeout)).toBeVisible()
+})
+
+it('opens the activity log on its route', async () => {
+  open('/audit', signedIn)
+  expect(await screen.findByRole('heading', { name: 'Only administrators can view the activity log.' }, pageTimeout)).toBeVisible()
+})
+
+it('opens the guide to guests and keeps the API reference for signed-in users', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  const guest = { ...signedIn, session: null, can: () => false }
+  const guide = open('/guide', guest)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Guide' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('main')).toHaveFocus()
+  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Guide' })).toHaveAttribute('aria-current', 'page')
+  guide.unmount()
+  open('/guide/api', guest)
+  expect(await screen.findByRole('heading', { name: 'Sign in to read the API reference' }, pageTimeout)).toBeVisible()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('gives focus to the section a guide address names, not to the page', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  open('/guide#export', signedIn)
+  const heading = await screen.findByRole('heading', { level: 2, name: 'Exporting data' }, pageTimeout)
+  expect(heading).toHaveFocus()
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'On this page' })).getByRole('link', { name: 'Roles' }))
+  expect(screen.getByRole('heading', { level: 2, name: 'Roles' })).toHaveFocus()
+})
+
+it('focuses main on the sign-in prompt of an API guide anchor for a guest, and the endpoint itself when signed in', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(apiSpecFixture))
+  const guest = open('/guide/api#getHealth', { ...signedIn, session: null, can: () => false })
+  expect(await screen.findByRole('heading', { name: 'Sign in to read the API reference' }, pageTimeout)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  guest.unmount()
+
+  open('/guide/api#getHealth', signedIn)
+  const summary = (await screen.findByText('Check the service', {}, pageTimeout)).closest('summary')
+  expect(summary).not.toBeNull()
+  await waitFor(() => expect(summary).toHaveFocus())
+  expect(screen.getByRole('main')).not.toHaveFocus()
+})
+
+it.each(['/guidebook#part', '/guide/other#part'])('moves focus to main on addresses merely starting with /guide: %s', async (path) => {
+  Element.prototype.scrollIntoView = vi.fn()
+  open(path, signedIn)
+  expect(await screen.findByRole('heading', { name: 'Page not found' }, pageTimeout)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+})
+
+/** The app around a session that really changes when the password is saved. */
+function Unlocking({ path }: { path: string }) {
+  const [current, setCurrent] = useState<AuthSession | null>(temporary.session)
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <AuthContext value={{ ...temporary, session: current, replaceSession: setCurrent }}>
+          <AppRoutes />
+        </AuthContext>
+      </LocaleProvider>
+    </MemoryRouter>
+  )
+}
+
+it.each(['/', '/nowhere'])('announces the new password and focuses the content after unlocking %s', async (path) => {
+  const session = temporary.session
+  if (!session) throw new Error('Expected the temporary test session')
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    access_token: 'fresh', expires_in: 60, permissions: [permission], user: { ...session.user, must_change_password: false },
+  }))
+  const view = render(<Unlocking path={path} />)
+  await screen.findByRole('heading', { level: 1, name: 'Set your own password' }, pageTimeout)
+  // The live region is already there, so that text arriving in it is announced.
+  const live = view.container.querySelector('[aria-live="polite"]')
+  expect(live).toBeEmptyDOMElement()
+  await userEvent.type(screen.getByLabelText(/^Current password/), 'temporary-pass')
+  await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+  const message = await screen.findByText(/^Your password was changed\./)
+  expect(message).toBeVisible()
+  expect(live).toContainElement(message)
+  expect(screen.queryByRole('heading', { name: 'Set your own password' })).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/^Your password was changed\./)).not.toBeInTheDocument()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
+it('drops the notice once the user moves on', async () => {
+  const session = temporary.session
+  if (!session) throw new Error('Expected the temporary test session')
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    access_token: 'fresh', expires_in: 60, permissions: [permission], user: { ...session.user, must_change_password: false },
+  }))
+  render(<Unlocking path="/nowhere" />)
+  await userEvent.type(await screen.findByLabelText(/^Current password/, {}, pageTimeout), 'temporary-pass')
+  await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+  await screen.findByText(/^Your password was changed\./)
+  await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Home' }))
+  expect(screen.queryByText(/^Your password was changed\./)).not.toBeInTheDocument()
 })

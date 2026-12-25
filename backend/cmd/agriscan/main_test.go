@@ -1,20 +1,31 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/apidoc"
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/auth"
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 	"github.com/agriscan-pro/agriscan/backend/internal/export"
@@ -22,6 +33,7 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/users"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
@@ -51,27 +63,34 @@ func (stubSamplesStore) UpdateSample(context.Context, string, rbac.ScopeFilter, 
 
 func (stubSamplesStore) DeleteSample(context.Context, string, rbac.ScopeFilter) error { return nil }
 
+func (stubSamplesStore) AdvanceProcess(context.Context, string, rbac.ScopeFilter, samples.ProcessStepInput) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
+// testHandlers wires every module without a database, for tests that only need the routes.
+func testHandlers(t *testing.T) appHandlers {
+	t.Helper()
+	signer, err := platform.NewHMACSigner("test-secret-for-wiring-check-32-chars")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return appHandlers{
+		auth:      auth.NewHandler(auth.NewService(nil, auth.NewTokenManager(signer), nil), false),
+		samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, 20)),
+		users:     users.NewHandler(users.NewService(nil, users.Config{})),
+		audit:     audit.NewHandler(audit.NewService(nil)),
+		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
+		export:    export.NewHandler(export.NewService(nil, export.Config{})),
+		dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
+		weather:   weather.NewHandler(weather.NewService(nil, nil, weather.Config{})),
+	}
+}
+
 func TestHealthAndWiring(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	okPing := func(context.Context) error { return nil }
 	failPing := func(context.Context) error { return errors.New("down") }
-
-	signer, err := platform.NewHMACSigner("test-secret-for-wiring-check-32-chars")
-	if err != nil {
-		t.Fatalf("NewHMACSigner: %v", err)
-	}
-	tokens := auth.NewTokenManager(signer)
-	makeHandlers := func() appHandlers {
-		return appHandlers{
-			auth:      auth.NewHandler(auth.NewService(nil, tokens, nil), false),
-			samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, 20)),
-			ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
-			export:    export.NewHandler(export.NewService(nil, export.Config{})),
-			dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
-			weather:   weather.NewHandler(weather.NewService(nil, nil, weather.Config{})),
-		}
-	}
 
 	for _, tc := range []struct {
 		name       string
@@ -94,7 +113,7 @@ func TestHealthAndWiring(t *testing.T) {
 				req.Header.Set(platform.HeaderOriginVerify, tc.header)
 			}
 			rec := httptest.NewRecorder()
-			newHandler(tc.ping, tc.secret, logger, makeHandlers()).ServeHTTP(rec, req)
+			newHandler(tc.ping, tc.secret, logger, testHandlers(t)).ServeHTTP(rec, req)
 			if rec.Code != tc.wantStatus || rec.Header().Get("Content-Type") != tc.wantCT ||
 				rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
 				rec.Header().Get("X-Frame-Options") != "DENY" ||
@@ -116,7 +135,7 @@ func TestHealthAndWiring(t *testing.T) {
 	}
 
 	// Verify all 6 feature modules register their routes cleanly.
-	wired := newHandler(okPing, "", logger, makeHandlers())
+	wired := newHandler(okPing, "", logger, testHandlers(t))
 	for _, target := range []string{
 		"/api/v1/auth/me",
 		"/api/v1/samples",
@@ -185,6 +204,10 @@ func TestRunAndMainCLI(t *testing.T) {
 	}
 	if err := run(ctx, []string{"unknown-cmd"}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Fatalf("expected unknown command error, got %v", err)
+	}
+
+	if err := run(ctx, []string{"create-admin"}); err == nil || err.Error() != createAdminUsage {
+		t.Fatalf("create-admin must be wired to its command, got %v", err)
 	}
 
 	origArgs := os.Args
@@ -390,5 +413,324 @@ func TestResolveBoundedInt(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), "invalid X") {
 			t.Errorf("error should name variable: %v", err)
 		}
+	}
+}
+
+// TestAccountFlowThroughRealMux drives account management through the handler chain that serves production,
+// on a throwaway schema, and checks that no response, log line or audit row carries a password or a hash.
+func TestAccountFlowThroughRealMux(t *testing.T) {
+	pool, _ := newTestSchema(t)
+	ctx := t.Context()
+	signer, err := platform.NewHMACSigner("test-secret-for-account-flow-32-chars")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	var logs bytes.Buffer
+	usersSvc := users.NewService(users.NewPGStore(pool), users.Config{})
+	h := newHandler(pool.Ping, "", slog.New(slog.NewJSONHandler(&logs, nil)), appHandlers{
+		auth:      auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false),
+		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), 20)),
+		users:     users.NewHandler(usersSvc),
+		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
+		export:    export.NewHandler(export.NewService(nil, export.Config{})),
+		dashboard: dashboard.NewHandler(dashboard.NewService(nil, 20)),
+		weather:   weather.NewHandler(weather.NewService(nil, nil, weather.Config{})),
+	})
+
+	// secrets are every password used; bodies are every response except the two that show a temporary password.
+	var secrets, bodies []string
+	requests := 0
+	call := func(method, target, token, body string, wantStatus int, wantCode string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		requests++
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1000", requests) // one login rate-limit bucket per request
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var got map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if rec.Code != wantStatus || (wantCode != "" && got["code"] != wantCode) {
+			t.Fatalf("%s %s = %d %s, want %d %s", method, target, rec.Code, rec.Body.String(), wantStatus, wantCode)
+		}
+		if _, issued := got["temporary_password"]; !issued {
+			bodies = append(bodies, rec.Body.String())
+		}
+		return got
+	}
+	login := func(email, password string) string {
+		t.Helper()
+		got := call("POST", "/api/v1/auth/login", "", fmt.Sprintf(`{"email":%q,"password":%q}`, email, password), 200, "")
+		return got["access_token"].(string)
+	}
+	choose := func(token, current, next string) string {
+		t.Helper()
+		secrets = append(secrets, next)
+		got := call("POST", "/api/v1/auth/password", token, fmt.Sprintf(`{"current_password":%q,"new_password":%q}`, current, next), 200, "")
+		return got["access_token"].(string)
+	}
+
+	first, err := usersSvc.CreateFirstAdmin(ctx, "boss@lab.th", "Boss")
+	if err != nil {
+		t.Fatalf("first admin: %v", err)
+	}
+	secrets = append(secrets, first.TemporaryPassword)
+	admin := choose(login("boss@lab.th", first.TemporaryPassword), first.TemporaryPassword, "admin-own-passphrase-1")
+
+	created := call("POST", "/api/v1/users", admin, `{"email":"new@lab.th","name":"Newcomer","role":"researcher"}`, 201, "")
+	temp := created["temporary_password"].(string)
+	id := int(created["user"].(map[string]any)["id"].(float64))
+	secrets = append(secrets, temp)
+	session := call("POST", "/api/v1/auth/login", "", fmt.Sprintf(`{"email":"new@lab.th","password":%q}`, temp), 200, "")
+	if session["user"].(map[string]any)["must_change_password"] != true {
+		t.Fatalf("session = %v", session["user"])
+	}
+	gated := session["access_token"].(string)
+
+	for _, tc := range []struct{ method, target string }{
+		{"GET", "/api/v1/samples"}, {"GET", "/api/v1/users"}, {"GET", "/api/v1/dashboard/summary"}, {"GET", "/health"},
+		{"GET", "/api/v1/does-not-exist"}, {"GET", "/api/v1/auth"}, {"GET", "/api/v1/authx/me"},
+		{"GET", "/api/v1/auth/../samples"}, {"GET", "/api/v1/auth/%2e%2e/samples"}, {"GET", "/api/v1/auth/..%2Fsamples"},
+		{"GET", "/api/v1/samples/%2E%2E%2Fauth%2Fme"}, {"PATCH", "/api/v1/samples/%2E%2E%2Fauth%2Fme"}, {"GET", "//api/v1/samples"},
+	} {
+		call(tc.method, tc.target, gated, "", 403, "PASSWORD_CHANGE_REQUIRED")
+	}
+	call("GET", "/api/v1/auth/me", gated, "", 200, "")
+	call("GET", "/api/v1/auth/account", gated, "", 200, "")
+	call("PATCH", "/api/v1/auth/account", gated, `{"name":"Newcomer N"}`, 200, "")
+	call("GET", "/api/v1/auth/nothing-here", gated, "", 404, "")
+	call("POST", "/api/v1/auth/password", gated, fmt.Sprintf(`{"current_password":%q,"new_password":"short"}`, temp), 422, "PASSWORD_INVALID")
+
+	own := choose(gated, temp, "newcomer-own-passphrase-2")
+	call("GET", "/api/v1/samples", own, "", 200, "")
+	call("GET", "/api/v1/auth/me", gated, "", 401, "INVALID_TOKEN")
+	call("GET", "/api/v1/users", own, "", 403, "INSUFFICIENT_PERMISSION")
+	call("GET", "/api/v1/users", "", "", 401, "MISSING_TOKEN")
+	call("GET", "/api/v1/users", admin, "", 200, "")
+
+	reset := call("POST", fmt.Sprintf("/api/v1/users/%d/reset-password", id), admin, "", 200, "")
+	secrets = append(secrets, reset["temporary_password"].(string))
+	call("GET", "/api/v1/samples", own, "", 401, "INVALID_TOKEN")
+	updatedAt := reset["user"].(map[string]any)["updated_at"].(string)
+	// The user signs in and out after the administrator read the account; the edit must still be accepted.
+	leaving := login("new@lab.th", reset["temporary_password"].(string))
+	call("POST", "/api/v1/auth/logout", leaving, "", 204, "")
+	call("GET", "/api/v1/auth/me", leaving, "", 401, "INVALID_TOKEN")
+	call("PATCH", fmt.Sprintf("/api/v1/users/%d", id), admin, fmt.Sprintf(`{"updated_at":%q,"is_active":false}`, updatedAt), 200, "")
+
+	var audit string
+	var actions []string
+	err = pool.QueryRow(ctx, `SELECT string_agg(metadata::text || action || resource_id, ' '), array_agg(DISTINCT action) FROM audit_logs`).Scan(&audit, &actions)
+	if err != nil || len(actions) != 7 {
+		t.Fatalf("audit actions = %v err=%v", actions, err)
+	}
+	var hashes []string
+	if err := pool.QueryRow(ctx, `SELECT array_agg(password_hash) FROM users`).Scan(&hashes); err != nil || len(hashes) != 2 {
+		t.Fatalf("hashes = %d err=%v", len(hashes), err)
+	}
+	seen := strings.Join(bodies, "\n") + logs.String() + audit
+	for _, secret := range append(append(secrets, hashes...), "$argon2") {
+		if strings.Contains(seen, secret) {
+			t.Fatalf("a password or hash leaked into a response, log line or audit row: %q", secret)
+		}
+	}
+	if !strings.Contains(logs.String(), "http_request") {
+		t.Fatal("expected request log lines to be checked")
+	}
+}
+
+// registeredRoutes reads every pattern passed to mux.Handle or mux.HandleFunc in the backend's sources,
+// because ServeMux cannot list what it holds.
+func registeredRoutes(t *testing.T) []string {
+	t.Helper()
+	var patterns []string
+	collect := func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if fun, ok := call.Fun.(*ast.SelectorExpr); !ok || (fun.Sel.Name != "Handle" && fun.Sel.Name != "HandleFunc") || len(call.Args) != 2 {
+			return true
+		}
+		lit, ok := call.Args[0].(*ast.BasicLit)
+		if !ok {
+			t.Errorf("a route pattern is not a string literal; this test cannot see it: %v", call.Args[0])
+			return true
+		}
+		pattern, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			t.Fatalf("unquote %s: %v", lit.Value, err)
+		}
+		patterns = append(patterns, pattern)
+		return true
+	}
+	for _, root := range []string{".", "../../internal"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err == nil {
+				ast.Inspect(file, collect)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatalf("scan %s: %v", root, err)
+		}
+	}
+	return patterns
+}
+
+type documentedOperation struct {
+	Actions []string `json:"x-rbac-actions"`
+	Access  string   `json:"x-access"`
+	Limit   *struct {
+		Burst int `json:"burst"`
+	} `json:"x-rate-limit"`
+}
+
+// documentedOperations returns "METHOD /path" as written in openapi.json.
+func documentedOperations(t *testing.T) map[string]documentedOperation {
+	t.Helper()
+	var doc struct {
+		Paths map[string]map[string]documentedOperation `json:"paths"`
+	}
+	if err := json.Unmarshal(apidoc.Spec(), &doc); err != nil {
+		t.Fatalf("openapi.json: %v", err)
+	}
+	ops := map[string]documentedOperation{}
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			ops[strings.ToUpper(method)+" "+path] = op
+		}
+	}
+	return ops
+}
+
+// routeRequest builds a request for a documented operation, filling path parameters with 1.
+func routeRequest(key string) *http.Request {
+	method, path, _ := strings.Cut(key, " ")
+	return httptest.NewRequest(method, regexp.MustCompile(`\{\w+\}`).ReplaceAllString(path, "1"), nil)
+}
+
+func TestOpenAPIMatchesRoutes(t *testing.T) {
+	t.Parallel()
+	mux := newMux(func(context.Context) error { return nil }, "", slog.New(slog.DiscardHandler), testHandlers(t))
+	ops := documentedOperations(t)
+	for key := range ops {
+		if _, pattern := mux.Handler(routeRequest(key)); pattern != key {
+			t.Errorf("documented %q is served by %q", key, pattern)
+		}
+	}
+	routes := registeredRoutes(t)
+	for _, route := range routes {
+		if _, ok := ops[route]; !ok {
+			t.Errorf("registered route %q is not in openapi.json", route)
+		}
+	}
+	if len(routes) != len(ops) {
+		t.Errorf("%d routes registered, %d documented", len(routes), len(ops))
+	}
+}
+
+// The access rules in the document are checked against what the routes answer, without reaching a store.
+func TestOpenAPIAccessRules(t *testing.T) {
+	t.Parallel()
+	handlers := testHandlers(t)
+	for key, op := range documentedOperations(t) {
+		mux := newMux(func(context.Context) error { return nil }, "", slog.New(slog.DiscardHandler), handlers)
+		rec := httptest.NewRecorder()
+		if op.Access == "signed_in" || op.Access == "permission" {
+			mux.ServeHTTP(rec, routeRequest(key))
+			if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"MISSING_TOKEN"`) {
+				t.Errorf("%s as guest: %d %s", key, rec.Code, rec.Body)
+			}
+		}
+		researcherMay := slices.ContainsFunc(op.Actions, func(a string) bool {
+			_, ok := rbac.Resolve(rbac.RoleResearcher, rbac.Action(a))
+			return ok
+		})
+		if op.Access == "permission" && !researcherMay {
+			req := routeRequest(key)
+			rec = httptest.NewRecorder()
+			mux.ServeHTTP(rec, req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher})))
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s as researcher: %d %s", key, rec.Code, rec.Body)
+			}
+		}
+	}
+}
+
+// Each route answers 429 exactly after the burst the document gives it; a fresh mux has full buckets.
+func TestOpenAPIRateLimits(t *testing.T) {
+	t.Parallel()
+	handlers := testHandlers(t)
+	for key, op := range documentedOperations(t) {
+		mux := newMux(func(context.Context) error { return nil }, "", slog.New(slog.DiscardHandler), handlers)
+		tries, burst := 40, 0
+		if op.Limit != nil {
+			burst = op.Limit.Burst
+		}
+		allowed := 0
+		for range tries {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, routeRequest(key))
+			if rec.Code == http.StatusTooManyRequests {
+				break
+			}
+			allowed++
+		}
+		if (burst == 0 && allowed != tries) || (burst > 0 && allowed != burst) {
+			t.Errorf("%s: %d requests allowed, documented burst %d", key, allowed, burst)
+		}
+	}
+}
+
+// The server itself must do the queued imports, and stop the worker before the last backup request goes out.
+func TestServeWorksThroughImportJobs(t *testing.T) {
+	pool, dsn := newTestSchema(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO users (id, email, name, role) VALUES (7, 'ann@lab.th', 'Ann', 'researcher');
+		INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id) VALUES ('LAB-1', 'Rice', 'Central', 'Bangkok', 7);
+		INSERT INTO import_jobs (user_id, filename, file_sha256, mode, file_data, total_rows)
+		VALUES (7, 'results.csv', '', 'update', convert_to(E'sample_id,AFB1\nLAB-1,0.00001\n', 'UTF8'), 1)`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen free port: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	_ = ln.Close()
+	marker := filepath.Join(t.TempDir(), "request")
+	for name, value := range map[string]string{
+		"DATABASE_URL": dsn, "PORT": port, "JWT_SECRET": "valid-test-jwt-secret-at-least-32-chars", "BACKUP_REQUEST_FILE": marker,
+	} {
+		t.Setenv(name, value)
+	}
+	srvCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runServe(srvCtx) }()
+
+	var status, value string
+	for deadline := time.Now().Add(10 * time.Second); status != "completed" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT status FROM import_jobs`).Scan(&status); err != nil {
+			t.Fatalf("job status: %v", err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM mycotoxin_results WHERE toxin_code = 'AFB1'`).Scan(&value); err != nil || status != "completed" || value != "0.00001" {
+		t.Fatalf("status=%q value=%q err=%v, want the queued file saved", status, value, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the import must leave a backup request on shutdown: %v", err)
 	}
 }

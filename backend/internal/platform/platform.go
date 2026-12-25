@@ -4,16 +4,20 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +34,15 @@ const (
 	// HeaderOriginVerify carries the shared secret attached by CloudFront.
 	HeaderOriginVerify = "X-Origin-Verify"
 )
+
+// Bangkok is the zone calendar days are read in. Thailand has no daylight saving, so no zone database is needed.
+var Bangkok = time.FixedZone("Asia/Bangkok", 7*60*60)
+
+// Today is the current day in Thailand as a UTC midnight, matching the local days calendar rules are read in.
+func Today(now time.Time) time.Time {
+	y, m, d := now.In(Bangkok).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
 
 // Problem represents an RFC 9457 error payload in snake_case.
 type Problem struct {
@@ -83,6 +96,49 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// DecodeJSONBody strictly decodes exactly one JSON object of at most maxBytes into dst.
+// Any failure answers 400 VALIDATION_ERROR and returns false.
+func DecodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body is too large or could not be read")
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", decodeDetail(body, dst))
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "request body must contain exactly one JSON object")
+		return false
+	}
+	return true
+}
+
+// decodeDetail says which member of a refused body does not fit dst, whose content no longer matters.
+// The decoder's own error names Go types, and for optional-field wrappers no field at all, so each
+// member is tried on its own.
+func decodeDetail(body []byte, dst any) string {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return "request body must be a valid JSON object"
+	}
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		one, _ := json.Marshal(map[string]json.RawMessage{name: members[name]}) // already parsed once
+		if json.Unmarshal(one, dst) != nil {
+			return fmt.Sprintf("the value of %q has the wrong type or format", name)
+		}
+		dec := json.NewDecoder(bytes.NewReader(one))
+		dec.DisallowUnknownFields()
+		if dec.Decode(dst) != nil {
+			return fmt.Sprintf("unknown field %q", name)
+		}
+	}
+	return "request body has a field of the wrong type" // a repeated member hides the bad value
 }
 
 type requestIDKey struct{}
@@ -277,4 +333,24 @@ func forwardedIP(rawHeader string, trustedProxyHops int) string {
 		return ""
 	}
 	return strings.TrimSpace(parts[idx])
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// ContainsPattern returns the ILIKE pattern that finds s literally anywhere; use it with ESCAPE '\'.
+func ContainsPattern(s string) string {
+	return "%" + likeEscaper.Replace(s) + "%"
+}
+
+// ParsePositiveInt reads an optional query value: 0 when blank, an error naming key when it is not a positive integer.
+func ParsePositiveInt(raw, key string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return 0, errors.New(key + " must be a positive integer")
+	}
+	return v, nil
 }

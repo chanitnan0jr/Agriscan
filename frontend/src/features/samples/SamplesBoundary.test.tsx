@@ -7,10 +7,10 @@ import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, SamplesBoundary, VIEW_SAMPLES_ACTION, type SamplesOutletContext } from './SamplesBoundary'
 
 function ContextProbe() {
-  const { token, scope, signInAgain, canExport, canAddSample, editScope, canDelete, userId } = useOutletContext<SamplesOutletContext>()
+  const { token, scope, signInAgain, canExport, canAddSample, editScope, canDelete, canAdvanceProcess, userId } = useOutletContext<SamplesOutletContext>()
   return (
     <div>
-      <span data-testid="writes">{[canAddSample, editScope, canDelete, userId].join('|')}</span>
+      <span data-testid="writes">{[canAddSample, editScope, canDelete, canAdvanceProcess, userId].join('|')}</span>
       <span data-testid="token">{token}</span>
       <span data-testid="scope">{scope}</span>
       {canExport && <span>Export permitted</span>}
@@ -24,13 +24,14 @@ function makeAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
     session: {
       accessToken: 'access-1',
       expiresIn: 900,
-      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher' },
+      user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
       permissions: [{ action: VIEW_SAMPLES_ACTION, data_scope: 'own_samples' }],
     },
     initializing: false,
     login: vi.fn(async () => undefined),
     logout: vi.fn(async () => undefined),
     forgetSession: vi.fn(),
+    replaceSession: () => undefined, renameUser: () => undefined,
     can: (action) => action === VIEW_SAMPLES_ACTION,
     ...overrides,
   }
@@ -144,10 +145,11 @@ describe('SamplesBoundary', () => {
     const grant = (action: string, scope: string) => ({ action, data_scope: scope })
     const view = grant(VIEW_SAMPLES_ACTION, 'own_samples')
     const cases = [
-      { permissions: [view], expected: 'false||false|10' },
-      { permissions: [view, grant(ADD_SAMPLE_ACTION, 'own_samples'), grant(EDIT_SAMPLE_ACTION, 'own_samples')], expected: 'true|own_samples|false|10' },
-      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'lab_all_samples'), grant('sample:delete', 'lab_all_samples')], expected: 'false|lab_all_samples|true|10' },
-      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'public')], expected: 'false||false|10' },
+      { permissions: [view], expected: 'false||false|false|10' },
+      { permissions: [view, grant(ADD_SAMPLE_ACTION, 'own_samples'), grant(EDIT_SAMPLE_ACTION, 'own_samples')], expected: 'true|own_samples|false|false|10' },
+      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'lab_all_samples'), grant('sample:delete', 'lab_all_samples'), grant('sample:advance_process', 'lab_all_samples')], expected: 'false|lab_all_samples|true|true|10' },
+      { permissions: [view, grant('sample:advance_process', 'public')], expected: 'false||false|false|10' },
+      { permissions: [view, grant(EDIT_SAMPLE_ACTION, 'public')], expected: 'false||false|false|10' },
     ]
     for (const { permissions, expected } of cases) {
       const { unmount } = renderBoundary(makeAuth({ session: { ...base.session, permissions } }))

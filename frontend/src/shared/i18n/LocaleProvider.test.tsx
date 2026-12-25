@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLocale } from './locale'
 import { LocaleProvider } from './LocaleProvider'
 
@@ -37,3 +37,34 @@ describe('LocaleProvider', () => {
   })
 })
 
+
+describe('LocaleProvider persistence', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('keeps the chosen language across a reload, with <html lang> right on first render', async () => {
+    const first = render(<LocaleProvider><Probe /></LocaleProvider>)
+    await userEvent.click(screen.getByRole('button', { name: 'to-th' }))
+    expect(window.localStorage.getItem('agriscan-locale')).toBe('th')
+    first.unmount()
+    document.documentElement.lang = 'en'
+    render(<LocaleProvider><Probe /></LocaleProvider>)
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('th')
+    expect(document.documentElement.lang).toBe('th')
+  })
+
+  it('ignores a stored value that is not a supported language', () => {
+    window.localStorage.setItem('agriscan-locale', 'fr')
+    render(<LocaleProvider><Probe /></LocaleProvider>)
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('en')
+  })
+
+  it('still works when storage is unavailable', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    render(<LocaleProvider><Probe /></LocaleProvider>)
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('en')
+    await userEvent.click(screen.getByRole('button', { name: 'to-th' }))
+    expect(write).toHaveBeenCalledWith('agriscan-locale', 'th')
+    expect(screen.getByTestId('current-locale')).toHaveTextContent('th')
+  })
+})

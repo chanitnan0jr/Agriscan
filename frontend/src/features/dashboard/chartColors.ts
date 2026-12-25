@@ -1,5 +1,4 @@
 /** Chart colours live in Dashboard.css as `--dashboard-chart-<scale>-<level>`; code only picks the level. */
-export const rateLevels: readonly number[] = [1, 2, 3, 4]
 export const countLevels: readonly number[] = [1, 2, 3, 4, 5]
 export const heatLegend: readonly number[] = [15, 30, 50, 75, 95]
 

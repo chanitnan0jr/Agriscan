@@ -1,0 +1,71 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 805 714" width="805" height="714" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
+  <title id="title">AgriScan Pro  /  ทะเบียน Sample</title>
+  <desc id="desc">ผู้ใช้แล็บดู ลงทะเบียน และแก้ไข Sample ตามขอบเขตสิทธิ์ ส่วน Administrator เท่านั้นที่ลบ Sample และอนุมัติขั้นตอนถัดไป</desc>
+  <rect width="805" height="714" fill="#ffffff" />
+  <rect x="238" y="15" width="551" height="682" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
+  <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  ทะเบียน Sample</text>
+  <g id="edge-lab-UC-SMP-01">
+    <title>lab — UC-SMP-01</title>
+    <path d="M 147.00 240.44 L 416.77 162.68" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-SMP-02">
+    <title>lab — UC-SMP-02</title>
+    <path d="M 147.00 240.44 L 366.02 247.31" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-lab-UC-SMP-03">
+    <title>lab — UC-SMP-03</title>
+    <path d="M 147.00 240.44 L 429.87 339.71" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-admin-UC-SMP-04">
+    <title>admin — UC-SMP-04</title>
+    <path d="M 147.00 560.44 L 380.09 530.50" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="edge-admin-UC-SMP-05">
+    <title>admin — UC-SMP-05</title>
+    <path d="M 147.00 560.44 L 394.21 607.70" stroke="#48616b" stroke-width="1.65" fill="none" stroke-linecap="round" />
+  </g>
+  <g id="lab">
+    <circle cx="123" cy="226" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 234 V 257 M 100 240.5 H 146 M 123 257 L 107 282 M 123 257 L 139 282" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="305" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้แล็บตามสิทธิ์</text>
+    <text x="123.0" y="325" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
+    <text x="123.0" y="345" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+  </g>
+  <g id="admin">
+    <circle cx="123" cy="546" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
+    <path d="M 123 554 V 577 M 100 560.5 H 146 M 123 577 L 107 602 M 123 577 L 139 602" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
+    <text x="123.0" y="625" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">Administrator</text>
+    <text x="123.0" y="645" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ขอบเขตแล็บ</text>
+  </g>
+  <g id="UC-SMP-01">
+    <ellipse cx="547.5" cy="125" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="105" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-01</text>
+    <text x="547.5" y="131" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ดูรายการและรายละเอียด Sample</text>
+    <text x="547.5" y="154" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:view_list_detail · ตน / แล็บ</text>
+  </g>
+  <g id="UC-SMP-02">
+    <ellipse cx="547.5" cy="253" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="233" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-02</text>
+    <text x="547.5" y="259" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ลงทะเบียน Sample ทีละตัว</text>
+    <text x="547.5" y="282" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:create</text>
+  </g>
+  <g id="UC-SMP-03">
+    <ellipse cx="547.5" cy="381" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="361" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-03</text>
+    <text x="547.5" y="387" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">แก้ไข Sample และผลตรวจ</text>
+    <text x="547.5" y="410" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:edit · ตน / แล็บ</text>
+  </g>
+  <g id="UC-SMP-04">
+    <ellipse cx="547.5" cy="509" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="489" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-04</text>
+    <text x="547.5" y="515" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">ลบ Sample</text>
+    <text x="547.5" y="538" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:delete · แล็บ</text>
+  </g>
+  <g id="UC-SMP-05">
+    <ellipse cx="547.5" cy="637" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
+    <text x="547.5" y="617" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-05</text>
+    <text x="547.5" y="643" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อนุมัติขั้นตอนถัดไปของ Sample</text>
+    <text x="547.5" y="666" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:advance_process · แล็บ</text>
+  </g>
+</svg>

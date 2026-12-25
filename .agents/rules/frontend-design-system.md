@@ -10,13 +10,11 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ---
 
-## 1. Shell — มี 2 แบบ สลับได้จากจุดเดียว
+## 1. Shell — แยก Editorial (`/`) และ Workspace (หน้าทำงาน)
 
-- `SHELL_VARIANT` ใน `app/shell.ts` ใช้ค่า `'workspace'` เป็นค่าเริ่มต้น ซึ่งใช้กับทุกหน้า **รวมถึง Home**
-  - **Workspace**: header แบบแบน มี breadcrumb `Workspace / <section> / <page>`, มี icon rail ด้านซ้ายกว้าง 64px และใช้ palette `.ws-shell`
-- อีกแบบคือ `'editorial'`: header โค้งมน มีลิงก์ระดับบน ไม่มี rail และใช้ palette แบรนด์เดิม เก็บไว้เป็นทางเลือก
-- จะสลับทั้งแอปให้เปลี่ยนค่าคงที่นี้ค่าเดียว ถ้าต้องสลับเฉพาะ layout ให้ส่ง `variant` ให้ `AppLayout`
-  - **ห้าม**เขียน `if (pathname …)` เพื่อสลับหน้าตา header
+- **Editorial shell** (`variant="editorial"`): ใช้กับหน้า `/` (เมื่อไม่ติด forced-password) — Header แบนโปร่งแสง ไม่มีแถบ sidebar ด้านซ้าย และใช้ Footer สถาบันเต็มรูปแบบ
+- **Workspace shell** (`variant="workspace"`): ใช้กับทุกหน้าทำงาน (`/dashboard`, `/samples*`, `/users`, `/audit`, `/account`, `*`) — Header แบนสูง `3.5rem` (56px) พร้อม breadcrumb `Workspace / <section> / <page>` (รองรับ `subLabel` เช่น Sample ID ใน `/samples/detail`), **Collapsible Labeled Sidebar** (`14.25rem` ↔ `4rem` เก็บค่าใน `localStorage`), **Quiet Footer** แถวเดียว และ palette `.ws-shell`
+  - **ห้าม**เขียน `if (pathname …)` เพื่อสลับหน้าตา header ภายใน `AppHeader` — ส่ง `variant` จาก `AppRoutes` ให้ `AppLayout`
 - **เมนูนำทางมีแหล่งข้อมูลเดียวคือ `navItems`** header, เมนูมือถือ, rail และ breadcrumb อ่านจากที่นี่ทั้งหมด
   - เพิ่มหน้าใหม่ = เพิ่ม entry เดียวที่ระบุ `path`, `label` (คีย์ใน `appCopy`), `section`, `actions[]` (ว่าง = Guest เห็น) และ `icon` แล้วเพิ่ม `<Route>`
   - **ห้าม** hardcode ลิงก์เมนูในหน้าใด
@@ -27,10 +25,10 @@ description: Workspace design system for every AgriScan frontend page — shell 
 1. `<PageHeading title meta? description? actions? />`
    - `meta` = ป้ายขอบเขตข้อมูลที่อยู่ติด h1 เช่น "All lab samples"
    - `actions` = ปุ่มของหน้าวางชิดขวา มี primary ได้ไม่เกิน 1 ปุ่ม (`ws-control ws-primary`) ที่เหลือเป็น `ws-control`
-2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
+2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง (หรือ `<KpiRow>` เมื่อ legacy เป็นการ์ดมีไอคอนและคำอธิบาย) ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
    - ถ้าตัวเลขนับเฉพาะหน้าที่แสดงอยู่ ให้ใส่ `note` บอก
 3. Toolbar
-   - ใช้ `.ws-surface` + `.ws-toolbar`
+   - ใช้ `.ws-surface` + แถบตัวกรองแบบ flex/grid
    - ช่องค้นหาใช้ `.ws-field.ws-field-search`
    - ตัวกรองใช้ `.ws-control` และเปิดแผงด้วย `<Disclosure>`
    - Dashboard ให้กดตัวกรองแล้วกด **Apply** ส่วน Samples ใช้ตัวกรองแบบสด
@@ -44,9 +42,11 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 | ต้องการ | ใช้ |
 |---|---|
+| การ์ด KPI พร้อมไอคอน คำอธิบาย และป้าย | `<KpiRow label busy cards />` (`.ws-kpi*`) ค่า `null` แสดง `—`, `highlight` ย้อมพื้นตาม tone ใช้ใน Samples และ Users |
 | ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
 | ปุ่มทรง pill บน header | `.ws-pill` (สูง 2.25rem ขอบมน) ใช้กับ `Sign in` และ `View as …` ส่วน trigger ของ `<Disclosure>` ส่งผ่าน `triggerClassName="ws-pill"` |
 | เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon? triggerClassName?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
+| งานที่เปิดเป็น pop-up ทับหน้าเดิม | `<ModalDialog title icon note? closeLabel wide? onClose>` หัวอยู่กับที่ เนื้อหาเลื่อนข้างใน ปิดด้วยปุ่มหรือ Escape แล้วคืน focus ส่วนคำถามยืนยันสั้น ๆ ใช้ `<ConfirmDialog>` |
 | สถานะในตาราง | `<span className="ws-status" data-tone="…"><i aria-hidden />label</span>` |
 | ป้ายผลหรือค่า | `.ws-badge[data-tone]`, จุดใช้ `.ws-dot[data-tone]` |
 | กำลังโหลด | ไอคอน `.ws-spinner` + `<output>` |
@@ -59,7 +59,8 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ## 4. Token, รูปทรง และความหนาแน่น
 
-- **สี**ใช้ semantic token เท่านั้น: `brand`, `brand-hover`, `body`, `muted`, `canvas`, `surface`, `success`, `warning`, `danger`, `info`, `--ws-border`
+- **สี**ใช้ semantic token เท่านั้น: `brand`, `brand-hover`, `body`, `muted`, `canvas` (`#f8f6f2` light / `#151213` dark), `surface`, `success`, `warning`, `danger`, `info`, `--ws-border`, `--ws-border-strong`, `--ws-surface-subtle`
+  - ใน `.app-dark .ws-shell`: คง `--color-brand: #f0a1ab` สำหรับข้อความ/ลิงก์ (WCAG AA/AAA) และใช้ `--ws-primary-bg: #c43c4a` + `--ws-primary-ink: #ffffff` เฉพาะพื้นปุ่ม Primary (`.ws-control.ws-primary`) เพื่อให้ปุ่มใน Dark Mode ดูสุขุม ไม่เป็นสีชมพูพาสเทล
   - **ห้าม**ใช้ hex ตรง ๆ หรือ token ชุด `gfs-*` ใน workspace
   - สีของกราฟให้ประกาศเป็นตัวแปร `--<feature>-chart-*` ไว้ใต้ `.ws-shell` และ `.app-dark .ws-shell` ใน CSS ของ feature
 - **รูปทรง**:
@@ -110,7 +111,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ## 8. Checklist ตรวจ Draft
 
-1. ใช้ shell, PageHeading และ StatStrip ไม่สร้าง header หรือ sidebar ซ้อน
+1. ใช้ shell, PageHeading และ StatStrip/KpiRow ไม่สร้าง header หรือ sidebar ซ้อน
 2. ข้อมูลและลำดับครบเมื่อเทียบกับภาพ legacy ของหน้านั้น
 3. ไม่มี hex ตรง ๆ, `rounded-2xl`, `shadow-*` หรือ class legacy/editorial ในส่วนใหม่
 4. มีครบ 4 สถานะใน §5

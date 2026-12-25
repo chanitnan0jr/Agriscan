@@ -16,7 +16,7 @@
   <text x="49.0" y="560.5" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">alt</text>
   <text x="82" y="560.5" font-size="12" fill="#1d7a5f" font-weight="700">Cache Hit vs Cache Miss (Upsert Cache + Stale Fallback)</text>
   <line x1="26" y1="622" x2="1194" y2="622" stroke="#1d7a5f" stroke-width="1.2" stroke-dasharray="5 4" />
-  <text x="38" y="638" font-size="11.5" fill="#1d7a5f" font-weight="700">Cache Miss → ยิง NASA POWER พร้อม timeout 5–10s</text>
+  <text x="38" y="638" font-size="11.5" fill="#1d7a5f" font-weight="700">Cache Miss → ยิง NASA POWER พร้อม timeout 8s</text>
   <line x1="102.0" y1="122" x2="102.0" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="305.2" y1="122" x2="305.2" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="508.4" y1="122" x2="508.4" y2="814" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />

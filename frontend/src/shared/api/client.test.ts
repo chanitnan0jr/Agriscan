@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest } from './client'
+import { ApiError, apiRequest, isCount, isNullableString, isPositiveInt, isStringList } from './client'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -19,6 +19,15 @@ describe('ApiError', () => {
     expect(codeOnly.message).toBe('INTERNAL_ERROR')
     expect(codeOnly.requestId).toBeNull()
     expect(codeOnly.fieldErrors).toEqual([])
+  })
+})
+
+describe('shared guards', () => {
+  it('validates counts, nullable strings, string lists, and positive integer text', () => {
+    expect([0, 42, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1', null].map(isCount)).toEqual([true, true, false, false, false, false, false])
+    expect([null, '', 'abc', 1, undefined].map(isNullableString)).toEqual([true, true, true, false, false])
+    expect([[], ['a', 'b'], ['a', 1], 'a', null].map(isStringList)).toEqual([true, true, false, false, false])
+    expect(['1', '42', '0', '01', '-1', '1.2', '99999999999999999999', ''].map(isPositiveInt)).toEqual([true, true, false, false, false, false, false, false])
   })
 })
 
@@ -188,4 +197,36 @@ it('returns successful binary responses and normalizes download errors', async (
   await expect(apiDownload('/export', options)).rejects.toMatchObject({ code: 'SCOPE_FORBIDDEN', status: 403 })
   await expect(apiDownload('/export', options)).rejects.toMatchObject({ code: 'HTTP_503', status: 503 })
   expect(fetchMock).toHaveBeenCalledWith('/export', expect.objectContaining({ headers: { Authorization: 'Bearer download-token' } }))
+})
+
+it('tells listeners about every 403 PASSWORD_CHANGE_REQUIRED until they unsubscribe', async () => {
+  const { apiRequest: request, apiDownload, onPasswordChangeRequired } = await import('./client')
+  const listener = vi.fn()
+  const unsubscribe = onPasswordChangeRequired(listener)
+  const answer = (code: string, status: number) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ code }, { status }))
+  answer('PASSWORD_CHANGE_REQUIRED', 403)
+  await expect(request('/a')).rejects.toMatchObject({ code: 'PASSWORD_CHANGE_REQUIRED' })
+  await expect(apiDownload('/b', {})).rejects.toMatchObject({ status: 403 })
+  expect(listener).toHaveBeenCalledTimes(2)
+  answer('SCOPE_FORBIDDEN', 403)
+  await expect(request('/c')).rejects.toBeDefined()
+  answer('PASSWORD_CHANGE_REQUIRED', 401)
+  await expect(request('/d')).rejects.toBeDefined()
+  expect(listener).toHaveBeenCalledTimes(2)
+  unsubscribe()
+  answer('PASSWORD_CHANGE_REQUIRED', 403)
+  await expect(request('/e')).rejects.toBeDefined()
+  expect(listener).toHaveBeenCalledTimes(2)
+  vi.restoreAllMocks()
+})
+
+it('classifies failures by what the person can do about them', async () => {
+  const { ApiError, classifyFailure } = await import('./client')
+  const errors = [{ field: 'name', code: 'X', message: 'bad' }]
+  expect(classifyFailure(new ApiError(422, 'USER_INVALID', '', null, errors))).toEqual({ kind: 'invalid', errors })
+  expect(classifyFailure(new ApiError(422, 'USER_INVALID', ''))).toEqual({ kind: 'failed' })
+  expect(classifyFailure(new ApiError(400, 'X', '', null, errors))).toEqual({ kind: 'failed' })
+  expect([401, 403, 404, 429, 500].map((status) => classifyFailure(new ApiError(status, 'X', '')).kind))
+    .toEqual(['expired', 'denied', 'missing', 'rate', 'failed'])
+  expect(classifyFailure(new TypeError('offline'))).toEqual({ kind: 'failed' })
 })

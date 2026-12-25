@@ -1,22 +1,26 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 6 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001 + 00002)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 9 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00008)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
-## 1. Entity-Relationship Diagram (6 Tables · PostgreSQL 16)
+## 1. Entity-Relationship Diagram (9 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งสองตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งแปดตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ: `erd.svg` และ `AgriScan-Database-ERD.drawio` อาจล้าสมัย** — ไฟล์เหล่านี้สร้างด้วยมือและสร้างใหม่ไม่ได้ ที่ทราบว่าไม่ตรงกับ migration: `users.password_hash` ถูกป้ายว่า "Argon2id / legacy" (จริงคือ Argon2id เท่านั้น ไม่มี PBKDF2) และไม่แสดง index `idx_samples_owner_received` / `idx_samples_received_desc` จาก `00002` ใช้ Mermaid ด้านล่างเป็นฉบับที่ตรงกับ migration
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00008` เมื่อ 25 ธันวาคม 2026 หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
     users ||--o{ user_auth_providers : "CASCADE"
+    users ||--o{ user_sessions : "CASCADE"
     users |o--o{ samples : "recorded_by_id SET NULL"
     users |o--o{ samples : "updated_by_id SET NULL"
     users |o--o{ audit_logs : "actor_id SET NULL"
     samples ||--o{ mycotoxin_results : "CASCADE"
+    samples ||--o{ sample_process_logs : "CASCADE"
+    users |o--o{ sample_process_logs : "conducted_by_id SET NULL"
+    users |o--o{ import_jobs : "user_id SET NULL"
 
     users {
         bigint id PK
@@ -28,6 +32,7 @@ erDiagram
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
+        timestamptz temporary_password_expires_at "NULL unless the password is temporary"
     }
     user_auth_providers {
         bigint id PK
@@ -37,6 +42,12 @@ erDiagram
         varchar email
         timestamptz last_used_at
         timestamptz created_at
+    }
+    user_sessions {
+        bigint id PK "named by every token of the device"
+        bigint user_id FK
+        timestamptz created_at
+        timestamptz expires_at "moved by every refresh"
     }
     samples {
         bigint id PK
@@ -70,6 +81,16 @@ erDiagram
         text notes
         timestamptz updated_at
     }
+    sample_process_logs {
+        bigint id PK
+        bigint sample_id FK
+        varchar state "6 process states"
+        varchar test_id
+        text notes
+        bigint conducted_by_id FK "account that recorded the step"
+        varchar performed_by "who did the work, empty when the same person"
+        timestamptz created_at
+    }
     external_weather_cache {
         bigint id PK
         varchar source "UK with cache_key"
@@ -84,31 +105,54 @@ erDiagram
         varchar action
         varchar resource_type
         varchar resource_id
-        jsonb metadata
+        jsonb metadata "import_id and row_number for an imported row"
         timestamptz created_at
+    }
+    import_jobs {
+        bigint id PK
+        bigint user_id FK "UK while the job is unfinished"
+        varchar filename
+        char file_sha256
+        varchar mode
+        varchar duplicate_policy "create only"
+        text_array confirmed_ids
+        bytea file_data "emptied when the job ends"
+        varchar status "queued, processing, completed, failed"
+        varchar error_code "failed only"
+        integer total_rows
+        integer processed_rows
+        integer created_count
+        integer overwritten_count
+        integer updated_count
+        integer skipped_count
+        integer unmatched_count
+        integer failed_count
+        bytea report "gzip JSON of the rows not saved"
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
     }
 ```
 
 `external_weather_cache` ไม่มี FK ไปตารางอื่น (แยกอิสระ) จึงไม่มีเส้นในแผนภาพ
 
-ภาพ SVG เดิม (อาจล้าสมัย ตามหมายเหตุด้านบน):
+ภาพ SVG (แก้ด้วยมือ ตามหมายเหตุด้านบน):
 
-![แผนภาพ Database ERD รุ่น MVP จำนวน 6 ตารางหลัก (อาจล้าสมัย)](./erd.svg)
+![แผนภาพ Database ERD รุ่น MVP จำนวน 9 ตารางหลัก](./erd.svg)
 
 ---
 
-## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 6 Tables)
+## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 9 Tables)
 
-### 2.1 ตารางที่ตัดออก (20 ตารางจากระบบเดิม + ตัดตารางเก็งอนาคต)
+### 2.1 ตารางที่ตัดออก (19 ตารางจากระบบเดิม + ตัดตารางเก็งอนาคต)
 
 | กลุ่มตารางที่ตัดออก | เหตุผลและสิ่งที่ใช้แทนใน MVP |
 |---|---|
 | `samples_predictioncontext`, `samples_predictionestimate`, `notifications_notification`, `core_homepagecontent` | ฟีเจอร์นอกขอบเขต MVP (ML, Notifications, Homepage CMS ตาม Q6) |
-| `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | การจัดการบัญชีอยู่นอกขอบเขต MVP; ประวัติสำคัญรวมใน `audit_logs` เดียว |
-| `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | ใช้ `POST /api/v1/imports/preview` (Stateless) + `POST /api/v1/imports` (Sync commit) แทน ไม่ต้องเก็บ staging JSONB และไม่ต้องมี cleanup job |
-| `samples_processlog` | ไม่มี MVP Story ที่แก้ไขหรือคิวรี 6 สถานะย่อย ใช้ `samples.status` โดยตรง |
-| `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วยคอลัมน์เดียว `users.token_version INT` + signed `httpOnly` cookie สำหรับเพิกถอน session ทันที |
-| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 7 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
+| `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
+| `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | แทนด้วย `import_jobs` ตารางเดียว หนึ่งแถวต่อหนึ่งไฟล์ เก็บว่าใครนำเข้าและได้ผลอย่างไร Preview ยังเป็นแบบ Stateless และไม่มีตาราง staging รายแถว ตัวไฟล์อยู่ในแถวเฉพาะระหว่างที่งานยังไม่จบ จึงไม่ต้องมี cleanup job |
+| `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วย `user_sessions` ตารางเดียว: เก็บเฉพาะ session ที่ยังเปิดอยู่ ลบแถว = ออกจากระบบเครื่องนั้นทันที จึงไม่ต้องเก็บรายการ token ที่ถูกยกเลิก · `users.token_version` จบทุก session พร้อมกันเมื่อเปลี่ยนรหัสผ่านหรือสิทธิ์ |
+| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
 
 ### 2.2 คอลัมน์เดิมที่ปรับเพื่อลดหนี้ทางเทคนิค
 
@@ -125,10 +169,14 @@ erDiagram
 | ตารางต้นทาง → ปลายทาง | ความสัมพันธ์ | กติกา `ON DELETE` |
 |---|---|---|
 | `users` → `user_auth_providers` | `1 : 0..N` | `CASCADE` |
+| `users` → `user_sessions` (`user_id`) | `1 : 0..N` | `CASCADE` · หนึ่งแถวต่อหนึ่งอุปกรณ์ที่ยังเข้าสู่ระบบ |
 | `users` → `samples` (`recorded_by_id`, `updated_by_id`) | `1 : 0..N` | `SET NULL` (ข้อมูลแล็บไม่หายแม้ปิดบัญชี) |
 | `users` → `audit_logs` (`actor_id`) | `1 : 0..N` | `SET NULL` |
 | `users` → `user_auth_providers` ต่อ provider | `1 : 0..1` ต่อ `provider` | `UNIQUE (user_id, provider)` และ `UNIQUE (provider, provider_user_id)` |
 | `samples` → `mycotoxin_results` | `1 : 0..N` | `CASCADE` |
+| `samples` → `sample_process_logs` | `1 : 0..N` | `CASCADE` |
+| `users` → `sample_process_logs` (`conducted_by_id`) | `1 : 0..N` | `SET NULL` |
+| `users` → `import_jobs` (`user_id`) | `1 : 0..N` | `SET NULL` · บัญชีหนึ่งมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน (partial unique index) |
 | `external_weather_cache` | Standalone | แคช NASA POWER (`UNIQUE (source, cache_key)`, `ON CONFLICT DO UPDATE`) |
 
 ---
@@ -149,4 +197,5 @@ erDiagram
 
 1. รวมชนิดสินค้าด้วย `COALESCE(NULLIF(sub_type, ''), vegetation_variety)` ข้าม `TEST-*` และรักษาเจ้าของกับ `received_at` เดิม แถวที่ยังไม่มีเจ้าของอยู่ในรายการให้แล็บตรวจ [ประเด็นย่อย](../UserStory/USER_STORIES.md#follow-ups)
 2. ย้ายค่าตัวเลขเดิมโดยไม่ปัดสี่ตำแหน่ง หาก `is_below_lod` ยืนยันว่าต่ำกว่า LOD และค่าเดิมเป็นศูนย์หรือ `NULL` ให้เก็บ `0, true` หาก `value IS NULL` และไม่มี flag ให้แยกตรวจเทียบกับแหล่งเดิม รวมถึงแถวค่าติดลบ ค่าที่ไม่จำกัด หรือ flag ที่ขัดกับค่าจริง ก่อนรับเข้าตารางผลตรวจ
-3. เทียบจำนวน Sample ที่อยู่ในขอบเขตและจำนวน Sample ที่มีผล `> 0` ระหว่างต้นทางกับปลายทาง พร้อมตรวจแถวผลตรวจที่แยกไว้และตัวอย่าง `0`, `<LOD`, `0.00001` ในไฟล์ส่งออก
+3. ย้ายชื่อผู้ดำเนินการที่ระบบเดิมเก็บเป็นข้อความไปที่ `sample_process_logs.performed_by` และปล่อย `conducted_by_id` เป็น `NULL` เว้นแต่ยืนยันได้ว่าเป็นบัญชีใด
+4. เทียบจำนวน Sample ที่อยู่ในขอบเขตและจำนวน Sample ที่มีผล `> 0` ระหว่างต้นทางกับปลายทาง พร้อมตรวจแถวผลตรวจที่แยกไว้และตัวอย่าง `0`, `<LOD`, `0.00001` ในไฟล์ส่งออก

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fill, formatCount, formatDecimal, formatPercent, publicCopy } from './publicCopy'
+import { formatCount, formatDecimal, formatPercent, publicCopy } from './publicCopy'
 
 it('pins the exact English copy shown to visitors', () => {
   expect(publicCopy.en).toEqual({
@@ -71,10 +71,6 @@ it('pins the exact Thai copy shown to visitors', () => {
     daily: 'ค่ารายวัน', date: 'วันที่', weatherCached: 'สภาพอากาศจากแคช',
     weatherUnavailable: 'ข้อมูลชุดนี้ไม่มีข้อมูลสภาพอากาศ',
   })
-})
-
-it('fills known placeholders and leaves unknown ones intact', () => {
-  expect(fill('a {x} b {y}', { x: '1' })).toBe('a 1 b {y}')
 })
 
 it('formats numbers per locale and keeps null as null (never zero)', () => {

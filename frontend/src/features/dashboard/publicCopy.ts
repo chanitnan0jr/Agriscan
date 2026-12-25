@@ -71,10 +71,6 @@ export const publicCopy = {
   },
 } satisfies Record<Locale, Record<keyof typeof en, string>>
 
-export function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
-}
-
 export function formatCount(locale: Locale, value: number | null): string | null {
   return value === null ? null : new Intl.NumberFormat(locale).format(value)
 }

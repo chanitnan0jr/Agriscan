@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
@@ -34,8 +35,6 @@ var (
 	}
 
 	multiValueKeys = [...]string{"region", "province", "sub_type"}
-
-	likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 )
 
 // DefaultMaxFilterValues is the per-field cap on repeated region/province/sub_type values
@@ -197,7 +196,7 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 	}
 
 	if v := strings.TrimSpace(f.Search); v != "" {
-		args = append(args, "%"+likeEscaper.Replace(v)+"%")
+		args = append(args, platform.ContainsPattern(v))
 		pos := len(args)
 		clauses = append(clauses, fmt.Sprintf(`(s.sample_id ILIKE $%d ESCAPE '\' OR s.sub_type ILIKE $%d ESCAPE '\' OR s.province ILIKE $%d ESCAPE '\')`, pos, pos, pos))
 	}

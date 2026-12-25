@@ -1,17 +1,18 @@
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import {
   canEditSample, classifyWriteError, clearedToxinCodes, createBody, isDistrictRequired, emptySampleValues, invalidateSampleQueries, noticeState, patchBody,
-  readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail,
+  readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail, withProvince,
 } from './sampleWrite'
-import type { SampleDetail } from './samplesApi'
+import type { ProvinceOption, SampleDetail } from './samplesApi'
 
 const detail: SampleDetail = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
   collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
     { toxin_code: 'DON', label: 'Deoxynivalenol', value: '0', is_below_lod: true, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
@@ -25,8 +26,8 @@ describe('valuesFromDetail', () => {
     expect(filled).toEqual({
       sample_id: 'RIC-2026-001', sub_type: 'Rice', food_feed_type: 'food', region: 'Central', province: 'Bangkok', district: 'Chatuchak',
       collection_date: '2026-03-04', purpose: 'research', sample_type: 'field', processing_type: 'raw', collected_by: 'Somchai',
-      additional_info: 'cold', screening_result: 'positive', status: 'completed',
-      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' },
+      additional_info: 'cold', screening_result: 'positive',
+      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' }, flagged: false, removed: [],
     })
   })
 
@@ -43,11 +44,11 @@ describe('valuesFromDetail', () => {
 })
 
 describe('validateSampleValues', () => {
-  it('requires commodity, region, province and (on create only) district', () => {
+  it('requires commodity, province and (on create only) district; the region follows the province so it is never asked for', () => {
     const create = validateSampleValues(emptySampleValues, 'create', emptySampleValues)
-    expect(create.map(({ field }) => field)).toEqual(['sub_type', 'region', 'province', 'district'])
+    expect(create.map(({ field }) => field)).toEqual(['sub_type', 'province', 'district'])
     expect(create.every(({ code }) => code === 'MISSING_REQUIRED_FIELD')).toBe(true)
-    expect(validateSampleValues(emptySampleValues, 'edit', emptySampleValues).map(({ field }) => field)).toEqual(['sub_type', 'region', 'province'])
+    expect(validateSampleValues(emptySampleValues, 'edit', emptySampleValues).map(({ field }) => field)).toEqual(['sub_type', 'province'])
     expect(validateSampleValues({ ...emptySampleValues, sub_type: ' ', region: 'x', province: 'y', district: 'z' }, 'create', emptySampleValues).map(({ field }) => field))
       .toEqual(['sub_type'])
   })
@@ -82,9 +83,11 @@ describe('createBody', () => {
   })
 
   it('omits collection_date, optional text and mycotoxin_results when untouched, and never sends status', () => {
-    const body = createBody({ ...emptySampleValues, sub_type: 'Rice', region: 'Central', province: 'Bangkok', status: 'flagged' })
+    const body = createBody({ ...emptySampleValues, sub_type: 'Rice', region: 'Central', province: 'Bangkok', flagged: true })
     expect(body).toEqual({ sub_type: 'Rice', region: 'Central', province: 'Bangkok' })
     expect(body).not.toHaveProperty('collection_date')
+    expect(body).not.toHaveProperty('flagged')
+    expect(body).not.toHaveProperty('status')
   })
 
   it('sends a typed sample id and the date the user picked', () => {
@@ -97,6 +100,14 @@ describe('createBody', () => {
 describe('patchBody', () => {
   const version = detail.updated_at
 
+  it('sends flagged only when the checkbox changed, never status', () => {
+    expect(valuesFromDetail({ ...detail, status: 'flagged' }).flagged).toBe(true)
+    expect(patchBody(filled, { ...filled, flagged: true }, version)).toEqual({ updated_at: version, flagged: true })
+    const flagged = valuesFromDetail({ ...detail, status: 'flagged' })
+    expect(patchBody(flagged, { ...flagged, flagged: false }, version)).toEqual({ updated_at: version, flagged: false })
+    expect(patchBody(flagged, { ...flagged, region: 'North' }, version)).toEqual({ updated_at: version, region: 'North', province: 'Bangkok' })
+  })
+
   it('returns null when nothing changed, ignoring surrounding whitespace and blank toxins', () => {
     expect(patchBody(filled, filled, version)).toBeNull()
     expect(patchBody(filled, { ...filled, region: ' Central ', toxins: { ...filled.toxins, AFB1: '0.00001 ', FB1: ' ' } }, version)).toBeNull()
@@ -104,16 +115,28 @@ describe('patchBody', () => {
 
   it('sends updated_at plus only the changed fields, using null to clear nullable ones', () => {
     expect(patchBody(filled, {
-      ...filled, region: 'North', district: '', collection_date: '', purpose: '', status: 'flagged', additional_info: 'warm',
+      ...filled, region: 'North', district: '', collection_date: '', purpose: '', additional_info: 'warm',
     }, version)).toEqual({
-      updated_at: version, region: 'North', district: '', collection_date: null, purpose: null, status: 'flagged', additional_info: 'warm',
+      updated_at: version, region: 'North', province: 'Bangkok', district: '', collection_date: null, purpose: null, additional_info: 'warm',
     })
+  })
+
+  it('sends region and province together whenever either changes, trimmed, and neither when both are untouched', () => {
+    expect(patchBody(filled, { ...filled, province: 'Chiang Mai', region: 'Northern' }, version)).toEqual({ updated_at: version, region: 'Northern', province: 'Chiang Mai' })
+    expect(patchBody(filled, { ...filled, province: ' Chiang Mai ' }, version)).toEqual({ updated_at: version, region: 'Central', province: 'Chiang Mai' })
+    expect(patchBody(filled, { ...filled, district: 'Dusit' }, version)).toEqual({ updated_at: version, district: 'Dusit' })
   })
 
   it('upserts only the toxins whose text changed, as strings', () => {
     expect(patchBody(filled, { ...filled, toxins: { AFB1: '0.00001', DON: '2.25', OTA: '<LOD', FB1: '3.10' } }, version)).toEqual({
       updated_at: version, mycotoxin_results: { DON: '2.25', OTA: '<LOD', FB1: '3.10' },
     })
+  })
+
+  it('names the results to remove, and never sends a value for one of them', () => {
+    const removed = { ...filled, removed: ['AFB1', 'DON'], toxins: { ...filled.toxins, AFB1: '9', OTA: '4' } }
+    expect(patchBody(filled, removed, version)).toEqual({ updated_at: version, mycotoxin_results: { OTA: '4' }, remove_mycotoxin_results: ['AFB1', 'DON'] })
+    expect(patchBody(filled, { ...filled, removed: ['OTA'] }, version)).toEqual({ updated_at: version, remove_mycotoxin_results: ['OTA'] })
   })
 
   it('never sends the immutable sample id', () => {
@@ -161,6 +184,57 @@ describe('splitFieldErrors', () => {
   })
 })
 
+describe('splitFieldErrors and the read-only region', () => {
+  const mismatch = { field: 'region', code: 'REGION_MISMATCH', message: 'region must be Central' }
+
+  it('moves a region error onto the province, which the user can act on', () => {
+    expect(splitFieldErrors([mismatch], new Set())).toEqual({ byField: { province: mismatch }, general: [] })
+  })
+
+  it('lets a province error win over a region error, whichever comes first', () => {
+    const invalid = { field: 'province', code: 'INVALID_ENUM', message: 'unknown' }
+    expect(splitFieldErrors([mismatch, invalid], new Set()).byField).toEqual({ province: invalid })
+    expect(splitFieldErrors([invalid, mismatch], new Set()).byField).toEqual({ province: invalid })
+  })
+})
+
+describe('withProvince', () => {
+  const catalog: ProvinceOption[] = [
+    { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak', 'Dusit'] },
+    { province: 'Nonthaburi', province_th: 'นนทบุรี', region: 'Central', districts: ['Dusit', 'Bang Yai'] },
+    { province: 'Chiang Mai', province_th: 'เชียงใหม่', region: 'Northern', districts: ['Mueang Chiang Mai'] },
+    { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
+  ]
+
+  it('sets the region from the catalog and clears the district only when it came from the old province list', () => {
+    expect(withProvince(filled, filled, 'Chiang Mai', catalog)).toEqual({ ...filled, province: 'Chiang Mai', region: 'Northern', district: '' })
+  })
+
+  it('keeps a district the user typed that is not in the old province list', () => {
+    const typed = { ...filled, district: 'Somewhere else' }
+    expect(withProvince(typed, filled, 'Chiang Mai', catalog)).toMatchObject({ region: 'Northern', district: 'Somewhere else' })
+  })
+
+  it('keeps a district that the new province lists too', () => {
+    expect(withProvince({ ...filled, district: 'Dusit' }, filled, 'Nonthaburi', catalog)).toMatchObject({ province: 'Nonthaburi', district: 'Dusit' })
+  })
+
+  it('keeps the typed district when the old province has no suggestions or is not in the catalog', () => {
+    const typed = { ...filled, province: 'Trat', region: 'Eastern', district: 'Laem Ngop' }
+    expect(withProvince(typed, filled, 'Bangkok', catalog)).toMatchObject({ region: 'Central', district: 'Laem Ngop' })
+    const unknown = { ...filled, province: 'Krung Thep', district: 'Chatuchak' }
+    expect(withProvince(unknown, { ...filled, province: 'Krung Thep' }, 'Trat', catalog)).toMatchObject({ region: 'Eastern', district: 'Chatuchak' })
+  })
+
+  it('empties the region for the placeholder, and returns to the stored region when the stored unlisted province is picked again', () => {
+    expect(withProvince(filled, filled, '', catalog)).toMatchObject({ province: '', region: '' })
+    const stored = { ...filled, province: 'Krung Thep', region: 'Middle', district: '' }
+    const moved = withProvince(stored, stored, 'Trat', catalog)
+    expect(moved.region).toBe('Eastern')
+    expect(withProvince(moved, stored, 'Krung Thep', catalog)).toMatchObject({ province: 'Krung Thep', region: 'Middle' })
+  })
+})
+
 describe('notice state', () => {
   it('round-trips each kind and rejects anything else', () => {
     for (const kind of ['created', 'saved', 'deleted'] as const) {
@@ -182,6 +256,13 @@ it('marks every cached sample query stale without refetching', () => {
   expect(keys.map((key) => client.getQueryState([key, 'own_samples'])?.isInvalidated)).toEqual([true, true, true, true, false])
 })
 
+it('refetches the sample queries on screen when asked to', async () => {
+  const client = new QueryClient()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  invalidateSampleQueries(client, 'active')
+  expect(invalidate.mock.calls.map(([filters]) => filters?.refetchType)).toEqual(['active', 'active', 'active', 'active'])
+})
+
 it('lets administrators edit everything and researchers only their own samples', () => {
   expect(canEditSample('lab_all_samples', 1, 7)).toBe(true)
   expect(canEditSample('own_samples', 7, 7)).toBe(true)
@@ -192,11 +273,13 @@ it('lets administrators edit everything and researchers only their own samples',
 
 it('turns filter options into suggestions plus the toxin catalog, or a loading or error toxin state while unavailable', () => {
   const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }]
-  expect(suggestionOptions({ locations: [{ region: 'Central', province: 'Bangkok' }], sub_types: ['Rice'], toxins }, false))
-    .toEqual({ locations: [{ region: 'Central', province: 'Bangkok' }], subTypes: ['Rice'], toxins: { kind: 'ready', toxins } })
-  expect(suggestionOptions({ locations: [], sub_types: [], toxins }, true).toxins).toEqual({ kind: 'ready', toxins })
-  expect(suggestionOptions(undefined, false)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'loading' } })
-  expect(suggestionOptions(undefined, true)).toEqual({ locations: [], subTypes: [], toxins: { kind: 'error' } })
+  const provinces = [{ province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Dusit'] }]
+  const locations = [{ region: 'Central', province: 'Bangkok' }]
+  expect(suggestionOptions({ locations, sub_types: ['Rice'], toxins, provinces }, false))
+    .toEqual({ provinces, subTypes: ['Rice'], toxins: { kind: 'ready', toxins } })
+  expect(suggestionOptions({ locations: [], sub_types: [], toxins, provinces: [] }, true).toxins).toEqual({ kind: 'ready', toxins })
+  expect(suggestionOptions(undefined, false)).toEqual({ provinces: [], subTypes: [], toxins: { kind: 'loading' } })
+  expect(suggestionOptions(undefined, true)).toEqual({ provinces: [], subTypes: [], toxins: { kind: 'error' } })
 })
 
 it('lists saved results with their rendered value, and finds the stored toxins a user emptied', () => {

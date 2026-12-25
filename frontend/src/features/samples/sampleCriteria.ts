@@ -1,3 +1,6 @@
+import { isPositiveInt } from '../../shared/api/client'
+import { isIsoDate } from '../../shared/i18n/date'
+
 export const sampleStatuses = ['pending', 'in_progress', 'completed', 'flagged'] as const
 export const sampleFilterStatuses = [...sampleStatuses, 'in_analysis'] as const
 export const samplePageSizes = ['25', '50', '100'] as const
@@ -19,16 +22,9 @@ export const defaultSampleSort = sampleSortColumns.received[1]
 export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'from', 'to'] as const
 const allCriteriaFields = [...sampleFilterFields, 'sort', 'page'] as const
 const sampleSorts = Object.values(sampleSortColumns).flat()
-
-function isDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-  const day = Date.parse(value)
-  return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value
-}
-
-function isPositiveInteger(value: string): boolean {
-  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0
-}
+/** These repeat in the URL and the API call: OR within a field, AND across fields. */
+const multiFields: readonly string[] = ['region', 'province', 'sub_type']
+const maxValuesPerField = 20
 
 export function isSampleStatus(value: unknown): value is (typeof sampleStatuses)[number] {
   return sampleStatuses.some((status) => status === value)
@@ -38,6 +34,12 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
   const result = new URLSearchParams()
   for (const field of allCriteriaFields) {
     const values = input.getAll(field)
+    if (multiFields.includes(field)) {
+      const chosen = [...new Set(values.map((value) => value.trim()).filter(Boolean))].sort()
+      if (chosen.length > maxValuesPerField) return null
+      for (const value of chosen) result.append(field, value)
+      continue
+    }
     if (values.length > 1) return null
     const value = values[0]?.trim()
     if (value) result.set(field, value)
@@ -45,8 +47,8 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
 
   const from = result.get('from')
   const to = result.get('to')
-  if (from && !isDate(from)) return null
-  if (to && !isDate(to)) return null
+  if (from && !isIsoDate(from)) return null
+  if (to && !isIsoDate(to)) return null
   if (from && to && from > to) return null
 
   const food = result.get('food_feed_type')
@@ -60,7 +62,7 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
   }
 
   const page = result.get('page')
-  if (page && !isPositiveInteger(page)) return null
+  if (page && !isPositiveInt(page)) return null
   if (page && Number(page) === 1) result.delete('page')
   const sizes = input.getAll('page_size')
   const [size] = sizes
@@ -71,6 +73,14 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
 export function samplesUrl(params: URLSearchParams): string {
   const query = params.toString()
   return query ? '/samples?' + query : '/samples'
+}
+
+export function sampleStatusUrl(criteria: URLSearchParams, status: string): string {
+  const next = new URLSearchParams(criteria)
+  next.delete('page')
+  if (status) next.set('status', status)
+  else next.delete('status')
+  return samplesUrl(next)
 }
 
 export function clearedSampleFilters(criteria: URLSearchParams): URLSearchParams {
@@ -86,10 +96,6 @@ export function sampleDetailUrl(id: string, criteria: URLSearchParams): string {
 
 export function sampleEditUrl(id: string, criteria: URLSearchParams): string {
   return sampleRecordUrl('/samples/edit', id, criteria)
-}
-
-export function sampleExportUrl(id: string, criteria: URLSearchParams): string {
-  return sampleRecordUrl('/samples/export', id, criteria)
 }
 
 function sampleRecordUrl(path: string, id: string, criteria: URLSearchParams): string {

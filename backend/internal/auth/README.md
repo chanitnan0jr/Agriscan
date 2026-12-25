@@ -1,6 +1,6 @@
 # `internal/auth` — Authentication, Session Revocation & Invite-Only Google OIDC
 
-โมดูลยืนยันตัวตนแบบ Greenfield (Argon2id + Invite-Only Google OIDC), Access Token อายุสั้น และ `httpOnly` Refresh Cookie ที่เพิกถอนได้ทันทีผ่าน `users.token_version` แยก 3 Layer (`Handler → Service → Store`)
+โมดูลยืนยันตัวตนแบบ Greenfield (Argon2id + Invite-Only Google OIDC), Access Token อายุสั้น และ `httpOnly` Refresh Cookie ที่เพิกถอนได้ทันที ทีละอุปกรณ์ผ่าน `user_sessions` หรือทั้งบัญชีผ่าน `users.token_version` แยก 3 Layer (`Handler → Service → Store`)
 
 > **เอกสารอ้างอิง:** [API Contract](../../../doc/APIContract/README.md) · [`internal/platform`](../platform/README.md) · [`internal/rbac`](../rbac/README.md)
 
@@ -10,10 +10,11 @@
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
-| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 6 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
-| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | Login, Refresh, Logout revocation, `/me` profile, Google OIDC orchestration |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เพิ่ม session version แบบมีเงื่อนไข และผูก Google subject ใน transaction |
-| Crypto / Hashing | [`password.go`](./password.go) | [`password_test.go`](./password_test.go) | ตรวจ Argon2id PHC (`VerifyPassword`) พร้อมเพดานทรัพยากรและ concurrency semaphore |
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 10 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
+| Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | Login, Refresh, Logout ของอุปกรณ์เดียวหรือทุกอุปกรณ์, `/me` profile, บัญชีของตนและเปลี่ยนรหัสผ่าน, Google OIDC orchestration |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เปิด ต่ออายุ และจบ session ใน `user_sessions`, ผูก Google subject, แก้ชื่อ/รหัสผ่านพร้อม `audit_logs` ใน transaction (ผ่าน [`internal/audit`](../audit/README.md)) |
+| Crypto / Hashing | [`password.go`](./password.go) | [`password_test.go`](./password_test.go) | ตรวจและสร้าง Argon2id PHC (`VerifyPassword`, `HashPassword`), สุ่มรหัสผ่านชั่วคราว พร้อมเพดานทรัพยากรและ concurrency semaphore |
+| Policy | [`policy.go`](./policy.go) | [`policy_test.go`](./policy_test.go) | กติกาชื่อและรหัสผ่าน, `InvalidError` / `errors[]` ที่ `users` ใช้ร่วม |
 | Tokens | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | ออกและตรวจ Access (`15m`), Refresh (`7d`), OAuth State (`10m`) tokens ผ่าน `*platform.HMACSigner` ที่รับจากภายนอก |
 | External Client | [`google.go`](./google.go) | [`google_test.go`](./google_test.go) | `GoogleExchanger` interface + HTTP OIDC code exchange และดึง userinfo |
 
@@ -24,12 +25,17 @@
 | Endpoint / Middleware | Rate Limit (Wiring ใน `main.go`) | คำอธิบาย |
 |---|---|---|
 | `POST /api/v1/auth/login` | `loginLimiter` (`1 req/s, burst 5`) | อ่าน JSON max `16 KiB` (`DisallowUnknownFields`), ตรวจ email/Argon2id, ออก `Session` + cookie `ag_refresh` |
-| `POST /api/v1/auth/refresh` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ cookie `ag_refresh` พร้อม `users.token_version` และ `is_active` แล้วออก `Session` และ cookie ใน version เดิม |
-| `POST /api/v1/auth/logout` | `authLimiter` (`10 req/s, burst 20`) | ใช้ version จาก cookie `ag_refresh` ที่ตรวจผ่านเป็นอันดับแรก แล้วใช้ version ของ Bearer ที่ middleware ตรวจแล้วเป็นทางเลือก ฐานข้อมูลเพิ่ม version เฉพาะเมื่อค่าปัจจุบันตรงกัน เมื่อเสร็จจะล้าง cookie และคืน `204` หากการเขียนล้มเหลวจะคืน `503` พร้อมเก็บ cookie ไว้สำหรับลองใหม่ |
+| `POST /api/v1/auth/refresh` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ cookie `ag_refresh` กับแถวใน `user_sessions`, `users.token_version` และ `is_active` แล้วเลื่อนวันหมดอายุของ session เดิมไปอีก `7d` พร้อมออก `Session` และ cookie ใหม่ |
+| `POST /api/v1/auth/logout` | `authLimiter` (`10 req/s, burst 20`) | จบเฉพาะ session ของอุปกรณ์นี้ (ลบแถวใน `user_sessions`) อุปกรณ์อื่นยังใช้งานต่อได้ ใช้ session จาก cookie `ag_refresh` ที่ตรวจผ่านเป็นอันดับแรก แล้วใช้ของ Bearer ที่ middleware ตรวจแล้วเป็นทางเลือก เมื่อเสร็จจะล้าง cookie และคืน `204` หากการเขียนล้มเหลวจะคืน `503` พร้อมเก็บ cookie ไว้สำหรับลองใหม่ |
+| `POST /api/v1/auth/logout-all` | `authLimiter` (`10 req/s, burst 20`) | จบทุก session ของบัญชี สำหรับอุปกรณ์หายหรือเครื่องสาธารณะ ต้องมี Bearer (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) คำตอบเหมือน `logout` |
 | `GET /api/v1/auth/me` | — | คืน `User` และ `Permissions` จาก `rbac.PermissionsFor` (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) |
+| `GET` / `PATCH /api/v1/auth/account` | — | บัญชีของตน (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) `PATCH { name }` ผิดกติกาได้ `422 ACCOUNT_INVALID` |
+| `POST /api/v1/auth/password` | `loginLimiter` (bucket เดียวกับ login) | เปลี่ยนรหัสผ่าน จบ session อื่น และคืน session ใหม่แบบ login (`422 PASSWORD_INVALID`) |
 | `GET /api/v1/auth/google/start` | `authLimiter` (`10 req/s, burst 20`) | สร้าง OAuth `state` + sanitize `redirect_to` ลง cookie `ag_oauth_state` (`Path=/api/v1/auth/google`) → `302` |
 | `GET /api/v1/auth/google/callback` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ OAuth `state` แลก token แล้วค้นบัญชีด้วย Google subject การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันอีเมลแล้ว เมื่อสำเร็จจะตั้ง `ag_refresh` และคืน `302 redirect_to` |
-| `Handler.Middleware(next)` | ทุก route | หากมี `Authorization` จะตรวจ Bearer กับ `is_active` และ `token_version` ล่าสุด แล้วแนบ identity และ version ที่ตรวจแล้วลง context คำขอที่ไม่มี header ส่งต่อได้ตามนโยบายของแต่ละ route |
+| `Handler.Middleware(next)` | ทุก route | หากมี `Authorization` จะตรวจ Bearer กับแถวใน `user_sessions`, `is_active` และ `token_version` ล่าสุดด้วยคำสั่งเดียว แล้วแนบ identity และเลข session ลง context คำขอที่ไม่มี header ส่งต่อได้ตามนโยบายของแต่ละ route |
+
+Session ที่ยังใช้รหัสผ่านชั่วคราว (`user.must_change_password`) ถูก `Middleware` ปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` ทุก route นอก `/api/v1/auth/` โดยตรวจทั้ง escaped path (แบบที่ `ServeMux` เลือก route) และ path ที่ resolve `..` แล้ว (`underAuthPath`) การสร้าง/reset บัญชีอยู่ใน [`users`](../users/README.md)
 
 Login และ Refresh คืน `access_token`, `expires_in`, `user` และ `permissions` ส่วน Refresh Token ส่งผ่าน cookie `ag_refresh` ที่ใช้ `Path=/api/v1/auth` ทั้ง `ag_refresh` และ `ag_oauth_state` ตั้ง `HttpOnly`, `SameSite=Lax` และใช้ `Secure` เมื่อ `COOKIE_SECURE=true` ดูตัวแปรตั้งค่า Google OIDC ใน [README ของ CLI](../../cmd/agriscan/README.md)
 
@@ -52,7 +58,9 @@ sequenceDiagram
         S-->>H: ErrInvalidCredentials
         H-->>U: "401 INVALID_CREDENTIALS"
     else Valid Argon2id hash
-        S->>S: VerifyPassword & Sign Access (15m) + Refresh (7d)
+        S->>S: VerifyPassword
+        S->>DB: "StartSession: user_sessions + auth.sign_in in one transaction"
+        S->>S: Sign Access (15m) + Refresh (7d) naming the session
         S-->>H: Session
         H-->>U: "200 Session + Set-Cookie ag_refresh (HttpOnly, SameSite=Lax)"
     end
@@ -77,7 +85,8 @@ sequenceDiagram
     S->>S: "Check verified email and first-link eligibility"
     S->>DB: "Look up linked subject or eligible invite"
     Note over DB: "Lock user row and check subject in upsert"
-    DB-->>S: User
+    Note over DB: "Open the session and record auth.sign_in in the same transaction"
+    DB-->>S: User + session id
     S-->>H: refreshToken + sanitized local path
     H-->>U: "302 redirectTo + Set-Cookie ag_refresh + clear ag_oauth_state"
 ```
@@ -91,7 +100,13 @@ sequenceDiagram
 - **Argon2id และเพดานทรัพยากร** ตัวตรวจจำกัด `m <= 128 MiB`, `t <= 10`, `p <= 8`, key `<= 64 B` และประมวลผลได้พร้อมกันสองงาน [`password.go`](./password.go)
 - **เวลาตรวจรหัสผ่าน** เมื่อหาบัญชีไม่พบ บัญชีถูกปิด หรือไม่มี password hash ระบบตรวจเทียบกับ `dummyArgon2Hash` (`$argon2id$v=19$m=65536,t=3,p=4`) ก่อนคืน `ErrInvalidCredentials` [`service.go`](./service.go)
 - **การผูก Google subject** ระบบตรวจ `email_verified` แล้วใช้ `sub` หา link เดิมก่อนค้นอีเมลของบัญชีที่ได้รับเชิญแบบ case-insensitive การผูกครั้งแรกรับอีเมลที่ลงท้าย `@gmail.com` หรือมี `hd` จาก Google Workspace เมื่อเกิด conflict ระบบอัปเดตข้อมูล provider เฉพาะ subject เดิม [`service.go`](./service.go) · [`store.go`](./store.go)
-- **การเพิกถอน session** Logout เพิ่ม `users.token_version` แบบอะตอมด้วยเงื่อนไข `WHERE id = $1 AND token_version = $2` เมื่อ version ตรงกัน Access Token และ Refresh Token ทั้งหมดของผู้ใช้นั้นใน version เดิมจะถูกเพิกถอน การส่ง Logout ซ้ำด้วย cookie ที่เซ็นถูกต้องและยังไม่หมดอายุจะคืน `204` แม้ session นั้นถูกเพิกถอนไปแล้ว [`service.go`](./service.go) · [`store.go`](./store.go)
+- **Google sign-in ที่ต้องรอ lock** `lockGoogleUser` ค้นซ้ำในคำสั่งใหม่หลังได้ lock เพราะ READ COMMITTED ตรวจซ้ำเฉพาะแถว `users` ไม่ใช่แถว provider ที่ join ไว้ หากบัญชีเปลี่ยนไปได้ `ErrAccountNotInvited` [`store.go`](./store.go)
+- **หนึ่งแถวต่อหนึ่งอุปกรณ์** การเข้าสู่ระบบทุกครั้งเปิดแถวใน `user_sessions` และ token ทุกใบระบุเลขแถว (`sid`) เมื่อแถวหายไป token ของอุปกรณ์นั้นใช้ไม่ได้ทันที Logout ลบแถวเดียว `logout-all` ลบทุกแถวของบัญชี ส่ง Logout ซ้ำด้วย cookie ที่ยังไม่หมดอายุได้ `204` เหมือนเดิม token ที่ไม่มี `sid` (ออกก่อน migration `00008`) ใช้ไม่ได้ ผู้ใช้ต้องเข้าสู่ระบบใหม่หนึ่งครั้ง [`service.go`](./service.go) · [`store.go`](./store.go)
+- **สวิตช์ปิดทั้งบัญชี** `users.token_version` ยังอยู่ใน token (`tv`) และเพิ่มเมื่อเปลี่ยนหรือ reset รหัสผ่าน เปลี่ยน role อีเมล หรือสถานะ จึงจบทุก session พร้อมกันได้โดยโมดูล [`users`](../users/README.md) ไม่ต้องรู้จักตาราง session การเข้าสู่ระบบที่ตรวจรหัสเก่าผ่านก่อนรหัสถูกเปลี่ยนก็ใช้ไม่ได้ด้วยเหตุนี้
+- **แถวที่หมดอายุ** การเข้าสู่ระบบลบแถวที่หมดอายุของบัญชีนั้นในคำสั่งเดียวกับที่เปิด session ใหม่ จึงไม่ต้องมีงานล้างข้อมูล [`store.go`](./store.go)
+- **รหัสผ่านชั่วคราว** Login ด้วยรหัสที่ถูกต้องแต่หมดอายุได้ `ErrTemporaryPasswordExpired` และ Refresh ไม่ต่ออายุเกินเวลานั้น Google sign-in ที่ยืนยันแล้วล้างรหัสชั่วคราว จบ session เดิม และเขียน `account.temporary_password_cleared` [`store.go`](./store.go)
+- **บันทึกการเข้าสู่ระบบ** สำเร็จแล้วเปิด session และเขียน `auth.sign_in` ใน transaction เดียวกันก่อนคืน token (เขียนไม่ได้ = `ErrSignInNotRecorded` และไม่มี session ค้าง) Logout จบ session และ commit ก่อน แล้วจึงเขียน `auth.sign_out` เมื่อมีแถวหายไปจริง (`logout-all` เขียนทุกครั้งพร้อม `everywhere: true`) ถ้าเขียนไม่ได้จะลง log และ logout ยังสำเร็จ การปฏิเสธเขียน `auth.sign_in_failed` ด้วยคำสั่งเดียวทั้งบัญชีที่มีและไม่มี ความล้มเหลวของการเขียนนั้นลง log เท่านั้น [API Contract §2.3](../../../doc/APIContract/README.md#accounts)
+- **เปลี่ยนรหัสพร้อมกัน** `ChangePassword` เขียนเฉพาะเมื่อ `token_version` และ hash ที่ตรวจไว้ยังเป็นค่าปัจจุบัน ผู้แพ้ได้ `ErrPasswordChangeConflict` ผู้ชนะลบทุก session เดิมและเปิด session ใหม่ใน transaction เดียวกัน งาน Argon2id ทำก่อนเปิด transaction [`service.go`](./service.go) · [`store.go`](./store.go)
 - **เพดาน HTTP response จาก Google** อ่านได้สูงสุด `1 MiB` [`google.go`](./google.go)
 - **ปลายทางหลังล็อกอิน** `SanitizeRedirectTo` อนุญาต path ภายในที่ขึ้นต้นด้วย `/` เดียวและผ่านการตรวจอักขระกับ `url.Parse` เมื่อปลายทางไม่ผ่านเงื่อนไขจะใช้ `/dashboard` [`token.go`](./token.go)
 - **Cache และ Secure Cookie** Auth endpoint และ problem response ตั้ง `Cache-Control: no-store` โดย `Handler` รับค่า `secureCookies` แยกออกจาก `Service` [`handler.go`](./handler.go)
@@ -103,12 +118,18 @@ sequenceDiagram
 | Domain Error | HTTP Status | Problem `code` |
 |---|---|---|
 | Bad JSON / missing field / `ErrInvalidOAuthState` | `400` | `VALIDATION_ERROR` |
-| Refresh ไม่มี cookie หรือ `/me` ไม่มี identity | `401` | `MISSING_TOKEN` |
+| Refresh ไม่มี cookie หรือ `/me`, `/logout-all` ไม่มี identity | `401` | `MISSING_TOKEN` |
 | Expired/invalid/revoked token / malformed Bearer | `401` | `INVALID_TOKEN` |
 | `ErrInvalidCredentials` / `ErrProviderMismatch` | `401` | `INVALID_CREDENTIALS` |
+| `ErrTemporaryPasswordExpired` | `401` | `TEMPORARY_PASSWORD_EXPIRED` |
+| `ErrSignInNotRecorded` (login) | `503` | `SERVICE_UNAVAILABLE` |
+| Session ที่ต้องเปลี่ยนรหัสเรียกนอก `/api/v1/auth/` | `403` | `PASSWORD_CHANGE_REQUIRED` |
+| `InvalidError` (บัญชี / รหัสผ่าน) | `422` | `ACCOUNT_INVALID` / `PASSWORD_INVALID` |
+| `ErrPasswordChangeConflict` | `401` | `INVALID_TOKEN` |
 | `ErrAccountNotInvited` / `ErrAccountInactive` | `403` | `ACCOUNT_NOT_INVITED` |
 | Rate limiter exceeded | `429` | `RATE_LIMIT_EXCEEDED` |
 | Unresolved DB failure on OIDC lookup | `500` | `INTERNAL_ERROR` |
+| ความล้มเหลวอื่นของ route บัญชี | `503` | `SERVICE_UNAVAILABLE` |
 | Google OIDC credentials not configured (`ErrOAuthUnconfigured`) or logout write failure | `503` | `SERVICE_UNAVAILABLE` |
 
 ---

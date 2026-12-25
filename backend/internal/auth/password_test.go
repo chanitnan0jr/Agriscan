@@ -69,3 +69,58 @@ func TestPasswordHashAndVerify(t *testing.T) {
 		})
 	}
 }
+
+func TestHashPassword(t *testing.T) {
+	t.Parallel()
+	h1, h2 := HashPassword("correct horse battery"), HashPassword("correct horse battery")
+	if !strings.HasPrefix(h1, "$argon2id$v=19$m=65536,t=3,p=4$") || h1 == h2 {
+		t.Fatalf("hash must use the production parameters and a fresh salt: %q %q", h1, h2)
+	}
+	if !VerifyPassword("correct horse battery", h1) || VerifyPassword("correct horse batterY", h1) {
+		t.Fatal("HashPassword output must verify only the right password")
+	}
+	parts := strings.Split(h1, "$")
+	salt, _ := base64.RawStdEncoding.DecodeString(parts[4])
+	key, _ := base64.RawStdEncoding.DecodeString(parts[5])
+	if len(salt) != 16 || len(key) != 32 {
+		t.Fatalf("salt=%d key=%d bytes, want 16 and 32", len(salt), len(key))
+	}
+}
+
+func TestNewTemporaryPassword(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for range 200 {
+		pw := NewTemporaryPassword("somchai@lab.th", "Somchai Jaidee")
+		groups := strings.Split(pw, "-")
+		if len(groups) != 5 || len(pw) != 24 || seen[pw] {
+			t.Fatalf("shape or repeat: %q", pw)
+		}
+		seen[pw] = true
+		for _, r := range strings.ReplaceAll(pw, "-", "") {
+			if !strings.ContainsRune(tempPasswordAlphabet, r) {
+				t.Fatalf("%q uses %q outside the alphabet", pw, r)
+			}
+		}
+		if CheckPassword(pw, "", "somchai@lab.th", "Somchai Jaidee") != nil {
+			t.Fatalf("%q fails the password policy", pw)
+		}
+	}
+	// 20 symbols from 32 = 100 bits, at least the required 80, and none of the look-alikes.
+	if len(tempPasswordAlphabet) != 32 || strings.ContainsAny(tempPasswordAlphabet, "0O1Il") || tempPasswordGroups*tempPasswordGroupLen*5 < 80 {
+		t.Fatalf("alphabet %q groups=%d len=%d", tempPasswordAlphabet, tempPasswordGroups, tempPasswordGroupLen)
+	}
+}
+
+func TestTemporaryPasswordRedrawsWhenTheDrawFailsThePolicy(t *testing.T) {
+	t.Parallel()
+	draws := []string{"AAAA-SOMCHAI-ZZZZ-9999-XXXX", "short", "ABCD-EFGH-JKLM-NPQR-STUV"}
+	calls := 0
+	got := temporaryPassword("somchai@lab.th", "Somchai", func() string {
+		calls++
+		return draws[calls-1]
+	})
+	if got != "ABCD-EFGH-JKLM-NPQR-STUV" || calls != 3 {
+		t.Fatalf("got %q after %d draws", got, calls)
+	}
+}

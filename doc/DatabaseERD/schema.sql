@@ -1,7 +1,9 @@
 -- =============================================================================
 -- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
--- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql
--- This file is the byte-for-byte concatenation of both goose files (each with its own
+-- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql + 00003_sample_process_logs.sql
+--   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql + 00006_process_log_performed_by.sql
+--   + 00007_import_jobs.sql + 00008_user_sessions.sql
+-- This file is the byte-for-byte concatenation of all goose files (each with its own
 -- "+goose Up/Down" markers), in order. Run migrations with:
 --   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
 -- Docs: doc/DatabaseERD/README.md · doc/DatabaseERD/DataDictionary.md
@@ -143,3 +145,142 @@ CREATE INDEX idx_samples_received_desc ON samples (received_at DESC, id DESC);
 DROP INDEX IF EXISTS idx_samples_received_desc;
 DROP INDEX IF EXISTS idx_samples_owner_received;
 
+
+-- ##### 00003_sample_process_logs.sql #####
+-- +goose Up
+CREATE TABLE sample_process_logs (
+    id              BIGSERIAL    PRIMARY KEY,
+    sample_id       BIGINT       NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
+    state           VARCHAR(20)  NOT NULL CHECK (state IN ('registered', 'preparing', 'prepared', 'analyzing', 'recorded', 'completed')),
+    test_id         VARCHAR(100) NOT NULL DEFAULT '',
+    notes           TEXT         NOT NULL DEFAULT '' CHECK (char_length(notes) <= 4096),
+    conducted_by_id BIGINT       NULL REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_sample_process_logs_sample ON sample_process_logs (sample_id, id);
+
+-- Backfill from the existing status, one stage at a time so ids follow the process order.
+-- A flagged sample that already has an outcome is completed underneath the flag.
+INSERT INTO sample_process_logs (sample_id, state, notes, conducted_by_id, created_at)
+SELECT id, 'registered', 'Backfilled from existing status', recorded_by_id, received_at FROM samples;
+
+INSERT INTO sample_process_logs (sample_id, state, notes, conducted_by_id, created_at)
+SELECT id, 'preparing', 'Backfilled from existing status', updated_by_id, GREATEST(updated_at, received_at)
+FROM samples WHERE status = 'in_progress';
+
+INSERT INTO sample_process_logs (sample_id, state, notes, conducted_by_id, created_at)
+SELECT id, 'completed', 'Backfilled from existing status', updated_by_id, GREATEST(updated_at, received_at)
+FROM samples s
+WHERE s.status = 'completed'
+   OR (s.status = 'flagged' AND (s.screening_result IS NOT NULL
+       OR EXISTS (SELECT 1 FROM mycotoxin_results r WHERE r.sample_id = s.id)));
+
+-- +goose Down
+DROP TABLE IF EXISTS sample_process_logs;
+
+-- ##### 00004_users_temporary_password.sql #####
+-- +goose Up
+-- A non-null value marks the current password as temporary (issued by an administrator) and is the moment it stops working for sign-in.
+ALTER TABLE users ADD COLUMN temporary_password_expires_at TIMESTAMPTZ NULL;
+
+-- The "was this account ever used" check of user management looks these two foreign keys up per user.
+CREATE INDEX idx_samples_updated_by ON samples (updated_by_id);
+CREATE INDEX idx_sample_process_logs_conducted_by ON sample_process_logs (conducted_by_id);
+
+-- +goose Down
+-- Going down forgets which passwords were temporary: pending ones stay valid as normal passwords, with no expiry.
+-- Reset or deactivate those accounts first if that matters.
+DROP INDEX idx_sample_process_logs_conducted_by;
+DROP INDEX idx_samples_updated_by;
+ALTER TABLE users DROP COLUMN temporary_password_expires_at;
+
+-- ##### 00005_audit_log_indexes.sql #####
+-- +goose Up
+-- The activity log page reads newest first (by id), filtered by item, person or kind of action.
+CREATE INDEX idx_audit_logs_resource ON audit_logs (resource_type, resource_id, id DESC);
+CREATE INDEX idx_audit_logs_actor_id ON audit_logs (actor_id, id DESC);
+CREATE INDEX idx_audit_logs_action_id ON audit_logs (action, id DESC);
+-- At most one failed sign-in row per account and minute, so nobody can fill the table from outside.
+CREATE UNIQUE INDEX uq_audit_logs_sign_in_failed_minute
+    ON audit_logs (resource_id, (date_trunc('minute', created_at AT TIME ZONE 'UTC')))
+    WHERE action = 'auth.sign_in_failed';
+
+-- +goose Down
+DROP INDEX uq_audit_logs_sign_in_failed_minute;
+DROP INDEX idx_audit_logs_action_id;
+DROP INDEX idx_audit_logs_actor_id;
+DROP INDEX idx_audit_logs_resource;
+
+-- ##### 00006_process_log_performed_by.sql #####
+-- +goose Up
+-- conducted_by_id is the account that recorded the step; performed_by names who did the lab work when that is
+-- someone else, who may have no account. Empty means the same person. Existing steps stay empty.
+ALTER TABLE sample_process_logs ADD COLUMN performed_by VARCHAR(255) NOT NULL DEFAULT '';
+
+-- +goose Down
+-- Going down loses the recorded names.
+ALTER TABLE sample_process_logs DROP COLUMN performed_by;
+
+-- ##### 00007_import_jobs.sql #####
+-- +goose Up
+-- One row per imported file: who sent it, how far the background worker is and what came of it. Which sample came
+-- from which file is in audit_logs.metadata (import_id and row_number), written together with the sample; after a
+-- restart the worker reads it there to know which rows are already saved.
+CREATE TABLE import_jobs (
+    id                BIGSERIAL    PRIMARY KEY,
+    user_id           BIGINT       NULL REFERENCES users(id) ON DELETE SET NULL,
+    filename          VARCHAR(255) NOT NULL,
+    file_sha256       CHAR(64)     NOT NULL,
+    mode              VARCHAR(10)  NOT NULL CHECK (mode IN ('create', 'update')),
+    duplicate_policy  VARCHAR(10)  NULL CHECK (duplicate_policy IN ('skip', 'overwrite')),
+    -- What the worker needs to do the work; emptied when the job ends.
+    confirmed_ids     TEXT[]       NULL,
+    file_data         BYTEA        NULL,
+    status            VARCHAR(12)  NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'completed', 'failed')),
+    error_code        VARCHAR(40)  NULL,
+    total_rows        INTEGER      NOT NULL CHECK (total_rows >= 0),
+    processed_rows    INTEGER      NOT NULL DEFAULT 0 CHECK (processed_rows >= 0),
+    created_count     INTEGER      NOT NULL DEFAULT 0,
+    overwritten_count INTEGER      NOT NULL DEFAULT 0,
+    updated_count     INTEGER      NOT NULL DEFAULT 0,
+    skipped_count     INTEGER      NOT NULL DEFAULT 0,
+    unmatched_count   INTEGER      NOT NULL DEFAULT 0,
+    failed_count      INTEGER      NOT NULL DEFAULT 0,
+    -- gzip of {"unmatched_sample_ids": [...], "failed_rows": [...]}: a file where every row fails is too large for JSONB.
+    report            BYTEA        NULL,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    started_at        TIMESTAMPTZ  NULL,
+    finished_at       TIMESTAMPTZ  NULL,
+    CONSTRAINT import_jobs_policy_for_create CHECK ((duplicate_policy IS NOT NULL) = (mode = 'create')),
+    CONSTRAINT import_jobs_error_when_failed CHECK ((error_code IS NOT NULL) = (status = 'failed')),
+    CONSTRAINT import_jobs_file_while_active CHECK ((file_data IS NOT NULL) = (status IN ('queued', 'processing'))),
+    CONSTRAINT import_jobs_report_when_ended CHECK ((report IS NOT NULL) = (status IN ('completed', 'failed'))),
+    CONSTRAINT import_jobs_finished_when_ended CHECK ((finished_at IS NOT NULL) = (status IN ('completed', 'failed')))
+);
+
+-- One unfinished import per account, so confirming twice cannot save a file twice. The worker finds its next job here.
+CREATE UNIQUE INDEX uq_import_jobs_active_user ON import_jobs (user_id) WHERE status IN ('queued', 'processing');
+CREATE INDEX idx_import_jobs_user ON import_jobs (user_id, id DESC);
+
+-- +goose Down
+-- Going down loses the import history; the samples and their audit rows stay.
+DROP TABLE import_jobs;
+
+-- ##### 00008_user_sessions.sql #####
+-- +goose Up
+-- One row per signed-in device, so that signing out ends only that one. Every token names its row and is refused
+-- once the row is gone. users.token_version still ends all sessions of an account at once, for example when its
+-- password changes; such rows are of no use any more and are removed after they expire.
+CREATE TABLE user_sessions (
+    id         BIGSERIAL   PRIMARY KEY,
+    user_id    BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- When the refresh token of the session stops working; every refresh moves it.
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX idx_user_sessions_user ON user_sessions (user_id);
+
+-- +goose Down
+DROP TABLE user_sessions;

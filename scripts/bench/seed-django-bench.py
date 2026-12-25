@@ -13,7 +13,7 @@ LOCATIONS = [
     ("Northeastern", "Khon Kaen", "Mueang"),
     ("Northeastern", "Nakhon Ratchasima", "Pak Chong"),
     ("Northeastern", "Ubon Ratchathani", "Warin Chamrap"),
-    ("Eastern", "Chon Buri", "Si Racha"),
+    ("Eastern", "Chonburi", "Si Racha"),
     ("Eastern", "Rayong", "Klaeng"),
     ("Western", "Kanchanaburi", "Tha Maka"),
     ("Southern", "Songkhla", "Hat Yai"),

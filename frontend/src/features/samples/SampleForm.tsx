@@ -1,24 +1,25 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
-import { foodCopy, sampleCopy, statusCopy } from './copy'
-import { choiceCopy, errorCodeKeys, formCopy } from './formCopy'
+import { FormField } from '../../shared/ui/FormField'
+import { foodCopy, sampleCopy } from './copy'
+import { choiceCopy, errorCodeKeys, formCopy, regionNames } from './formCopy'
 import {
-  clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues,
+  clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues, withProvince,
   type SampleFormMode, type SampleFormOptions, type SampleFormTextField, type SampleFormValues, type StoredResult, type ToxinState, type WriteFailure,
 } from './sampleWrite'
-import type { SampleLocation, SampleWriteBody, ToxinOption } from './samplesApi'
+import type { ProvinceOption, SampleWriteBody, ToxinOption } from './samplesApi'
 
 type Copy = (typeof formCopy)[Locale]
 type CopyKey = keyof Copy
-type ChoiceField = 'food_feed_type' | 'purpose' | 'sample_type' | 'processing_type' | 'screening_result' | 'status'
+type ChoiceField = 'food_feed_type' | 'purpose' | 'sample_type' | 'processing_type' | 'screening_result'
 
 const fieldLabels: Readonly<Record<SampleFormTextField, CopyKey>> = {
   sample_id: 'sampleId', sub_type: 'subType', food_feed_type: 'foodFeed', region: 'region', province: 'province', district: 'district',
   collection_date: 'collectionDate', purpose: 'purpose', sample_type: 'sampleType', processing_type: 'processingType',
-  collected_by: 'collectedBy', additional_info: 'notes', screening_result: 'screening', status: 'status',
+  collected_by: 'collectedBy', additional_info: 'notes', screening_result: 'screening',
 }
 const errorKeys: Readonly<Record<string, CopyKey>> = errorCodeKeys
 
@@ -27,28 +28,17 @@ function errorText(error: FieldError, t: Copy): string {
   return key ? t[key] : error.message
 }
 
-type ControlProps = { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined; 'aria-required': true | undefined }
+type ControlProps = Parameters<ComponentProps<typeof FormField>['children']>[0]
 
-function Field({ label, required, hint, error, className, children }: {
+export function Field({ label, required, hint, error, className, children }: {
   label: string; required?: boolean | undefined; hint?: string | undefined; error?: string | undefined; className?: string
   children: (props: ControlProps) => ReactNode
 }) {
   const { locale } = useLocale()
-  const id = useId()
-  const hintId = `${id}-hint`
-  const errorId = `${id}-error`
-  const describedBy = [hint ? hintId : '', error ? errorId : ''].filter(Boolean).join(' ')
   return (
-    <div className={className ? `sample-field ${className}` : 'sample-field'}>
-      <label htmlFor={id}>
-        {label}
-        {required && <span aria-hidden="true"> *</span>}
-        {required && <span className="sr-only"> ({formCopy[locale].required})</span>}
-      </label>
-      {children({ id, 'aria-describedby': describedBy || undefined, 'aria-invalid': error ? true : undefined, 'aria-required': required ? true : undefined })}
-      {hint && <p id={hintId} className="ws-section-note">{hint}</p>}
-      {error && <p id={errorId} className="sample-field-error">{error}</p>}
-    </div>
+    <FormField label={label} requiredLabel={formCopy[locale].required} required={required} hint={hint} error={error} {...(className ? { className } : {})}>
+      {children}
+    </FormField>
   )
 }
 
@@ -80,7 +70,7 @@ function ChoiceField({ name, label, value, labels, error, onChange }: {
     <Field label={label} error={error}>
       {(props) => (
         <select {...props} className="ws-field" name={name} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-          {name !== 'status' && <option value="">{formCopy[locale].notSpecified}</option>}
+          <option value="">{formCopy[locale].notSpecified}</option>
           {Object.entries(labels).map(([option, text]) => <option key={option} value={option}>{text}</option>)}
         </select>
       )}
@@ -88,23 +78,113 @@ function ChoiceField({ name, label, value, labels, error, onChange }: {
   )
 }
 
-function ToxinInputs({ toxins, values, cleared, errors, onChange }: {
-  toxins: readonly ToxinOption[]; values: Readonly<Record<string, string>>; cleared: ReadonlySet<string>
-  errors: Readonly<Record<string, FieldError>>; onChange: (code: string, text: string) => void
+function regionLabel(locale: Locale, region: string): string {
+  const names: Readonly<Record<string, string>> = regionNames[locale]
+  return names[region] ?? region
+}
+
+function provinceLabel(locale: Locale, { province, province_th }: ProvinceOption): string {
+  return locale === 'th' ? `${province_th} (${province})` : province
+}
+
+/** Keeps the backend's region order and sorts each region's provinces by the label shown, so Thai names follow the Thai alphabet. */
+function groupByRegion(provinces: readonly ProvinceOption[], locale: Locale): [string, ProvinceOption[]][] {
+  const groups = new Map<string, ProvinceOption[]>()
+  for (const item of provinces) {
+    const group = groups.get(item.region)
+    if (group) group.push(item)
+    else groups.set(item.region, [item])
+  }
+  for (const group of groups.values()) group.sort((a, b) => provinceLabel(locale, a).localeCompare(provinceLabel(locale, b), locale))
+  return [...groups]
+}
+
+/** Province is chosen from the canonical catalog. A stored province outside it stays selectable, marked, so the row can still be saved. */
+function ProvinceField({ value, storedProvince, provinces, ready, error, onChange }: {
+  value: string; storedProvince: string; provinces: readonly ProvinceOption[]; ready: boolean; error: string | undefined; onChange: (value: string) => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
+  const groups = useMemo(() => groupByRegion(provinces, locale), [provinces, locale])
+  const orphan = storedProvince !== '' && !provinces.some((item) => item.province === storedProvince)
+  const marked = orphan && ready
+  return (
+    <Field label={t.province} required hint={marked && value === storedProvince ? t.provinceNotInListHint : undefined} error={error}>
+      {(props) => (
+        <select {...props} className="ws-field" name="province" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+          <option value="">{t.chooseProvince}</option>
+          {orphan && <option value={storedProvince}>{marked ? `${storedProvince} (${t.notInList})` : storedProvince}</option>}
+          {groups.map(([region, items]) => (
+            <optgroup key={region} label={regionLabel(locale, region)}>
+              {items.map((item) => <option key={item.province} value={item.province}>{provinceLabel(locale, item)}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      )}
+    </Field>
+  )
+}
+
+/** Read-only mirror of the province's region. A readonly input keeps the label, the grid cell and the "read only" announcement of its siblings. */
+function RegionField({ value }: { value: string }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  return (
+    <Field label={t.region} hint={t.regionHint}>
+      {(props) => <input {...props} className="ws-field ws-field-readonly" name="region" value={value === '' ? '' : regionLabel(locale, value)} readOnly />}
+    </Field>
+  )
+}
+
+/** "Flag for review" replaces the old status select: only a checkbox, because process steps now drive the status. */
+function FlagField({ checked, onChange }: { checked: boolean; onChange: (flagged: boolean) => void }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const id = useId()
+  return (
+    <div className="ws-form-field sample-field-check">
+      <label htmlFor={id}>
+        <input id={id} type="checkbox" name="flagged" checked={checked} aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.currentTarget.checked)} />
+        {t.flag}
+      </label>
+      <p id={`${id}-hint`} className="ws-section-note">{t.flagHint}</p>
+    </div>
+  )
+}
+
+/** Marks a saved result to be deleted on save, or takes the mark back. One button does both, so the focus stays on it. */
+function RemoveResultButton({ name, removed, onToggle }: { name: string; removed: boolean; onToggle: () => void }) {
+  const { locale } = useLocale()
+  const text = removed ? formCopy[locale].keepResult : formCopy[locale].removeResult
+  return <button type="button" className={removed ? 'ws-control' : 'ws-control text-danger'} aria-label={`${text}: ${name}`} onClick={onToggle}>{text}</button>
+}
+
+type ToxinInputsProps = {
+  values: Readonly<Record<string, string>>; saved: Readonly<Record<string, string>>; removed: readonly string[]
+  errors: Readonly<Record<string, FieldError>>; onChange: (code: string, text: string) => void; onToggleRemoved: (code: string, saved: string) => void
+}
+
+function ToxinInputs({ toxins, values, saved, removed, errors, onChange, onToggleRemoved }: ToxinInputsProps & { toxins: readonly ToxinOption[] }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const cleared = clearedToxinCodes(saved, values)
   return (
     <div className="sample-toxin-grid">
       {toxins.map(({ code, label }) => {
         const error = errors[toxinFieldPrefix + code]
+        const name = `${label} (${code})`
+        const savedValue = saved[code]
+        const gone = removed.includes(code)
+        const blankHint = cleared.has(code) ? t.toxinClearedHint : undefined
         return (
-          <Field key={code} label={`${label} (${code})`} hint={cleared.has(code) ? t.toxinClearedHint : undefined} error={error ? errorText(error, t) : undefined}>
+          <Field key={code} label={name} hint={gone ? t.toxinRemovedHint : blankHint} error={error ? errorText(error, t) : undefined}>
             {(props) => (
               <span className="sample-toxin-input">
-                <input {...props} className="ws-field font-mono" name={`toxin-${code}`} value={values[code] ?? ''} inputMode="decimal"
-                  autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} onChange={(event) => onChange(code, event.currentTarget.value)} />
+                <input {...props} className={gone ? 'ws-field ws-field-readonly sample-toxin-removed font-mono' : 'ws-field font-mono'} name={`toxin-${code}`}
+                  value={values[code] ?? ''} inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} readOnly={gone}
+                  onChange={(event) => onChange(code, event.currentTarget.value)} />
                 <span className="sample-toxin-unit">{t.toxinUnit}</span>
+                {savedValue !== undefined && <RemoveResultButton name={name} removed={gone} onToggle={() => onToggleRemoved(code, savedValue)} />}
               </span>
             )}
           </Field>
@@ -114,28 +194,36 @@ function ToxinInputs({ toxins, values, cleared, errors, onChange }: {
   )
 }
 
-/** Results saved with the sample whose code is not writable (for example UNKNOWN from an import): shown, never silently hidden. */
-function StoredOnlyResults({ results }: { results: readonly StoredResult[] }) {
+/** Results saved with the sample whose code is not writable (for example UNKNOWN from an import): shown, never silently hidden, and removable. */
+function StoredOnlyResults({ results, removed, onToggleRemoved }: { results: readonly StoredResult[] } & Pick<ToxinInputsProps, 'removed' | 'onToggleRemoved'>) {
   const { locale } = useLocale()
+  const t = formCopy[locale]
   if (results.length === 0) return null
   return (
     <div className="sample-toxin-stored">
-      <p className="ws-section-note">{formCopy[locale].toxinsStoredNote}</p>
+      <p className="ws-section-note">{t.toxinsStoredNote}</p>
       <dl>
-        {results.map(({ code, label, value }) => (
-          <div key={code}>
-            <dt>{`${label} (${code})`}</dt>
-            <dd className="font-mono">{`${value} ${formCopy[locale].toxinUnit}`}</dd>
-          </div>
-        ))}
+        {results.map(({ code, label, value }) => {
+          const name = `${label} (${code})`
+          const gone = removed.includes(code)
+          return (
+            <div key={code}>
+              <dt>{name}</dt>
+              <dd className="sample-toxin-input">
+                <span className={gone ? 'sample-toxin-removed font-mono' : 'font-mono'}>{`${value} ${t.toxinUnit}`}</span>
+                <RemoveResultButton name={name} removed={gone} onToggle={() => onToggleRemoved(code, value)} />
+              </dd>
+              {gone && <dd className="ws-section-note">{t.toxinRemovedHint}</dd>}
+            </div>
+          )
+        })}
       </dl>
     </div>
   )
 }
 
-function ToxinFields({ state, values, cleared, errors, stored, hint, onChange, onRetry }: {
-  state: ToxinState; values: Readonly<Record<string, string>>; cleared: ReadonlySet<string>; errors: Readonly<Record<string, FieldError>>
-  stored: readonly StoredResult[]; hint: string; onChange: (code: string, text: string) => void; onRetry: () => void
+function ToxinFields({ state, stored, hint, onRetry, ...inputs }: ToxinInputsProps & {
+  state: ToxinState; stored: readonly StoredResult[]; hint: string; onRetry: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
@@ -152,8 +240,8 @@ function ToxinFields({ state, values, cleared, errors, stored, hint, onChange, o
   return (
     <>
       <p className="ws-section-note">{hint}</p>
-      <ToxinInputs toxins={state.toxins} values={values} cleared={cleared} errors={errors} onChange={onChange} />
-      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} />
+      <ToxinInputs toxins={state.toxins} {...inputs} />
+      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} removed={inputs.removed} onToggleRemoved={inputs.onToggleRemoved} />
     </>
   )
 }
@@ -202,14 +290,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function locationSuggestions(locations: readonly SampleLocation[], region: string) {
-  const regions = [...new Set(locations.map((item) => item.region).filter(Boolean))]
-  const wanted = region.trim()
-  const inRegion = wanted ? locations.filter((item) => item.region === wanted) : []
-  const provinces = [...new Set((inRegion.length > 0 ? inRegion : locations).map((item) => item.province).filter(Boolean))]
-  return { regions, provinces }
-}
-
 const noStored: readonly StoredResult[] = []
 const noToxinCodes: ReadonlySet<string> = new Set()
 
@@ -250,11 +330,9 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   const serverErrors = failure?.kind === 'invalid' ? failure.errors : []
   const { byField, general } = splitFieldErrors(clientErrors.length > 0 ? clientErrors : serverErrors, toxinCodes)
   const invalidFromServer = failure?.kind === 'invalid'
-  const { regions, provinces } = useMemo(
-    () => locationSuggestions(options.locations, values.region), [options.locations, values.region],
-  )
+  const districts = options.provinces.find((item) => item.province === values.province)?.districts
   const choices: Readonly<Record<ChoiceField, Readonly<Record<string, string>>>> = {
-    food_feed_type: foodCopy[locale], ...choiceCopy[locale], status: statusCopy[locale],
+    food_feed_type: foodCopy[locale], ...choiceCopy[locale],
   }
 
   const rows = [
@@ -274,8 +352,18 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   function change(field: SampleFormTextField, value: string) {
     setValues((previous) => ({ ...previous, [field]: value }))
   }
+  function changeProvince(province: string) {
+    setValues((previous) => withProvince(previous, initial, province, options.provinces))
+  }
   function changeToxin(code: string, text: string) {
     setValues((previous) => ({ ...previous, toxins: { ...previous.toxins, [code]: text } }))
+  }
+  /** The saved value comes back either way: it is what the mark deletes, and what stays when the mark is taken back. */
+  function toggleRemoved(code: string, saved: string) {
+    setValues((previous) => ({
+      ...previous, toxins: { ...previous.toxins, [code]: saved },
+      removed: previous.removed.includes(code) ? previous.removed.filter((item) => item !== code) : [...previous.removed, code],
+    }))
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -290,7 +378,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
     const error = byField[field]
     return error ? errorText(error, t) : undefined
   }
-  function place(field: 'sub_type' | 'region' | 'province' | 'district', suggestions: readonly string[] | undefined, required = true) {
+  function place(field: 'sub_type' | 'district', suggestions: readonly string[] | undefined, required = true) {
     return (
       <TextField name={field} label={t[fieldLabels[field]]} value={values[field]} suggestions={suggestions} required={required}
         error={errorFor(field)} onChange={(value) => change(field, value)} />
@@ -320,24 +408,25 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
           {choice('purpose')}
           {choice('sample_type')}
           {choice('processing_type')}
-          {editing && choice('status')}
           {choice('screening_result')}
+          {editing && <FlagField checked={values.flagged} onChange={(flagged) => setValues((previous) => ({ ...previous, flagged }))} />}
         </div>
       </Section>
       <Section title={t.sectionLocation}>
         <div className="sample-form-grid">
-          {place('region', regions)}
-          {place('province', provinces)}
-          {place('district', undefined, isDistrictRequired(mode, initial))}
+          <ProvinceField value={values.province} storedProvince={initial.province} provinces={options.provinces} ready={toxins.kind === 'ready'}
+            error={errorFor('province')} onChange={changeProvince} />
+          <RegionField value={values.region} />
+          {place('district', districts && districts.length > 0 ? districts : undefined, isDistrictRequired(mode, initial))}
         </div>
       </Section>
       <Section title={t.sectionCollection}>
         <div className="sample-form-grid">
-          <div className="sample-field">
-            <DateField className="sample-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
+          <div className="ws-form-field">
+            <DateField className="ws-form-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
               aria-invalid={dateError !== undefined} aria-describedby="sample-date-hint"
               onChange={(value) => change('collection_date', value)} />
-            <p id="sample-date-hint" className={dateError ? 'sample-field-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
+            <p id="sample-date-hint" className={dateError ? 'ws-form-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
           </div>
           <TextField name="collected_by" label={t.collectedBy} value={values.collected_by} maxLength={255}
             error={errorFor('collected_by')} onChange={(value) => change('collected_by', value)} />
@@ -348,8 +437,8 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
         </div>
       </Section>
       <Section title={t.sectionResults}>
-        <ToxinFields state={toxins} values={values.toxins} cleared={clearedToxinCodes(initial.toxins, values.toxins)} errors={byField} stored={stored}
-          hint={editing ? t.toxinsHintEdit : t.toxinsHint} onChange={changeToxin} onRetry={onRetryOptions} />
+        <ToxinFields state={toxins} values={values.toxins} saved={initial.toxins} removed={values.removed} errors={byField} stored={stored}
+          hint={editing ? t.toxinsHintEdit : t.toxinsHint} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
       </Section>
       <FailureAlert failure={failure} rows={rows} onReload={onReload} onSignIn={onSignIn} />
       <div className="sample-form-actions">

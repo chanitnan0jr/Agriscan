@@ -10,7 +10,7 @@ function AuthConsumer() {
 const validPayload = {
   access_token: 'tok-abc',
   expires_in: 900,
-  user: { id: 7, email: 'lab@tu.ac.th', name: '  Dr. Somchai  ', role: 'researcher' },
+  user: { id: 7, email: 'lab@tu.ac.th', name: '  Dr. Somchai  ', role: 'researcher', must_change_password: false },
   permissions: [{ action: 'dashboard:view_internal', data_scope: 'own_samples' }],
 }
 
@@ -27,6 +27,7 @@ describe('auth module', () => {
           initializing: false,
           login: async () => undefined,
           forgetSession: () => undefined,
+          replaceSession: () => undefined, renameUser: () => undefined,
           logout: async () => undefined,
           can: () => false,
         }}
@@ -41,7 +42,7 @@ describe('auth module', () => {
     expect(parseAuthSession(validPayload)).toEqual({
       accessToken: 'tok-abc',
       expiresIn: 900,
-      user: { id: 7, email: 'lab@tu.ac.th', name: 'Dr. Somchai', role: 'researcher' },
+      user: { id: 7, email: 'lab@tu.ac.th', name: 'Dr. Somchai', role: 'researcher', must_change_password: false },
       permissions: [{ action: 'dashboard:view_internal', data_scope: 'own_samples' }],
     })
   })
@@ -74,6 +75,8 @@ describe('auth module', () => {
     ['blank user role', { ...validPayload, user: { ...validPayload.user, role: '' } }],
     ['whitespace user role', { ...validPayload, user: { ...validPayload.user, role: '   ' } }],
     ['non-string user role', { ...validPayload, user: { ...validPayload.user, role: 42 } }],
+    ['missing must_change_password', { ...validPayload, user: { id: 7, email: 'lab@tu.ac.th', name: 'A', role: 'researcher' } }],
+    ['non-boolean must_change_password', { ...validPayload, user: { ...validPayload.user, must_change_password: 'yes' } }],
     ['non-object permission entry', { ...validPayload, permissions: ['bad'] }],
     ['blank permission action', { ...validPayload, permissions: [{ action: ' ', data_scope: 'own_samples' }] }],
     ['non-string permission action', { ...validPayload, permissions: [{ action: 1, data_scope: 'own_samples' }] }],

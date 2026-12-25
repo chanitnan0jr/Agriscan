@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
@@ -204,11 +205,8 @@ func streamExportRows(ctx context.Context, tx pgx.Tx, where, orderExpr string, a
 
 // WriteAuditLog records an audit_logs entry for a completed or aborted sample export.
 func (s *PGStore) WriteAuditLog(ctx context.Context, actorID int64, meta AuditMetadata) error {
-	const auditQ = `
-		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
-		VALUES ($1, 'sample.export_records', 'sample', '', $2)
-	`
-	if _, err := s.pool.Exec(ctx, auditQ, actorID, meta); err != nil {
+	entry := audit.Entry{ActorID: &actorID, Action: audit.ExportRecords, ResourceType: audit.ResourceSample, Metadata: meta}
+	if err := audit.Write(ctx, s.pool, entry); err != nil {
 		return fmt.Errorf("insert export audit log: %w", err)
 	}
 	return nil

@@ -1,0 +1,121 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ApiError } from '../../shared/api/client'
+import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { listImportJobs, type ImportJob } from './importApi'
+import { ImportHistory } from './ImportHistory'
+
+vi.mock('./importApi', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./importApi')>(),
+  listImportJobs: vi.fn(),
+}))
+
+const job: ImportJob = {
+  id: 12, user_name: 'Ann', filename: 'new.csv', mode: 'create', status: 'completed', error_code: null, total_rows: 40, processed_rows: 40,
+  created_count: 5, overwritten_count: 6, updated_count: 0, skipped_count: 9, unmatched_count: 1, failed_count: 2, created_at: '2026-12-25T08:00:00Z',
+}
+const update: ImportJob = { ...job, id: 11, filename: 'results.xlsx', mode: 'update', created_count: 0, overwritten_count: 0, updated_count: 7, unmatched_count: 0, failed_count: 0 }
+const mockList = vi.mocked(listImportJobs)
+const onOpen = vi.fn()
+const signInAgain = vi.fn()
+
+function renderHistory({ showPerson = true } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  render(
+    <QueryClientProvider client={client}><LocaleProvider>
+      <ImportHistory token="test-token" showPerson={showPerson} onOpen={onOpen} signInAgain={signInAgain} />
+    </LocaleProvider></QueryClientProvider>,
+  )
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+}
+
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const row = (file: string, id: string) => screen.getByRole('row', { name: new RegExp(`^${file.replace('.', '\\.')} ?No\\. ${id}\\b`) })
+const cells = (file: string, id: string) => within(row(file, id)).getAllByRole('cell').map(cell => cell.textContent)
+const about = (file: string, id: string) => within(row(file, id)).getByRole('rowheader').textContent
+
+beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+afterEach(() => {
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
+
+it('lists who imported which file with what result, and opens one', async () => {
+  mockList.mockResolvedValue({ items: [job, update, { ...update, id: 10, user_name: null, status: 'failed' }], next_before: null })
+  const user = renderHistory()
+  expect(screen.getByText('Loading recent imports…')).toBeVisible()
+  await pass(0)
+  expect(mockList).toHaveBeenCalledExactlyOnceWith(null, 'test-token', expect.any(AbortSignal))
+  expect(screen.getByRole('heading', { name: 'Recent imports', level: 3 })).toHaveFocus()
+  expect(about('new.csv', '12')).toBe('new.csvNo. 12 · Register new samples · Ann')
+  expect(cells('new.csv', '12')).toEqual(['Finished', '11', '3', '25/12/2026 15:00', 'View'])
+  expect(about('results.xlsx', '11')).toBe('results.xlsxNo. 11 · Update lab results · Ann')
+  expect(cells('results.xlsx', '11')).toEqual(['Finished', '7', '0', '25/12/2026 15:00', 'View'])
+  expect(about('results.xlsx', '10')).toBe('results.xlsxNo. 10 · Update lab results')
+  expect(cells('results.xlsx', '10').slice(0, 3)).toEqual(['Stopped', '7', '0'])
+  expect(screen.getAllByRole('columnheader').map(head => head.textContent)).toEqual(['File', 'Status', 'Saved', 'Need attention', 'Started', 'View'])
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+  expect(screen.queryByText('No files have been imported yet.')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'View results.xlsx (11)' }))
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(update)
+  await pass(20_000)
+  expect(mockList).toHaveBeenCalledOnce()
+})
+
+it('leaves the person out for an account that only sees its own imports', async () => {
+  mockList.mockResolvedValue({ items: [job], next_before: null })
+  renderHistory({ showPerson: false })
+  await pass(0)
+  expect(about('new.csv', '12')).toBe('new.csvNo. 12 · Register new samples')
+  expect(screen.getByRole('button', { name: 'View new.csv (12)' })).toBeEnabled()
+})
+
+it('refreshes while any import is running', async () => {
+  mockList.mockResolvedValueOnce({ items: [{ ...job, id: 13, status: 'processing', processed_rows: 30 }, job], next_before: null })
+    .mockResolvedValueOnce({ items: [{ ...job, id: 13, status: 'queued', processed_rows: 0 }, job], next_before: null })
+    .mockResolvedValue({ items: [{ ...job, id: 13 }, job], next_before: null })
+  renderHistory()
+  await pass(0)
+  expect(cells('new.csv', '13')[0]).toBe('Saving 30 / 40')
+  await pass(2100)
+  expect(cells('new.csv', '13')[0]).toBe('Waiting')
+  await pass(2100)
+  expect(cells('new.csv', '13')[0]).toBe('Finished')
+  await pass(20_000)
+  expect(mockList).toHaveBeenCalledTimes(3)
+})
+
+it('pages back in time and forward again', async () => {
+  mockList.mockImplementation(async (before) => before === null ? { items: [job], next_before: 12 } : { items: [update], next_before: null })
+  const user = renderHistory()
+  await pass(0)
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  expect(mockList).toHaveBeenLastCalledWith(12, 'test-token', expect.any(AbortSignal))
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  expect(screen.queryByText('new.csv')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('new.csv')).toBeVisible()
+})
+
+it('says when nothing was imported yet', async () => {
+  mockList.mockResolvedValue({ items: [], next_before: null })
+  renderHistory()
+  await pass(0)
+  expect(screen.getByText('No files have been imported yet.')).toBeVisible()
+  expect(screen.queryByRole('table')).toBeNull()
+})
+
+it('offers another try, or sign-in when the session ended', async () => {
+  mockList.mockRejectedValueOnce(new ApiError(503, 'SERVICE_UNAVAILABLE', '')).mockRejectedValue(new ApiError(401, 'INVALID_TOKEN', ''))
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(signInAgain).toHaveBeenCalledOnce()
+})

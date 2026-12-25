@@ -43,7 +43,7 @@ func (h *Handler) getWeather(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, samples.ErrValidation):
 			platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		case errors.Is(err, samples.ErrScopeForbidden):
-			platform.WriteProblem(w, r, http.StatusForbidden, "FORBIDDEN", "insufficient permissions for data scope")
+			platform.WriteProblem(w, r, http.StatusForbidden, "SCOPE_FORBIDDEN", "insufficient permissions for data scope")
 		default:
 			slog.ErrorContext(r.Context(), "weather load failed", "request_id", platform.RequestIDFromContext(r.Context()), "error", err)
 			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to load weather data")

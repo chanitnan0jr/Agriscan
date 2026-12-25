@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -15,9 +17,14 @@ import (
 const (
 	refreshCookieMaxAge    = int(defaultRefreshTTL / time.Second)
 	oauthStateCookieMaxAge = int(defaultOAuthStateTTL / time.Second)
+
+	// authPathPrefix is the only route tree open to a session that must still replace its temporary password.
+	authPathPrefix = "/api/v1/auth/"
+	// maxAccountBodyBytes caps JSON bodies of own-account writes.
+	maxAccountBodyBytes = 16 << 10
 )
 
-type accessTokenVersionKey struct{}
+type sessionIDKey struct{}
 
 // Handler is the HTTP controller layer for /api/v1/auth/* endpoints, delegating business logic to Service.
 type Handler struct {
@@ -30,12 +37,16 @@ func NewHandler(svc *Service, secureCookies bool) *Handler {
 	return &Handler{svc: svc, secureCookies: secureCookies}
 }
 
-// Register wires the 6 auth endpoints onto mux.
+// Register wires the auth and own-account endpoints onto mux. loginLimiter also guards password changes.
 func (h *Handler) Register(mux *http.ServeMux, loginLimiter, authLimiter *platform.IPRateLimiter) {
 	mux.Handle("POST /api/v1/auth/login", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.Login))))
 	mux.Handle("POST /api/v1/auth/refresh", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.Refresh))))
 	mux.Handle("POST /api/v1/auth/logout", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.Logout))))
+	mux.Handle("POST /api/v1/auth/logout-all", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.LogoutEverywhere))))
 	mux.Handle("GET /api/v1/auth/me", platform.NoStore(http.HandlerFunc(h.Me)))
+	mux.Handle("GET /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.Account)))
+	mux.Handle("PATCH /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.UpdateAccount)))
+	mux.Handle("POST /api/v1/auth/password", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.ChangePassword))))
 	mux.Handle("GET /api/v1/auth/google/start", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleStart))))
 	mux.Handle("GET /api/v1/auth/google/callback", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleCallback))))
 }
@@ -54,25 +65,47 @@ func (h *Handler) Middleware(next http.Handler) http.Handler {
 			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "malformed authorization header")
 			return
 		}
-		id, version, err := h.svc.AuthenticateToken(r.Context(), tokenStr)
+		id, sessionID, err := h.svc.AuthenticateToken(r.Context(), tokenStr)
 		if err != nil {
 			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "access token is invalid or expired")
 			return
 		}
+		if id.MustChangePassword && !underAuthPath(r.URL) {
+			platform.WriteProblem(w, r, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", "replace your temporary password before using the application")
+			return
+		}
 		ctx := rbac.WithIdentity(r.Context(), id)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, accessTokenVersionKey{}, version)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionIDKey{}, sessionID)))
 	})
 }
 
-type loginRequest struct {
+// underAuthPath reports whether u stays inside authPathPrefix both as ServeMux routes it (the escaped path,
+// where "%2F" does not separate segments) and after "." and ".." are resolved in the decoded path.
+func underAuthPath(u *url.URL) bool {
+	return strings.HasPrefix(u.EscapedPath(), authPathPrefix) && strings.HasPrefix(path.Clean(u.Path), authPathPrefix)
+}
+
+// LoginRequest is the body of POST /api/v1/auth/login.
+type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// UpdateAccountRequest is the body of PATCH /api/v1/auth/account.
+type UpdateAccountRequest struct {
+	Name string `json:"name"`
+}
+
+// ChangePasswordRequest is the body of POST /api/v1/auth/password.
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 // Login handles POST /api/v1/auth/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	var req loginRequest
+	var req LoginRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" || req.Password == "" {
@@ -81,6 +114,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess, err := h.svc.Login(r.Context(), req.Email, req.Password)
+	if errors.Is(err, ErrTemporaryPasswordExpired) {
+		platform.WriteProblem(w, r, http.StatusUnauthorized, "TEMPORARY_PASSWORD_EXPIRED", "the temporary password has expired; ask an administrator for a new one")
+		return
+	}
+	if errors.Is(err, ErrSignInNotRecorded) {
+		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to sign in; try again")
+		return
+	}
 	if err != nil {
 		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid email or password")
 		return
@@ -114,8 +155,22 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		rawRefresh = cookie.Value
 	}
 	id, _ := rbac.IdentityFromContext(r.Context())
-	version, _ := r.Context().Value(accessTokenVersionKey{}).(int)
-	if err := h.svc.Logout(r.Context(), rawRefresh, id.UserID, version); err != nil {
+	sessionID, _ := r.Context().Value(sessionIDKey{}).(int64)
+	h.finishLogout(w, r, h.svc.Logout(r.Context(), rawRefresh, id.UserID, sessionID))
+}
+
+// LogoutEverywhere handles POST /api/v1/auth/logout-all.
+func (h *Handler) LogoutEverywhere(w http.ResponseWriter, r *http.Request) {
+	id, ok := requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	h.finishLogout(w, r, h.svc.LogoutEverywhere(r.Context(), id.UserID))
+}
+
+// finishLogout answers a sign-out; after a failure the cookie stays, so that the caller can try again.
+func (h *Handler) finishLogout(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil {
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to revoke session")
 		return
 	}
@@ -125,12 +180,84 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 
 // Me handles GET /api/v1/auth/me.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	id, ok := rbac.IdentityFromContext(r.Context())
+	id, ok := requireIdentity(w, r)
 	if !ok {
-		platform.WriteProblem(w, r, http.StatusUnauthorized, "MISSING_TOKEN", "authentication is required")
 		return
 	}
 	platform.WriteJSON(w, http.StatusOK, h.svc.Profile(id))
+}
+
+func requireIdentity(w http.ResponseWriter, r *http.Request) (rbac.Identity, bool) {
+	id, ok := rbac.IdentityFromContext(r.Context())
+	if !ok {
+		platform.WriteProblem(w, r, http.StatusUnauthorized, "MISSING_TOKEN", "authentication is required")
+	}
+	return id, ok
+}
+
+// Account handles GET /api/v1/auth/account.
+func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
+	id, ok := requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	acct, err := h.svc.Account(r.Context(), id.UserID)
+	if err != nil {
+		writeAccountProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, acct)
+}
+
+// UpdateAccount handles PATCH /api/v1/auth/account.
+func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	var req UpdateAccountRequest
+	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
+		return
+	}
+	acct, err := h.svc.UpdateAccount(r.Context(), id.UserID, req.Name)
+	if err != nil {
+		writeAccountProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, acct)
+}
+
+// ChangePassword handles POST /api/v1/auth/password and answers with a fresh session like Login.
+func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	id, ok := requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	var req ChangePasswordRequest
+	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
+		return
+	}
+	sess, err := h.svc.ChangePassword(r.Context(), id.UserID, req.CurrentPassword, req.NewPassword)
+	if err != nil {
+		writeAccountProblem(w, r, err)
+		return
+	}
+	h.setCookie(w, RefreshCookieName, sess.RefreshToken, "/api/v1/auth", refreshCookieMaxAge)
+	platform.WriteJSON(w, http.StatusOK, sess)
+}
+
+// writeAccountProblem maps own-account domain errors; a lost password-change race ends the session like a revoked token.
+func writeAccountProblem(w http.ResponseWriter, r *http.Request, err error) {
+	if invalid, ok := errors.AsType[*InvalidError](err); ok {
+		platform.WriteFieldProblem(w, r, http.StatusUnprocessableEntity, invalid.Code, invalid.Error(), invalid.FieldErrors())
+		return
+	}
+	switch {
+	case errors.Is(err, ErrPasswordChangeConflict), errors.Is(err, ErrUserNotFound):
+		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "the session or password changed in the meantime; sign in again")
+	default:
+		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to process the account request")
+	}
 }
 
 // GoogleStart handles GET /api/v1/auth/google/start.

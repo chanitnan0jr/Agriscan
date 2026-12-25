@@ -5,7 +5,7 @@
 | ด้าน | รายละเอียดที่ยืนยันแล้ว | เอกสารหลัก |
 |---|---|---|
 | **Backend Runtime** | Go `1.27.5` (Stdlib-first `net/http` + `pgx/v5` + `excelize/v2`) | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) · [Backend Tech Stack](./doc/TechStack/Backend.md) |
-| **Database** | PostgreSQL 16 (6 ตารางหลัก, `goose` SQL migrations `00001`–`00002`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
+| **Database** | PostgreSQL 16 (9 ตารางหลัก, `goose` SQL migrations `00001`–`00008`) | [Database ERD](./doc/DatabaseERD/README.md) · [Database Tech Stack](./doc/TechStack/Database.md) |
 | **Frontend** | React `19.3` + TypeScript `7.0` + React Router `7.18` + TanStack Query `5.83` + Vite `8.3` + Tailwind CSS `4.3` (Bun `1.4` / Caddy `2.10`) | [`frontend/README.md`](./frontend/README.md) · [Frontend Tech Stack](./doc/TechStack/Frontend.md) |
 | **Quality gates** | Backend และ Frontend ต้องผ่าน coverage `100%`, lint และ mutation score `>= 90%` ตรวจ Go เพิ่มด้วย race detector และ govulncheck | [สคริปต์ตรวจสอบ](scripts/verify.sh) · [CI](.github/workflows/ci.yml) |
 | **Load & Resource Benchmark** | จำลอง One-Box EC2 `t3.medium` (`1.0` vCPU + `512 MiB` RAM/container, no swap): Go API **567.1 RPS** (`p95 3.9 ms`, `0.00%` err — **47.3×** vs Django V2 `12.0 RPS`), CSV/XLSX upload storm `OOMKilled=false` (`RAM <= 133.0 MiB`), Go API image `53.7 MB` content / `231 MB` disk | [`BENCHMARK.md`](./BENCHMARK.md) · [`docker-compose.bench.yml`](./docker-compose.bench.yml) |
@@ -21,14 +21,18 @@
   - Core Platform, Security Middleware & `HMACSigner` ([`internal/platform`](./backend/internal/platform/README.md))
   - Action + DataScope RBAC ([`internal/rbac`](./backend/internal/rbac/README.md))
   - Auth & Invite-Only Google OIDC ([`internal/auth`](./backend/internal/auth/README.md))
+  - บัญชีของตนและการจัดการผู้ใช้โดย Administrator ([`internal/users`](./backend/internal/users/README.md))
+  - Activity log และเหตุการณ์เข้าสู่ระบบ ([`internal/audit`](./backend/internal/audit/README.md))
+  - เอกสาร API แบบ OpenAPI 3.1 สองภาษา ([`internal/apidoc`](./backend/internal/apidoc/README.md))
   - Samples List/Detail & 41-Toxin Catalog ([`internal/samples`](./backend/internal/samples/README.md))
   - Streaming CSV/XLSX Import & Templates ([`internal/ingestion`](./backend/internal/ingestion/README.md))
   - Streaming Bulk/Filter CSV/XLSX Export & Audit Log ([`internal/export`](./backend/internal/export/README.md))
   - Internal Dashboard Analytics & Privacy Aggregator ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
-- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) Internal Dashboard (`/dashboard`, [`src/features/dashboard`](./frontend/src/features/dashboard/README.md)), Export (`/samples/export`), Import (`/samples/import`), ตัวสลับบัญชี dev ([`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md)) พร้อม Hardened Caddyfile คอมโพเนนต์ Public Dashboard มีในโค้ดแต่ยังไม่มี route และยังไม่มี backend snapshot
+  - Canonical 77-Province Catalog ([`internal/locations`](./backend/internal/locations/README.md))
+- **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) Internal Dashboard (`/dashboard`, [`src/features/dashboard`](./frontend/src/features/dashboard/README.md)), Export (`/samples/export`) และ Import (`/samples/import`) เป็น pop-up บนหน้า Samples, ตัวสลับบัญชี dev ([`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md)) พร้อม Hardened Caddyfile ผู้ที่ไม่ได้เข้าสู่ระบบเห็น Public Dashboard ที่ `/dashboard` ซึ่งอ่านชุดข้อมูลจาก `VITE_SNAPSHOT_URL`
 - **Backup (Implemented):** `internal/backup` ตั้ง On-Demand Backup หลัง Import และสคริปต์ host `infra/aws/backup-db` กับ systemd timer รายวัน/รายสัปดาห์ ([README](./backend/internal/backup/README.md))
-- **Phase 5 (PLANNED, ยังไม่มีโค้ด backend):** Public Snapshot v2 (`internal/snapshot`) ไม่ได้ wire ใน `main.go`; การเปิดหน้า Public Dashboard (route + ข้อมูล snapshot) ยังรอ backend
+- **Public Snapshot v2 (โค้ดพร้อม ยังไม่ยืนยันการ deploy):** `agriscan snapshot publish` สร้างชุดข้อมูลด้วย [`internal/snapshot`](./backend/internal/snapshot/README.md) (ปกปิดกลุ่ม `< 5`) และสคริปต์ host [`publish-snapshot`](./infra/aws/publish-snapshot) อัปโหลดขึ้น S3
 - **ตัวกรองซ้ำได้ (19 ธ.ค. 2026):** `region`/`province`/`sub_type` ส่งซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`) จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`, `1`–`1000`) และช่วงสภาพอากาศจำกัดด้วย `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, `1`–`366`) ตั้งผ่าน environment ของ API (ดู [`cmd/agriscan`](./backend/cmd/agriscan/README.md#environment-variables))
 
 > เอกสารเพิ่มเติม: [ดัชนีเอกสาร](./doc/README.md) · [Testing & QA](./doc/Testing/README.md) · [Security](./doc/Security/README.md) · [Business Workflow](./doc/BusinessWorkflow/README.md) · [Data Dictionary](./doc/DatabaseERD/DataDictionary.md)
@@ -57,7 +61,7 @@
    docker compose up -d --build db api
    ```
 
-3. รัน SQL migrations (`00001`, `00002`) ด้วย `goose`:
+3. รัน SQL migrations (`00001`–`00008`) ด้วย `goose`:
 
    ```bash
    set -a && source .env && set +a
@@ -78,6 +82,24 @@
    ```
 
    กลับไปใช้ production build ด้วย `docker compose start frontend` หลังหยุด dev server
+
+6. สร้าง Administrator คนแรก (ระบบเป็นแบบเชิญเท่านั้น ไม่มีการสมัครเอง) คำสั่งพิมพ์รหัสผ่านชั่วคราวครั้งเดียว และปฏิเสธเมื่อมี Administrator ที่เข้าใช้งานจริงแล้ว:
+
+   ```bash
+   docker compose exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"
+   ```
+
+   บนเครื่อง EC2:
+
+   ```bash
+   cd /opt/agriscan
+   sudo docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec -T api \
+     agriscan create-admin -email admin@lab.example -name "Lab Admin"
+   ```
+
+   หากรหัสหายหรือหมดอายุ ให้รันคำสั่งเดิมอีกครั้ง หากพิมพ์อีเมลผิด ให้รันด้วยอีเมลที่ถูก (บัญชีค้างเดิมถูกปิด และกลับไปใช้อีเมลเดิมได้) ทำได้จนกว่า Administrator จะตั้งรหัสของตนเองหรือผูก Google ([รายละเอียด](./backend/cmd/agriscan/README.md))
+
+   จากนั้นเข้าสู่ระบบ ตั้งรหัสของตนเอง แล้วสร้างบัญชีอื่นจากหน้า Users
 
 #### บัญชีและข้อมูลจำลองสำหรับ dev
 
@@ -128,15 +150,19 @@ git apply /path/to/fixes.patch
 
 | แพ็กเกจ | ขอบเขตหน้าที่ |
 |---|---|
-| [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck`), wiring routes, timeouts, rate limiters, Docker runtime |
+| [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck` / `snapshot` / `create-admin`), wiring routes, timeouts, rate limiters, Docker runtime |
 | [`internal/platform`](./backend/internal/platform/README.md) | RFC 9457 `WriteProblem`, `SecurityHeaders`, `OriginVerify`, `IPRateLimiter`, `HMACSigner` |
-| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 3 Roles × 7 Actions, `ScopeFilter`, Middleware `Require(action)` |
-| [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh` (`token_version`), Bearer middleware, Google OIDC |
+| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 3 Roles × 13 Actions, `ScopeFilter`, Middleware `Require(action)` |
+| [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh`, session ต่ออุปกรณ์ (`user_sessions`), Bearer middleware, Google OIDC |
+| [`internal/users`](./backend/internal/users/README.md) | จัดการบัญชีโดย Administrator (`user:manage`), รหัสผ่านชั่วคราว, Administrator คนแรก, `audit_logs` |
+| [`internal/audit`](./backend/internal/audit/README.md) | Activity log: catalog ของ action, ตัวเขียน `audit_logs` ตัวเดียว, `GET /api/v1/audit-logs` (`audit:view`) |
+| [`internal/apidoc`](./backend/internal/apidoc/README.md) | `GET /api/v1/openapi.json` (OpenAPI 3.1) สำหรับผู้ใช้ที่เข้าสู่ระบบ |
 | [`internal/samples`](./backend/internal/samples/README.md) | Sample list/detail (`own_samples` / `lab_all_samples`), single-pass lateral counts, 41 toxins |
 | [`internal/ingestion`](./backend/internal/ingestion/README.md) | Templates CSV/XLSX, Stateless Preview, Signed Token, Streaming Parser, Exact Decimal & `<LOD` |
 | [`internal/export`](./backend/internal/export/README.md) | Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX, `REPEATABLE READ` snapshot, Exact Decimal/`<LOD` & `audit_logs` |
 | [`internal/dashboard`](./backend/internal/dashboard/README.md) | Internal Dashboard (`schema_version: 2`), Scoped `filter_options`, KPIs, Regional/Commodity/Toxin/Heatmap & Co-Contamination |
-| [`internal/weather`](./backend/internal/weather/README.md) | NASA POWER Hourly API Client, 77-Province Coordinates Catalog, `external_weather_cache` (`fresh \| stale \| unavailable`) |
+| [`internal/weather`](./backend/internal/weather/README.md) | NASA POWER Hourly API Client, พิกัดจังหวัดจาก `locations`, `external_weather_cache` (`fresh \| stale \| unavailable`) |
+| [`internal/locations`](./backend/internal/locations/README.md) | Catalog 77 จังหวัด (ชื่ออังกฤษ/ไทย, 6 ภูมิภาค, พิกัด, อำเภอแนะนำ), `Lookup`, `Validate` ที่ฟอร์มและ Import ใช้ร่วมกัน |
 
 ---
 
@@ -151,7 +177,7 @@ git apply /path/to/fixes.patch
 | [`src/features/samples`](./frontend/src/features/samples/README.md) | รายการ/รายละเอียด Sample (`/samples`, `/samples/detail`), `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | [`src/features/dashboard`](./frontend/src/features/dashboard/README.md) | Internal Dashboard `/dashboard` (legacy layout, แผนที่ความเสี่ยง, heatmap, co-contamination, สภาพอากาศ) และคอมโพเนนต์ Public Dashboard (ยังไม่มี route) |
 | [`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) | ตัวสลับบัญชี dev (`VITE_DEV_ACCOUNTS=true`, เฉพาะ dev server) |
-| [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และโลโก้ `.webp` |
+| [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `LanguageSwitch` และโลโก้ `.webp` |
 
 ---
 

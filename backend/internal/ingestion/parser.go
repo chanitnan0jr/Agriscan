@@ -19,6 +19,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/locations"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
@@ -81,6 +82,7 @@ type ParsedToxin struct {
 
 // ParsedRow contains validated fields and toxin results extracted from one spreadsheet/CSV row.
 type ParsedRow struct {
+	ImportID        int64 // the import job the row belongs to, set by the worker
 	RowNumber       int
 	SampleID        string
 	FoodFeedType    *string
@@ -96,6 +98,7 @@ type ParsedRow struct {
 	CollectedBy     *string
 	AdditionalInfo  *string
 	Results         []ParsedToxin
+	BlankToxinCells int
 	RawRow          map[string]string
 }
 
@@ -124,13 +127,12 @@ var (
 )
 
 func writeTemplate(w io.Writer, mode Mode, format TemplateFormat) error {
-	toxins := samples.TemplateToxinCodes()
 	var cols []string
 	switch mode {
 	case ModeCreate:
-		cols = slices.Concat(createMetadataColumns, toxins)
+		cols = createMetadataColumns
 	case ModeUpdate:
-		cols = slices.Concat(updateMetadataColumns, toxins)
+		cols = slices.Concat(updateMetadataColumns, samples.TemplateToxinCodes())
 	default:
 		return fmt.Errorf("%w: invalid mode %q", ErrValidation, mode)
 	}
@@ -226,6 +228,12 @@ func boundCSVColumns(data []byte) error {
 
 // scan validates and emits each nonempty data row, without retaining the rows.
 func (f importFile) scan(mode Mode, emit func(ParsedRow, *FailedRow) error) (int, error) {
+	totalRows, _, err := f.scanWithHeader(mode, emit)
+	return totalRows, err
+}
+
+// scanWithHeader is scan plus the ignored header names preview reports.
+func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) error) (int, []string, error) {
 	var (
 		rowIdx, totalRows int
 		row1              []string
@@ -271,23 +279,24 @@ func (f importFile) scan(mode Mode, emit func(ParsedRow, *FailedRow) error) (int
 		}
 	})
 	if emitErr != nil {
-		return totalRows, emitErr
+		return totalRows, nil, emitErr
 	}
 	if err != nil {
 		if errors.Is(err, ErrInvalidFileFormat) {
-			return 0, err
+			return 0, nil, err
 		}
-		return 0, fmt.Errorf("%w: %w", ErrInvalidFileFormat, err)
+		return 0, nil, fmt.Errorf("%w: %w", ErrInvalidFileFormat, err)
 	}
 	if rowIdx == 0 {
-		return 0, fmt.Errorf("%w: missing header row", ErrInvalidFileFormat)
+		return 0, nil, fmt.Errorf("%w: missing header row", ErrInvalidFileFormat)
 	}
 	if rowIdx == 1 {
-		if _, _, specErr := buildHeaderSpec(row1, nil, mode); specErr != nil {
-			return 0, specErr
+		var specErr error
+		if spec, _, specErr = buildHeaderSpec(row1, nil, mode); specErr != nil {
+			return 0, nil, specErr
 		}
 	}
-	return totalRows, nil
+	return totalRows, spec.ignoredColumns, nil
 }
 
 func forEachRecord(ext string, data []byte, emit func(int, []string, *workbookRow) error) error {
@@ -377,9 +386,10 @@ type columnDef struct {
 }
 
 type headerSpec struct {
-	cols         []columnDef
-	sampleColumn int
-	hasUpdatable bool
+	cols           []columnDef
+	ignoredColumns []string
+	sampleColumn   int
+	hasUpdatable   bool
 }
 
 var metadataAliases = map[string]colKind{
@@ -447,7 +457,52 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		return headerSpec{}, false, fmt.Errorf("%w: sub_type, region, and province columns are required in create mode", ErrInvalidFileFormat)
 	}
 	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
+	spec.ignoredColumns = findIgnored(spec, row1, twoRow, mode)
 	return spec, twoRow, nil
+}
+
+// findIgnored returns the titles, as written and in file order, that hold values this mode does not import: nothing under
+// the title is used, or a toxin or sample ID is there again and only one column of it counts. In a two-row machine file a
+// title covers several columns; the retention time beside an imported concentration and the run details under the sample
+// title are left out, because no result is lost with them.
+func findIgnored(spec headerSpec, titles []string, twoRow bool, mode Mode) []string {
+	ignored := []string{}
+	seenToxins := make(map[string]struct{})
+	title, used, repeated := "", true, false
+	report := func() {
+		if !used || repeated {
+			ignored = append(ignored, title)
+		}
+	}
+	for i, def := range spec.cols {
+		if label := cellAt(titles, i); !twoRow || (label != "" && label != title) {
+			report()
+			token := samples.NormalizeHeaderToken(label)
+			title, repeated = label, false
+			used = label == "" || (twoRow && token != "" && isSampleHeaderGroup(token))
+		}
+		if _, again := seenToxins[def.toxinCode]; again {
+			repeated = true
+			continue
+		}
+		if def.kind == colToxin {
+			seenToxins[def.toxinCode] = struct{}{}
+		}
+		used = used || (def.importedIn(mode) && (def.kind != colSampleID || i == spec.sampleColumn))
+	}
+	report()
+	return ignored
+}
+
+func (d columnDef) importedIn(mode Mode) bool {
+	switch d.kind {
+	case colIgnore:
+		return false
+	case colSampleID, colScreeningResult, colToxin:
+		return true
+	default:
+		return mode == ModeCreate
+	}
 }
 
 func diagnosticColumnName(used map[string]struct{}, name string, column int) string {
@@ -659,6 +714,9 @@ func appendParsedToxin(code, val string, out *ParsedRow, seenToxins map[string]s
 		return
 	}
 	seenToxins[code] = struct{}{}
+	if val == "" {
+		out.BlankToxinCells++
+	}
 	out.Results = append(out.Results, ParsedToxin{
 		Code:       code,
 		Value:      cell.Value,
@@ -684,6 +742,7 @@ func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map
 		validateRequiredText(out.SubType, "sub_type", 100, setErr)
 		validateRequiredText(out.Region, "region", 100, setErr)
 		validateRequiredText(out.Province, "province", 100, setErr)
+		canonicalizeLocation(out, setErr)
 		if utf8.RuneCountInString(out.District) > 100 {
 			setErr("VALIDATION_ERROR", "district exceeds 100 characters")
 		}
@@ -703,6 +762,17 @@ func validateRequiredText(val, field string, maxLen int, setErr func(string, str
 	if utf8.RuneCountInString(val) > maxLen {
 		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
 	}
+}
+
+// canonicalizeLocation applies the same region/province rule as the sample form and stores canonical names.
+// setErr keeps a row's first error, so an earlier missing-field error is never replaced.
+func canonicalizeLocation(out *ParsedRow, setErr func(string, string)) {
+	prov, issue := locations.Validate(out.Region, out.Province)
+	if issue != nil {
+		setErr(issue.Code, issue.Message)
+		return
+	}
+	out.Region, out.Province = prov.Region, prov.Name
 }
 
 func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(string, string)) {

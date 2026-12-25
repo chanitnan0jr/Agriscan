@@ -6,6 +6,8 @@ type AuthUser = {
   readonly email: string
   readonly name: string
   readonly role: string
+  /** True while the account still uses a temporary password: only the "set your own password" step is allowed. */
+  readonly must_change_password: boolean
 }
 
 type AuthPermission = {
@@ -25,7 +27,12 @@ export type AuthContextValue = {
   readonly initializing: boolean
   readonly login: (email: string, password: string) => Promise<void>
   readonly forgetSession: () => void
-  readonly logout: () => Promise<void>
+  /** Swaps in the fresh session a password change returns, without signing out. */
+  readonly replaceSession: (next: AuthSession) => void
+  /** Changes only the display name, on whatever session that user has now. */
+  readonly renameUser: (userId: number, name: string) => void
+  /** Ends the session of this device, or with `everywhere` every session of the account. */
+  readonly logout: (everywhere?: boolean) => Promise<void>
   readonly can: (action: string) => boolean
 }
 
@@ -58,8 +65,10 @@ function parseUser(value: unknown): AuthUser | null {
   const name = value['name']
   const role = value['role']
   if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return null
+  const mustChange = value['must_change_password']
   if (!isNonBlankString(email) || !isNonBlankString(name) || !isNonBlankString(role)) return null
-  return { id, email, name: name.trim(), role }
+  if (typeof mustChange !== 'boolean') return null
+  return { id, email, name: name.trim(), role, must_change_password: mustChange }
 }
 
 function parsePermissions(value: unknown): AuthPermission[] | null {

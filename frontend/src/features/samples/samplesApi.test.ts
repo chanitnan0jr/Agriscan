@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSample, deleteSample, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, updateSample } from './samplesApi'
+import { advanceProcess, createSample, deleteSample, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, updateSample } from './samplesApi'
 
 const row = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: null, received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
+const processLog = { state: 'registered', test_id: '', notes: '', conducted_by: null, performed_by: '', created_at: '2026-05-01T03:00:00Z' }
 const detail = {
   ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null,
   purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [toxin],
+  process_logs: [processLog],
 }
 const status_counts = { pending: 0, in_progress: 0, completed: 1, flagged: 0 }
 const page = { data: [row], total: 1, page: 1, page_size: 25, status_counts }
@@ -49,6 +51,8 @@ describe('Samples API', () => {
     { ...detail, purpose: 1 }, { ...detail, sample_type: 1 }, { ...detail, processing_type: 1 }, { ...detail, collected_by: 1 },
     { ...detail, recorded_by_id: '7' }, { ...detail, updated_at: null }, { ...detail, updated_at: undefined },
     { ...detail, mycotoxin_results: null }, { ...detail, mycotoxin_results: [null] },
+    { ...detail, process_logs: null }, { ...detail, process_logs: [null] }, { ...detail, process_logs: [{ ...processLog, conducted_by: 4 }] },
+    ...Object.keys(processLog).map((key) => Object.assign({}, detail, { process_logs: [Object.assign({}, processLog, { [key]: 4 })] })),
     ...Object.keys(toxin).map((key) => Object.assign({}, detail, { mycotoxin_results: [Object.assign({}, toxin, { [key]: 4 })] })),
   ])('rejects invalid detail bodies', async (body) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
@@ -64,20 +68,31 @@ describe('Samples API', () => {
 it('reads the scoped filter options with an abort signal and accepts empty and partial pairs', async () => {
   const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
   const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }, { code: 'DON', label: 'Deoxynivalenol' }]
+  const provinces = [
+    { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak'] },
+    { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
+  ]
   const request = vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'], toxins }))
-    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [], toxins: [] }))
-  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'], toxins })
-  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [], toxins: [] })
+    .mockResolvedValueOnce(Response.json({ locations, sub_types: ['Maize', 'Rice'], toxins, provinces }))
+    .mockResolvedValueOnce(Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] }))
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations, sub_types: ['Maize', 'Rice'], toxins, provinces })
+  await expect(listSampleFilterOptions('token', signal)).resolves.toEqual({ locations: [], sub_types: [], toxins: [], provinces: [] })
   expect(request).toHaveBeenCalledWith('/api/v1/sample-filter-options', expect.objectContaining({ headers: { Authorization: 'Bearer token' }, signal }))
 })
 
+const trat = { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: ['Laem Ngop'] }
+const valid = { locations: [], sub_types: [], toxins: [], provinces: [trat] }
+
 it.each([
-  [], { locations: {}, sub_types: [], toxins: [] }, { locations: [null], sub_types: [], toxins: [] },
-  { locations: [{ region: false, province: 'Bangkok' }], sub_types: [], toxins: [] }, { locations: [{ region: 'Central' }], sub_types: [], toxins: [] },
-  { locations: [] }, { locations: [], sub_types: 'Rice', toxins: [] }, { locations: [], sub_types: [1], toxins: [] }, { locations: [], sub_types: null, toxins: [] },
-  { locations: [], sub_types: [] }, { locations: [], sub_types: [], toxins: {} }, { locations: [], sub_types: [], toxins: [null] },
-  { locations: [], sub_types: [], toxins: [{ code: 'AFB1' }] }, { locations: [], sub_types: [], toxins: [{ code: 1, label: 'x' }] },
+  [], { ...valid, locations: {} }, { ...valid, locations: [null] },
+  { ...valid, locations: [{ region: false, province: 'Bangkok' }] }, { ...valid, locations: [{ region: 'Central' }] },
+  { locations: [] }, { ...valid, sub_types: 'Rice' }, { ...valid, sub_types: [1] }, { ...valid, sub_types: null },
+  { locations: [], sub_types: [] }, { ...valid, toxins: {} }, { ...valid, toxins: [null] },
+  { ...valid, toxins: [{ code: 'AFB1' }] }, { ...valid, toxins: [{ code: 1, label: 'x' }] },
+  { locations: [], sub_types: [], toxins: [] }, { ...valid, provinces: {} }, { ...valid, provinces: [null] },
+  { ...valid, provinces: [{ ...trat, province: 1 }] }, { ...valid, provinces: [{ ...trat, province_th: undefined }] },
+  { ...valid, provinces: [{ ...trat, region: null }] }, { ...valid, provinces: [{ ...trat, districts: 'Laem Ngop' }] },
+  { ...valid, provinces: [{ ...trat, districts: [1] }] }, { ...valid, provinces: [trat, { province: 'Bangkok' }] },
 ])('rejects an invalid filter options body', async (body) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
   await expect(listSampleFilterOptions('token', signal)).rejects.toThrow('Invalid sample filter options response')
@@ -174,5 +189,21 @@ describe('sample writes', () => {
     expect(request.mock.calls[0]?.[0]).toBe('/api/v1/samples/A%2BB')
     expect(request.mock.calls[0]?.[1]).toMatchObject({ method: 'DELETE' })
     await expect(deleteSample('A+B', 'token')).rejects.toMatchObject({ status: 403, code: 'INSUFFICIENT_PERMISSION' })
+  })
+
+  it('POSTs the next step to the encoded process-steps path, returns the refreshed detail and rejects a malformed or conflicting reply', async () => {
+    const refreshed = { ...detail, process_logs: [processLog, { ...processLog, state: 'preparing', conducted_by: 'Dr A' }] }
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(refreshed))
+      .mockResolvedValueOnce(Response.json({ ...detail, process_logs: 'x' }))
+      .mockResolvedValueOnce(Response.json({ code: 'PROCESS_STEP_OUT_OF_ORDER' }, { status: 409 }))
+    const body = { state: 'preparing', updated_at: detail.updated_at }
+    expect(await advanceProcess('A/B #1', body, 'token')).toEqual(refreshed)
+    const [url, init] = request.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/samples/A%2FB%20%231/process-steps')
+    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token' } })
+    expect(init?.body).toBe(JSON.stringify(body))
+    await expect(advanceProcess('A', body, 'token')).rejects.toThrow('Invalid sample response')
+    await expect(advanceProcess('A', body, 'token')).rejects.toMatchObject({ status: 409, code: 'PROCESS_STEP_OUT_OF_ORDER' })
   })
 })

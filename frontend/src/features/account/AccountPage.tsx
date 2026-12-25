@@ -1,0 +1,108 @@
+import { useId, type ReactNode } from 'react'
+import { classifyFailure } from '../../shared/api/client'
+import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { PageHeading } from '../../shared/ui/PageHeading'
+import { AuthGate } from '../auth/AuthGate'
+import { useAuth, type AuthSession } from '../auth/auth'
+import type { Account } from './accountApi'
+import { accountCopy, fillEmail } from './accountCopy'
+import { GeneralAlert } from './GeneralAlert'
+import { PasswordForm } from './PasswordForm'
+import { Preferences, type ThemeControl } from './Preferences'
+import { ProfileForm } from './ProfileForm'
+import { SignOutEverywhere } from './SignOutEverywhere'
+import { useAccount } from './useAccount'
+import './Account.css'
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section className="ws-surface" aria-labelledby={id}>
+      <div className="ws-surface-body">
+        <h2 id={id} className="ws-section-title">{title}</h2>
+        {children}
+      </div>
+    </section>
+  )
+}
+
+function GoogleStatus({ account }: { account: Account }) {
+  const { locale } = useLocale()
+  const t = accountCopy[locale]
+  return (
+    <>
+      <p className="account-google">{account.google_email === null ? t.googleNotConnected : fillEmail(t.googleConnected, account.google_email)}</p>
+      <p className="ws-section-note">{t.googleNote}</p>
+    </>
+  )
+}
+
+function AccountContent({ session, theme, onSignIn }: { session: AuthSession; theme: ThemeControl; onSignIn: () => void }) {
+  const { locale } = useLocale()
+  const t = accountCopy[locale]
+  const { replaceSession, renameUser } = useAuth()
+  const { state, retry, patchAccount } = useAccount(session.accessToken)
+  const token = session.accessToken
+
+  if (state.status === 'loading') {
+    return <output className="ws-state ws-state-inline text-sm font-semibold text-muted">{t.loading}</output>
+  }
+  if (state.status === 'error') {
+    // Retrying cannot help an expired session.
+    if (classifyFailure(state.error).kind === 'expired') return <GeneralAlert kind="expired" onSignIn={onSignIn} />
+    return (
+      <section role="alert" className="ws-alert">
+        <p className="ws-alert-title">{t.loadFailed}</p>
+        <button type="button" className="ws-control" onClick={retry}>{t.retry}</button>
+      </section>
+    )
+  }
+  const { account } = state
+  function nameSaved(saved: Account) {
+    patchAccount({ name: saved.name })
+    renameUser(session.user.id, saved.name)
+  }
+  function passwordChanged(next: AuthSession) {
+    // Known from the success itself: the form must not wait for (or depend on) the reload to switch to "change password".
+    patchAccount({ has_password: true, must_change_password: false })
+    replaceSession(next)
+  }
+  const passwordTitle = account.has_password ? t.passwordTitle : t.setPasswordTitle
+  return (
+    <div className="ws-stack account-sections">
+      <Section title={t.profile}><ProfileForm account={account} token={token} onSaved={nameSaved} onSignIn={onSignIn} /></Section>
+      <Section title={passwordTitle}>
+        <p className="ws-section-note">{account.has_password ? t.passwordIntro : t.setPasswordIntro}</p>
+        <PasswordForm title={passwordTitle} token={token} email={account.email} hasPassword={account.has_password}
+          onChanged={passwordChanged} onSignIn={onSignIn} />
+      </Section>
+      <Section title={t.google}><GoogleStatus account={account} /></Section>
+      <Section title={t.devices}>
+        <p className="ws-section-note">{t.devicesNote}</p>
+        <SignOutEverywhere onSignIn={onSignIn} />
+      </Section>
+      <Section title={t.preferences}><Preferences theme={theme} /></Section>
+    </div>
+  )
+}
+
+/** /account: profile, password, Google status, signed-in devices and display preferences for any signed-in user. */
+export default function AccountPage({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: ThemeControl }) {
+  const { locale } = useLocale()
+  const t = accountCopy[locale]
+  const { forgetSession } = useAuth()
+  function signInAgain() {
+    forgetSession()
+    onOpenSignIn()
+  }
+  return (
+    <AuthGate onOpenSignIn={onOpenSignIn} signInTitle={appCopy[locale].accountSignIn}>
+      {(session) => (
+        <section className="ws-page">
+          <PageHeading title={t.title} description={t.subtitle} />
+          <AccountContent key={session.user.id} session={session} theme={theme} onSignIn={signInAgain} />
+        </section>
+      )}
+    </AuthGate>
+  )
+}

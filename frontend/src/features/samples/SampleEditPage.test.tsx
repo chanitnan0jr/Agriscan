@@ -12,6 +12,7 @@ const detail = {
   collection_date: '2026-03-04', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1, received_at: '2026-05-01T00:00:00Z',
   screening_result: 'positive', additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
   recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [{ toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }],
 }
 const detailPath = '/api/v1/sample-details?sample_id=A%2FB'
@@ -41,7 +42,12 @@ function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi
   return { signInAgain }
 }
 
-const filterOptions = { locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }] }
+const provinces = [
+  { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak', 'Dusit'] },
+  { province: 'Nonthaburi', province_th: 'นนทบุรี', region: 'Central', districts: [] },
+  { province: 'Chiang Mai', province_th: 'เชียงใหม่', region: 'Northern', districts: ['Mueang Chiang Mai'] },
+]
+const filterOptions = { locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }], provinces }
 type Handlers = { get?: () => Response; patch?: () => Response | Promise<Response>; options?: () => Response }
 function mockApi({ get = () => Response.json(detail), patch = () => Response.json(detail), options = () => Response.json(filterOptions) }: Handlers = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
@@ -64,19 +70,19 @@ it('asks for a sample id when none is given', () => {
 
 it('loads the sample, saves only the changed field with updated_at, and returns to the detail page with the criteria', async () => {
   const user = userEvent.setup()
-  const request = mockApi({ patch: () => Response.json({ ...detail, region: 'North', updated_at: '2026-05-03T00:00:00Z' }) })
+  const request = mockApi({ patch: () => Response.json({ ...detail, province: 'Chiang Mai', region: 'Northern', updated_at: '2026-05-03T00:00:00Z' }) })
   open('/samples/edit?sample_id=A%2FB&province=Bangkok&page=2')
   expect(screen.getByText('Loading sample…')).toBeVisible()
   expect(await screen.findByLabelText('Aflatoxin B1 (AFB1)')).toHaveValue('0.00001')
   expect(screen.getByRole('heading', { level: 1, name: 'Edit sample' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-  await user.clear(screen.getByLabelText(/^Region/))
-  await user.type(screen.getByLabelText(/^Region/), 'North')
+  await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
+  expect(screen.getByLabelText('Region')).toHaveValue('Northern')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByText('/samples/detail?sample_id=A%2FB&province=Bangkok&page=2')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent('Sample A/B was saved.')
   const [, init] = request.mock.calls.at(-1) ?? []
-  expect(init?.body).toBe('{"updated_at":"2026-05-02T00:00:00.123456Z","region":"North"}')
+  expect(init?.body).toBe('{"updated_at":"2026-05-02T00:00:00.123456Z","region":"Northern","province":"Chiang Mai"}')
 })
 
 it('refuses a researcher editing someone else’s sample but lets an administrator edit it', async () => {
@@ -100,8 +106,7 @@ it('keeps the typed input on a 409, then reloads the latest version on request',
     patch: () => Response.json({ code: 'VERSION_CONFLICT', detail: 'changed' }, { status: 409 }),
   })
   open('/samples/edit?sample_id=A%2FB')
-  await user.clear(await screen.findByLabelText(/^Province/))
-  await user.type(screen.getByLabelText(/^Province/), 'Nonthaburi')
+  await user.selectOptions(await screen.findByLabelText(/^Province/), 'Nonthaburi')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   const alert = await screen.findByRole('alert')
   expect(within(alert).getByText('Someone else saved this sample first')).toBeVisible()
@@ -134,11 +139,14 @@ it('keeps the input and says so when reloading the latest version fails', async 
 
 it('maps 422 errors onto the fields', async () => {
   const user = userEvent.setup()
-  mockApi({ patch: () => Response.json({ code: 'SAMPLE_INVALID', errors: [{ field: 'region', code: 'MISSING_REQUIRED_FIELD', message: 'x' }] }, { status: 422 }) })
+  mockApi({ patch: () => Response.json({ code: 'SAMPLE_INVALID', errors: [{ field: 'region', code: 'REGION_MISMATCH', message: 'region must be Central' }] }, { status: 422 }) })
   open('/samples/edit?sample_id=A%2FB')
   await user.type(await screen.findByLabelText('Collected by'), 'x')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
-  expect(await screen.findByLabelText(/^Region/)).toHaveAccessibleDescription('This field is required.')
+  const province = await screen.findByLabelText(/^Province/)
+  expect(province).toHaveAccessibleDescription('The region does not match this province. Choose the province again.')
+  expect(province).toHaveFocus()
+  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
 })
 
 it.each([

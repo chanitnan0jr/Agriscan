@@ -28,6 +28,9 @@ func TestResolvePolicyMatrix(t *testing.T) {
 		{"guest denied create", rbac.RoleGuest, rbac.ActionSampleCreate, "", false},
 		{"guest denied edit", rbac.RoleGuest, rbac.ActionSampleEdit, "", false},
 		{"guest denied delete", rbac.RoleGuest, rbac.ActionSampleDelete, "", false},
+		{"guest denied advance process", rbac.RoleGuest, rbac.ActionSampleAdvanceProcess, "", false},
+		{"researcher denied advance process", rbac.RoleResearcher, rbac.ActionSampleAdvanceProcess, "", false},
+		{"admin advance process lab", rbac.RoleAdministrator, rbac.ActionSampleAdvanceProcess, rbac.ScopeLabAllSamples, true},
 		{"researcher create own", rbac.RoleResearcher, rbac.ActionSampleCreate, rbac.ScopeOwnSamples, true},
 		{"researcher edit own", rbac.RoleResearcher, rbac.ActionSampleEdit, rbac.ScopeOwnSamples, true},
 		{"researcher denied delete", rbac.RoleResearcher, rbac.ActionSampleDelete, "", false},
@@ -51,6 +54,11 @@ func TestResolvePolicyMatrix(t *testing.T) {
 		{"admin list detail lab", rbac.RoleAdministrator, rbac.ActionSampleViewList, rbac.ScopeLabAllSamples, true},
 		{"admin export lab", rbac.RoleAdministrator, rbac.ActionSampleExportRecords, rbac.ScopeLabAllSamples, true},
 		{"admin internal dashboard lab", rbac.RoleAdministrator, rbac.ActionDashboardInternal, rbac.ScopeLabAllSamples, true},
+		{"guest denied user management", rbac.RoleGuest, rbac.ActionUserManage, "", false},
+		{"researcher denied user management", rbac.RoleResearcher, rbac.ActionUserManage, "", false},
+		{"admin manages all accounts", rbac.RoleAdministrator, rbac.ActionUserManage, rbac.ScopeAllAccounts, true},
+		{"researcher denied audit log", rbac.RoleResearcher, rbac.ActionAuditView, "", false},
+		{"admin reads the audit log", rbac.RoleAdministrator, rbac.ActionAuditView, rbac.ScopeAllAccounts, true},
 		{"unknown role denied", rbac.Role("custom_empty"), rbac.ActionSampleExportRecords, "", false},
 		{"unknown action denied", rbac.RoleAdministrator, rbac.Action("unknown:action"), "", false},
 	}
@@ -109,9 +117,12 @@ func TestPermissionsForAndScopeFilter(t *testing.T) {
 		{rbac.ActionSampleCreate, rbac.ScopeOwnSamples},
 		{rbac.ActionSampleEdit, rbac.ScopeLabAllSamples},
 		{rbac.ActionSampleDelete, rbac.ScopeLabAllSamples},
+		{rbac.ActionSampleAdvanceProcess, rbac.ScopeLabAllSamples},
 		{rbac.ActionSampleViewList, rbac.ScopeLabAllSamples},
 		{rbac.ActionSampleExportRecords, rbac.ScopeLabAllSamples},
 		{rbac.ActionDashboardInternal, rbac.ScopeLabAllSamples},
+		{rbac.ActionUserManage, rbac.ScopeAllAccounts},
+		{rbac.ActionAuditView, rbac.ScopeAllAccounts},
 	}
 	if got := rbac.PermissionsFor(rbac.RoleAdministrator); !slices.Equal(got, wantAdmin) {
 		t.Fatalf("admin permissions = %+v, want %+v", got, wantAdmin)

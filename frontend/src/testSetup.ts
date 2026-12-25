@@ -18,6 +18,7 @@ if (typeof HTMLDialogElement !== 'undefined') {
 
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
 })
 
 // jsdom does not measure elements. Give responsive charts dimensions to render their SVG.
