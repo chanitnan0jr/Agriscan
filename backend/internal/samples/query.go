@@ -171,6 +171,19 @@ func OrderBySQL(sort string) string {
 	return cmp.Or(sortClauses[strings.TrimSpace(sort)], sortClauses[""])
 }
 
+// statusClause filters s.status and appends its argument to args; it is "" when no status is asked for.
+func statusClause(status string, args *[]any) string {
+	if status == "in_analysis" {
+		return "s.status IN ('pending', 'in_progress')"
+	}
+	v := strings.TrimSpace(status)
+	if v == "" {
+		return ""
+	}
+	*args = append(*args, v)
+	return fmt.Sprintf("s.status = $%d", len(*args))
+}
+
 // BuildWhere compiles a parameterized SQL WHERE clause against table alias "s".
 // It returns ok=false (fail-closed) when Scope is unauthorized or missing an ActorID.
 func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
@@ -218,11 +231,8 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 		args = append(args, v)
 		clauses = append(clauses, fmt.Sprintf("s.food_feed_type = $%d", len(args)))
 	}
-	if f.Status == "in_analysis" {
-		clauses = append(clauses, "s.status IN ('pending', 'in_progress')")
-	} else if v := strings.TrimSpace(f.Status); v != "" {
-		args = append(args, v)
-		clauses = append(clauses, fmt.Sprintf("s.status = $%d", len(args)))
+	if clause := statusClause(f.Status, &args); clause != "" {
+		clauses = append(clauses, clause)
 	}
 
 	if f.From != nil {

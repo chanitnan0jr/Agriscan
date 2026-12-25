@@ -372,9 +372,20 @@ func testStatusCountsAndSubTypes(ctx context.Context, t *testing.T, pool *pgxpoo
 	if total, c := list(QueryFilter{Scope: lab, Search: ns + "-sc-"}); total != 7 || c != (StatusCounts{Pending: 2, InProgress: 1, Completed: 3, Flagged: 1}) {
 		t.Fatalf("lab counts: total=%d counts=%+v", total, c)
 	}
-	// Status filter narrows the counts too: other statuses read zero.
-	if total, c := list(QueryFilter{Scope: lab, Search: ns + "-sc-", Status: "completed"}); total != 3 || c != (StatusCounts{Completed: 3}) {
-		t.Fatalf("status-filtered counts: total=%d counts=%+v", total, c)
+	// The status filter narrows total, which the table pages through, but not the counts behind the status cards.
+	all := StatusCounts{Pending: 2, InProgress: 1, Completed: 3, Flagged: 1}
+	for status, want := range map[string]int64{"pending": 2, "in_analysis": 3, "completed": 3, "flagged": 1} {
+		if total, c := list(QueryFilter{Scope: lab, Search: ns + "-sc-", Status: status}); total != want || c != all {
+			t.Fatalf("status %s: total=%d counts=%+v", status, total, c)
+		}
+	}
+	// The scope still applies to the counts while a status with no own rows is selected.
+	if total, c := list(QueryFilter{Scope: own, Search: ns + "-sc-", Status: "flagged"}); total != 0 || c != (StatusCounts{Pending: 2, InProgress: 1, Completed: 3}) {
+		t.Fatalf("own flagged: total=%d counts=%+v", total, c)
+	}
+	rows, _, _, err := store.List(ctx, ListFilter{QueryFilter: QueryFilter{Scope: lab, Search: ns + "-sc-", Status: "flagged"}, Page: 1, PageSize: 10})
+	if err != nil || len(rows) != 1 || rows[0].SampleID != ns+"-sc-s7" {
+		t.Fatalf("flagged rows: %+v %v", rows, err)
 	}
 	// Own scope excludes the other user's flagged row.
 	if total, c := list(QueryFilter{Scope: own, Search: ns + "-sc-"}); total != 6 || c != (StatusCounts{Pending: 2, InProgress: 1, Completed: 3}) {

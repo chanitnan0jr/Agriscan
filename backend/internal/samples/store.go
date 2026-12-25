@@ -1,6 +1,7 @@
 package samples
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,7 +77,7 @@ type SampleDetail struct {
 type ListResult struct {
 	Data  []SampleSummary `json:"data"`
 	Total int64           `json:"total"`
-	// StatusCounts breaks Total down by status over the same filtered set.
+	// StatusCounts counts every status under the other filters; Total keeps the status filter.
 	StatusCounts StatusCounts `json:"status_counts"`
 	Page         int          `json:"page"`
 	PageSize     int          `json:"page_size"`
@@ -165,13 +166,16 @@ func (s *PGStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter)
 	return options, nil
 }
 
-// List returns scoped, filtered, sorted sample summaries, the total matching row
-// count and its per-status breakdown (all over the same filtered set).
+// List returns scoped, filtered, sorted sample summaries and the total matching row count. The per-status
+// breakdown ignores the status filter, so choosing one status does not turn the others into zero.
 func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
-	where, args, ok := BuildWhere(f.QueryFilter, nil)
+	anyStatus := f.QueryFilter
+	anyStatus.Status = ""
+	where, args, ok := BuildWhere(anyStatus, nil)
 	if !ok {
 		return []SampleSummary{}, 0, StatusCounts{}, nil
 	}
+	statusWhere := cmp.Or(statusClause(f.Status, &args), "TRUE")
 
 	limitPos := len(args) + 1
 	offsetPos := len(args) + 2
@@ -181,8 +185,11 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 
 	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
 	query := fmt.Sprintf(`
-		WITH filtered AS (
+		WITH matched AS (
 			SELECT s.* FROM samples s WHERE %s
+		),
+		filtered AS (
+			SELECT s.* FROM matched s WHERE %s
 		),
 		paged AS (
 			SELECT
@@ -234,14 +241,14 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 			)
 		FROM (
 			SELECT
-				COUNT(*) AS total,
+				(SELECT COUNT(*) FROM filtered) AS total,
 				COUNT(*) FILTER (WHERE status = 'pending') AS pending,
 				COUNT(*) FILTER (WHERE status = 'in_progress') AS in_progress,
 				COUNT(*) FILTER (WHERE status = 'completed') AS completed,
 				COUNT(*) FILTER (WHERE status = 'flagged') AS flagged
-			FROM filtered
+			FROM matched
 		) c
-	`, where, orderExpr, orderExpr, limitPos, offsetPos)
+	`, where, statusWhere, orderExpr, orderExpr, limitPos, offsetPos)
 
 	var (
 		total  int64

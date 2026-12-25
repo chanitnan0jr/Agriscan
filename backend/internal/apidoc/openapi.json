@@ -3896,8 +3896,8 @@
           },
           "status_counts": {
             "$ref": "#/components/schemas/StatusCounts",
-            "description": "Samples per status over all pages of the same filters.",
-            "x-description-th": "จำนวนตัวอย่างแต่ละสถานะ รวมทุกหน้าของตัวกรองเดียวกัน"
+            "description": "Samples per status over all pages of the same filters, except status: every status is counted.",
+            "x-description-th": "จำนวนตัวอย่างแต่ละสถานะ รวมทุกหน้าของตัวกรองเดียวกัน ยกเว้น status (นับครบทุกสถานะ)"
           },
           "page": {"type": "integer"},
           "page_size": {"type": "integer"}
