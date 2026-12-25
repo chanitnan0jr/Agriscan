@@ -317,6 +317,7 @@ function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSe
           {t.resetFilters}
         </Link>
       )}
+      {!filtered && <Link to="/guide#samples" className="ws-control">{t.emptyGuide}</Link>}
     </div>
   )
 }

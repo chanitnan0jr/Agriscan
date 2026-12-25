@@ -130,6 +130,9 @@ it.each([
   open(url)
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.getByRole('region', { name: 'Sample filters' })).toBeVisible()
+  // Only an empty list, not a filter that matched nothing, points at the guide.
+  const guide = screen.queryByRole('link', { name: 'How to add or import samples' })
+  expect(guide?.getAttribute('href') ?? null).toBe(url.includes('status') ? null : '/guide#samples')
 })
 
 it('repairs an out-of-range page with one follow-up', async () => {

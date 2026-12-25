@@ -1,9 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue, type AuthSession } from '../features/auth/auth'
+import apiSpecFixture from '../features/guide/__fixtures__/spec.json'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
@@ -345,7 +346,7 @@ const temporary: AuthContextValue = {
   can: () => true,
 }
 
-it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/audit', '/account', '/nowhere'])(
+it.each(['/', '/dashboard', '/samples', '/samples/export', '/users', '/audit', '/account', '/guide', '/guide/api', '/nowhere'])(
   'shows only the set-password screen at %s while the password is temporary, and asks the API for nothing', async (path) => {
     const request = vi.spyOn(globalThis, 'fetch')
     open(path, temporary)
@@ -368,6 +369,50 @@ it('opens the account page and the users page on their routes', async () => {
 it('opens the activity log on its route', async () => {
   open('/audit', signedIn)
   expect(await screen.findByRole('heading', { name: 'Only administrators can view the activity log.' }, pageTimeout)).toBeVisible()
+})
+
+it('opens the guide to guests and keeps the API reference for signed-in users', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  const guest = { ...signedIn, session: null, can: () => false }
+  const guide = open('/guide', guest)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Guide' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('main')).toHaveFocus()
+  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Guide' })).toHaveAttribute('aria-current', 'page')
+  guide.unmount()
+  open('/guide/api', guest)
+  expect(await screen.findByRole('heading', { name: 'Sign in to read the API reference' }, pageTimeout)).toBeVisible()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('gives focus to the section a guide address names, not to the page', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  open('/guide#export', signedIn)
+  const heading = await screen.findByRole('heading', { level: 2, name: 'Exporting data' }, pageTimeout)
+  expect(heading).toHaveFocus()
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'On this page' })).getByRole('link', { name: 'Roles' }))
+  expect(screen.getByRole('heading', { level: 2, name: 'Roles' })).toHaveFocus()
+})
+
+it('focuses main on the sign-in prompt of an API guide anchor for a guest, and the endpoint itself when signed in', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(apiSpecFixture))
+  const guest = open('/guide/api#getHealth', { ...signedIn, session: null, can: () => false })
+  expect(await screen.findByRole('heading', { name: 'Sign in to read the API reference' }, pageTimeout)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  guest.unmount()
+
+  open('/guide/api#getHealth', signedIn)
+  const summary = (await screen.findByText('Check the service', {}, pageTimeout)).closest('summary')
+  expect(summary).not.toBeNull()
+  await waitFor(() => expect(summary).toHaveFocus())
+  expect(screen.getByRole('main')).not.toHaveFocus()
+})
+
+it.each(['/guidebook#part', '/guide/other#part'])('moves focus to main on addresses merely starting with /guide: %s', async (path) => {
+  Element.prototype.scrollIntoView = vi.fn()
+  open(path, signedIn)
+  expect(await screen.findByRole('heading', { name: 'Page not found' }, pageTimeout)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
 })
 
 /** The app around a session that really changes when the password is saved. */

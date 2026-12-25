@@ -4,7 +4,8 @@ import { MemoryRouter, Outlet, Route, Routes, type InitialEntry } from 'react-ro
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { ApiError } from '../../shared/api/client'
-import { commitImport, maxImportBytes, previewImport } from './importApi'
+import { commitImport, previewImport } from './importApi'
+import { maxImportBytes } from './importCopy'
 import ImportPage from './ImportPage'
 
 vi.mock('./ImportTemplate', () => ({
@@ -78,6 +79,7 @@ it('requires duplicate policy and saves the original file once, showing the part
   mockCommit.mockResolvedValue({ ...result, failed_rows: [failure] })
   const { user } = renderImport()
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
+  expect(screen.getByRole('link', { name: 'How importing works' })).toHaveAttribute('href', '/guide#import')
   expect(check()).toBeDisabled()
   await review(user)
   expect(screen.getByRole('heading', { name: 'Review import' })).toHaveFocus()
@@ -442,6 +444,7 @@ it('switches import mode and reflects the choice in radios and help text', async
   expect(screen.getByRole('radio', { name: 'Register new samples' })).toBeChecked()
   expect(screen.getByRole('radio', { name: 'Update lab results' })).not.toBeChecked()
   expect(screen.getByText(/Include Sample ID, commodity/)).toBeVisible()
+  expect(screen.getByText(/delete the ones you did not test and do not rename the ones you keep.*saved as <LOD/)).toBeVisible()
   await user.click(screen.getByRole('radio', { name: 'Update lab results' }))
   expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
   expect(screen.getByRole('radio', { name: 'Register new samples' })).not.toBeChecked()

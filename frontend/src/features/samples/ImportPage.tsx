@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent } f
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router'
 import { ApiError, isRecord } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
-import { importCopy } from './importCopy'
-import { commitImport, importTimeout, maxImportBytes, previewImport, type DuplicatePolicy,
+import { importCopy, maxImportBytes } from './importCopy'
+import { commitImport, importTimeout, previewImport, type DuplicatePolicy,
   type ImportMode, type ImportPreview, type ImportResult } from './importApi'
 import { ImportFailures, ImportIDs } from './ImportReport'
 import { ImportTemplate } from './ImportTemplate'
@@ -312,7 +312,10 @@ export default function ImportPage() {
   return (
     <section className="ws-page samples-import">
       <PageHeading title={t.title} description={t.subtitle}
-        actions={<Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>} />
+        actions={<>
+          <Link className="ws-control" to="/guide#import" onClick={confirmLeave}>{t.guideLink}</Link>
+          <Link className="ws-control" to={back} onClick={confirmLeave}>{canView ? t.back : t.home}</Link>
+        </>} />
       <div className="ws-stack">
         <ImportSteps current={stepOf(flow)} hasFile={file !== null} />
         <div className="ws-surface">

@@ -32,7 +32,7 @@ type ImportCommit =
 
 const templatePath = '/api/v1/import-templates'
 const importsPath = '/api/v1/imports'
-export const maxImportBytes = 20 * 1024 * 1024
+
 export const importTimeout = 90_000
 
 function isCount(value: unknown): value is number {

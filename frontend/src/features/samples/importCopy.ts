@@ -1,10 +1,13 @@
 import type { Locale } from '../../shared/i18n/locale'
 
+/** The largest file the import accepts; `formats` below says the same. */
+export const maxImportBytes = 20 * 1024 * 1024
+
 const en = {
   title: 'Import samples', subtitle: 'Register samples or update laboratory results from a spreadsheet.',
   back: 'Back to samples', home: 'Back to home', mode: 'Import mode',
   create: 'Register new samples', update: 'Update lab results',
-  createHelp: 'Include Sample ID, commodity, region and province. Province names can be Thai or English, and the region must be the one the province belongs to. You can include lab results in the same file.',
+  createHelp: 'Include Sample ID, commodity, region and province. Province names can be Thai or English, and the region must be the one the province belongs to. You can include lab results in the same file. The template has a column for every toxin: delete the ones you did not test and do not rename the ones you keep. A blank cell in a column you keep is saved as <LOD, and the sample becomes Completed.',
   updateHelp: 'Match existing samples by Sample ID. A blank cell in an included toxin column is saved as <LOD. Remove columns you want to leave unchanged.',
   template: 'Download a template', templateFailed: 'Could not download the template.',
   prefilled: 'Use Sample IDs from the previous list page', prefilledEmpty: 'There are no eligible samples on that page.',
@@ -30,7 +33,7 @@ const en = {
   denied: 'Your account cannot perform this import.', expired: 'Your session has expired.', limited: 'The import service is busy. Try again shortly.',
   reportLimit: 'The file or error report exceeds the limit. Split the file into smaller batches.',
   failedRequest: 'The file could not be checked. Try again.', uncertain: 'The import result could not be confirmed. Check the latest samples before submitting any rows again.',
-  steps: 'Import steps', stepMode: 'Mode and template', stepFile: 'File', stepReview: 'Review', stepResult: 'Result', invalid: 'Rows with errors',
+  guideLink: 'How importing works', steps: 'Import steps', stepMode: 'Mode and template', stepFile: 'File', stepReview: 'Review', stepResult: 'Result', invalid: 'Rows with errors',
   leave: 'An import is being saved. Leave this page?', newDuplicates: 'Some Sample IDs changed after the file was checked. Check those rows again.',
 }
 
@@ -40,7 +43,7 @@ export const importCopy = {
     title: 'นำเข้าตัวอย่าง', subtitle: 'ลงทะเบียนตัวอย่างใหม่หรืออัปเดตผลตรวจจากไฟล์ตาราง',
     back: 'กลับไปรายการตัวอย่าง', home: 'กลับหน้าแรก', mode: 'โหมดนำเข้า',
     create: 'ลงทะเบียนตัวอย่างใหม่', update: 'อัปเดตผลตรวจ',
-    createHelp: 'ระบุรหัสตัวอย่าง ชนิดสินค้า ภูมิภาค และจังหวัด ชื่อจังหวัดใช้ภาษาไทยหรืออังกฤษก็ได้ และภูมิภาคต้องตรงกับจังหวัด สามารถใส่ผลตรวจในไฟล์เดียวกันได้',
+    createHelp: 'ระบุรหัสตัวอย่าง ชนิดสินค้า ภูมิภาค และจังหวัด ชื่อจังหวัดใช้ภาษาไทยหรืออังกฤษก็ได้ และภูมิภาคต้องตรงกับจังหวัด สามารถใส่ผลตรวจในไฟล์เดียวกันได้ แม่แบบมีคอลัมน์ของสารพิษทุกชนิด ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ และห้ามเปลี่ยนชื่อคอลัมน์ที่เก็บไว้ ช่องว่างในคอลัมน์ที่เก็บไว้จะบันทึกเป็น <LOD และตัวอย่างจะมีสถานะเสร็จแล้ว',
     updateHelp: 'จับคู่ด้วยรหัสตัวอย่าง ช่องว่างในคอลัมน์สารพิษที่ส่งจะบันทึกเป็น <LOD ให้นำคอลัมน์ที่ต้องการคงค่าเดิมออก',
     template: 'ดาวน์โหลดแม่แบบ', templateFailed: 'ดาวน์โหลดแม่แบบไม่สำเร็จ',
     prefilled: 'ใช้รหัสตัวอย่างจากหน้ารายการก่อนหน้า', prefilledEmpty: 'ไม่มีตัวอย่างที่ใช้ได้ในหน้านี้',
@@ -66,7 +69,7 @@ export const importCopy = {
     denied: 'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้', expired: 'เซสชันหมดอายุ', limited: 'ระบบนำเข้ากำลังทำงาน กรุณาลองใหม่อีกครั้ง',
     reportLimit: 'ไฟล์หรือรายงานข้อผิดพลาดเกินขนาดที่รองรับ กรุณาแบ่งไฟล์เป็นชุดเล็กลง',
     failedRequest: 'ตรวจไฟล์ไม่สำเร็จ กรุณาลองอีกครั้ง', uncertain: 'ยังยืนยันผลการนำเข้าไม่ได้ กรุณาตรวจรายการล่าสุดก่อนส่งแถวใดซ้ำ',
-    steps: 'ขั้นตอนนำเข้า', stepMode: 'โหมดและแม่แบบ', stepFile: 'ไฟล์', stepReview: 'ตรวจสอบ', stepResult: 'ผลลัพธ์', invalid: 'แถวที่มีข้อผิดพลาด',
+    guideLink: 'วิธีนำเข้าข้อมูล', steps: 'ขั้นตอนนำเข้า', stepMode: 'โหมดและแม่แบบ', stepFile: 'ไฟล์', stepReview: 'ตรวจสอบ', stepResult: 'ผลลัพธ์', invalid: 'แถวที่มีข้อผิดพลาด',
     leave: 'กำลังบันทึกผลนำเข้า ต้องการออกจากหน้านี้หรือไม่', newDuplicates: 'บางรหัสเปลี่ยนหลังตรวจไฟล์ กรุณาตรวจแถวเหล่านั้นใหม่',
   },
 } satisfies Record<Locale, Record<keyof typeof en, string>>

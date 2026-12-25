@@ -1,0 +1,53 @@
+{
+  "openapi": "3.1.0",
+  "tags": [
+    { "name": "Samples", "x-summary-th": "ตัวอย่าง", "description": "Laboratory samples.", "x-description-th": "ตัวอย่างในห้องปฏิบัติการ" },
+    { "name": "Health", "description": "Service health." },
+    { "name": "Empty" }
+  ],
+  "paths": {
+    "/api/v1/samples": {
+      "post": {
+        "tags": ["Samples"], "operationId": "createSample", "summary": "Register a sample", "x-summary-th": "ลงทะเบียนตัวอย่าง",
+        "description": "You become its owner.", "x-description-th": "คุณเป็นเจ้าของ",
+        "x-access": "permission", "x-rbac-actions": ["sample:create", "sample:import_create"],
+        "x-rate-limit": { "requests_per_second": 2, "burst": 5, "bucket": "import" },
+        "parameters": [{ "$ref": "#/components/parameters/page" }, { "name": "dry", "in": "query", "schema": { "type": "boolean" }, "description": "Dry run." }, { "$ref": "#/components/parameters/gone" }],
+        "requestBody": {
+          "description": "JSON object.", "x-description-th": "อ็อบเจกต์ JSON",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Node" }, "example": { "name": "root" } } }
+        },
+        "responses": {
+          "201": { "description": "Created.", "x-description-th": "สร้างแล้ว", "content": { "text/csv": { "schema": { "type": "string" } } } },
+          "422": { "description": "Invalid.", "x-error-codes": ["SAMPLE_INVALID", "UNDOCUMENTED"], "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+        }
+      },
+      "summary": "not an operation",
+      "put": { "summary": "no operationId" }
+    },
+    "/health": {
+      "get": {
+        "tags": ["Health"], "operationId": "getHealth", "summary": "Check the service", "x-summary-th": "ตรวจสถานะระบบ", "x-access": "public",
+        "responses": { "200": { "description": "Up.", "content": { "application/json": {} } } }
+      }
+    }
+  },
+  "components": {
+    "parameters": { "page": { "name": "page", "in": "query", "required": true, "schema": { "type": "string", "enum": ["1", "2"], "maxLength": 3 }, "description": "Page.", "x-description-th": "หน้า" } },
+    "schemas": {
+      "Node": {
+        "type": "object", "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 64, "description": "Name.", "x-description-th": "ชื่อ" },
+          "parent": { "anyOf": [{ "$ref": "#/components/schemas/Node" }, { "type": "null" }] },
+          "children": { "type": "array", "items": { "$ref": "#/components/schemas/Node" } },
+          "kind": { "type": ["string", "null"], "enum": ["a", "b", null] }
+        }
+      },
+      "Problem": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" } } }
+    }
+  },
+  "x-error-codes": { "SAMPLE_INVALID": { "status": [422, "x"], "description": "A field is invalid.", "x-description-th": "ข้อมูลบางช่องไม่ถูกต้อง" } },
+  "x-field-error-codes": { "MISSING_REQUIRED_FIELD": { "description": "A value is missing.", "x-description-th": "ไม่ได้กรอกค่า" } },
+  "x-row-error-codes": {}
+}

@@ -18,17 +18,17 @@ describe('shell catalog', () => {
   })
 
   it('shows public items to Guest and gates the rest by any granted action', () => {
-    expect(visibleNavItems(() => false).map(({ id }) => id)).toEqual(['home', 'dashboard'])
-    expect(visibleNavItems((action) => action === 'sample:import_results').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import'])
-    expect(visibleNavItems((action) => action === 'sample:import_create').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import'])
-    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'import', 'export', 'users', 'audit'])
+    expect(visibleNavItems(() => false).map(({ id }) => id)).toEqual(['home', 'dashboard', 'guide'])
+    expect(visibleNavItems((action) => action === 'sample:import_results').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import', 'guide'])
+    expect(visibleNavItems((action) => action === 'sample:import_create').map(({ id }) => id)).toEqual(['home', 'dashboard', 'import', 'guide'])
+    expect(visibleNavItems(() => true).map(({ id }) => id)).toEqual(['home', 'dashboard', 'samples', 'import', 'export', 'users', 'audit', 'guide'])
   })
 
   it('keeps the account page out of the menu but in the breadcrumb, and lists users for user:manage only', () => {
-    expect(visibleNavItems((action) => action === 'user:manage').map(({ id }) => id)).toEqual(['home', 'dashboard', 'users'])
+    expect(visibleNavItems((action) => action === 'user:manage').map(({ id }) => id)).toEqual(['home', 'dashboard', 'users', 'guide'])
     expect(activeNavItem('/account')).toMatchObject({ id: 'account', label: 'account', section: null })
     expect(activeNavItem('/users')).toMatchObject({ id: 'users', section: 'administration' })
-    expect(visibleNavItems((action) => action === 'audit:view').map(({ id }) => id)).toEqual(['home', 'dashboard', 'audit'])
+    expect(visibleNavItems((action) => action === 'audit:view').map(({ id }) => id)).toEqual(['home', 'dashboard', 'audit', 'guide'])
     expect(activeNavItem('/audit')).toMatchObject({ id: 'audit', section: 'administration', label: 'activityLog' })
   })
 
@@ -42,6 +42,8 @@ describe('shell catalog', () => {
     ['/samples/export', 'export'],
     ['/samples/exported', 'samples'],
     ['/samplesx', null],
+    ['/guide', 'guide'],
+    ['/guide/api', 'guide'],
     ['/missing', null],
   ])('resolves %s to the longest matching item', (pathname, id) => {
     expect(activeNavItem(pathname)?.id ?? null).toBe(id)

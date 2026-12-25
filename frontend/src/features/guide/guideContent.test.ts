@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import { labels } from './__fixtures__/labels'
+import { guideSections, type GuideBlock } from './guideContent'
+
+const text = (blocks: readonly GuideBlock[]) => JSON.stringify(blocks)
+
+describe('guideSections', () => {
+  const en = guideSections('en', labels)
+  const th = guideSections('th', labels)
+
+  it('has the same sections, block kinds and links in both languages', () => {
+    const ids = ['roles', 'dashboard', 'sample-ids', 'workflow', 'samples', 'import', 'lod', 'export', 'account', 'admin']
+    expect(en.map(({ id }) => id)).toEqual(ids)
+    expect(th.map(({ id }) => id)).toEqual(ids)
+    const shape = (sections: typeof en) => sections.map(({ blocks }) => blocks.map((block) => (block.kind === 'link' ? `link ${block.to} ${String(block.needs)}` : block.kind)))
+    expect(shape(th)).toEqual(shape(en))
+    for (const [index, section] of th.entries()) expect(section.title).not.toBe(en[index]?.title)
+  })
+
+  it('says who a section is for only when it is not everyone', () => {
+    expect(en.filter(({ audience }) => audience === undefined).map(({ id }) => id)).toEqual(['roles', 'dashboard'])
+    expect(en.find(({ id }) => id === 'import')?.audience).toBe('For researchers and administrators.')
+    expect(th.find(({ id }) => id === 'admin')?.audience).toBe('สำหรับผู้ดูแลระบบเท่านั้น')
+    expect(en.find(({ id }) => id === 'account')?.audience).toBe('For anyone with an account.')
+  })
+
+  it('quotes the labels and limits it is given', () => {
+    const of = (id: string) => text(en.find((section) => section.id === id)?.blocks ?? [])
+    expect(of('import')).toContain('press “imports.preview”')
+    expect(of('import')).toContain('The largest file is 7 MiB.')
+    expect(of('samples')).toContain('press “form.addSample”')
+    expect(of('export')).toContain('“samples.exportCsv”')
+    expect(of('admin')).toContain('“users.addUser”')
+    expect(of('account')).toContain('account.passwordRule')
+    expect(of('dashboard')).toContain('This dashboard does not hide small groups. dashboard.smallGroupNote')
+  })
+
+  const english = (id: string) => text(en.find((section) => section.id === id)?.blocks ?? [])
+
+  it('lists every process step with its shared name and description', () => {
+    const tables = en.find(({ id }) => id === 'workflow')?.blocks.filter((block) => block.kind === 'table') ?? []
+    const rows = tables[1]?.kind === 'table' ? tables[1].rows : []
+    expect(rows).toHaveLength(6)
+    expect(rows[0]).toEqual(['Registered', 'Raw sample received'])
+    expect(rows[5]?.[0]).toBe('Completed')
+  })
+
+  it('warns in the import steps that a blank toxin column records "not detected"', () => {
+    const importSteps = en.find(({ id }) => id === 'import')?.blocks.find((block) => block.kind === 'steps')
+    const step = importSteps?.kind === 'steps' ? importSteps.items[1] : ''
+    for (const part of ['Delete the columns of toxins you did not test', 'do not rename', 'saved as <LOD', 'becomes Completed', 'every toxin is recorded as not detected']) {
+      expect(step).toContain(part)
+    }
+    expect(text(th.flatMap(({ blocks }) => blocks))).toContain('ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ')
+  })
+
+  it('says who sees which dashboard and what the public one leaves out', () => {
+    const table = en[0]?.blocks.find((block) => block.kind === 'table')
+    const rows = table?.kind === 'table' ? table.rows : []
+    expect(rows).toContainEqual(['Public dashboard (shown when signed out)', 'Yes', '—', '—'])
+    expect(rows).toContainEqual(['Dashboard of laboratory data', '—', 'Your own samples', 'All lab samples'])
+    for (const part of ['fewer than 5 samples', 'sometimes a few more', 'say how many groups were left out', 'shows as —', 'their own samples and administrators for the whole laboratory']) {
+      expect(english('dashboard')).toContain(part)
+    }
+  })
+
+  it('tells a new researcher what a file and the list will and will not do', () => {
+    for (const part of ['can replace a saved toxin result, but cannot remove one', 'misspelled or unknown is ignored', 'ภาคอีสาน', 'feed (อาหารสัตว์)', 'imports.prefilledDownload', 'up to 100']) {
+      expect(english('import')).toContain(part)
+    }
+    expect(english('samples')).toContain('cannot be removed')
+    expect(english('samples')).toContain('sample ID, commodity and province')
+    expect(english('export')).toContain('only when you come from the list')
+    expect(english('workflow')).toContain('whoever can edit the sample ticks “form.flag”')
+  })
+
+  it('writes its own sentences instead of in-app messages, and one Thai term for each thing', () => {
+    const thai = text(th.flatMap(({ blocks }) => blocks))
+    expect(thai).not.toContain('รหัสชั่วคราว')
+    expect(thai).not.toContain('ซ่อน')
+    expect(english('admin')).toContain('On your own account you can change only the name.')
+  })
+
+  it('does not promise more than the pages do', () => {
+    expect(english('workflow')).toContain('changes the status to “Completed” by itself, unless it is “Flagged”')
+    expect(english('samples')).toContain('“samples.clear” removes them all')
+    expect(english('import')).toContain('With “imports.create”, do this within 15 minutes of checking, and if some IDs already exist')
+    expect(english('import')).toContain('and “imports.screening” if there is one')
+    expect(english('export')).toContain('With only a sort order set it is called “samples.exportCurrentSort”')
+    expect(english('account')).toContain('Press “account.signOut” there, or “account.title” to open a page')
+    expect(english('account')).toContain('a Gmail address or belongs to an organization that uses Google Workspace')
+    // The number of hidden groups is held back exactly when it would point at one group; the guide must not say so.
+    expect(english('dashboard')).toContain('or only that some may be missing')
+    expect(english('dashboard')).not.toMatch(/one group|single group/)
+  })
+
+  it('states the rules that are easy to get wrong', () => {
+    const all = text(en.flatMap(({ blocks }) => blocks))
+    for (const rule of ['TEST-', 'Up to 64 characters', 'MAI-2026-001', '72 hours', '10,000 samples', '15 minutes', 'saves nothing for that toxin']) {
+      expect(all).toContain(rule)
+    }
+  })
+})

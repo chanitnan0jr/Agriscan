@@ -47,7 +47,7 @@ function WorkspaceRail({ items, active }: { items: readonly NavItem[]; active: N
   const { locale } = useLocale()
   const t = appCopy[locale]
   return (
-    <nav aria-label={t.workspace} className="fixed top-15 bottom-0 left-0 z-10 hidden w-16 flex-col items-center gap-2 border-r border-black/10 bg-surface pt-4 sm:flex">
+    <nav aria-label={t.workspace} className="fixed top-15 bottom-0 left-0 z-10 hidden w-16 flex-col items-center gap-2 overflow-y-auto [scrollbar-width:thin] border-r border-black/10 bg-surface pt-4 sm:flex">
       {items.map((item) => (
         <Link
           key={item.id}
@@ -55,7 +55,7 @@ function WorkspaceRail({ items, active }: { items: readonly NavItem[]; active: N
           aria-label={t[item.label]}
           title={t[item.label]}
           aria-current={item.id === active?.id ? 'page' : undefined}
-          className="grid size-10 place-items-center rounded-md hover:bg-brand/8 aria-[current=page]:bg-brand/10 aria-[current=page]:text-brand"
+          className="grid size-10 shrink-0 place-items-center rounded-md hover:bg-brand/8 aria-[current=page]:bg-brand/10 aria-[current=page]:text-brand"
         >
           <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d={item.icon} /></svg>
         </Link>

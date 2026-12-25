@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { accountCopy } from './accountCopy'
-import { fieldMessages } from './accountProblem'
+import { fieldMessages, passwordMaxLength, passwordMinLength } from './accountProblem'
 
 const error = (field: string, code: string) => ({ field, code, message: `server ${code}` })
 
@@ -13,4 +13,9 @@ it('localizes one message per field, the first winning, and keeps the server tex
   const failure = { kind: 'invalid' as const, errors: [error('a', 'PASSWORD_TOO_SHORT'), error('a', 'PASSWORD_TOO_SIMILAR'), error('b', 'NEW_RULE')] }
   expect(fieldMessages(failure, accountCopy.th)).toEqual({ a: accountCopy.th.errShort, b: 'server NEW_RULE' })
   expect(fieldMessages(failure, accountCopy.en)['a']).toBe('Use at least 12 characters.')
+})
+
+it('knows the password length the server accepts', () => {
+  expect([passwordMinLength, passwordMaxLength]).toEqual([12, 128])
+  expect(accountCopy.en.passwordRule).toContain(`At least ${passwordMinLength} characters, up to ${passwordMaxLength}.`)
 })

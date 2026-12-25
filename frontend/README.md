@@ -15,6 +15,8 @@ flowchart LR
     APP --> ACCOUNT["src/features/account/ (AccountPage, ForcedPasswordPage)"]
     APP --> USERS["src/features/users/ (UsersPage)"]
     APP --> AUDIT["src/features/audit/ (AuditPage)"]
+    APP --> GUIDE["src/features/guide/ (GuidePage, ApiDocsPage)"]
+    GUIDE --> SHARED
     ACCOUNT --> SHARED
     AUDIT --> SHARED
     USERS --> SHARED
@@ -37,6 +39,7 @@ flowchart LR
 | **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม) และหน้าบังคับตั้งรหัสผ่านเอง |
 | **Users Feature** | [`src/features/users/README.md`](./src/features/users/README.md) | `/users` สำหรับ `user:manage`: ค้นหา/กรอง, สร้าง, แก้ไข, รีเซ็ตรหัสผ่าน, ปิด/เปิดใช้งาน, ลบ |
 | **Audit Feature** | [`src/features/audit/README.md`](./src/features/audit/README.md) | `/audit` สำหรับ `audit:view`: ประวัติการใช้งาน ตัวกรองใน URL, โหลดรายการเก่ากว่า และการเปลี่ยนแปลงค่าเดิม/ค่าใหม่ |
+| **Guide Feature** | [`src/features/guide/README.md`](./src/features/guide/README.md) | `/guide` คู่มือผู้ใช้ (ทุกคน) และ `/guide/api` เอกสาร API จาก OpenAPI (ผู้ที่เข้าสู่ระบบ) |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
 | **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples`, `/samples/detail`, `/samples/import` (Preview → ถามซ้ำ → Commit), `/samples/export` (CSV/XLSX) ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | **Dashboard Feature** | [`src/features/dashboard/README.md`](./src/features/dashboard/README.md) | `/dashboard`: `dashboard:view_internal` → Internal (ตัวกรองหลายค่า, แผนที่ Leaflet, Recharts, NASA POWER) ไม่มีสิทธิ์ → Public Snapshot v2 (อ่าน `VITE_SNAPSHOT_URL`) |
