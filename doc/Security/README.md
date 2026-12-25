@@ -113,7 +113,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 - SQL: parameterized ผ่าน `pgx` ทุก store (ไม่พบ string concat จากข้อมูลผู้ใช้ในไฟล์ที่ตรวจ: `auth`, `ingestion`, `export` store; ไม่ได้ audit ทุกบรรทัดของ `samples`/`dashboard`/`weather` store: `NEEDS CONFIRMATION` ด้วย `gosec` ใน CI)
 - Import: ตรวจ `sample_id` ห้าม `TEST-` ทั้งชั้นแอปและ DB `CHECK` ([`00001_initial_schema.sql` L43](../../backend/db/migrations/00001_initial_schema.sql)); parser ตรวจรูปแบบไฟล์/zip limit
-- **CSV/XLSX formula injection: ป้องกันแล้ว** [`export/writer.go`](../../backend/internal/export/writer.go) เติม `'` หน้าเซลล์ metadata ใน CSV ที่ขึ้นต้นด้วย `= + - @ TAB CR LF` ([`platform.EscapeFormula`](../../backend/internal/platform/spreadsheet.go)) และ CSV importer ถอดเฉพาะ `'` ตัวนั้นออก (`UnescapeFormula`) export → import จึงได้ค่าเดิม · XLSX เก็บข้อความเป็น `inlineStr` จึงไม่ถูกประเมินเป็นสูตร
+- **CSV/XLSX formula injection: ป้องกันแล้ว** [`export/writer.go`](../../backend/internal/export/writer.go) เติม `'` หน้าเซลล์ metadata ใน CSV ที่ขึ้นต้นด้วย `= + - @ TAB CR LF` ([`platform.EscapeFormula`](../../backend/internal/platform/spreadsheet.go)) และ importer ถอดเฉพาะ `'` ตัวนั้นออกทั้ง CSV และ XLSX (`UnescapeFormula`) export → import จึงได้ค่าเดิม · XLSX เก็บข้อความเป็น `inlineStr` จึงไม่ถูกประเมินเป็นสูตร
 - Export ตั้ง `Content-Disposition` จากชื่อไฟล์ที่เซิร์ฟเวอร์สร้างเอง (`samples_export_<UTC time>.<format>`) ไม่รับชื่อจากผู้ใช้
 
 ---

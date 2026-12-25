@@ -300,11 +300,19 @@ func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) e
 	return totalRows, spec.ignoredColumns, nil
 }
 
+// forEachRecord emits the file's rows without the quote that a CSV export puts before formula-like text.
+// An exported CSV saved as XLSX still carries it, so both formats are read the same way.
 func forEachRecord(ext string, data []byte, emit func(int, []string, *workbookRow) error) error {
-	if ext == ".csv" {
-		return forEachCSVRecord(data, emit)
+	unquoted := func(row int, rec []string, workbook *workbookRow) error {
+		for i, field := range rec {
+			rec[i] = platform.UnescapeFormula(field)
+		}
+		return emit(row, rec, workbook)
 	}
-	return forEachXLSXRecord(data, emit)
+	if ext == ".csv" {
+		return forEachCSVRecord(data, unquoted)
+	}
+	return forEachXLSXRecord(data, unquoted)
 }
 
 func forEachCSVRecord(data []byte, emit func(int, []string, *workbookRow) error) error {
@@ -319,9 +327,6 @@ func forEachCSVRecord(data []byte, emit func(int, []string, *workbookRow) error)
 			return err
 		}
 		line, _ := cr.FieldPos(0)
-		for i, field := range rec {
-			rec[i] = platform.UnescapeFormula(field)
-		}
 		if err := emit(line, rec, nil); err != nil {
 			return err
 		}
