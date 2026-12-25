@@ -631,3 +631,30 @@ func TestCSVImportRemovesTheExportQuote(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 }
+
+// A CSV opened in a spreadsheet and saved as XLSX still carries the export quote, now as ordinary cell text.
+func TestXLSXImportRemovesTheExportQuote(t *testing.T) {
+	t.Parallel()
+	xf := excelize.NewFile()
+	defer func() { _ = xf.Close() }()
+	for cell, row := range map[string][]any{
+		"A1": {"sample_id", "sub_type", "region", "province", "collected_by", "additional_info", "AFB1"},
+		"A2": {"'-LAB-1", "Rice", "Central", "Bangkok", "'rice farmer", "'=1+1", 1},
+	} {
+		if err := xf.SetSheetRow("Sheet1", cell, &row); err != nil {
+			t.Fatalf("set row %s: %v", cell, err)
+		}
+	}
+	file, err := xf.WriteToBuffer()
+	if err != nil {
+		t.Fatalf("write workbook: %v", err)
+	}
+	res, err := parseFile("export.xlsx", file, ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 {
+		t.Fatalf("parse: %+v err=%v", res, err)
+	}
+	row := res.ValidRows[0]
+	if row.SampleID != "-LAB-1" || row.CollectedBy == nil || *row.CollectedBy != "'rice farmer" || row.AdditionalInfo == nil || *row.AdditionalInfo != "=1+1" {
+		t.Fatalf("row = %+v", row)
+	}
+}
