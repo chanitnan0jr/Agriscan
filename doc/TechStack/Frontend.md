@@ -11,7 +11,7 @@
 
 | หัวข้อ | ที่ระบุในเอกสาร | ที่พบในโค้ด | สถานะ |
 |---|---|---|---|
-| UI primitives | shadcn/ui (`Dialog`, `Tabs`, `Sonner` ฯลฯ) | ไม่มี shadcn/radix/sonner ใน `package.json`; ใช้ `<dialog>` เอง กับ primitive ใน `src/shared/ui/` (`DateField`, `Disclosure`, `LanguageSwitch`, `ModalDialog`, `MultiChoice`, `PageHeading`, `KpiRow`, `StatStrip` ฯลฯ) และ `lucide-react` | UNVERIFIED เจตนา: ยังไม่ได้นำ shadcn เข้ามา |
+| UI primitives | shadcn/ui (`Dialog`, `Tabs`, `Sonner` ฯลฯ) | ไม่มี shadcn/radix/sonner ใน `package.json`; ใช้ `<dialog>` เอง กับ primitive ใน `src/shared/ui/` (`DateField`, `Disclosure`, `LanguageSwitch`, `ModalDialog`, `MultiChoice`, `PageHeading`, `KpiCards`, `StatStrip` ฯลฯ) และ `lucide-react` | UNVERIFIED เจตนา: ยังไม่ได้นำ shadcn เข้ามา |
 | Thailand Map | SVG GeoJSON ไม่พึ่ง tile server | `leaflet` (เรียกตรง ไม่ใช้ `react-leaflet`) ขอบเขตจังหวัดในเครื่อง ส่วนแผนที่ฐานโหลดจาก `tile.openstreetmap.org` (CSP อนุญาตใน `Caddyfile`) | ต่างจากเอกสาร |
 | Charts | Recharts | `recharts ^2.15.4` และ `d3-force` (กราฟเครือข่าย co-contamination) | ตรงและมีเพิ่ม |
 | Data fetching | TanStack Query v5 + fetch wrapper | `@tanstack/react-query ^5.83.0`, `shared/api/client.ts` | ตรง |
