@@ -10,7 +10,7 @@
 
 - **Versioning & URIs:** ใช้ prefix **`/api/v1/`** + คำนามพหูพจน์/kebab-case ยกเว้น `GET /health`
 - **Naming:** **`snake_case` 100%** ทุก JSON field และ query parameter (ไม่มี `camelCase` ปนเหมือนระบบเดิม)
-- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
+- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`) ทั้งสองผูกกับ session ของอุปกรณ์หนึ่งเครื่อง (`user_sessions`) และรุ่นของบัญชี (`users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
 - **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
 - **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
@@ -29,8 +29,9 @@
 | **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
 | **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role, must_change_password }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` · รหัสผ่านชั่วคราวที่ถูกต้องแต่หมดอายุ `401 TEMPORARY_PASSWORD_EXPIRED` (รหัสผิดได้ `INVALID_CREDENTIALS` เสมอ) |
 | **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
-| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
-| **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
+| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + session ยังเปิดอยู่ + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie และ session อีก 7 วัน · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
+| **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | จบเฉพาะ session ของอุปกรณ์นี้ (อุปกรณ์อื่นยังใช้งานต่อได้) แล้วล้าง cookie → `204 No Content` ส่งซ้ำได้ ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` และไม่ล้าง cookie |
+| **Auth** | `POST /api/v1/auth/logout-all` | Bearer | จบทุก session ของบัญชี รวมอุปกรณ์นี้ แล้วล้าง cookie → `204 No Content` · Guest `401 MISSING_TOKEN` · `503` เหมือน `logout` |
 | **Auth** | `GET /api/v1/auth/me` | Authenticated (ไม่ผ่าน `rbac.Require` ตรวจ identity ใน handler, ไม่มี rate limit) | `200 { user, permissions: [{ action, data_scope }] }` (ไม่มี `access_token`) สำหรับ FE `can(action)` · Guest `401 MISSING_TOKEN` |
 | **Account** | `GET /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ (บัญชีของตนเท่านั้น) ดูหัวข้อ [2.3](#accounts) | `200 { email, name, role, has_password, must_change_password, google_email: string\|null, created_at }` |
 | **Account** | `PATCH /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ | `{ name }` → body เดียวกับ `GET` · ชื่อไม่ผ่าน `422 ACCOUNT_INVALID` |
@@ -73,7 +74,7 @@
 - `refresh` ของรหัสชั่วคราวที่หมดอายุแล้วได้ `401 INVALID_TOKEN`
 - การเข้าสู่ระบบด้วย Google ล้างรหัสชั่วคราวที่ค้างอยู่ (hash และวันหมดอายุเป็น `NULL`) จบ session ที่เปิดด้วยรหัสนั้น และเขียน audit `account.temporary_password_cleared`
 
-**เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` ทำให้ session อื่นทั้งหมดจบ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
+**เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` และลบ session เดิมทั้งหมด แล้วเปิด session ใหม่ให้อุปกรณ์นี้ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
 
 `422 PASSWORD_INVALID` มี `errors[]`: `current_password` → `MISSING_REQUIRED_FIELD` / `INCORRECT_PASSWORD`; `new_password` → `MISSING_REQUIRED_FIELD` / `PASSWORD_TOO_SHORT` (น้อยกว่า 12 ตัวอักษร) / `PASSWORD_TOO_LONG` (เกิน 128) / `PASSWORD_TOO_SIMILAR` (มีส่วนหน้า `@` ของอีเมลหรือชื่อที่ยาว 4 ตัวอักษรขึ้นไป หรือเท่ากับรหัสเดิม) ไม่มีกติกาบังคับชนิดอักขระ
 
@@ -82,7 +83,7 @@
 **กติกาการจัดการ**
 - `422 USER_INVALID`: `MISSING_REQUIRED_FIELD`, `INVALID_EMAIL`, `DUPLICATE_EMAIL` (ไม่สนตัวพิมพ์), `INVALID_ENUM` (`role` ต้องเป็น `administrator`/`researcher`), `VALIDATION_ERROR` (ชื่อเกิน 255 หรือมีอักขระควบคุม), `NO_UPDATABLE_FIELDS`
 - `PATCH` ที่ไม่มี `updated_at` ได้ `400 VALIDATION_ERROR` ค่าเก่าได้ `409 VERSION_CONFLICT` ค่าที่เท่าเดิมทุกฟิลด์ไม่เขียนอะไร
-- เปลี่ยนอีเมลเป็นที่อยู่อื่นจะลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน `role`/`email`/`is_active` หรือ reset จะเพิ่ม `token_version`
+- เปลี่ยนอีเมลเป็นที่อยู่อื่นจะลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน `role`/`email`/`is_active` หรือ reset จะเพิ่ม `token_version` ทำให้ทุก session ของบัญชีนั้นจบ
 - แถวของตนเอง: แก้ชื่อได้ แต่เปลี่ยน role, email, สถานะ, reset และลบได้ `409 SELF_CHANGE_FORBIDDEN`
 - การเขียนทุกแบบ (สร้าง แก้ไข reset ลบ) ตรวจซ้ำภายใต้ lock ว่าผู้ทำยังเป็น Administrator ที่ใช้งานอยู่ ถ้าถูกลดสิทธิ์หรือปิดบัญชีระหว่างรอได้ `401 INVALID_TOKEN`
 - จึงมี Administrator ที่ใช้งานอยู่เหลืออย่างน้อยหนึ่งคนเสมอ สองคนที่ลดสิทธิ์กันพร้อมกันสำเร็จคนเดียว อีกคนได้ `401 INVALID_TOKEN`
@@ -96,9 +97,9 @@
 
 | `action` | เมื่อใด | `metadata` |
 |---|---|---|
-| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนก่อนคืน token ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
+| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนใน transaction เดียวกับการเปิด session ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
 | `auth.sign_in_failed` | บัญชีมีจริงแต่ถูกปฏิเสธ (`actor_id` ว่าง) อย่างมากหนึ่งแถวต่อบัญชีต่อนาทีปฏิทิน | `{ method, reason: "wrong_password" \| "inactive" \| "temporary_password_expired" \| "no_password" }` |
-| `auth.sign_out` | เฉพาะเมื่อคำขอนั้นเพิกถอน session จริง เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` |
+| `auth.sign_out` | เฉพาะเมื่อคำขอนั้นจบ session จริง (`logout-all` เขียนทุกครั้ง) เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` หรือ `{ everywhere: true }` จาก `logout-all` |
 | `account.google_linked` | ผูก Google ครั้งแรก ใน transaction เดียวกับการผูก | `{}` |
 
 - คำตอบ สถานะ และงาน Argon2 ของการเข้าสู่ระบบไม่สำเร็จเหมือนเดิมทุกกรณี อีเมลที่ไม่มีในระบบไม่ถูกเก็บหรือเขียนลง log (มีเพียงข้อความ `sign-in failed for an unknown email` กับ `request_id`) เพราะผู้ใช้อาจพิมพ์รหัสผ่านลงช่องอีเมล
@@ -222,7 +223,7 @@
 | กลุ่ม route | rps | burst | แหล่ง |
 |---|---|---|---|
 | `POST /auth/login`, `POST /auth/password` (bucket เดียวกัน) | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
-| `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
+| `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
 | `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
@@ -335,7 +336,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 |---|---|---|
 | `400` | `VALIDATION_ERROR` | พารามิเตอร์/JSON/multipart ผิดรูปแบบ, enum/`sort`/วันที่ผิด, ค่า filter เกิน `SAMPLES_MAX_FILTER_VALUES`, XLSX Export เกิน 10,000 แถว, OAuth state ผิด · ใช้เป็น `code` ระดับแถวใน `failed_rows` ด้วย (เช่น ความยาวเกิน) |
 | `401` | `MISSING_TOKEN` | Guest เรียก route ที่ต้องมีสิทธิ์ (`rbac.Require`/service) หรือ refresh ไม่มี cookie |
-| `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุหรือ `token_version` ไม่ตรง |
+| `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุ, session จบแล้ว หรือ `token_version` ไม่ตรง |
 | `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ผ่าน |
 | `401` | `TEMPORARY_PASSWORD_EXPIRED` | รหัสผ่านชั่วคราวถูกต้องแต่เกิน 72 ชั่วโมง ให้ Administrator reset |
 | `403` | `PASSWORD_CHANGE_REQUIRED` | session ที่ยังใช้รหัสชั่วคราวเรียก route นอก `/api/v1/auth/` |

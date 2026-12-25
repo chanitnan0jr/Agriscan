@@ -2,7 +2,7 @@
 -- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
 -- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql + 00003_sample_process_logs.sql
 --   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql + 00006_process_log_performed_by.sql
---   + 00007_import_jobs.sql
+--   + 00007_import_jobs.sql + 00008_user_sessions.sql
 -- This file is the byte-for-byte concatenation of all goose files (each with its own
 -- "+goose Up/Down" markers), in order. Run migrations with:
 --   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
@@ -266,3 +266,21 @@ CREATE INDEX idx_import_jobs_user ON import_jobs (user_id, id DESC);
 -- +goose Down
 -- Going down loses the import history; the samples and their audit rows stay.
 DROP TABLE import_jobs;
+
+-- ##### 00008_user_sessions.sql #####
+-- +goose Up
+-- One row per signed-in device, so that signing out ends only that one. Every token names its row and is refused
+-- once the row is gone. users.token_version still ends all sessions of an account at once, for example when its
+-- password changes; such rows are of no use any more and are removed after they expire.
+CREATE TABLE user_sessions (
+    id         BIGSERIAL   PRIMARY KEY,
+    user_id    BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- When the refresh token of the session stops working; every refresh moves it.
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX idx_user_sessions_user ON user_sessions (user_id);
+
+-- +goose Down
+DROP TABLE user_sessions;

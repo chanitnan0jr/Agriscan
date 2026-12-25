@@ -61,7 +61,7 @@ flowchart LR
   - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
   - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
-  - Refresh, Logout และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
+  - Refresh, Logout (รวม `logout-all`) และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
   - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`

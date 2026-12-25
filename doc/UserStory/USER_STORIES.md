@@ -109,7 +109,7 @@
 | Story | สถานะ | หลักฐาน (โค้ด) | หมายเหตุ |
 |---|---|---|---|
 | `US-HOME-01` | `IMPLEMENTED` | route `/` → [`HomePage`](../../frontend/src/features/homepage/HomePage.tsx); สลับ TH/EN ใน [`shared/i18n`](../../frontend/src/shared/i18n/LocaleProvider.tsx) | ไม่ใช้ API; ปุ่มไป `/dashboard` |
-| `US-HOME-02` | `IMPLEMENTED` | [`auth/handler.go`](../../backend/internal/auth/handler.go) (`login`, `refresh`, `logout`, `me`, `google/start`, `google/callback`); [`SignInDialog.tsx`](../../frontend/src/features/auth/SignInDialog.tsx); ทางลัดกรองสิทธิ์ใน [`shell.ts`](../../frontend/src/app/shell.ts) `navItems` | Google เป็น invite-only (`ACCOUNT_NOT_INVITED`) [Workflow](../BusinessWorkflow/README.md#sign-in) |
+| `US-HOME-02` | `IMPLEMENTED` | [`auth/handler.go`](../../backend/internal/auth/handler.go) (`login`, `refresh`, `logout`, `logout-all`, `me`, `google/start`, `google/callback`); [`SignInDialog.tsx`](../../frontend/src/features/auth/SignInDialog.tsx); ทางลัดกรองสิทธิ์ใน [`shell.ts`](../../frontend/src/app/shell.ts) `navItems` | Google เป็น invite-only (`ACCOUNT_NOT_INVITED`) [Workflow](../BusinessWorkflow/README.md#sign-in) |
 | `US-HOME-03` | `DEFERRED` | ไม่มี route/action `homepage:edit` ใน [`rbac/policy.go`](../../backend/internal/rbac/policy.go) | Q6 |
 | `US-IMP-01` | `IMPLEMENTED` | [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) (`import-templates`, `imports/preview`, `imports`); route `/samples/import` → [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx) | โหมด `create`, Preview + `preview_token`, บันทึกเบื้องหลังใน [`runner.go`](../../backend/internal/ingestion/runner.go) พร้อมประวัติการนำเข้า |
 | `US-IMP-02` | `IMPLEMENTED` | โหมด `update` ใน [`ingestion/runner.go`](../../backend/internal/ingestion/runner.go) ([`store.go`](../../backend/internal/ingestion/store.go) `changeSample`); แม่แบบเติมรหัส `POST /api/v1/import-templates` | ข้อเสนอปฏิเสธค่าติดลบ: โค้ดรายงาน `INVALID_TOXIN_VALUE` ([`decimal.go`](../../backend/internal/ingestion/decimal.go)) |
@@ -130,7 +130,7 @@ Story → Use Case → API → Backend → Frontend route → Tests (ชื่�
 | Story | Use Case | API endpoint | Backend module | Frontend route | Tests |
 |---|---|---|---|---|---|
 | `US-HOME-01` | `UC-HOME-01` | — | — | `/` | `features/homepage/*.test.tsx`, `app/AppRoutes.test.tsx` |
-| `US-HOME-02` | `UC-HOME-02` | `POST /api/v1/auth/login` · `POST /api/v1/auth/refresh` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` · `GET /api/v1/auth/google/start` · `GET /api/v1/auth/google/callback` | `internal/auth`, `internal/rbac` | `/` (dialog) | `auth/*_test.go`, `features/auth/*.test.tsx` |
+| `US-HOME-02` | `UC-HOME-02` | `POST /api/v1/auth/login` · `POST /api/v1/auth/refresh` · `POST /api/v1/auth/logout` · `POST /api/v1/auth/logout-all` · `GET /api/v1/auth/me` · `GET /api/v1/auth/google/start` · `GET /api/v1/auth/google/callback` | `internal/auth`, `internal/rbac` | `/` (dialog) | `auth/*_test.go`, `features/auth/*.test.tsx` |
 | `US-HOME-03` | `UC-HOME-03` | — (ไม่มี) | — | — | — |
 | `US-IMP-01` | `UC-IMP-01` | `GET/POST /api/v1/import-templates` · `POST /api/v1/imports/preview` · `GET`/`POST /api/v1/imports` · `GET /api/v1/imports/{id}` | `internal/ingestion` | `/samples/import` | `ingestion/*_test.go`, `ImportPage.test.tsx`, `ImportJob.test.tsx`, `ImportHistory.test.tsx`, `ImportTemplate.test.tsx` |
 | `US-IMP-02` | `UC-IMP-02` | เหมือน `US-IMP-01` (`mode=update`) | `internal/ingestion` | `/samples/import` | `ingestion/service_test.go`, `store_test.go`, `importApi.test.ts` |

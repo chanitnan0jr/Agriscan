@@ -31,15 +31,16 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | กัน user enumeration | ผู้ใช้ไม่พบ/inactive/ไม่มี hash ยังคำนวณ dummy Argon2id (พารามิเตอร์เดียวกับ production) แล้วตอบ `401 INVALID_CREDENTIALS` เหมือนรหัสผิด | [`service.go` `Login`](../../backend/internal/auth/service.go) | IMPLEMENTED |
 | Access token | HMAC-SHA256 `base64url(JSON).base64url(sig)` อายุ **15 นาที** (`typ=access`) ส่งเป็น `Authorization: Bearer` frontend เก็บใน React state (`AuthProvider`) ไม่พบการเขียน token ลง `localStorage`/`sessionStorage` | [`token.go`](../../backend/internal/auth/token.go) · [`signer.go`](../../backend/internal/platform/signer.go) · [`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx) | IMPLEMENTED |
 | Refresh token | cookie `ag_refresh` อายุ **7 วัน** `HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` เมื่อ `COOKIE_SECURE=true` (ค่าเริ่มต้นใน Compose = `false`) | [`handler.go` `setCookie`](../../backend/internal/auth/handler.go) | IMPLEMENTED (`Secure` ต้องเปิดเองใน production) |
-| Revocation | token ผูก `tv` = `users.token_version`; ทุก request ตรวจกับ DB (`GetUserByID`, `is_active`, `tv` ตรง) `logout` เพิ่ม `token_version` (compare-and-set) ทำให้ token ทุกใบรุ่นนั้น (access + refresh ทุกอุปกรณ์) ใช้ไม่ได้ทันที | `service.go` `AuthenticateToken`/`Logout` · [`store.go` `IncrementTokenVersion`](../../backend/internal/auth/store.go) | IMPLEMENTED |
-| Google OIDC | Authorization code flow, scope `openid email profile`, state สุ่มลงใน cookie `ag_oauth_state` (ลงนาม HMAC, 10 นาที, `Path=/api/v1/auth/google`) เทียบ state ด้วย constant-time, ต้อง `email_verified`, **invite-only**: ต้องมี `users` อยู่แล้ว (จับคู่ `provider_user_id` หรืออีเมลเฉพาะ `@gmail.com`/Workspace `hd`) ไม่พบ = `403 ACCOUNT_NOT_INVITED` ไม่สร้างผู้ใช้ใหม่ | `service.go` `FinishGoogleOAuth` · [`google.go`](../../backend/internal/auth/google.go) · `store.go` `ResolveGoogleUser` | IMPLEMENTED |
+| Revocation | token ผูก `sid` = แถวใน `user_sessions` (หนึ่งแถวต่อหนึ่งอุปกรณ์) และ `tv` = `users.token_version`; ทุก request ตรวจกับ DB ด้วยคำสั่งเดียว (แถวยังอยู่, `is_active`, `tv` ตรง) `logout` ลบแถวเดียว อุปกรณ์อื่นยังใช้งานต่อได้ `logout-all` ลบทุกแถวของบัญชี การเปลี่ยน/reset รหัสผ่าน role อีเมล หรือสถานะเพิ่ม `token_version` ทำให้ token ทุกใบใช้ไม่ได้ทันที | `service.go` `AuthenticateToken`/`Logout`/`LogoutEverywhere` · [`store.go`](../../backend/internal/auth/store.go) | IMPLEMENTED |
+| Google OIDC | Authorization code flow, scope `openid email profile`, state สุ่มลงใน cookie `ag_oauth_state` (ลงนาม HMAC, 10 นาที, `Path=/api/v1/auth/google`) เทียบ state ด้วย constant-time, ต้อง `email_verified`, **invite-only**: ต้องมี `users` อยู่แล้ว (จับคู่ `provider_user_id` หรืออีเมลเฉพาะ `@gmail.com`/Workspace `hd`) ไม่พบ = `403 ACCOUNT_NOT_INVITED` ไม่สร้างผู้ใช้ใหม่ | `service.go` `FinishGoogleOAuth` · [`google.go`](../../backend/internal/auth/google.go) · `store.go` `SignInWithGoogle` | IMPLEMENTED |
 | Open redirect | `redirect_to` ยอมเฉพาะ path ภายใน (ขึ้นต้น `/`, ไม่ใช่ `//`, ไม่มี `\` CR LF TAB) ไม่งั้นใช้ `/dashboard` | `token.go` `SanitizeRedirectTo` | IMPLEMENTED |
 | การจำกัดการลองรหัส | login 1 rps burst 5 ต่อ IP | `main.go` L188 | IMPLEMENTED (ดู GAP IP ในข้อ 6) |
 | รหัสผ่านชั่วคราว | สุ่ม 100 บิต แสดงครั้งเดียว เก็บเป็น Argon2id อายุ 72 ชั่วโมง; session ที่ยังใช้รหัสนี้เข้าได้เฉพาะ `/api/v1/auth/` (ตรวจทั้ง escaped path และ path ที่ resolve `..` แล้ว); Google sign-in ล้างรหัสทิ้ง | [`password.go`](../../backend/internal/auth/password.go) · [`handler.go` `underAuthPath`](../../backend/internal/auth/handler.go) · [`users/service.go`](../../backend/internal/users/service.go) | IMPLEMENTED |
 | นโยบายรหัสผ่าน | 12–128 ตัวอักษร, ห้ามมีชื่อ/ส่วนหน้าอีเมล (4 ตัวขึ้นไป) หรือซ้ำรหัสเดิม; `POST /auth/password` ใช้ bucket เดียวกับ login และจบ session อื่นทั้งหมด | [`policy.go`](../../backend/internal/auth/policy.go) · [`store.go` `ChangePassword`](../../backend/internal/auth/store.go) | IMPLEMENTED |
 
 **ข้อสังเกต/ช่องว่างของ session (ตรวจจากโค้ด):**
-- `Refresh` **ไม่หมุน `token_version` และไม่ทำ one-time refresh token**: refresh token ที่รั่วใช้ซ้ำได้จนครบ 7 วันหรือจน logout/ปิดบัญชี (`service.go` `Refresh`) ไม่มี reuse detection
+- `Refresh` **ไม่ทำ one-time refresh token**: refresh token ที่รั่วใช้ต่ออายุได้เรื่อย ๆ จนกว่า session นั้นจะจบ (logout ของอุปกรณ์นั้น, `logout-all`, เปลี่ยนรหัสผ่าน หรือปิดบัญชี) ไม่มี reuse detection (`service.go` `Refresh`)
+- `logout` ของอุปกรณ์หนึ่งไม่ตัดอุปกรณ์อื่นอีกแล้ว ผู้ที่ทำอุปกรณ์หายต้องใช้ปุ่ม "ออกจากระบบทุกอุปกรณ์" ใน `/account` หรือเปลี่ยนรหัสผ่าน ยังไม่มีรายการอุปกรณ์ให้เลือกตัดทีละเครื่อง (ระบบไม่เก็บ IP หรือ browser)
 - Google flow ใช้ access token เรียก userinfo endpoint ไม่ตรวจ ID token/`nonce`/PKCE ใน `google.go` (ความเสี่ยงต่ำเพราะใช้ `client_secret` แบบ server-side + state cookie แต่ไม่ใช่การตรวจ OIDC ID token เต็มรูป)
 - ไม่มี account lockout (มีแต่ rate limit ต่อ IP) และไม่มีการรีเซ็ตรหัสผ่านทางอีเมล Administrator เป็นผู้ออกรหัสชั่วคราว ([API Contract §2.3](../APIContract/README.md#accounts))
 
@@ -59,10 +60,10 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 | ประเด็น | พฤติกรรม |
 |---|---|
-| โครงสร้าง | stateless HMAC token + ตรวจ `users.token_version` ต่อ request (ไม่มีตาราง session) [ADR-005](../ArchitectureDiagram/README.md#4-บันทึกการตัดสินใจสถาปัตยกรรมสำคัญ-adrs) |
+| โครงสร้าง | HMAC token ที่ระบุแถวใน `user_sessions` + ตรวจแถวนั้นและ `users.token_version` ต่อ request [ADR-005](../ArchitectureDiagram/README.md#4-บันทึกการตัดสินใจสถาปัตยกรรมสำคัญ-adrs) |
 | ฝั่ง browser | `AuthProvider` เรียก `POST /api/v1/auth/refresh` ตอนเริ่มแอป เก็บ access token ในหน่วยความจำ |
 | หมดอายุ | access 15 นาที, refresh 7 วัน, OAuth state 10 นาที, preview_token 15 นาที ([`token.go`](../../backend/internal/auth/token.go), [`ingestion/token.go`](../../backend/internal/ingestion/token.go)) |
-| ยกเลิก | `logout` (เพิ่ม `token_version`), `is_active=false`, ปรับ role/สิทธิ์มีผลทันทีเพราะอ่านจาก DB ทุก request |
+| ยกเลิก | `logout` (อุปกรณ์เดียว), `logout-all` (ทุกอุปกรณ์), เปลี่ยน/reset รหัสผ่าน, `is_active=false`, ปรับ role/สิทธิ์มีผลทันทีเพราะอ่านจาก DB ทุก request |
 | Cache | ทุก route สำคัญตอบ `Cache-Control: no-store` ผ่าน `platform.NoStore` และ `WriteProblem` |
 | CSRF | API ใช้ Bearer header ไม่ใช่ cookie; cookie refresh เป็น `SameSite=Lax` + `Path` แคบ ไม่มี CSRF token แยก (`NEEDS CONFIRMATION` ว่ายอมรับความเสี่ยงของ `POST /auth/refresh`/`logout` ข้ามไซต์แบบ Lax) |
 
@@ -169,7 +170,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 |---|---|---|---|---|
 | 1 | **S** ปลอมตัวด้วยรหัสผ่านเดา | Argon2id + dummy hash, rate limit login 1 rps/5 (`auth/password.go`, `service.go`, `main.go` L188) | IMPLEMENTED | ไม่มี lockout/MFA; rate limit ต่อ IP เท่านั้น และอาจนับ IP ผิดหลัง proxy เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` |
 | 2 | **S** ปลอม/แก้ token | HMAC-SHA256 + `hmac.Equal`, ตรวจ `typ`/`exp`/`tv` (`platform/signer.go`, `auth/token.go`) | IMPLEMENTED | คีย์เดียวทุกชนิด token ไม่มี key rotation |
-| 3 | **S** ใช้ Google account ที่ไม่ได้รับเชิญ | invite-only `ResolveGoogleUser`, `email_verified`, state cookie (`auth/service.go`, `store.go`) | IMPLEMENTED | ไม่ตรวจ ID token/nonce/PKCE |
+| 3 | **S** ใช้ Google account ที่ไม่ได้รับเชิญ | invite-only `SignInWithGoogle`, `email_verified`, state cookie (`auth/service.go`, `store.go`) | IMPLEMENTED | ไม่ตรวจ ID token/nonce/PKCE |
 | 4 | **S** ข้าม edge โดยยิง API ตรง | `OriginVerify` constant-time (`platform.go`) | IMPLEMENTED (เมื่อตั้ง secret) | ว่าง = ปิด; AWS/SG ที่จำกัด CloudFront เป็น PLANNED |
 | 5 | **T** แก้ข้อมูลข้ามเจ้าของ | `own_samples` ใน SQL + `CanAccessOwner`, ตรวจใน transaction ของแถว (`rbac/policy.go`, `ingestion/service.go`) | IMPLEMENTED | Administrator ยก scope ทั้งแล็บโดยออกแบบ |
 | 6 | **T** แก้ไฟล์หลัง Preview / สลับรายการซ้ำ | `preview_token` ผูก uid, mode, sha256 ไฟล์, ชุดรหัสซ้ำ, exp 15m (`ingestion/token.go`) | IMPLEMENTED | token ไม่ one-time (ใช้ซ้ำได้ภายใน 15 นาที กับไฟล์เดิม) |

@@ -42,6 +42,7 @@ flowchart TD
 - ผู้ใช้ Google ต้องถูกเชิญไว้ก่อน (ไม่มีการสมัครเอง) การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันแล้ว
 - Access token อายุ 15 นาที, refresh 7 วัน เก็บเฉพาะใน React state และ cookie `httpOnly` ไม่มีการย้ายรหัสผ่านจากระบบเดิม
 - ต้นทาง: [`auth/service.go`](../../backend/internal/auth/service.go) (`Login`, `FinishGoogleOAuth`), [`auth/handler.go`](../../backend/internal/auth/handler.go) (`GoogleCallback`), [`auth/README.md`](../../backend/internal/auth/README.md), [`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`SignInDialog.tsx`](../../frontend/src/features/auth/SignInDialog.tsx)
+- ออกจากระบบมีผลเฉพาะอุปกรณ์ที่กด (`POST /api/v1/auth/logout`) หากทำอุปกรณ์หาย ใช้ปุ่ม "ออกจากระบบทุกอุปกรณ์" ในหน้าบัญชีของฉัน (`POST /api/v1/auth/logout-all`, [`SignOutEverywhere.tsx`](../../frontend/src/features/account/SignOutEverywhere.tsx)) เปลี่ยนรหัสผ่านก็จบ session ของอุปกรณ์อื่นทั้งหมด
 - **API only**: `POST /api/v1/auth/logout` (ปุ่มออกจากระบบเรียกผ่าน `AuthProvider`) และ `GET /api/v1/auth/me` ไม่มีหน้าจอเฉพาะ
 
 ---

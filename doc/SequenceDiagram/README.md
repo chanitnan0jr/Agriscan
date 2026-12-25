@@ -1,6 +1,6 @@
 # Sequence Diagrams และแผนลดความซับซ้อนจากระบบเดิม (AgriScan Pro รุ่น Rewrite)
 
-แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `token_version`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `user_sessions`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
 
 > **สถานะเทียบกับโค้ด (ตรวจที่ `8929e77`):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` จริงใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพออกแบบเดิม ไม่ได้ regenerate และมี **ส่วน PLANNED** (On-Demand Backup `+5m`, Public Snapshot publisher, CloudFront/S3) ปะปนอยู่ ให้ถือ Mermaid เป็นภาพของระบบที่มีจริง และใช้ SVG เป็นภาพเป้าหมาย
 >
@@ -22,7 +22,7 @@
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
 | **Public Snapshot (PLANNED)** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | ใช้ SQL aggregation ชุดเดียวกับภายในเปิด `enforcePrivacy=true` (suppression ≥ 5 ห้าม fallback), ใช้เฉพาะแคช NASA, อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
-| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **6 Auth Endpoints + `users.token_version`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` โดยไม่ต้องมีตาราง `refresh_tokens` |
+| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **7 Auth Endpoints + `user_sessions`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` · หนึ่งแถวต่อหนึ่งอุปกรณ์ จึงออกจากระบบทีละเครื่องได้ |
 
 ---
 
@@ -227,13 +227,13 @@ sequenceDiagram
 
 ---
 
-## 6. Sequence 5: Auth, `token_version` Refresh & Permission UI
+## 6. Sequence 5: Auth, Session Refresh & Permission UI
 
-ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` และ `token_version` ก่อนเปิดสิทธิ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
+ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` แล้วเปิดแถวใน `user_sessions` หนึ่งแถวต่อหนึ่งอุปกรณ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
 
 ![ลำดับการเข้าสู่ระบบ การตรวจ token_version และส่งรายการ Action Permission ให้ Frontend](./seq-auth-rbac.svg)
 
-> **STALE:** `seq-auth-rbac.svg` อาจยังแสดงขั้นตอนอัปเกรด PBKDF2 → Argon2id ซึ่งไม่มีในโค้ด ไม่ได้ regenerate ใช้ Mermaid ด้านล่าง
+> **STALE:** `seq-auth-rbac.svg` อาจยังแสดงขั้นตอนอัปเกรด PBKDF2 → Argon2id ซึ่งไม่มีในโค้ด และยังแสดงการออกจากระบบด้วย `token_version` ก่อนมี `user_sessions` ไม่ได้ regenerate ใช้ Mermaid ด้านล่าง
 
 ที่มา: [`auth/handler.go`](../../backend/internal/auth/handler.go) · [`service.go`](../../backend/internal/auth/service.go) · [`token.go`](../../backend/internal/auth/token.go) · [`google.go`](../../backend/internal/auth/google.go) · [`store.go`](../../backend/internal/auth/store.go)
 
@@ -258,7 +258,8 @@ sequenceDiagram
     else wrong password
       H-->>U: 401 INVALID_CREDENTIALS
     else ok
-      S->>S: issue access 15m and refresh 7d HMAC tokens with token_version
+      S->>DB: StartSession, insert user_sessions and audit auth.sign_in in one transaction
+      S->>S: issue access 15m and refresh 7d HMAC tokens with session id and token_version
       H-->>U: 200 access_token, user, permissions, Set-Cookie ag_refresh httpOnly
     end
   end
@@ -275,8 +276,8 @@ sequenceDiagram
   participant DB as PostgreSQL
   U->>M: any API call with Bearer access token
   M->>S: AuthenticateToken
-  S->>DB: GetUserByID
-  alt signature, type or exp bad, user inactive, or token_version differs
+  S->>DB: GetSessionUser, users row only while the session row exists
+  alt signature, type or exp bad, session ended, user inactive, or token_version differs
     M-->>U: 401 INVALID_TOKEN
   else ok
     M->>M: attach Identity to context, rbac.Require resolves DataScope per route
@@ -284,15 +285,20 @@ sequenceDiagram
   U->>H: POST /api/v1/auth/refresh with ag_refresh cookie
   alt no cookie
     H-->>U: 401 MISSING_TOKEN
-  else token invalid or token_version mismatch
+  else token invalid, session ended or token_version mismatch
     H-->>U: 401 INVALID_TOKEN and clear cookie
   else ok
-    H-->>U: 200 new access token and new refresh cookie, same token_version
+    S->>DB: RenewSession, move expires_at 7d ahead
+    H-->>U: 200 new access token and new refresh cookie, same session
   end
   U->>H: POST /api/v1/auth/logout
   H->>S: Logout
-  S->>DB: UPDATE users SET token_version = token_version + 1 WHERE id AND token_version = current
-  H-->>U: 204 and clear cookie, all tokens of that generation become invalid
+  S->>DB: EndSession, DELETE that user_sessions row
+  H-->>U: 204 and clear cookie, other devices stay signed in
+  U->>H: POST /api/v1/auth/logout-all with Bearer access token
+  H->>S: LogoutEverywhere
+  S->>DB: EndAllSessions, DELETE every user_sessions row of the account
+  H-->>U: 204 and clear cookie, every token of the account becomes invalid
 ```
 
 ### 6.3 Google OIDC invite-only (IMPLEMENTED เมื่อตั้ง `GOOGLE_*`)
@@ -321,7 +327,7 @@ sequenceDiagram
     alt exchange failed or email not verified
       H-->>U: 401 INVALID_CREDENTIALS
     else
-      S->>DB: ResolveGoogleUser by provider_user_id, or by email for gmail and Workspace domains
+      S->>DB: SignInWithGoogle by provider_user_id, or by email for gmail and Workspace domains
       alt no invited user
         H-->>U: 403 ACCOUNT_NOT_INVITED
       else user inactive

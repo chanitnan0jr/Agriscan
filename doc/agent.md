@@ -1,6 +1,6 @@
 # AgriScan Pro — บันทึกส่งต่องาน Rewrite
 
-**ความคืบหน้า 25 ธันวาคม 2026** นำเข้าไฟล์ทำงานเบื้องหลัง: ตาราง [`import_jobs`](DatabaseERD/DataDictionary.md) (migration `00007`), `POST /imports` ตอบ `202`, `GET /imports` กับ `GET /imports/{id}` สำหรับประวัติและผล, หน้า Import แสดงความคืบหน้าและรายการล่าสุด [สัญญา](APIContract/README.md#import-jobs)
+**ความคืบหน้า 25 ธันวาคม 2026** นำเข้าไฟล์ทำงานเบื้องหลัง: ตาราง [`import_jobs`](DatabaseERD/DataDictionary.md) (migration `00007`), `POST /imports` ตอบ `202`, `GET /imports` กับ `GET /imports/{id}` สำหรับประวัติและผล, หน้า Import แสดงความคืบหน้าและรายการล่าสุด [สัญญา](APIContract/README.md#import-jobs) บันทึกทีละ 50 แถวต่อ transaction · ออกจากระบบทีละอุปกรณ์: ตาราง [`user_sessions`](DatabaseERD/DataDictionary.md) (migration `00008`), `POST /auth/logout-all` และปุ่ม "ออกจากระบบทุกอุปกรณ์" ในหน้าบัญชี token ที่ออกก่อนหน้านี้ต้องเข้าสู่ระบบใหม่หนึ่งครั้ง
 
 **ความคืบหน้า 24 ธันวาคม 2026** เพิ่ม activity log ([`internal/audit`](../backend/internal/audit/README.md), `GET /api/v1/audit-logs`, action `audit:view`) บันทึกการเข้าสู่ระบบ ออกจากระบบ และการผูก Google เพิ่ม migration `00005` (รวม 13 actions) [สัญญา API](APIContract/README.md#audit-log)
 
@@ -33,7 +33,7 @@
 | ดูสถาปัตยกรรมระบบและ ADRs | ภาพรวม Lean System & Cloud Architecture (2 Containers) และ Go Single Binary Modular Monolith พร้อม ADR-001..005 [Architecture Diagram และ ADRs](ArchitectureDiagram/README.md) · [ต้นฉบับ draw.io](ArchitectureDiagram/AgriScan-System-Architecture.drawio) |
 | เตรียม deploy บน AWS | ตรวจสถานะ Infrastructure และงานที่ต้องเชื่อมกับแอป เตรียมค่าของ stack แล้วตรวจ CloudFormation change set [สถานะการนำขึ้น AWS](TechStack/Infrastructure.md#สถานะการนำขึ้น-aws) · [คู่มือ AWS](../infra/aws/README.md) |
 | ดูลำดับการทำงาน | Sequence Diagram 5 เส้นทางหลักแบบ Clean Layered (`View → Handler → Service → Repo`) [Sequence Diagrams](SequenceDiagram/README.md) · [ต้นฉบับ draw.io](SequenceDiagram/AgriScan-Sequence-Diagrams.drawio) |
-| ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 8 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
+| ดูโครงสร้างฐานข้อมูลและ SQL Schema | Lean Database ERD 9 ตารางหลัก (ลดจาก 26 ตารางเดิม) พร้อมไฟล์ PostgreSQL 16 `goose` migration [Database ERD](DatabaseERD/README.md) · [PostgreSQL Schema](DatabaseERD/schema.sql) · [ต้นฉบับ draw.io](DatabaseERD/AgriScan-Database-ERD.drawio) |
 | ดูสัญญา API และรูปแบบไฟล์ Import/Export | API Contract (`/health` + 33 เส้นทาง `/api/v1` ที่ลงทะเบียนใน `main.go`; Public Snapshot ยังเป็นแผน) (`/api/v1`, `snake_case`, RFC 9457, Public Snapshot v2) และสเปกคอลัมน์ CSV/XLSX มาตรฐานเดียว [API Contract & File Spec](APIContract/README.md) |
 | ตรวจผล Load Benchmark และขีดจำกัด `t3.medium` | ผลทดสอบ `k6` ภายใต้ cgroup `1.0` vCPU / `512 MiB` RAM (Go `567.1 RPS` vs Django V2 `12.0 RPS`), concurrent CSV/XLSX OOM/tmpfs bounds และขนาด container image [Benchmark](../BENCHMARK.md) · [Bench Compose](../docker-compose.bench.yml) |
 
@@ -108,7 +108,7 @@
 | **Phase 1–2** | Single-Binary Entrypoint, Wiring, Timeouts & Docker Runtime | **เสร็จสมบูรณ์ (100% cov)** | [`backend/cmd/agriscan/README.md`](../backend/cmd/agriscan/README.md) |
 | **Phase 1** | Core HTTP Platform, Security Headers, Rate Limiter & `HMACSigner` | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/platform/README.md`](../backend/internal/platform/README.md) |
 | **Phase 1** | RBAC Action × DataScope Policy & Middleware | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/rbac/README.md`](../backend/internal/rbac/README.md) |
-| **Phase 1** | Argon2id Auth, Refresh Rotation (`token_version`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
+| **Phase 1** | Argon2id Auth, Refresh Cookie, Session ต่ออุปกรณ์ (`user_sessions`) & Google OIDC | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/auth/README.md`](../backend/internal/auth/README.md) |
 | **Phase 2** | Sample List/Detail & 41-Mycotoxin Catalog | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/samples/README.md`](../backend/internal/samples/README.md) |
 | **Phase 2** | Templates, Stateless Preview & Streaming CSV/XLSX Import | **เสร็จสมบูรณ์ (100% cov)** | [`backend/internal/ingestion/README.md`](../backend/internal/ingestion/README.md) |
 | **Scaffold** | React 19 + TypeScript + Vite + Tailwind CSS v4 + Caddy | **พร้อมเชื่อม API เฟสถัดไป** | [`frontend/README.md`](../frontend/README.md) · [Frontend Tech Stack](TechStack/Frontend.md) |
