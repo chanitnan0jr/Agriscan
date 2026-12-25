@@ -1,12 +1,22 @@
 package ingestion
 
 import (
+	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+)
+
+const (
+	defaultJobPage   = 20
+	maxJobPage       = 100
+	maxFilenameRunes = 255
 )
 
 // JobStatus is where an import job is in its life.
@@ -109,4 +119,85 @@ type JobStore interface {
 	SaveProgress(ctx context.Context, id int64, counts JobCounts) (rbac.Role, error)
 	// FinishJob ends the job and drops the file.
 	FinishJob(ctx context.Context, id int64, outcome JobOutcome) error
+}
+
+// JobPage is one page of the import history. NextBefore is nil on the last page.
+type JobPage struct {
+	Items      []Job  `json:"items"`
+	NextBefore *int64 `json:"next_before"`
+}
+
+// Start checks the whole file and its confirmation proof (for create), then queues it for the worker.
+func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (Job, error) {
+	if _, err := s.requireModeScope(actor, authenticated, req.Mode); err != nil {
+		return Job{}, err
+	}
+	if req.Mode == ModeCreate && req.DuplicatePolicy != PolicySkip && req.DuplicatePolicy != PolicyOverwrite {
+		return Job{}, fmt.Errorf("%w: duplicate_policy must be skip or overwrite", ErrValidation)
+	}
+	upload, err := loadImportFile(req.Filename, req.File, req.Mode, s.maxFileBytes)
+	if err != nil {
+		return Job{}, err
+	}
+	// Everything that refuses a file as a whole is found here, while the person is still waiting for the answer.
+	total, err := s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
+	if err != nil {
+		return Job{}, err
+	}
+	in := NewJob{
+		UserID: actor.UserID, Filename: jobFilename(req.Filename), FileSHA256: hex.EncodeToString(upload.sha256[:]),
+		Mode: req.Mode, File: upload.data, TotalRows: total,
+	}
+	if req.Mode == ModeCreate {
+		if err := verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload.sha256, req.ConfirmedDuplicateIDs, time.Now()); err != nil {
+			return Job{}, err
+		}
+		in.DuplicatePolicy, in.ConfirmedIDs = req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
+	}
+	job, err := s.store.CreateJob(ctx, in)
+	if err != nil {
+		return Job{}, err
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default: // the worker already has a reason to look
+	}
+	return job, nil
+}
+
+// jobFilename makes the uploaded name storable. A long name keeps its end, where the extension is.
+func jobFilename(name string) string {
+	runes := []rune(strings.ReplaceAll(strings.ToValidUTF8(strings.TrimSpace(name), "\uFFFD"), "\x00", ""))
+	return string(runes[max(0, len(runes)-maxFilenameRunes):])
+}
+
+// Jobs returns a page of the import history: a researcher's own files, or the whole lab's for an administrator.
+func (s *Service) Jobs(ctx context.Context, actor rbac.Identity, authenticated bool, before int64, limit int) (JobPage, error) {
+	scope, err := s.requireModeScope(actor, authenticated, ModeUpdate)
+	if err != nil {
+		return JobPage{}, err
+	}
+	if limit > maxJobPage {
+		return JobPage{}, fmt.Errorf("%w: limit must be at most %d", ErrValidation, maxJobPage)
+	}
+	limit = cmp.Or(limit, defaultJobPage)
+	jobs, err := s.store.ListJobs(ctx, scope, before, limit+1)
+	if err != nil {
+		return JobPage{}, err
+	}
+	page := JobPage{Items: jobs}
+	if len(jobs) > limit {
+		page.Items = jobs[:limit]
+		page.NextBefore = &page.Items[limit-1].ID
+	}
+	return page, nil
+}
+
+// Job returns one job with its packed report, in the same scope as Jobs.
+func (s *Service) Job(ctx context.Context, actor rbac.Identity, authenticated bool, id int64) (Job, []byte, error) {
+	scope, err := s.requireModeScope(actor, authenticated, ModeUpdate)
+	if err != nil {
+		return Job{}, nil, err
+	}
+	return s.store.FindJob(ctx, scope, id)
 }

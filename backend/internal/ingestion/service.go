@@ -21,6 +21,8 @@ const (
 	DefaultMaxFileBytes     int64 = 20 << 20
 	defaultMaxReportCost    int64 = 208 << 20
 	previewBatchSize              = 512
+	defaultPollEvery              = 10 * time.Second
+	defaultProgressEvery          = time.Second
 	maxTemplateIDs                = 100
 	xlsxTemplateContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
@@ -45,6 +47,10 @@ type Config struct {
 	PreviewTTL time.Duration
 	// Backup, when set, is told about every import that wrote rows. Nil disables it.
 	Backup BackupRequester
+	// PollEvery is how often the worker looks for jobs it was not told about, such as one left by another process (default 10s).
+	PollEvery time.Duration
+	// ProgressEvery is how often a running job records how far it is (default 1s).
+	ProgressEvery time.Duration
 }
 
 // BackupRequester schedules a database backup after an import wrote rows.
@@ -63,7 +69,7 @@ type PreviewResponse struct {
 	PreviewToken       string      `json:"preview_token,omitempty"`
 }
 
-// CommitRequest contains validated commit inputs passed from the HTTP handler.
+// CommitRequest is a confirmed file passed from the HTTP handler.
 type CommitRequest struct {
 	Mode                  Mode
 	Filename              string
@@ -73,17 +79,7 @@ type CommitRequest struct {
 	DuplicatePolicy       DuplicatePolicy
 }
 
-// CommitResponse represents POST /api/v1/imports output.
-type CommitResponse struct {
-	CreatedCount       int         `json:"created_count"`
-	OverwrittenCount   int         `json:"overwritten_count"`
-	UpdatedCount       int         `json:"updated_count"`
-	SkippedCount       int         `json:"skipped_count"`
-	UnmatchedSampleIDs []string    `json:"unmatched_sample_ids"`
-	FailedRows         []FailedRow `json:"failed_rows"`
-}
-
-// Service implements import template, preview, and atomic row commit business logic.
+// Service implements import templates, previews, and the jobs that save a file row by row.
 type Service struct {
 	store         Store
 	signer        *platform.HMACSigner
@@ -92,6 +88,9 @@ type Service struct {
 	maxReportCost int64
 	uploads       chan struct{}
 	backup        BackupRequester
+	pollEvery     time.Duration
+	progressEvery time.Duration
+	wake          chan struct{} // tells the worker that a job was queued
 }
 
 // NewService constructs an ingestion Service.
@@ -104,6 +103,9 @@ func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 		maxReportCost: cmp.Or(max(0, cfg.MaxReportCost), defaultMaxReportCost),
 		uploads:       make(chan struct{}, max(1, cfg.MaxConcurrentUploads)),
 		backup:        cfg.Backup,
+		pollEvery:     cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
+		progressEvery: cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
+		wake:          make(chan struct{}, 1),
 	}
 }
 
@@ -273,7 +275,7 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 }
 
 // Account for a possible diagnostic for every row, including rows that could fail only during storage.
-// Commit checks this limit before it starts writing so it can still return all per-row failures.
+// Start checks this limit before it queues the file, so the job can keep all per-row failures.
 func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mode, visit func(ParsedRow, *FailedRow) error) (int, error) {
 	remaining := s.maxReportCost
 	return upload.scan(mode, func(row ParsedRow, failure *FailedRow) error {
@@ -312,160 +314,6 @@ func reportStringCost(s string) int64 {
 		}
 	}
 	return cost
-}
-
-// Commit validates confirmation proof (for create) and applies row-by-row atomic writes.
-func (s *Service) Commit(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (CommitResponse, error) {
-	resp, err := s.commitRows(ctx, actor, authenticated, req)
-	// Rows written before a late error still need a recovery point.
-	if s.backup != nil && resp.CreatedCount+resp.OverwrittenCount+resp.UpdatedCount > 0 {
-		s.backup.Request()
-	}
-	return resp, err
-}
-
-func (s *Service) commitRows(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (CommitResponse, error) {
-	scope, err := s.requireModeScope(actor, authenticated, req.Mode)
-	if err != nil {
-		return CommitResponse{}, err
-	}
-
-	if req.Mode == ModeCreate && req.DuplicatePolicy != PolicySkip && req.DuplicatePolicy != PolicyOverwrite {
-		return CommitResponse{}, fmt.Errorf("%w: duplicate_policy must be skip or overwrite", ErrValidation)
-	}
-
-	upload, err := loadImportFile(req.Filename, req.File, req.Mode, s.maxFileBytes)
-	if err != nil {
-		return CommitResponse{}, err
-	}
-
-	resp := CommitResponse{
-		UnmatchedSampleIDs: []string{},
-		FailedRows:         []FailedRow{},
-	}
-	// Preflight checks the whole file before the first write. A second pass processes one row at a time.
-	if _, err := s.scanValidated(ctx, upload, req.Mode, func(_ ParsedRow, failure *FailedRow) error {
-		if failure != nil {
-			resp.FailedRows = append(resp.FailedRows, *failure)
-		}
-		return nil
-	}); err != nil {
-		return CommitResponse{}, err
-	}
-
-	if req.Mode == ModeCreate {
-		if err := s.commitCreate(ctx, actor, req, upload, &resp); err != nil {
-			return CommitResponse{}, err
-		}
-		return resp, nil
-	}
-	_, err = upload.scan(req.Mode, func(row ParsedRow, failure *FailedRow) error {
-		if err := ctx.Err(); err != nil || failure != nil {
-			return err
-		}
-		s.updateRow(ctx, actor.UserID, scope, row, &resp)
-		return nil
-	})
-	return resp, err
-}
-
-type createCommitter struct {
-	store          Store
-	actorID        int64
-	policy         DuplicatePolicy
-	overwriteScope rbac.ScopeFilter
-	confirmedIDs   []string
-	existingToSkip map[string]ExistingSample
-	skipLookupErr  error
-}
-
-func (s *Service) commitCreate(ctx context.Context, actor rbac.Identity, req CommitRequest, upload importFile, resp *CommitResponse) error {
-	if err := verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload.sha256, req.ConfirmedDuplicateIDs, time.Now()); err != nil {
-		return ErrPreviewInvalid
-	}
-
-	committer := createCommitter{
-		store:        s.store,
-		actorID:      actor.UserID,
-		policy:       req.DuplicatePolicy,
-		confirmedIDs: normalizeIDSet(req.ConfirmedDuplicateIDs),
-	}
-	if req.DuplicatePolicy == PolicyOverwrite {
-		resolved, _ := rbac.Resolve(actor.Role, rbac.ActionSampleImportResults)
-		committer.overwriteScope = rbac.ScopeFilter{ActorID: actor.UserID, Scope: resolved}
-	} else if len(committer.confirmedIDs) > 0 {
-		committer.existingToSkip, committer.skipLookupErr = s.store.FindExistingBySampleIDs(ctx, committer.confirmedIDs)
-	}
-
-	_, err := upload.scan(ModeCreate, func(row ParsedRow, failure *FailedRow) error {
-		if err := ctx.Err(); err != nil || failure != nil {
-			return err
-		}
-		committer.applyRow(ctx, row, resp)
-		return nil
-	})
-	return err
-}
-
-func (c *createCommitter) applyRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
-	if _, confirmed := slices.BinarySearch(c.confirmedIDs, row.SampleID); !confirmed {
-		c.createNewRow(ctx, row, resp)
-		return
-	}
-	if c.policy == PolicySkip {
-		c.skipConfirmedRow(row, resp)
-		return
-	}
-	c.overwriteConfirmedRow(ctx, row, resp)
-}
-
-func (c *createCommitter) createNewRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
-	switch err := c.store.CreateSampleRow(ctx, row, c.actorID); {
-	case err == nil:
-		resp.CreatedCount++
-	case errors.Is(err, ErrDuplicateRace):
-		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
-	default:
-		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to save sample row")
-	}
-}
-
-func (c *createCommitter) skipConfirmedRow(row ParsedRow, resp *CommitResponse) {
-	switch _, exists := c.existingToSkip[row.SampleID]; {
-	case c.skipLookupErr != nil:
-		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to verify confirmed sample still exists")
-	case !exists:
-		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
-	default:
-		resp.SkippedCount++
-	}
-}
-
-func (c *createCommitter) overwriteConfirmedRow(ctx context.Context, row ParsedRow, resp *CommitResponse) {
-	// ponytail: all MVP roles holding sample:import_create also hold sample:import_results.
-	switch err := c.store.OverwriteSampleRow(ctx, row, c.actorID, c.overwriteScope); {
-	case err == nil:
-		resp.OverwrittenCount++
-	case errors.Is(err, ErrScopeForbidden):
-		appendFailure(&resp.FailedRows, row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
-	case errors.Is(err, ErrDuplicateRace):
-		appendFailure(&resp.FailedRows, row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
-	default:
-		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to overwrite sample row")
-	}
-}
-
-func (s *Service) updateRow(ctx context.Context, actorID int64, scope rbac.ScopeFilter, row ParsedRow, resp *CommitResponse) {
-	switch err := s.store.UpdateResultsRow(ctx, row, actorID, scope); {
-	case err == nil:
-		resp.UpdatedCount++
-	case errors.Is(err, ErrSampleNotFound):
-		resp.UnmatchedSampleIDs = append(resp.UnmatchedSampleIDs, strings.Clone(row.SampleID))
-	case errors.Is(err, ErrScopeForbidden):
-		appendFailure(&resp.FailedRows, row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
-	default:
-		appendFailure(&resp.FailedRows, row, "INTERNAL_ERROR", "failed to update sample results")
-	}
 }
 
 func appendFailure(dst *[]FailedRow, row ParsedRow, code, msg string) {

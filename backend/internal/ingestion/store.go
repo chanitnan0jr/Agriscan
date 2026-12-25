@@ -37,6 +37,7 @@ type Store interface {
 	CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error
 	OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
+	JobStore
 }
 
 // PGStore implements Store backed by PostgreSQL 16.

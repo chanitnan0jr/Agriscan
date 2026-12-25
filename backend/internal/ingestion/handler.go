@@ -3,11 +3,13 @@ package ingestion
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
@@ -28,12 +30,14 @@ func NewHandler(svc *Service) *Handler {
 	}
 }
 
-// Register wires the template, preview and commit routes onto mux.
+// Register wires the template, preview and import job routes onto mux.
 func (h *Handler) Register(mux *http.ServeMux, importLimiter *platform.IPRateLimiter) {
 	mux.Handle("GET /api/v1/import-templates", platform.NoStore(http.HandlerFunc(h.DownloadTemplate)))
 	mux.Handle("POST /api/v1/import-templates", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.downloadPrefilledTemplate))))
 	mux.Handle("POST /api/v1/imports/preview", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Preview))))
-	mux.Handle("POST /api/v1/imports", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Commit))))
+	mux.Handle("POST /api/v1/imports", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Start))))
+	mux.Handle("GET /api/v1/imports", platform.NoStore(http.HandlerFunc(h.Jobs)))
+	mux.Handle("GET /api/v1/imports/{id}", platform.NoStore(http.HandlerFunc(h.Job)))
 }
 
 // DownloadTemplate handles GET /api/v1/import-templates.
@@ -112,8 +116,8 @@ func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 	writeUploadJSON(w, meta, resp.FailedRows)
 }
 
-// Commit handles POST /api/v1/imports.
-func (h *Handler) Commit(w http.ResponseWriter, r *http.Request) {
+// Start handles POST /api/v1/imports: it queues the confirmed file and answers before any row is saved.
+func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	upload, ok := h.parseMultipartUpload(w, r)
 	if !ok {
 		return
@@ -128,7 +132,7 @@ func (h *Handler) Commit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := h.svc.Commit(r.Context(), upload.actor, true, CommitRequest{
+	job, err := h.svc.Start(r.Context(), upload.actor, true, CommitRequest{
 		Mode:                  upload.mode,
 		Filename:              upload.filename,
 		File:                  upload.file,
@@ -140,30 +144,50 @@ func (h *Handler) Commit(w http.ResponseWriter, r *http.Request) {
 		writeIngestionError(w, r, err)
 		return
 	}
-	meta := struct {
-		CommitResponse
-		FailedRows []FailedRow `json:"failed_rows,omitempty"`
-	}{CommitResponse: resp}
-	writeUploadJSON(w, meta, resp.FailedRows)
+	w.Header().Set("Location", "/api/v1/imports/"+strconv.FormatInt(job.ID, 10))
+	platform.WriteJSON(w, http.StatusAccepted, job)
+}
+
+// Jobs handles GET /api/v1/imports.
+func (h *Handler) Jobs(w http.ResponseWriter, r *http.Request) {
+	actor, authenticated := rbac.IdentityFromContext(r.Context())
+	q := r.URL.Query()
+	before, beforeErr := platform.ParsePositiveInt(q.Get("before"), "before")
+	limit, limitErr := platform.ParsePositiveInt(q.Get("limit"), "limit")
+	if err := cmp.Or(beforeErr, limitErr); err != nil {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	page, err := h.svc.Jobs(r.Context(), actor, authenticated, int64(before), limit)
+	if err != nil {
+		writeIngestionError(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, page)
+}
+
+// Job handles GET /api/v1/imports/{id}: how far the job is, and its report once it has ended.
+func (h *Handler) Job(w http.ResponseWriter, r *http.Request) {
+	actor, authenticated := rbac.IdentityFromContext(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a positive integer")
+		return
+	}
+	job, report, err := h.svc.Job(r.Context(), actor, authenticated, id)
+	if err != nil {
+		writeIngestionError(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, platform.JSONStream(func(out io.Writer) error { return writeJobDetail(out, job, report) }))
 }
 
 func writeUploadJSON(w http.ResponseWriter, meta any, failed []FailedRow) {
 	fields, _ := json.Marshal(meta)
 	platform.WriteJSON(w, http.StatusOK, platform.JSONStream(func(out io.Writer) error {
 		buf := bufio.NewWriter(out)
-		enc := json.NewEncoder(buf)
 		_, _ = buf.Write(fields[:len(fields)-1])
-		_, _ = buf.WriteString(`,"failed_rows":[`)
-		for i := range failed {
-			if i != 0 {
-				_ = buf.WriteByte(',')
-			}
-			if err := enc.Encode(&failed[i]); err != nil {
-				return err
-			}
-		}
-		_, _ = buf.WriteString("]}\n")
-		return buf.Flush()
+		return writeFailedRows(buf, failed)
 	}))
 }
 
@@ -234,6 +258,10 @@ func writeIngestionError(w http.ResponseWriter, r *http.Request, err error) {
 		platform.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "uploaded file exceeds maximum allowed size")
 	case errors.Is(err, ErrReportTooLarge):
 		platform.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", err.Error())
+	case errors.Is(err, ErrImportInProgress):
+		platform.WriteProblem(w, r, http.StatusConflict, "IMPORT_IN_PROGRESS", "your previous import is still being saved; wait for it to finish")
+	case errors.Is(err, ErrJobNotFound):
+		platform.WriteProblem(w, r, http.StatusNotFound, "RESOURCE_NOT_FOUND", "import not found")
 	case errors.Is(err, ErrPreviewInvalid):
 		platform.WriteProblem(w, r, http.StatusUnprocessableEntity, "PREVIEW_INVALID", "preview confirmation is invalid, expired, or does not match file and duplicate set")
 	case errors.Is(err, ErrInvalidFileFormat):
