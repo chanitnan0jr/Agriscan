@@ -349,17 +349,15 @@ it('renames the signed-in user only, keeping the rest of the current session', a
 describe('AuthProvider access-token renewal', () => {
   const other = { ...sampleSession, access_token: 'access-2' }
 
-  function Requester() {
+  function Requester({ onSignedIn }: { onSignedIn: () => void }) {
     const { session, logout } = useAuth()
     const [first, setFirst] = useState('')
-    const [settled, setSettled] = useState(false)
     if (session && !first) setFirst(session.accessToken)
-    // Effects of one commit run together, so once this one has shown, the provider's is in place and has read the clock.
-    useEffect(() => { if (session) setSettled(true) }, [session])
+    useEffect(() => { if (session) onSignedIn() }, [session, onSignedIn])
     const load = (accessToken: string) => void apiRequest('/api/v1/samples', { accessToken }).catch(() => undefined)
     return (
       <div>
-        <p>{session && settled ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
+        <p>{session ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
         <button type="button" onClick={() => { load(session?.accessToken ?? ''); load(session?.accessToken ?? '') }}>load twice</button>
         <button type="button" onClick={() => load(first)}>load with the first token</button>
         <button type="button" onClick={() => void logout(true).catch(() => undefined)}>sign out everywhere</button>
@@ -376,8 +374,11 @@ describe('AuthProvider access-token renewal', () => {
       return refreshes.shift()?.() ?? new Response(null, { status: 401 })
     })
     refreshes.unshift(() => Response.json(sampleSession))
-    render(<AuthProvider><Requester /></AuthProvider>)
-    expect(await screen.findByText('Nida access-1')).toBeVisible()
+    const effectsRan = vi.fn()
+    render(<AuthProvider><Requester onSignedIn={effectsRan} /></AuthProvider>)
+    // Effects of one commit run together: once the child's has run, the provider has read the clock.
+    await waitFor(() => expect(effectsRan).toHaveBeenCalled())
+    expect(screen.getByText('Nida access-1')).toBeVisible()
     const sent = () => request.mock.calls.map(([path, init]) =>
       `${String(path)} ${(init?.headers as Record<string, string> | undefined)?.['Authorization'] ?? '-'}`).slice(1)
     return { user: userEvent.setup(), sent, expire: () => clock.mockReturnValue(1_000_000 + 871_000) }
