@@ -59,31 +59,24 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("GetUserByEmail mismatch: u=%+v err=%v", u, err)
 	}
 
-	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || !revoked {
-		t.Fatalf("IncrementTokenVersion: revoked=%v err=%v", revoked, err)
-	}
-	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || revoked {
-		t.Fatalf("retry IncrementTokenVersion with a revoked version: revoked=%v err=%v", revoked, err)
-	}
-	uAfter, err := store.GetUserByID(ctx, userID)
-	if err != nil || uAfter.TokenVersion != 2 || uAfter.Email != email {
-		t.Fatalf("expected token_version=2, got %+v err=%v", uAfter, err)
+	if again, err := store.GetUserByID(ctx, userID); err != nil || again.TokenVersion != 1 || again.Email != email {
+		t.Fatalf("GetUserByID = %+v err=%v", again, err)
 	}
 	if _, err := store.GetUserByID(ctx, userID+999999); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("expected ErrUserNotFound for GetUserByID, got %v", err)
 	}
 
 	sub := "google-sub-" + email
-	if _, err := store.ResolveGoogleUser(ctx, sub, email, false); !errors.Is(err, ErrAccountNotInvited) {
+	if _, _, err := store.SignInWithGoogle(ctx, sub, email, false, inAWeek()); !errors.Is(err, ErrAccountNotInvited) {
 		t.Fatalf("non-authoritative email should leave the invite unlinked, got %v", err)
 	}
 	var providerCount int
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM user_auth_providers WHERE user_id = $1`, userID).Scan(&providerCount); err != nil || providerCount != 0 {
 		t.Fatalf("rejected email created a provider link: count=%d err=%v", providerCount, err)
 	}
-	gUser, err := store.ResolveGoogleUser(ctx, sub, "  "+email+"  ", true)
-	if err != nil || gUser.ID != userID || gUser.TokenVersion != 2 {
-		t.Fatalf("ResolveGoogleUser invited: %+v err=%v", gUser, err)
+	gUser, _, err := store.SignInWithGoogle(ctx, sub, "  "+email+"  ", true, inAWeek())
+	if err != nil || gUser.ID != userID || gUser.TokenVersion != 1 {
+		t.Fatalf("SignInWithGoogle invited: %+v err=%v", gUser, err)
 	}
 	// Verify persisted user_auth_providers row and provider_user_id priority lookup even with a different email.
 	var gotSub, gotProvEmail string
@@ -95,20 +88,20 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("unexpected user_auth_providers row: sub=%q email=%q lastUsed=%v err=%v", gotSub, gotProvEmail, gotLastUsed, err)
 	}
 
-	gUser2, err := store.ResolveGoogleUser(ctx, sub, "renamed-"+email, false)
+	gUser2, _, err := store.SignInWithGoogle(ctx, sub, "renamed-"+email, false, inAWeek())
 	if err != nil || gUser2.ID != userID {
-		t.Fatalf("ResolveGoogleUser repeat/provider-priority lookup: %+v err=%v", gUser2, err)
+		t.Fatalf("SignInWithGoogle repeat/provider-priority lookup: %+v err=%v", gUser2, err)
 	}
 	// Attempting to link a different Google subject ID to an already-linked user rejects with ErrProviderMismatch
 	// and preserves the original provider_user_id in user_auth_providers.
-	if _, err := store.ResolveGoogleUser(ctx, "different-sub-"+email, email, true); !errors.Is(err, ErrProviderMismatch) {
+	if _, _, err := store.SignInWithGoogle(ctx, "different-sub-"+email, email, true, inAWeek()); !errors.Is(err, ErrProviderMismatch) {
 		t.Fatalf("expected ErrProviderMismatch for conflicting Google sub, got %v", err)
 	}
 	var keptSub, keptEmail string
 	if err := pool.QueryRow(ctx, `SELECT provider_user_id, email FROM user_auth_providers WHERE user_id = $1`, userID).Scan(&keptSub, &keptEmail); err != nil || keptSub != sub || keptEmail != "renamed-"+email {
 		t.Fatalf("expected linked provider and its email preserved, got sub=%q email=%q err=%v", keptSub, keptEmail, err)
 	}
-	if _, err := store.ResolveGoogleUser(ctx, "uninvited-sub", "uninvited-it@lab.th", true); !errors.Is(err, ErrAccountNotInvited) {
+	if _, _, err := store.SignInWithGoogle(ctx, "uninvited-sub", "uninvited-it@lab.th", true, inAWeek()); !errors.Is(err, ErrAccountNotInvited) {
 		t.Fatalf("expected ErrAccountNotInvited, got %v", err)
 	}
 	if _, err := store.GetUserByEmail(ctx, "nonexistent-"+email); !errors.Is(err, ErrUserNotFound) {
@@ -130,12 +123,12 @@ func TestPGStoreIntegration(t *testing.T) {
 	})
 
 	// Active unlinked user with >255-char provider_user_id fails upsert VARCHAR(255).
-	if _, err := store.ResolveGoogleUser(ctx, strings.Repeat("x", 260), email2, true); err == nil {
-		t.Fatal("expected ResolveGoogleUser with >255-char providerUserID to fail upsert VARCHAR(255)")
+	if _, _, err := store.SignInWithGoogle(ctx, strings.Repeat("x", 260), email2, true, inAWeek()); err == nil {
+		t.Fatal("expected SignInWithGoogle with >255-char providerUserID to fail upsert VARCHAR(255)")
 	}
 
 	// Invalid UTF-8 NUL byte fails tx.QueryRow after tx.Begin succeeds.
-	if _, err := store.ResolveGoogleUser(ctx, sub, "bad\x00@lab.th", true); err == nil || !strings.Contains(err.Error(), "lookup google user") {
+	if _, _, err := store.SignInWithGoogle(ctx, sub, "bad\x00@lab.th", true, inAWeek()); err == nil || !strings.Contains(err.Error(), "lookup google user") {
 		t.Fatalf("expected lookup google user error on NUL byte email, got %v", err)
 	}
 
@@ -162,16 +155,16 @@ func TestPGStoreIntegration(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_auth_commit ON user_auth_providers; DROP FUNCTION IF EXISTS fail_auth_commit_fn();`)
 	})
 
-	if _, commitErr := store.ResolveGoogleUser(ctx, commitSub, email2, true); commitErr == nil || !strings.Contains(commitErr.Error(), "commit google auth tx") {
+	if _, _, commitErr := store.SignInWithGoogle(ctx, commitSub, email2, true, inAWeek()); commitErr == nil || !strings.Contains(commitErr.Error(), "commit google auth tx") {
 		t.Fatalf("expected commit google auth tx error, got %v", commitErr)
 	}
 	_, _ = pool.Exec(ctx, `DROP TRIGGER IF EXISTS trg_fail_auth_commit ON user_auth_providers`)
 
-	// Inactive user rejected by ResolveGoogleUser -> ErrAccountInactive.
+	// Inactive user rejected by SignInWithGoogle -> ErrAccountInactive.
 	if _, err := pool.Exec(ctx, `UPDATE users SET is_active = FALSE WHERE id = $1`, userID); err != nil {
 		t.Fatalf("disable user: %v", err)
 	}
-	if _, err := store.ResolveGoogleUser(ctx, sub, email, true); !errors.Is(err, ErrAccountInactive) {
+	if _, _, err := store.SignInWithGoogle(ctx, sub, email, true, inAWeek()); !errors.Is(err, ErrAccountInactive) {
 		t.Fatalf("expected ErrAccountInactive, got %v", err)
 	}
 
@@ -181,11 +174,8 @@ func TestPGStoreIntegration(t *testing.T) {
 	if _, err := store.GetUserByEmail(cancelCtx, email); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from GetUserByEmail, got %v", err)
 	}
-	if _, err := store.IncrementTokenVersion(cancelCtx, userID, uAfter.TokenVersion); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled from IncrementTokenVersion, got %v", err)
-	}
-	if _, err := store.ResolveGoogleUser(cancelCtx, sub, email, true); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled from ResolveGoogleUser, got %v", err)
+	if _, _, err := store.SignInWithGoogle(cancelCtx, sub, email, true, inAWeek()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from SignInWithGoogle, got %v", err)
 	}
 }
 
@@ -291,17 +281,17 @@ func TestPGStoreOwnAccount(t *testing.T) {
 		t.Fatalf("audit = %q, want one %q", got, wantAudit)
 	}
 
-	change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new-hash", WasTemporary: true}
+	change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new-hash", WasTemporary: true, SessionExpiresAt: inAWeek()}
 	for name, bad := range map[string]PasswordChange{
 		"stale version": {UserID: id, ExpectedVersion: 2, ExpectedHash: &hash, NewHash: "x"},
 		"stale hash":    {UserID: id, ExpectedVersion: 1, NewHash: "x"},
 		"unknown user":  {UserID: id + 99, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "x"},
 	} {
-		if _, err := store.ChangePassword(ctx, bad); !errors.Is(err, ErrPasswordChangeConflict) {
+		if _, _, err := store.ChangePassword(ctx, bad); !errors.Is(err, ErrPasswordChangeConflict) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
-	u, err = store.ChangePassword(ctx, change)
+	u, _, err = store.ChangePassword(ctx, change)
 	if err != nil || *u.PasswordHash != "new-hash" || u.TokenVersion != 2 || u.MustChangePassword || u.TemporaryPasswordExpiresAt != nil {
 		t.Fatalf("change = %+v err=%v", u, err)
 	}
@@ -316,13 +306,13 @@ func TestPGStoreOwnAccount(t *testing.T) {
 	if a, err := store.GetAccount(ctx, googleOnly); err != nil || a.HasPassword || a.MustChangePassword || *a.GoogleEmail != "g@lab.th" {
 		t.Fatalf("google account = %+v err=%v", a, err)
 	}
-	first := PasswordChange{UserID: googleOnly, ExpectedVersion: 1, NewHash: "first-hash"}
+	first := PasswordChange{UserID: googleOnly, ExpectedVersion: 1, NewHash: "first-hash", SessionExpiresAt: inAWeek()}
 	mustExec(t, pool, `UPDATE users SET is_active = FALSE WHERE id = $1`, googleOnly)
-	if _, err := store.ChangePassword(ctx, first); !errors.Is(err, ErrPasswordChangeConflict) {
+	if _, _, err := store.ChangePassword(ctx, first); !errors.Is(err, ErrPasswordChangeConflict) {
 		t.Fatalf("inactive = %v", err)
 	}
 	mustExec(t, pool, `UPDATE users SET is_active = TRUE WHERE id = $1`, googleOnly)
-	if u, err := store.ChangePassword(ctx, first); err != nil || *u.PasswordHash != "first-hash" {
+	if u, _, err := store.ChangePassword(ctx, first); err != nil || *u.PasswordHash != "first-hash" {
 		t.Fatalf("first password = %+v err=%v", u, err)
 	}
 
@@ -338,6 +328,21 @@ func TestPGStoreOwnAccount(t *testing.T) {
 
 func errOf[T any](_ T, err error) error { return err }
 
+func errOfSession(_ User, _ int64, err error) error { return err }
+
+func inAWeek() time.Time { return time.Now().Add(defaultRefreshTTL) }
+
+// openSessions lists the ids of the account's sessions, oldest first.
+func openSessions(t *testing.T, pool *pgxpool.Pool, userID int64) []int64 {
+	t.Helper()
+	rows, _ := pool.Query(t.Context(), `SELECT id FROM user_sessions WHERE user_id = $1 ORDER BY id`, userID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		t.Fatalf("sessions: %v", err)
+	}
+	return ids
+}
+
 func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 	pool, _ := newSchemaPool(t)
 	ctx := t.Context()
@@ -347,7 +352,7 @@ func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 	id := seedUser(t, pool, "invited@lab.th", &hash, &expires)
 	seedUser(t, pool, "keeper@lab.th", &hash, nil)
 
-	u, err := store.ResolveGoogleUser(ctx, "sub-invited", "invited@lab.th", true)
+	u, _, err := store.SignInWithGoogle(ctx, "sub-invited", "invited@lab.th", true, inAWeek())
 	if err != nil || u.PasswordHash != nil || u.TemporaryPasswordExpiresAt != nil || u.MustChangePassword || u.TokenVersion != 2 {
 		t.Fatalf("sign-in = %+v err=%v", u, err)
 	}
@@ -369,7 +374,7 @@ func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 
 	// A password the user chose is kept. Signing in again records the sign-in, not another link.
 	for range 2 {
-		if u, err := store.ResolveGoogleUser(ctx, "sub-keeper", "keeper@lab.th", true); err != nil || u.PasswordHash == nil || u.TokenVersion != 1 {
+		if u, _, err := store.SignInWithGoogle(ctx, "sub-keeper", "keeper@lab.th", true, inAWeek()); err != nil || u.PasswordHash == nil || u.TokenVersion != 1 {
 			t.Fatalf("own password = %+v err=%v", u, err)
 		}
 	}
@@ -380,20 +385,129 @@ func TestPGStoreGoogleSignInClearsTemporaryPassword(t *testing.T) {
 	}
 }
 
-func TestPGStoreSignInRecords(t *testing.T) {
+func TestPGStoreSessions(t *testing.T) {
 	pool, dsn := newSchemaPool(t)
+	ctx := t.Context()
+	store := NewPGStore(pool)
+	hash := "old-hash"
+	me := seedUser(t, pool, "me@lab.th", &hash, nil)
+	other := seedUser(t, pool, "other@lab.th", nil, nil)
+	start := func(userID int64, expiresAt time.Time) int64 {
+		t.Helper()
+		id, err := store.StartSession(ctx, userID, MethodPassword, expiresAt)
+		if err != nil || id <= 0 {
+			t.Fatalf("start: id=%d err=%v", id, err)
+		}
+		return id
+	}
+	wantOpen := func(when string, userID int64, want ...int64) {
+		t.Helper()
+		if got := openSessions(t, pool, userID); !slices.Equal(got, want) {
+			t.Errorf("%s: sessions = %v, want %v", when, got, want)
+		}
+	}
+
+	phone, laptop, theirs := start(me, inAWeek()), start(me, inAWeek()), start(other, inAWeek())
+	if u, err := store.GetSessionUser(ctx, me, phone); err != nil || u.ID != me || u.Email != "me@lab.th" || u.TokenVersion != 1 {
+		t.Fatalf("session user = %+v err=%v", u, err)
+	}
+	for name, ids := range map[string][2]int64{"someone else's": {me, theirs}, "unknown": {me, theirs + 1000}, "unknown user": {me + 1000, phone}} {
+		if _, err := store.GetSessionUser(ctx, ids[0], ids[1]); !errors.Is(err, ErrUserNotFound) {
+			t.Errorf("%s session = %v", name, err)
+		}
+		if _, err := store.RenewSession(ctx, ids[0], ids[1], inAWeek()); !errors.Is(err, ErrUserNotFound) {
+			t.Errorf("renewing the %s session = %v", name, err)
+		}
+		if ended, err := store.EndSession(ctx, ids[0], ids[1]); err != nil || ended {
+			t.Errorf("ending the %s session = %v err=%v", name, ended, err)
+		}
+	}
+
+	// Renewing moves the end of that session only.
+	later := inAWeek().Add(48 * time.Hour).Truncate(time.Microsecond)
+	if u, err := store.RenewSession(ctx, me, laptop, later); err != nil || u.ID != me {
+		t.Fatalf("renew = %+v err=%v", u, err)
+	}
+	var moved int64
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(id), 0) FROM user_sessions WHERE expires_at = $1`, later).Scan(&moved); err != nil || moved != laptop {
+		t.Errorf("renewed session = %d err=%v, want %d", moved, err, laptop)
+	}
+
+	// Ending one leaves the others, the second attempt finds nothing, and the account itself is not touched.
+	for i, want := range []bool{true, false} {
+		if ended, err := store.EndSession(ctx, me, phone); err != nil || ended != want {
+			t.Errorf("end %d: ended=%v err=%v, want %v", i, ended, err, want)
+		}
+	}
+	if _, err := store.GetSessionUser(ctx, me, phone); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("ended session = %v", err)
+	}
+	wantOpen("after ending one", me, laptop)
+	if u, err := store.GetUserByID(ctx, me); err != nil || u.TokenVersion != 1 {
+		t.Errorf("account after a sign-out = %+v err=%v", u, err)
+	}
+
+	// Signing in removes the account's own expired sessions.
+	stale, theirStale := start(me, time.Now().Add(-time.Minute)), start(other, time.Now().Add(-time.Minute))
+	tablet := start(me, inAWeek())
+	wantOpen("after a sign-in", me, laptop, tablet)
+	wantOpen("someone else", other, theirs, theirStale)
+	if stale == tablet {
+		t.Errorf("session id %d was used twice", stale)
+	}
+
+	// A new password leaves only the session it returns.
+	_, fresh, err := store.ChangePassword(ctx, PasswordChange{UserID: me, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new-hash", SessionExpiresAt: later})
+	if err != nil {
+		t.Fatalf("change password: %v", err)
+	}
+	wantOpen("after a new password", me, fresh)
+	_, google, err := store.SignInWithGoogle(ctx, "sub-me", "me@lab.th", true, later)
+	if err != nil {
+		t.Fatalf("google: %v", err)
+	}
+	wantOpen("after a Google sign-in", me, fresh, google)
+
+	if err := store.EndAllSessions(ctx, me); err != nil {
+		t.Fatalf("end all: %v", err)
+	}
+	wantOpen("after ending all", me)
+	wantOpen("someone else after ending all", other, theirs, theirStale)
+	mustExec(t, pool, `DELETE FROM users WHERE id = $1`, other)
+	wantOpen("after the account was deleted", other)
+
+	closed, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	closed.Close()
+	down := NewPGStore(closed)
+	for want, err := range map[string]error{
+		"begin sign-in tx": errOf(down.StartSession(ctx, me, MethodPassword, later)),
+		"query user":       errOf(down.GetSessionUser(ctx, me, fresh)),
+		"end session":      errOf(down.EndSession(ctx, me, fresh)),
+		"end all sessions": down.EndAllSessions(ctx, me),
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("closed pool: err = %v, want %q", err, want)
+		}
+	}
+}
+
+func TestPGStoreSignInRecords(t *testing.T) {
+	pool, _ := newSchemaPool(t)
 	ctx := t.Context()
 	store := NewPGStore(pool)
 	id := seedUser(t, pool, "me@lab.th", nil, nil)
 
-	if err := store.RecordSignIn(ctx, id, MethodPassword); err != nil {
+	session, err := store.StartSession(ctx, id, MethodPassword, inAWeek())
+	if err != nil {
 		t.Fatalf("sign in: %v", err)
 	}
-	if revoked, err := store.IncrementTokenVersion(ctx, id, 1); err != nil || !revoked {
-		t.Fatalf("sign out: revoked=%v err=%v", revoked, err)
-	}
-	if err := store.RecordSignOut(ctx, id); err != nil {
-		t.Fatalf("record sign out: %v", err)
+	for _, everywhere := range []bool{false, true} {
+		if err := store.RecordSignOut(ctx, id, everywhere); err != nil {
+			t.Fatalf("record sign out: %v", err)
+		}
 	}
 	for _, unknown := range []int64{0, id + 1000} {
 		if err := store.RecordSignInFailure(ctx, unknown, MethodPassword, reasonNoPassword); err != nil {
@@ -406,6 +520,7 @@ func TestPGStoreSignInRecords(t *testing.T) {
 	want := []string{
 		fmt.Sprintf(`%d auth.sign_in user/%d {"method": "password"}`, id, id),
 		fmt.Sprintf(`%d auth.sign_out user/%d {}`, id, id),
+		fmt.Sprintf(`%d auth.sign_out user/%d {"everywhere": true}`, id, id),
 		fmt.Sprintf(`auth.sign_in_failed user/%d {"method": "password", "reason": "wrong_password"}`, id),
 	}
 	rows, _ := pool.Query(ctx, `SELECT concat_ws(' ', actor_id::text, action, resource_type || '/' || resource_id, metadata::text) FROM audit_logs ORDER BY id`)
@@ -414,27 +529,34 @@ func TestPGStoreSignInRecords(t *testing.T) {
 		t.Fatalf("audit = %q err=%v, want %q", got, err, want)
 	}
 
-	// The revocation is committed on its own: a broken audit table cannot undo it, only the row is lost.
+	// Without its record a sign-in opens nothing; a sign-out is kept, only the row is lost.
 	mustExec(t, pool, `CREATE FUNCTION fail_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END $$`)
-	mustExec(t, pool, `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`)
-	revoked, err := store.IncrementTokenVersion(ctx, id, 2)
-	if err != nil || !revoked {
-		t.Fatalf("sign out: revoked=%v err=%v", revoked, err)
+	for trigger, wantErr := range map[string]string{
+		`CREATE TRIGGER broken BEFORE INSERT ON user_sessions FOR EACH ROW EXECUTE FUNCTION fail_fn()`:                                         "open session",
+		`CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON user_sessions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_fn()`: "commit sign-in tx",
+	} {
+		mustExec(t, pool, trigger)
+		_, err := store.StartSession(ctx, id, MethodPassword, inAWeek())
+		mustExec(t, pool, `DROP TRIGGER broken ON user_sessions`)
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("start = %v, want %q", err, wantErr)
+		}
 	}
-	if err := store.RecordSignOut(ctx, id); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+	mustExec(t, pool, `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`)
+	if _, err := store.StartSession(ctx, id, MethodPassword, inAWeek()); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+		t.Errorf("unrecorded sign-in = %v", err)
+	}
+	if got := openSessions(t, pool, id); !slices.Equal(got, []int64{session}) {
+		t.Errorf("sessions after refused sign-ins = %v, want %d", got, session)
+	}
+	if ended, err := store.EndSession(ctx, id, session); err != nil || !ended {
+		t.Errorf("sign out: ended=%v err=%v", ended, err)
+	}
+	if err := store.RecordSignOut(ctx, id, false); err == nil || !strings.Contains(err.Error(), "insert audit log") {
 		t.Errorf("record = %v", err)
 	}
-	var version int
-	if err := pool.QueryRow(ctx, `SELECT token_version FROM users WHERE id = $1`, id).Scan(&version); err != nil || version != 3 {
-		t.Errorf("version = %d err=%v, want 3", version, err)
-	}
-	closed, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pool: %v", err)
-	}
-	closed.Close()
-	if _, err := NewPGStore(closed).IncrementTokenVersion(ctx, id, 3); err == nil || !strings.Contains(err.Error(), "increment token version") {
-		t.Errorf("closed = %v", err)
+	if got := openSessions(t, pool, id); len(got) != 0 {
+		t.Errorf("sessions after a sign-out = %v", got)
 	}
 }
 
@@ -494,15 +616,18 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 	writes := map[string]func(*PGStore) error{
 		"name": func(s *PGStore) error { return errOf(s.UpdateName(ctx, id, "Changed")) },
 		"password": func(s *PGStore) error {
-			return errOf(s.ChangePassword(ctx, PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new"}))
+			return errOfSession(s.ChangePassword(ctx, PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: "new", SessionExpiresAt: inAWeek()}))
 		},
-		"google": func(s *PGStore) error { return errOf(s.ResolveGoogleUser(ctx, "sub", "me@lab.th", true)) },
+		"google": func(s *PGStore) error {
+			return errOfSession(s.SignInWithGoogle(ctx, "sub", "me@lab.th", true, inAWeek()))
+		},
 	}
 	const (
-		onUsers  = `CREATE TRIGGER broken BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION fail_fn()`
-		onAudit  = `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`
-		onCommit = `CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_fn()`
-		onReload = `CREATE TRIGGER broken AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION vanish_fn()`
+		onUsers    = `CREATE TRIGGER broken BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onSessions = `CREATE TRIGGER broken BEFORE INSERT ON user_sessions FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onAudit    = `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onCommit   = `CREATE CONSTRAINT TRIGGER broken AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_fn()`
+		onReload   = `CREATE TRIGGER broken AFTER INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION vanish_fn()`
 	)
 	onAction := func(action string) string {
 		return `CREATE TRIGGER broken BEFORE INSERT ON audit_logs FOR EACH ROW WHEN (NEW.action = '` + action + `') EXECUTE FUNCTION fail_fn()`
@@ -513,9 +638,11 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 		{"name", "audit_logs", onCommit, "commit update name tx"},
 		{"name", "audit_logs", onReload, "user not found"},
 		{"password", "users", onUsers, "change password"},
+		{"password", "user_sessions", onSessions, "open session"},
 		{"password", "audit_logs", onAudit, "insert audit log"},
 		{"password", "audit_logs", onCommit, "commit change password tx"},
 		{"google", "users", onUsers, "clear temporary password"},
+		{"google", "user_sessions", onSessions, "open session"},
 		{"google", "audit_logs", onAudit, "insert audit log"}, // the link
 		{"google", "audit_logs", onAction("account.temporary_password_cleared"), "insert audit log"},
 		{"google", "audit_logs", onAction("auth.sign_in"), "insert audit log"},
@@ -528,8 +655,8 @@ func TestPGStoreAccountFailuresRollBack(t *testing.T) {
 		}
 		var state string
 		q := `SELECT name || password_hash || token_version || (temporary_password_expires_at IS NOT NULL)
-			|| (SELECT COUNT(*) FROM audit_logs) || (SELECT COUNT(*) FROM user_auth_providers) FROM users WHERE id = $1`
-		if err := pool.QueryRow(ctx, q, id).Scan(&state); err != nil || state != "Old Nameold-hash1true00" {
+			|| (SELECT COUNT(*) FROM audit_logs) || (SELECT COUNT(*) FROM user_auth_providers) || (SELECT COUNT(*) FROM user_sessions) FROM users WHERE id = $1`
+		if err := pool.QueryRow(ctx, q, id).Scan(&state); err != nil || state != "Old Nameold-hash1true000" {
 			t.Errorf("%s (%s) was not rolled back: %q err=%v", tc.write, tc.want, state, err)
 		}
 	}
@@ -598,8 +725,8 @@ func TestPGStoreParallelPasswordChanges(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range errs {
 		wg.Go(func() {
-			change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: fmt.Sprintf("new-%d", i)}
-			errs[i] = errOf(NewPGStore(racePool).ChangePassword(ctx, change))
+			change := PasswordChange{UserID: id, ExpectedVersion: 1, ExpectedHash: &hash, NewHash: fmt.Sprintf("new-%d", i), SessionExpiresAt: inAWeek()}
+			errs[i] = errOfSession(NewPGStore(racePool).ChangePassword(ctx, change))
 		})
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -668,7 +795,7 @@ func TestPGStoreGoogleSignInAfterEmailChangeWait(t *testing.T) {
 			defer waiting.Close()
 			done := make(chan error, 1)
 			go func() {
-				_, err := NewPGStore(waiting).ResolveGoogleUser(ctx, "sub-old", "old@gmail.com", true)
+				_, _, err := NewPGStore(waiting).SignInWithGoogle(ctx, "sub-old", "old@gmail.com", true, inAWeek())
 				done <- err
 			}()
 			deadline := time.Now().Add(10 * time.Second)

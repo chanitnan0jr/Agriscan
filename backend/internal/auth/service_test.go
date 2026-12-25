@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,8 @@ import (
 
 type memStore struct {
 	users       map[int64]User
+	sessions    map[int64]memSession
+	lastSession int64
 	googleUsers map[string]int64
 	forceErr    error
 	logoutErr   error
@@ -29,8 +32,13 @@ type memStore struct {
 	failureCtxs []context.Context
 }
 
+type memSession struct {
+	userID    int64
+	expiresAt time.Time
+}
+
 func newMemStore(users ...User) *memStore {
-	m := &memStore{users: make(map[int64]User, len(users)), googleUsers: make(map[string]int64)}
+	m := &memStore{users: make(map[int64]User, len(users)), sessions: make(map[int64]memSession), googleUsers: make(map[string]int64)}
 	for _, u := range users {
 		m.users[u.ID] = u
 	}
@@ -54,24 +62,59 @@ func (m *memStore) GetUserByID(_ context.Context, id int64) (User, error) {
 	return u, nil
 }
 
-func (m *memStore) IncrementTokenVersion(_ context.Context, userID int64, expectedVersion int) (bool, error) {
+func (m *memStore) GetSessionUser(ctx context.Context, userID, sessionID int64) (User, error) {
+	if m.sessions[sessionID].userID != userID {
+		return User{}, ErrUserNotFound
+	}
+	return m.GetUserByID(ctx, userID)
+}
+
+func (m *memStore) RenewSession(ctx context.Context, userID, sessionID int64, expiresAt time.Time) (User, error) {
+	u, err := m.GetSessionUser(ctx, userID, sessionID)
+	if err == nil {
+		m.sessions[sessionID] = memSession{userID, expiresAt}
+	}
+	return u, err
+}
+
+func (m *memStore) openSession(userID int64, expiresAt time.Time) int64 {
+	m.lastSession++
+	m.sessions[m.lastSession] = memSession{userID, expiresAt}
+	return m.lastSession
+}
+
+func (m *memStore) StartSession(_ context.Context, userID int64, method string, expiresAt time.Time) (int64, error) {
+	if m.signInErr != nil {
+		return 0, m.signInErr
+	}
+	m.recorded = append(m.recorded, fmt.Sprintf("%d %s", userID, method))
+	return m.openSession(userID, expiresAt), nil
+}
+
+func (m *memStore) EndSession(_ context.Context, userID, sessionID int64) (bool, error) {
 	if m.logoutErr != nil {
 		return false, m.logoutErr
 	}
-	u, ok := m.users[userID]
-	if !ok || u.TokenVersion != expectedVersion {
-		return false, nil
+	open := m.sessions[sessionID].userID == userID
+	if open {
+		delete(m.sessions, sessionID)
 	}
-	u.TokenVersion++
-	m.users[userID] = u
-	return true, nil
+	return open, nil
 }
 
-func (m *memStore) RecordSignOut(ctx context.Context, userID int64) error {
+func (m *memStore) EndAllSessions(_ context.Context, userID int64) error {
+	if m.logoutErr != nil {
+		return m.logoutErr
+	}
+	maps.DeleteFunc(m.sessions, func(_ int64, s memSession) bool { return s.userID == userID })
+	return nil
+}
+
+func (m *memStore) RecordSignOut(ctx context.Context, userID int64, everywhere bool) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	m.recorded = append(m.recorded, fmt.Sprintf("%d sign_out", userID))
+	m.recorded = append(m.recorded, fmt.Sprintf("%d sign_out everywhere=%t", userID, everywhere))
 	return m.signOutErr
 }
 
@@ -97,25 +140,25 @@ func (m *memStore) UpdateName(ctx context.Context, id int64, name string) (Accou
 }
 
 // ChangePassword mirrors the conditional UPDATE of PGStore.
-func (m *memStore) ChangePassword(_ context.Context, c PasswordChange) (User, error) {
+func (m *memStore) ChangePassword(_ context.Context, c PasswordChange) (User, int64, error) {
 	if m.forceErr != nil {
-		return User{}, m.forceErr
+		return User{}, 0, m.forceErr
 	}
 	u, ok := m.users[c.UserID]
 	sameHash := (u.PasswordHash == nil && c.ExpectedHash == nil) || (u.PasswordHash != nil && c.ExpectedHash != nil && *u.PasswordHash == *c.ExpectedHash)
 	if !ok || !u.IsActive || u.TokenVersion != c.ExpectedVersion || !sameHash {
-		return User{}, ErrPasswordChangeConflict
+		return User{}, 0, ErrPasswordChangeConflict
 	}
 	u.PasswordHash, u.TemporaryPasswordExpiresAt, u.MustChangePassword = &c.NewHash, nil, false
 	u.TokenVersion++
 	m.users[c.UserID] = u
 	m.changes = append(m.changes, c)
-	return u, nil
+	return u, m.openSession(c.UserID, c.SessionExpiresAt), nil
 }
 
-func (m *memStore) ResolveGoogleUser(ctx context.Context, sub, email string, linkByEmail bool) (User, error) {
+func (m *memStore) SignInWithGoogle(ctx context.Context, sub, email string, linkByEmail bool, expiresAt time.Time) (User, int64, error) {
 	if m.forceErr != nil {
-		return User{}, m.forceErr
+		return User{}, 0, m.forceErr
 	}
 	id, linked := m.googleUsers[sub]
 	var u User
@@ -126,24 +169,16 @@ func (m *memStore) ResolveGoogleUser(ctx context.Context, sub, email string, lin
 	case linkByEmail:
 		u, err = m.GetUserByEmail(ctx, email)
 	default:
-		return User{}, ErrAccountNotInvited
+		return User{}, 0, ErrAccountNotInvited
 	}
 	if err != nil {
-		return User{}, ErrAccountNotInvited
+		return User{}, 0, ErrAccountNotInvited
 	}
 	if !u.IsActive {
-		return User{ID: u.ID}, ErrAccountInactive
+		return User{ID: u.ID}, 0, ErrAccountInactive
 	}
 	m.googleUsers[sub] = u.ID
-	return u, nil
-}
-
-func (m *memStore) RecordSignIn(_ context.Context, userID int64, method string) error {
-	if m.signInErr != nil {
-		return m.signInErr
-	}
-	m.recorded = append(m.recorded, fmt.Sprintf("%d %s", userID, method))
-	return nil
+	return u, m.openSession(u.ID, expiresAt), nil
 }
 
 func (m *memStore) RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error {
@@ -206,9 +241,9 @@ func TestServiceAuthLifecycle(t *testing.T) {
 	}
 
 	// AuthenticateToken & Profile.
-	id, version, err := svc.AuthenticateToken(ctx, sess.AccessToken)
-	if err != nil || id.UserID != 1 || id.Email != "a@lab.th" || id.Name != "Researcher A" || id.Role != rbac.RoleResearcher || version != 1 {
-		t.Fatalf("AuthenticateToken: %+v version=%d err=%v", id, version, err)
+	id, sessionID, err := svc.AuthenticateToken(ctx, sess.AccessToken)
+	if err != nil || id.UserID != 1 || id.Email != "a@lab.th" || id.Name != "Researcher A" || id.Role != rbac.RoleResearcher || store.sessions[sessionID].userID != 1 {
+		t.Fatalf("AuthenticateToken: %+v session=%d err=%v", id, sessionID, err)
 	}
 	if _, _, err := svc.AuthenticateToken(ctx, "bad.token"); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken for bad token, got %v", err)
@@ -236,7 +271,7 @@ func TestServiceAuthLifecycle(t *testing.T) {
 		t.Fatalf("expected no-op Logout not to revoke active token: %v", err)
 	}
 
-	if err := svc.Logout(ctx, "", id.UserID, version); err != nil {
+	if err := svc.Logout(ctx, "", id.UserID, sessionID); err != nil {
 		t.Fatalf("bearer Logout: %v", err)
 	}
 	if _, err := svc.Refresh(ctx, sess.RefreshToken); !errors.Is(err, ErrInvalidToken) {
@@ -246,7 +281,10 @@ func TestServiceAuthLifecycle(t *testing.T) {
 		t.Fatalf("expected access token revoked after logout, got %v", err)
 	}
 
-	fresh := svc.newSession(store.users[id.UserID])
+	fresh, err := svc.Login(ctx, "a@lab.th", "pass123")
+	if err != nil {
+		t.Fatalf("second Login: %v", err)
+	}
 	if err := svc.Logout(ctx, sess.RefreshToken, 0, 0); err != nil {
 		t.Fatalf("stale-cookie Logout: %v", err)
 	}
@@ -256,8 +294,9 @@ func TestServiceAuthLifecycle(t *testing.T) {
 
 	// Inactive user rejected even with validly signed token.
 	now := time.Now()
-	inactTok := tm.issueUserToken(store.users[2], claimKindAccess, defaultAccessTTL, now)
-	inactRef := tm.issueUserToken(store.users[2], claimKindRefresh, defaultRefreshTTL, now)
+	inactive := store.openSession(2, now.Add(time.Hour))
+	inactTok := tm.issueUserToken(store.users[2], inactive, claimKindAccess, defaultAccessTTL, now)
+	inactRef := tm.issueUserToken(store.users[2], inactive, claimKindRefresh, defaultRefreshTTL, now)
 	if _, _, err := svc.AuthenticateToken(ctx, inactTok); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected inactive access token rejected, got %v", err)
 	}
@@ -415,7 +454,7 @@ func TestServiceTemporaryPassword(t *testing.T) {
 	if _, err := svc.Refresh(ctx, sess.RefreshToken); err != nil {
 		t.Fatalf("refresh before expiry: %v", err)
 	}
-	staleRefresh := tm.issueUserToken(store.users[2], claimKindRefresh, defaultRefreshTTL, now)
+	staleRefresh := tm.issueUserToken(store.users[2], store.openSession(2, future), claimKindRefresh, defaultRefreshTTL, now)
 	if _, err := svc.Refresh(ctx, staleRefresh); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("a session cannot be renewed past the temporary password expiry: %v", err)
 	}
@@ -557,7 +596,7 @@ func TestServiceChangePassword(t *testing.T) {
 // racingStore lets a competing change win between the service's read and its write.
 type racingStore struct{ *memStore }
 
-func (r *racingStore) ChangePassword(ctx context.Context, c PasswordChange) (User, error) {
+func (r *racingStore) ChangePassword(ctx context.Context, c PasswordChange) (User, int64, error) {
 	u := r.users[c.UserID]
 	u.TokenVersion++
 	r.users[c.UserID] = u
@@ -650,7 +689,87 @@ func TestServiceRecordsInactiveGoogleSignIn(t *testing.T) {
 	}
 }
 
-// Signing out revokes first: the row is written only for a session that really ended, and losing it changes nothing.
+// A session belongs to one device: signing out ends that one, and only a new password or "everywhere" ends the others.
+func TestServiceSessionsArePerDevice(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	hash := testHashPassword(t, "right-password")
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	store := newMemStore(
+		User{ID: 1, Email: "me@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+		User{ID: 2, Email: "other@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true},
+	)
+	svc, tm := newTestService(t, store)
+	svc.now = func() time.Time { return now }
+	signIn := func(email string) Session {
+		t.Helper()
+		sess, err := svc.Login(ctx, email, "right-password")
+		if err != nil {
+			t.Fatalf("sign in %s: %v", email, err)
+		}
+		return sess
+	}
+	check := func(when string, sess Session, open bool) {
+		t.Helper()
+		if _, _, err := svc.AuthenticateToken(ctx, sess.AccessToken); (err == nil) != open {
+			t.Errorf("%s: access token err = %v, want open=%t", when, err, open)
+		}
+		if _, err := svc.Refresh(ctx, sess.RefreshToken); (err == nil) != open {
+			t.Errorf("%s: refresh token err = %v, want open=%t", when, err, open)
+		}
+	}
+	phone, laptop, other := signIn("me@lab.th"), signIn("me@lab.th"), signIn("other@lab.th")
+	if err := svc.Logout(ctx, phone.RefreshToken, 0, 0); err != nil {
+		t.Fatalf("sign out: %v", err)
+	}
+	check("the phone after it signed out", phone, false)
+	check("the laptop after the phone signed out", laptop, true)
+
+	// A refresh keeps the session and moves its end.
+	now = now.Add(3 * 24 * time.Hour)
+	renewed, err := svc.Refresh(ctx, laptop.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if other, err = svc.Refresh(ctx, other.RefreshToken); err != nil {
+		t.Fatalf("refresh of another account: %v", err)
+	}
+	before, _ := tm.parse(laptop.RefreshToken, claimKindRefresh, now)
+	after, _ := tm.parse(renewed.RefreshToken, claimKindRefresh, now)
+	if after.SessionID != before.SessionID || !store.sessions[after.SessionID].expiresAt.Equal(now.Add(defaultRefreshTTL)) {
+		t.Errorf("refreshed session = %+v (%+v), want session %d until %v", after, store.sessions[after.SessionID], before.SessionID, now.Add(defaultRefreshTTL))
+	}
+
+	phone = signIn("me@lab.th")
+	fresh, err := svc.ChangePassword(ctx, 1, "right-password", "a-brand-new-passphrase")
+	if err != nil {
+		t.Fatalf("change password: %v", err)
+	}
+	check("the phone after a new password", phone, false)
+	check("the laptop's old tokens after a new password", renewed, false)
+	check("the session the change returned", fresh, true)
+	if got := store.changes[0].SessionExpiresAt; !got.Equal(now.Add(defaultRefreshTTL)) {
+		t.Errorf("session after a new password ends at %v", got)
+	}
+
+	// A token names both the session and its owner: one of the two is not enough.
+	foreign := tm.issueUserToken(store.users[1], store.lastSession-2, claimKindRefresh, defaultRefreshTTL, now)
+	if _, err := svc.Refresh(ctx, tm.issueUserToken(store.users[2], store.lastSession, claimKindRefresh, defaultRefreshTTL, now)); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("a session of someone else = %v", err)
+	}
+	if err := svc.Logout(ctx, foreign, 0, 0); err != nil {
+		t.Errorf("signing out of an ended session = %v", err)
+	}
+	check("another account", other, true)
+
+	if err := svc.LogoutEverywhere(ctx, 1); err != nil {
+		t.Fatalf("sign out everywhere: %v", err)
+	}
+	check("after signing out everywhere", fresh, false)
+	check("another account after signing out everywhere", other, true)
+}
+
+// Signing out ends the session first: the row is written only for a session that really ended, and losing it changes nothing.
 // It is not parallel: it captures the default logger.
 func TestServiceRecordsSignOut(t *testing.T) {
 	var logs strings.Builder
@@ -660,28 +779,40 @@ func TestServiceRecordsSignOut(t *testing.T) {
 
 	store := newMemStore(User{ID: 1, TokenVersion: 1, IsActive: true})
 	svc, _ := newTestService(t, store)
+	open := func() int64 { return store.openSession(1, time.Now().Add(time.Hour)) }
+	first := open()
 	for range 2 {
-		if err := svc.Logout(t.Context(), "", 1, 1); err != nil {
+		if err := svc.Logout(t.Context(), "", 1, first); err != nil {
 			t.Fatalf("logout: %v", err)
 		}
 	}
-	if !slices.Equal(store.recorded, []string{"1 sign_out"}) || logs.Len() != 0 {
+	if !slices.Equal(store.recorded, []string{"1 sign_out everywhere=false"}) || logs.Len() != 0 {
 		t.Fatalf("recorded %q logs %s", store.recorded, logs.String())
 	}
 
-	// A client that hangs up after the revocation still gets its row.
+	// A client that hangs up after the session ended still gets its row.
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
 	store.recorded = nil
-	if err := svc.Logout(gone, "", 1, 2); err != nil || !slices.Equal(store.recorded, []string{"1 sign_out"}) {
+	if err := svc.Logout(gone, "", 1, open()); err != nil || !slices.Equal(store.recorded, []string{"1 sign_out everywhere=false"}) {
 		t.Fatalf("cancelled: err=%v recorded=%q", err, store.recorded)
+	}
+	store.recorded = nil
+	if err := svc.LogoutEverywhere(gone, 1); err != nil || !slices.Equal(store.recorded, []string{"1 sign_out everywhere=true"}) {
+		t.Fatalf("everywhere: err=%v recorded=%q", err, store.recorded)
 	}
 
 	store.signOutErr = errors.New("audit table is gone")
-	if err := svc.Logout(t.Context(), "", 1, 3); err != nil || store.users[1].TokenVersion != 4 {
-		t.Fatalf("broken write: err=%v version=%d", err, store.users[1].TokenVersion)
+	if err := svc.Logout(t.Context(), "", 1, open()); err != nil || len(store.sessions) != 0 {
+		t.Fatalf("broken write: err=%v sessions=%v", err, store.sessions)
 	}
 	if !strings.Contains(logs.String(), "audit table is gone") {
 		t.Errorf("log = %s", logs.String())
+	}
+
+	// Without the database nothing ended, and nothing is recorded.
+	store.recorded, store.logoutErr = nil, errors.New("db down")
+	if err := svc.LogoutEverywhere(t.Context(), 1); !errors.Is(err, store.logoutErr) || store.recorded != nil {
+		t.Errorf("db down: err=%v recorded=%q", err, store.recorded)
 	}
 }
