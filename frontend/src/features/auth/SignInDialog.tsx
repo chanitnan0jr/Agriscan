@@ -19,6 +19,7 @@ const en = {
   signOut: 'Sign out',
   myAccount: 'My account',
   temporaryExpired: 'Your temporary password has expired. Ask an administrator for a new one.',
+  serviceUnavailable: 'The service is not available right now. Please try again in a moment.',
   or: 'or',
   google: 'Continue with Google',
   googleNotInvited: 'This Google account has not been invited, or it is switched off. Ask an administrator.',
@@ -42,6 +43,7 @@ const text = {
     signOut: 'ออกจากระบบ',
     myAccount: 'บัญชีของฉัน',
     temporaryExpired: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
+    serviceUnavailable: 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง',
     or: 'หรือ',
     google: 'เข้าสู่ระบบด้วย Google',
     googleNotInvited: 'บัญชี Google นี้ยังไม่ได้รับเชิญหรือถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
@@ -49,7 +51,7 @@ const text = {
   },
 } as const satisfies Record<Locale, DialogText>
 
-type SubmitState = 'idle' | 'pending' | 'failed' | 'temporaryExpired'
+type SubmitState = 'idle' | 'pending' | 'failed' | 'temporaryExpired' | 'serviceUnavailable'
 
 function readCredentials(form: HTMLFormElement): { readonly email: string; readonly password: string } | null {
   const credentials = new FormData(form)
@@ -110,6 +112,10 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
       setShowPassword(false)
       dialog.current?.close()
     } catch (error) {
+      if (error instanceof ApiError && error.status === 503) {
+        setSubmitState('serviceUnavailable')
+        return
+      }
       setSubmitState(error instanceof ApiError && error.code === 'TEMPORARY_PASSWORD_EXPIRED' ? 'temporaryExpired' : 'failed')
     }
   }
@@ -184,6 +190,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
         {googleError && <p role="alert" className="text-sm text-danger">{googleError === 'ACCOUNT_NOT_INVITED' ? labels.googleNotInvited : labels.googleFailed}</p>}
         {submitState === 'failed' && <p role="alert" className="text-sm text-danger">{labels.error}</p>}
         {submitState === 'temporaryExpired' && <p role="alert" className="text-sm text-danger">{labels.temporaryExpired}</p>}
+        {submitState === 'serviceUnavailable' && <p role="alert" className="text-sm text-danger">{labels.serviceUnavailable}</p>}
         <div className={session ? 'flex flex-wrap items-center gap-2.5' : 'grid gap-3'}>
           <button type="submit" disabled={pending} className={`ws-control ws-primary${session ? '' : ' w-full'}`}>
             {submitLabel}

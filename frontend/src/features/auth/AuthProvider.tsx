@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
+import { ApiError, apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
 import { AuthContext, parseAuthSession, type AuthSession } from './auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -91,9 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           replaceSession(next)
           return next.accessToken
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           renewal = null
-          return accessToken
+          if (error instanceof ApiError && error.status === 401) return accessToken
+          throw error
         })
       return renewal
     })

@@ -245,6 +245,46 @@ describe('SignInDialog accounts', () => {
     await waitFor(() => expect(screen.getByRole('alert')).not.toHaveTextContent(message))
   })
 
+  it.each([
+    ['en', 'The service is not available right now. Please try again in a moment.', 'The request failed. Check your credentials or try again.', 'Sign in', 'Email address', 'Password'],
+    ['th', 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง', 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่', 'เข้าสู่ระบบ', 'อีเมล', 'รหัสผ่าน'],
+  ] as const)('explains a 503 on sign-in as temporary unavailability instead of bad credentials (%s)', async (locale, unavailable, credentialsError, signIn, email, password) => {
+    const user = userEvent.setup()
+    const login = vi.fn()
+      .mockRejectedValueOnce(new ApiError(503, 'SERVICE_UNAVAILABLE', 'unavailable'))
+      .mockRejectedValueOnce(new ApiError(401, 'INVALID_CREDENTIALS', 'invalid'))
+    renderDialog({ locale, login })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText(email), 'a@example.invalid')
+    await user.type(screen.getByLabelText(password), 'secret-pass')
+    const form = within(screen.getByRole('form'))
+    await user.click(form.getByRole('button', { name: signIn }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(unavailable)
+    expect(screen.getByRole('alert')).not.toHaveTextContent(credentialsError)
+
+    await user.click(form.getByRole('button', { name: signIn }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(credentialsError))
+    expect(screen.getByRole('alert')).not.toHaveTextContent(unavailable)
+  })
+
+  it.each([
+    ['en', 'The service is not available right now. Please try again in a moment.', 'The request failed. Check your credentials or try again.', 'Sign out', 'Close'],
+    ['th', 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง', 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่', 'ออกจากระบบ', 'ปิด'],
+  ] as const)('explains a 503 on sign-out as temporary unavailability instead of bad credentials (%s)', async (locale, unavailable, credentialsError, signOut, close) => {
+    const user = userEvent.setup()
+    const logout = vi.fn().mockRejectedValue(new ApiError(503, 'SERVICE_UNAVAILABLE', 'unavailable'))
+    renderDialog({ locale, session: mockSession, logout })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.click(screen.getByRole('button', { name: signOut }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(unavailable)
+    expect(screen.getByRole('alert')).not.toHaveTextContent(credentialsError)
+    expect(logout).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: close }))
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('links a signed-in user to the account page next to sign out, and closes', async () => {
     const user = userEvent.setup()
     renderDialog({ session: mockSession })

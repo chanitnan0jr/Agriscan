@@ -22,6 +22,7 @@ type memStore struct {
 	lastSession int64
 	googleUsers map[string]int64
 	forceErr    error
+	lookupErr   error
 	logoutErr   error
 	changes     []PasswordChange
 
@@ -46,6 +47,9 @@ func newMemStore(users ...User) *memStore {
 }
 
 func (m *memStore) GetUserByEmail(_ context.Context, email string) (User, error) {
+	if m.lookupErr != nil {
+		return User{}, m.lookupErr
+	}
 	for _, u := range m.users {
 		if strings.EqualFold(u.Email, email) {
 			return u, nil
@@ -63,6 +67,9 @@ func (m *memStore) GetUserByID(_ context.Context, id int64) (User, error) {
 }
 
 func (m *memStore) GetSessionUser(ctx context.Context, userID, sessionID int64) (User, error) {
+	if m.lookupErr != nil {
+		return User{}, m.lookupErr
+	}
 	if m.sessions[sessionID].userID != userID {
 		return User{}, ErrUserNotFound
 	}
@@ -418,6 +425,57 @@ func newTestService(t *testing.T, store Store) (*Service, *TokenManager) {
 	return NewService(store, tm, nil), tm
 }
 
+// failWithoutHash runs fn while both Argon2 slots are taken; it fails if fn verifies a password first.
+func failWithoutHash(t *testing.T, fn func() error) error {
+	t.Helper()
+	argonSem <- struct{}{}
+	argonSem <- struct{}{}
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		<-argonSem
+		<-argonSem
+		return err
+	case <-time.After(5 * time.Second):
+		<-argonSem
+		<-argonSem
+		t.Fatal("the request verified a password before failing for the store error")
+		return nil
+	}
+}
+
+// A store outage is not a sign-out: token checks and sign-in return the store error.
+func TestServiceStoreOutages(t *testing.T) {
+	ctx := t.Context()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "ok@lab.th", PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	svc, _ := newTestService(t, store)
+	dbErr := errors.New("database is down")
+
+	store.lookupErr = dbErr
+	err := failWithoutHash(t, func() error {
+		_, err := svc.Login(ctx, "ok@lab.th", "right-password")
+		return err
+	})
+	if !errors.Is(err, dbErr) || errors.Is(err, ErrInvalidCredentials) || len(store.recorded) != 0 {
+		t.Fatalf("login during outage: err=%v recorded=%q", err, store.recorded)
+	}
+
+	store.lookupErr = nil
+	sess, err := svc.Login(ctx, "ok@lab.th", "right-password")
+	if err != nil {
+		t.Fatalf("healthy login: %v", err)
+	}
+	store.lookupErr = dbErr
+	if _, _, err := svc.AuthenticateToken(ctx, sess.AccessToken); !errors.Is(err, dbErr) || errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("AuthenticateToken during outage: %v", err)
+	}
+	if _, err := svc.Refresh(ctx, sess.RefreshToken); !errors.Is(err, dbErr) || errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("Refresh during outage: %v", err)
+	}
+}
+
 func TestServiceTemporaryPassword(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -462,6 +520,12 @@ func TestServiceTemporaryPassword(t *testing.T) {
 	svc.now = func() time.Time { return future }
 	if _, err := svc.Login(ctx, "fresh@lab.th", "Temp-PASS-2345"); !errors.Is(err, ErrTemporaryPasswordExpired) {
 		t.Fatalf("expiry boundary: %v", err)
+	}
+	// The access token outlives the temporary password, so that whoever is choosing a new one can finish.
+	openID := store.openSession(2, future.Add(time.Hour))
+	liveAccess := tm.issueUserToken(store.users[2], openID, claimKindAccess, defaultAccessTTL, future.Add(-time.Minute))
+	if id, _, err := svc.AuthenticateToken(ctx, liveAccess); err != nil || !id.MustChangePassword {
+		t.Fatalf("access token after the temporary password expired: %+v, %v", id, err)
 	}
 }
 
@@ -673,7 +737,8 @@ func TestServiceRecordsSignIns(t *testing.T) {
 
 	// A correct sign-in that cannot be written fails.
 	store.signInErr = errors.New("disk full")
-	if sess, err := svc.Login(t.Context(), "ok@lab.th", "right-password"); !errors.Is(err, ErrSignInNotRecorded) || sess.AccessToken != "" {
+	if sess, err := svc.Login(t.Context(), "ok@lab.th", "right-password"); !errors.Is(err, store.signInErr) || errors.Is(err, ErrInvalidCredentials) ||
+		!strings.Contains(err.Error(), "start session") || sess.AccessToken != "" {
 		t.Errorf("unrecorded sign-in = %v", err)
 	}
 }

@@ -118,6 +118,10 @@ func (s *PGStore) queryUser(ctx context.Context, query string, args ...any) (Use
 
 // GetUserByEmail looks up a user case-insensitively using uq_users_email_ci (LOWER(email)).
 func (s *PGStore) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	// PostgreSQL text cannot hold a NUL byte, so asking would fail like an outage: no account has such an email.
+	if strings.ContainsRune(email, 0) {
+		return User{}, ErrUserNotFound
+	}
 	return s.queryUser(ctx, `SELECT `+userColumns+` FROM users WHERE LOWER(email) = LOWER($1)`, strings.TrimSpace(email))
 }
 

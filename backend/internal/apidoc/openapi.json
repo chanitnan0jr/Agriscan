@@ -200,8 +200,8 @@
         "operationId": "refreshSession",
         "summary": "Get a new access token",
         "x-summary-th": "ต่ออายุเซสชัน",
-        "description": "Uses the refresh cookie. A session opened with a temporary password cannot be renewed after that password expires. A refused cookie is cleared.",
-        "x-description-th": "ใช้คุกกี้เพื่อขอ access token ใหม่ เซสชันที่เปิดด้วยรหัสผ่านชั่วคราวจะต่ออายุไม่ได้หลังรหัสหมดอายุ คุกกี้ที่ถูกปฏิเสธจะถูกล้าง",
+        "description": "Uses the refresh cookie. A session opened with a temporary password cannot be renewed after that password expires. A refused cookie is cleared only when the answer is INVALID_TOKEN; a database outage answers 503 and keeps the cookie.",
+        "x-description-th": "ใช้คุกกี้เพื่อขอ access token ใหม่ เซสชันที่เปิดด้วยรหัสผ่านชั่วคราวจะต่ออายุไม่ได้หลังรหัสหมดอายุ คุกกี้จะถูกล้างเมื่อคำตอบเป็น INVALID_TOKEN เท่านั้น หากฐานข้อมูลใช้งานไม่ได้จะตอบ 503 และเก็บคุกกี้ไว้",
         "x-access": "refresh_cookie",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [{"refreshCookie": []}],
@@ -265,6 +265,12 @@
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
           }
         }
       }
@@ -430,6 +436,12 @@
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
           }
         }
       }
@@ -3186,6 +3198,12 @@
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
           }
         }
       }

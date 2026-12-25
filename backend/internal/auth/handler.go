@@ -67,8 +67,13 @@ func (h *Handler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		id, sessionID, err := h.svc.AuthenticateToken(r.Context(), tokenStr)
-		if err != nil {
+		if errors.Is(err, ErrInvalidToken) {
 			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "access token is invalid or expired")
+			return
+		}
+		if err != nil {
+			logStoreFailure(r.Context(), "authentication failed", err)
+			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "authentication is temporarily unavailable")
 			return
 		}
 		if id.MustChangePassword && !underAuthPath(r.URL) {
@@ -115,16 +120,16 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess, err := h.svc.Login(r.Context(), req.Email, req.Password)
-	if errors.Is(err, ErrTemporaryPasswordExpired) {
-		platform.WriteProblem(w, r, http.StatusUnauthorized, "TEMPORARY_PASSWORD_EXPIRED", "the temporary password has expired; ask an administrator for a new one")
-		return
-	}
-	if errors.Is(err, ErrSignInNotRecorded) {
-		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to sign in; try again")
-		return
-	}
 	if err != nil {
-		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid email or password")
+		switch {
+		case errors.Is(err, ErrTemporaryPasswordExpired):
+			platform.WriteProblem(w, r, http.StatusUnauthorized, "TEMPORARY_PASSWORD_EXPIRED", "the temporary password has expired; ask an administrator for a new one")
+		case errors.Is(err, ErrInvalidCredentials):
+			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid email or password")
+		default:
+			logStoreFailure(r.Context(), "login failed", err)
+			platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to sign in; try again")
+		}
 		return
 	}
 	h.setCookie(w, RefreshCookieName, sess.RefreshToken, "/api/v1/auth", refreshCookieMaxAge)
@@ -141,8 +146,13 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	sess, err := h.svc.Refresh(r.Context(), cookie.Value)
 	if err != nil {
-		h.setCookie(w, RefreshCookieName, "", "/api/v1/auth", -1)
-		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "refresh token is invalid or revoked")
+		if errors.Is(err, ErrInvalidToken) {
+			h.setCookie(w, RefreshCookieName, "", "/api/v1/auth", -1)
+			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "refresh token is invalid or revoked")
+			return
+		}
+		logStoreFailure(r.Context(), "refresh failed", err)
+		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to refresh the session; try again")
 		return
 	}
 	h.setCookie(w, RefreshCookieName, sess.RefreshToken, "/api/v1/auth", refreshCookieMaxAge)
@@ -172,6 +182,7 @@ func (h *Handler) LogoutEverywhere(w http.ResponseWriter, r *http.Request) {
 // finishLogout answers a sign-out; after a failure the cookie stays, so that the caller can try again.
 func (h *Handler) finishLogout(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
+		logStoreFailure(r.Context(), "logout failed", err)
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to revoke session")
 		return
 	}
@@ -257,8 +268,17 @@ func writeAccountProblem(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrPasswordChangeConflict), errors.Is(err, ErrUserNotFound):
 		platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "the session or password changed in the meantime; sign in again")
 	default:
+		logStoreFailure(r.Context(), "account request failed", err)
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to process the account request")
 	}
+}
+
+// logStoreFailure records one failed request; a caller that already left needs no line.
+func logStoreFailure(ctx context.Context, msg string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	slog.ErrorContext(ctx, msg, "request_id", platform.RequestIDFromContext(ctx), "error", err)
 }
 
 // signInFailed sends the browser back to the site with code, which the sign-in dialog explains. Both Google

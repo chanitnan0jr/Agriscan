@@ -129,6 +129,9 @@ func TestPGStoreIntegration(t *testing.T) {
 	if _, err := store.GetUserByEmail(ctx, "nonexistent-"+email); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("expected ErrUserNotFound, got %v", err)
 	}
+	if _, err := store.GetUserByEmail(ctx, "bad\x00@lab.th"); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("an email with a NUL byte: expected ErrUserNotFound, got %v", err)
+	}
 
 	// Second active unlinked user tests initial upsert failures (>255-char sub + deferred tx commit error).
 	email2 := fmt.Sprintf("it-auth2-%d@lab.th", time.Now().UnixNano())

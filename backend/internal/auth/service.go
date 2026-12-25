@@ -39,9 +39,6 @@ const (
 	auditWriteTimeout = 2 * time.Second
 )
 
-// ErrSignInNotRecorded indicates a correct sign-in that could not be written to the audit log (503).
-var ErrSignInNotRecorded = errors.New("sign-in could not be recorded")
-
 const (
 	codePasswordInvalid = "PASSWORD_INVALID"
 	codeAccountInvalid  = "ACCOUNT_INVALID"
@@ -82,7 +79,13 @@ func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
 	u, err := s.store.GetSessionUser(ctx, claims.UserID, claims.SessionID)
-	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion {
+	if errors.Is(err, ErrUserNotFound) {
+		return rbac.Identity{}, 0, ErrInvalidToken
+	}
+	if err != nil {
+		return rbac.Identity{}, 0, fmt.Errorf("get session user: %w", err)
+	}
+	if !u.IsActive || u.TokenVersion != claims.TokenVersion {
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
 	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, MustChangePassword: u.MustChangePassword}, claims.SessionID, nil
@@ -92,6 +95,9 @@ func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.
 // recorded; a sign-in that cannot be recorded fails.
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
 	u, err := s.store.GetUserByEmail(ctx, strings.TrimSpace(email))
+	if err != nil && !errors.Is(err, ErrUserNotFound) {
+		return Session{}, fmt.Errorf("lookup user: %w", err)
+	}
 	if reason := refusal(u, err, password, s.now()); reason != "" {
 		if errors.Is(err, ErrUserNotFound) {
 			slog.WarnContext(ctx, "sign-in failed for an unknown email", "request_id", platform.RequestIDFromContext(ctx))
@@ -106,7 +112,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	now := s.now()
 	sessionID, err := s.store.StartSession(ctx, u.ID, MethodPassword, now.Add(defaultRefreshTTL))
 	if err != nil {
-		return Session{}, fmt.Errorf("%w: %w", ErrSignInNotRecorded, err)
+		return Session{}, fmt.Errorf("start session: %w", err)
 	}
 	return s.newSession(u, sessionID, now), nil
 }
@@ -148,8 +154,14 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken string) (Session,
 		return Session{}, ErrInvalidToken
 	}
 	u, err := s.store.RenewSession(ctx, claims.UserID, claims.SessionID, now.Add(defaultRefreshTTL))
+	if errors.Is(err, ErrUserNotFound) {
+		return Session{}, ErrInvalidToken
+	}
+	if err != nil {
+		return Session{}, fmt.Errorf("renew session: %w", err)
+	}
 	// A session opened with a temporary password cannot be renewed past that password's expiry.
-	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion || u.temporaryPasswordExpired(now) {
+	if !u.IsActive || u.TokenVersion != claims.TokenVersion || u.temporaryPasswordExpired(now) {
 		return Session{}, ErrInvalidToken
 	}
 	return s.newSession(u, claims.SessionID, now), nil
