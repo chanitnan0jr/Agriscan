@@ -78,6 +78,8 @@ func (s *Service) runJob(ctx context.Context, job ClaimedJob) error {
 	default:
 		return err
 	}
+	// A row that the file reader refuses is known at once, one that the database refuses only when its chunk is saved.
+	slices.SortStableFunc(run.result.failed, func(a, b FailedRow) int { return a.RowNumber - b.RowNumber })
 	return s.store.FinishJob(ctx, job.ID, JobOutcome{
 		ErrorCode: code, Counts: run.result.totals(), Report: packReport(run.result.unmatched, run.result.failed),
 	})
@@ -118,6 +120,7 @@ type jobRun struct {
 	written map[int]audit.Action // rows an earlier attempt saved
 	scope   rbac.ScopeFilter     // whose samples the job may change
 	toSkip  map[string]ExistingSample
+	pending []RowWrite // rows read and not saved yet
 	result  rowResults
 	savedAt time.Time // when the progress was last recorded
 }
@@ -135,14 +138,20 @@ func (r *jobRun) do(ctx context.Context) (err error) {
 	}
 	file := importFile{ext: strings.ToLower(filepath.Ext(r.job.Filename)), data: r.job.File}
 	_, err = file.scan(r.job.Mode, func(row ParsedRow, failure *FailedRow) error {
-		r.handle(ctx, row, failure)
-		r.result.counts.ProcessedRows++
-		// Checked after the row: when the process is stopping, a row that failed for that reason is not a result.
-		if err := ctx.Err(); err != nil {
-			return err
+		r.handle(row, failure)
+		if len(r.pending) >= r.svc.chunkRows {
+			if err := r.savePending(ctx); err != nil {
+				return err
+			}
 		}
 		return r.saveProgress(ctx)
 	})
+	if err != nil && !errors.Is(err, ErrInvalidFileFormat) {
+		return err
+	}
+	if saveErr := r.savePending(ctx); saveErr != nil {
+		return saveErr
+	}
 	return err
 }
 
@@ -177,42 +186,39 @@ func (r *jobRun) authorize() error {
 	return nil
 }
 
-func (r *jobRun) handle(ctx context.Context, row ParsedRow, failure *FailedRow) {
+// handle settles a row that needs no database, or queues it to be saved with others.
+func (r *jobRun) handle(row ParsedRow, failure *FailedRow) {
 	if failure != nil {
+		r.result.counts.ProcessedRows++
 		r.result.failed = append(r.result.failed, *failure)
 		return
 	}
 	if action, ok := r.written[row.RowNumber]; ok {
+		r.result.counts.ProcessedRows++
 		r.result.countSaved(action)
 		return
 	}
-	row.ImportID = r.job.ID
-	if r.job.Mode == ModeUpdate {
-		r.updateRow(ctx, row)
+	action := r.actionFor(row.SampleID)
+	if action == audit.ImportOverwrite && r.job.DuplicatePolicy == PolicySkip {
+		r.skipRow(row)
 		return
 	}
-	switch _, confirmed := slices.BinarySearch(r.job.ConfirmedIDs, row.SampleID); {
-	case !confirmed:
-		r.createRow(ctx, row)
-	case r.job.DuplicatePolicy == PolicySkip:
-		r.skipRow(row)
-	default:
-		r.overwriteRow(ctx, row)
-	}
+	row.ImportID = r.job.ID
+	r.pending = append(r.pending, RowWrite{Action: action, Row: row})
 }
 
-func (r *jobRun) createRow(ctx context.Context, row ParsedRow) {
-	switch err := r.svc.store.CreateSampleRow(ctx, row, r.job.UserID); {
-	case err == nil:
-		r.result.counts.CreatedCount++
-	case errors.Is(err, ErrDuplicateRace):
-		r.fail(row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
-	default:
-		r.fail(row, "INTERNAL_ERROR", "failed to save sample row")
+func (r *jobRun) actionFor(sampleID string) audit.Action {
+	if r.job.Mode == ModeUpdate {
+		return audit.ImportResults
 	}
+	if _, confirmed := slices.BinarySearch(r.job.ConfirmedIDs, sampleID); confirmed {
+		return audit.ImportOverwrite
+	}
+	return audit.ImportCreate
 }
 
 func (r *jobRun) skipRow(row ParsedRow) {
+	r.result.counts.ProcessedRows++
 	if _, exists := r.toSkip[row.SampleID]; !exists {
 		r.fail(row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
 		return
@@ -220,29 +226,48 @@ func (r *jobRun) skipRow(row ParsedRow) {
 	r.result.counts.SkippedCount++
 }
 
-func (r *jobRun) overwriteRow(ctx context.Context, row ParsedRow) {
-	switch err := r.svc.store.OverwriteSampleRow(ctx, row, r.job.UserID, r.scope); {
-	case err == nil:
-		r.result.counts.OverwrittenCount++
-	case errors.Is(err, ErrScopeForbidden):
-		r.fail(row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
-	case errors.Is(err, ErrDuplicateRace):
-		r.fail(row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
-	default:
-		r.fail(row, "INTERNAL_ERROR", "failed to overwrite sample row")
+// savePending saves the queued rows together. When that fails it saves them one by one, so that a row the database
+// cannot take is reported alone. An error means that the process is stopping: what failed for that reason is not a result.
+func (r *jobRun) savePending(ctx context.Context) error {
+	refused, err := r.saveRows(ctx, r.pending)
+	for i, w := range r.pending {
+		if err == nil {
+			r.record(w, refused[i])
+			continue
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		alone, aloneErr := r.saveRows(ctx, []RowWrite{w})
+		r.record(w, errors.Join(append(alone, aloneErr)...))
 	}
+	r.pending = r.pending[:0]
+	return ctx.Err()
 }
 
-func (r *jobRun) updateRow(ctx context.Context, row ParsedRow) {
-	switch err := r.svc.store.UpdateResultsRow(ctx, row, r.job.UserID, r.scope); {
+func (r *jobRun) saveRows(ctx context.Context, writes []RowWrite) ([]error, error) {
+	if len(writes) == 0 {
+		return nil, nil
+	}
+	return r.svc.store.SaveRows(ctx, writes, r.job.UserID, r.scope)
+}
+
+// record counts what came of a row that was offered to the database.
+func (r *jobRun) record(w RowWrite, err error) {
+	r.result.counts.ProcessedRows++
+	switch {
 	case err == nil:
-		r.result.counts.UpdatedCount++
+		r.result.countSaved(w.Action)
 	case errors.Is(err, ErrSampleNotFound):
-		r.result.unmatched = append(r.result.unmatched, strings.Clone(row.SampleID))
+		r.result.unmatched = append(r.result.unmatched, strings.Clone(w.Row.SampleID))
 	case errors.Is(err, ErrScopeForbidden):
-		r.fail(row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
+		r.fail(w.Row, "SCOPE_FORBIDDEN", "sample is outside your data scope")
+	case errors.Is(err, ErrDuplicateRace) && w.Action == audit.ImportCreate:
+		r.fail(w.Row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
+	case errors.Is(err, ErrDuplicateRace):
+		r.fail(w.Row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
 	default:
-		r.fail(row, "INTERNAL_ERROR", "failed to update sample results")
+		r.fail(w.Row, "INTERNAL_ERROR", "failed to save the row")
 	}
 }
 
@@ -250,10 +275,13 @@ func (r *jobRun) fail(row ParsedRow, code, msg string) {
 	appendFailure(&r.result.failed, row, code, msg)
 }
 
-// saveProgress records the counts once per interval and applies a change of the account's role.
+// saveProgress saves the queued rows, records the counts and applies a change of the account's role, once per interval.
 func (r *jobRun) saveProgress(ctx context.Context) error {
 	if time.Since(r.savedAt) < r.svc.progressEvery {
 		return nil
+	}
+	if err := r.savePending(ctx); err != nil {
+		return err
 	}
 	role, err := r.svc.store.SaveProgress(ctx, r.job.ID, r.result.totals())
 	if err != nil {

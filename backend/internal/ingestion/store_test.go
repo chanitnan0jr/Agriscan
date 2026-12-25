@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
@@ -34,6 +36,27 @@ func openIngestionTestPool(t *testing.T) *pgxpool.Pool {
 		t.Skipf("skipping PG integration test (db unreachable): %v", err)
 	}
 	return pool
+}
+
+// saveRow saves one row on its own and returns why it was not saved.
+func saveRow(ctx context.Context, store *PGStore, action audit.Action, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
+	refused, err := store.SaveRows(ctx, []RowWrite{{Action: action, Row: row}}, actorID, scope)
+	if err != nil {
+		return err
+	}
+	return refused[0]
+}
+
+func createRow(ctx context.Context, store *PGStore, row ParsedRow, actorID int64) error {
+	return saveRow(ctx, store, audit.ImportCreate, row, actorID, rbac.ScopeFilter{})
+}
+
+func overwriteRow(ctx context.Context, store *PGStore, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
+	return saveRow(ctx, store, audit.ImportOverwrite, row, actorID, scope)
+}
+
+func updateRow(ctx context.Context, store *PGStore, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
+	return saveRow(ctx, store, audit.ImportResults, row, actorID, scope)
 }
 
 func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
@@ -101,8 +124,8 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 			{Code: "OTA", Value: "0", IsBelowLOD: true},
 		},
 	}
-	if err := store.CreateSampleRow(ctx, rowCreate, resAID); err != nil {
-		t.Fatalf("CreateSampleRow: %v", err)
+	if err := createRow(ctx, store, rowCreate, resAID); err != nil {
+		t.Fatalf("create: %v", err)
 	}
 
 	// Verify exact "0.00001" BEFORE overwrite, status="completed", UpdatedByID=resAID, and audit_log metadata.
@@ -111,7 +134,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		len(beforeUpdate.MycotoxinResults) != 3 ||
 		beforeUpdate.MycotoxinResults[0].ToxinCode != "AFB1" || beforeUpdate.MycotoxinResults[0].Value != "0.00001" ||
 		beforeUpdate.MycotoxinResults[0].IsBelowLOD || beforeUpdate.MycotoxinResults[0].Unit != "ug_kg" {
-		t.Fatalf("CreateSampleRow verification failed: detail=%+v err=%v", beforeUpdate, err)
+		t.Fatalf("create verification failed: detail=%+v err=%v", beforeUpdate, err)
 	}
 	var auditActor int64
 	var auditAction string
@@ -129,10 +152,10 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	// Pending sample with zero toxins -> status remains "pending".
-	if err := store.CreateSampleRow(ctx, ParsedRow{
+	if err := createRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: sidPending, SubType: "Maize", Region: "North", Province: "Chiang Mai",
 	}, resAID); err != nil {
-		t.Fatalf("CreateSampleRow pending: %v", err)
+		t.Fatalf("create pending: %v", err)
 	}
 	pendingDetail, err := smpStore.GetBySampleID(ctx, sidPending)
 	if err != nil || pendingDetail.Status != "pending" || timeline(sidPending) != "registered:Researcher A" {
@@ -140,7 +163,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	// Duplicate insert triggers ErrDuplicateRace (PostgreSQL SQLSTATE 23505).
-	if err := store.CreateSampleRow(ctx, rowCreate, resAID); !errors.Is(err, ErrDuplicateRace) {
+	if err := createRow(ctx, store, rowCreate, resAID); !errors.Is(err, ErrDuplicateRace) {
 		t.Fatalf("expected ErrDuplicateRace, got %v", err)
 	}
 
@@ -153,21 +176,21 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 
 	// Out-of-scope Researcher B cannot overwrite or update Researcher A's sample.
 	scopeB := rbac.ScopeFilter{ActorID: adminID + 999, Scope: rbac.ScopeOwnSamples}
-	if err := store.OverwriteSampleRow(ctx, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
+	if err := overwriteRow(ctx, store, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
 		t.Fatalf("expected ErrScopeForbidden on overwrite, got %v", err)
 	}
-	if err := store.UpdateResultsRow(ctx, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
+	if err := updateRow(ctx, store, rowCreate, adminID, scopeB); !errors.Is(err, ErrScopeForbidden) {
 		t.Fatalf("expected ErrScopeForbidden on update, got %v", err)
 	}
 
 	// Acceptance Step 2: Admin updates only AFB1=8 (omitting ScreeningResult -> COALESCE preserves "positive").
 	scopeLab := rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}
-	if err := store.UpdateResultsRow(ctx, ParsedRow{
+	if err := updateRow(ctx, store, ParsedRow{
 		RowNumber: 3,
 		SampleID:  sidMain,
 		Results:   []ParsedToxin{{Code: "AFB1", Value: "8", IsBelowLOD: false}},
 	}, adminID, scopeLab); err != nil {
-		t.Fatalf("Admin UpdateResultsRow: %v", err)
+		t.Fatalf("Admin update: %v", err)
 	}
 	afterUpdate, err := smpStore.GetBySampleID(ctx, sidMain)
 	if err != nil {
@@ -187,12 +210,12 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 		t.Fatalf("an already completed sample must not get another step, timeline = %q", got)
 	}
 
-	// Passing explicit ScreeningResult in UpdateResultsRow overwrites screening_result cleanly (COALESCE branch 2) + pending->completed without toxins.
+	// Passing explicit ScreeningResult in update overwrites screening_result cleanly (COALESCE branch 2) + pending->completed without toxins.
 	negScreen := "negative"
-	if err := store.UpdateResultsRow(ctx, ParsedRow{
+	if err := updateRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: sidPending, ScreeningResult: &negScreen,
 	}, adminID, scopeLab); err != nil {
-		t.Fatalf("UpdateResultsRow screening_result: %v", err)
+		t.Fatalf("update screening_result: %v", err)
 	}
 	pendAfter, err := smpStore.GetBySampleID(ctx, sidPending)
 	if err != nil || pendAfter.Status != "completed" || pendAfter.ScreeningResult == nil || *pendAfter.ScreeningResult != "negative" {
@@ -203,18 +226,18 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	// Overwrite by admin preserves recorded_by_id, received_at, & flagged status, and updates SubType + UpdatedByID + explicit 0 (IsBelowLOD=false).
-	if err := store.CreateSampleRow(ctx, ParsedRow{RowNumber: 2, SampleID: sidFlagged, SubType: "Corn", Region: "North", Province: "Nan"}, resAID); err != nil {
+	if err := createRow(ctx, store, ParsedRow{RowNumber: 2, SampleID: sidFlagged, SubType: "Corn", Region: "North", Province: "Nan"}, resAID); err != nil {
 		t.Fatalf("insert flagged sample: %v", err)
 	}
 	flaggedBefore, _ := smpStore.GetBySampleID(ctx, sidFlagged)
 	if _, err := pool.Exec(ctx, `UPDATE samples SET status = 'flagged' WHERE sample_id = $1`, sidFlagged); err != nil {
 		t.Fatalf("flag sample: %v", err)
 	}
-	if err := store.OverwriteSampleRow(ctx, ParsedRow{
+	if err := overwriteRow(ctx, store, ParsedRow{
 		RowNumber: 4, SampleID: sidFlagged, SubType: "Maize", Region: "North", Province: "Nan",
 		Results: []ParsedToxin{{Code: "DON", Value: "0", IsBelowLOD: false}},
 	}, adminID, scopeLab); err != nil {
-		t.Fatalf("OverwriteSampleRow: %v", err)
+		t.Fatalf("overwrite: %v", err)
 	}
 	flaggedDetail, err := smpStore.GetBySampleID(ctx, sidFlagged)
 	if err != nil || flaggedDetail.Status != "flagged" || flaggedDetail.SubType != "Maize" ||
@@ -228,10 +251,10 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	// Overwrite that completes a pending sample appends the completed step too.
-	if err := store.CreateSampleRow(ctx, ParsedRow{RowNumber: 2, SampleID: sidPending + "-OW", SubType: "Maize", Region: "North", Province: "Nan"}, resAID); err != nil {
+	if err := createRow(ctx, store, ParsedRow{RowNumber: 2, SampleID: sidPending + "-OW", SubType: "Maize", Region: "North", Province: "Nan"}, resAID); err != nil {
 		t.Fatalf("insert overwrite target: %v", err)
 	}
-	if err := store.OverwriteSampleRow(ctx, ParsedRow{
+	if err := overwriteRow(ctx, store, ParsedRow{
 		RowNumber: 5, SampleID: sidPending + "-OW", SubType: "Maize", Region: "North", Province: "Nan",
 		Results: []ParsedToxin{{Code: "DON", Value: "1"}},
 	}, adminID, scopeLab); err != nil {
@@ -242,19 +265,19 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	// Missing sample on Overwrite (ErrDuplicateRace) and Update (ErrSampleNotFound).
-	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrDuplicateRace) {
+	if err := overwriteRow(ctx, store, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrDuplicateRace) {
 		t.Fatalf("expected ErrDuplicateRace for missing overwrite target, got %v", err)
 	}
-	if err := store.UpdateResultsRow(ctx, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrSampleNotFound) {
+	if err := updateRow(ctx, store, ParsedRow{SampleID: ns + "-GONE"}, adminID, scopeLab); !errors.Is(err, ErrSampleNotFound) {
 		t.Fatalf("expected ErrSampleNotFound for missing update target, got %v", err)
 	}
 
-	// Concurrent CreateSampleRow race test using Go 1.25 wg.Go: 1 succeeds, 1 receives ErrDuplicateRace.
+	// Concurrent create race test using Go 1.25 wg.Go: 1 succeeds, 1 receives ErrDuplicateRace.
 	var wg sync.WaitGroup
 	raceErrs := make([]error, 2)
 	for i := range 2 {
 		wg.Go(func() {
-			raceErrs[i] = store.CreateSampleRow(ctx, ParsedRow{
+			raceErrs[i] = createRow(ctx, store, ParsedRow{
 				RowNumber: 2, SampleID: sidRace, SubType: "Rice", Region: "Central", Province: "Bangkok",
 			}, resAID)
 		})
@@ -283,32 +306,32 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	if _, err := store.FindExistingBySampleIDs(cancelCtx, []string{sidMain}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from FindExistingBySampleIDs, got %v", err)
 	}
-	if err := store.CreateSampleRow(cancelCtx, rowCreate, resAID); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled from CreateSampleRow, got %v", err)
+	if err := createRow(cancelCtx, store, rowCreate, resAID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from create, got %v", err)
 	}
 
 	badToxinSID := ns + "-BAD-TOXIN"
-	if err := store.CreateSampleRow(ctx, ParsedRow{
+	if err := createRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: badToxinSID, SubType: "Rice", Region: "Central", Province: "Bangkok",
 		Results: []ParsedToxin{{Code: "AFB1", Value: "-1"}},
-	}, resAID); err == nil || !strings.Contains(err.Error(), "upsert mycotoxin results") {
-		t.Fatalf("expected check constraint error on upsertResultsAndAudit, got %v", err)
+	}, resAID); err == nil || !strings.Contains(err.Error(), "insert samples") {
+		t.Fatalf("expected a check constraint error, got %v", err)
 	}
 	var rolledBackCount int
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM samples WHERE sample_id = $1`, badToxinSID).Scan(&rolledBackCount); err != nil || rolledBackCount != 0 {
 		t.Fatalf("expected failed row %q rolled back cleanly, count=%d err=%v", badToxinSID, rolledBackCount, err)
 	}
 
-	if err := store.CreateSampleRow(ctx, ParsedRow{SampleID: "bad\x00id", SubType: "Rice", Region: "C", Province: "B"}, resAID); err == nil {
+	if err := createRow(ctx, store, ParsedRow{SampleID: "bad\x00id", SubType: "Rice", Region: "C", Province: "B"}, resAID); err == nil {
 		t.Fatal("expected NUL byte insert sample error")
 	}
-	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: "bad\x00id"}, adminID, scopeLab); err == nil {
+	if err := overwriteRow(ctx, store, ParsedRow{SampleID: "bad\x00id"}, adminID, scopeLab); err == nil {
 		t.Fatal("expected lockSampleForMutation error on overwrite")
 	}
-	if err := store.OverwriteSampleRow(ctx, ParsedRow{SampleID: sidMain, SubType: strings.Repeat("s", 101), Region: "C", Province: "B"}, adminID, scopeLab); err == nil {
+	if err := overwriteRow(ctx, store, ParsedRow{SampleID: sidMain, SubType: strings.Repeat("s", 101), Region: "C", Province: "B"}, adminID, scopeLab); err == nil {
 		t.Fatal("expected UPDATE sample constraint error on overwrite")
 	}
-	if err := store.UpdateResultsRow(ctx, ParsedRow{SampleID: sidMain}, -999, scopeLab); err == nil {
+	if err := updateRow(ctx, store, ParsedRow{SampleID: sidMain}, -999, scopeLab); err == nil {
 		t.Fatal("expected UPDATE FK error on invalid updated_by_id")
 	}
 
@@ -327,7 +350,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("create audit trigger: %v", err)
 	}
-	if err := store.CreateSampleRow(ctx, ParsedRow{
+	if err := createRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: ns + "-TRIG-BEFORE", SubType: "Rice", Region: "C", Province: "B",
 	}, resAID); err == nil || !strings.Contains(err.Error(), "insert audit log") {
 		t.Fatalf("expected insert audit log error, got %v", err)
@@ -347,10 +370,10 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("create deferred commit trigger: %v", err)
 	}
-	if err := store.CreateSampleRow(ctx, ParsedRow{
+	if err := createRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: ns + "-COMMIT-CREATE", SubType: "Rice", Region: "C", Province: "B",
-	}, resAID); err == nil || !strings.Contains(err.Error(), "commit create sample tx") {
-		t.Fatalf("expected commit create sample tx error, got %v", err)
+	}, resAID); err == nil || !strings.Contains(err.Error(), "commit import rows tx") {
+		t.Fatalf("expected commit import rows tx error, got %v", err)
 	}
 }
 
@@ -383,7 +406,7 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	}
 	create := func(sampleID string) {
 		t.Helper()
-		if err := store.CreateSampleRow(ctx, original(sampleID), actor); err != nil {
+		if err := createRow(ctx, store, original(sampleID), actor); err != nil {
 			t.Fatalf("create %s: %v", sampleID, err)
 		}
 	}
@@ -402,8 +425,8 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 		row := original(id)
 		row.RowNumber, row.SubType, row.CollectionDate, row.AdditionalInfo = 9, "Maize", nil, nil
 		row.Results = []ParsedToxin{{Code: "AFB1", Value: "0", IsBelowLOD: true}, {Code: "DON", Value: "500"}, {Code: "OTA", Value: "0"}, {Code: "FB1", Value: "0.00001"}}
-		if err := store.OverwriteSampleRow(ctx, row, actor, scope); err != nil {
-			t.Fatalf("OverwriteSampleRow: %v", err)
+		if err := overwriteRow(ctx, store, row, actor, scope); err != nil {
+			t.Fatalf("overwrite: %v", err)
 		}
 		assertJSON(t, lastAudit(id, "sample.import_overwrite"), `{
 			"import_id": 7, "row_number": 9, "toxins_count": 4,
@@ -424,8 +447,8 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 		id := ns + "-RES"
 		create(id)
 		row := ParsedRow{ImportID: 7, RowNumber: 3, SampleID: id, ScreeningResult: &negative, Results: []ParsedToxin{{Code: "ZEN", Value: "8"}}}
-		if err := store.UpdateResultsRow(ctx, row, actor, scope); err != nil {
-			t.Fatalf("UpdateResultsRow: %v", err)
+		if err := updateRow(ctx, store, row, actor, scope); err != nil {
+			t.Fatalf("update: %v", err)
 		}
 		assertJSON(t, lastAudit(id, "sample.import_results"), `{
 			"import_id": 7, "row_number": 3, "toxins_count": 1,
@@ -437,8 +460,8 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	t.Run("the same file again changes nothing", func(t *testing.T) {
 		id := ns + "-SAME"
 		create(id)
-		if err := store.OverwriteSampleRow(ctx, original(id), actor, scope); err != nil {
-			t.Fatalf("OverwriteSampleRow: %v", err)
+		if err := overwriteRow(ctx, store, original(id), actor, scope); err != nil {
+			t.Fatalf("overwrite: %v", err)
 		}
 		assertJSON(t, lastAudit(id, "sample.import_overwrite"), `{"import_id": 7, "row_number": 2, "toxins_count": 4, "fields": {}, "results": {}}`)
 	})
@@ -461,8 +484,8 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 		}
 		row := original(id)
 		row.SubType, row.Results = "Maize", []ParsedToxin{{Code: "DON", Value: "1"}}
-		for name, write := range map[string]func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error{"overwrite": store.OverwriteSampleRow, "results": store.UpdateResultsRow} {
-			if err := write(ctx, row, actor, scope); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+		for name, write := range map[string]func(context.Context, *PGStore, ParsedRow, int64, rbac.ScopeFilter) error{"overwrite": overwriteRow, "results": updateRow} {
+			if err := write(ctx, store, row, actor, scope); err == nil || !strings.Contains(err.Error(), "insert audit log") {
 				t.Errorf("%s: expected an audit log error, got %v", name, err)
 			}
 		}
@@ -484,5 +507,69 @@ func assertJSON(t *testing.T, got, want string) {
 	}
 	if !reflect.DeepEqual(g, w) {
 		t.Fatalf("metadata = %s\nwant %s", got, want)
+	}
+}
+
+// Rows are saved many at a time: a refused one must not take the others with it, and an error must leave nothing.
+func TestPGStoreSavesRowsTogether(t *testing.T) {
+	t.Parallel()
+	pool := newJobDB(t)
+	store := NewPGStore(pool)
+	ctx := t.Context()
+	ann, bee := addUser(t, pool, "Ann", rbac.RoleResearcher), addUser(t, pool, "Bee", rbac.RoleResearcher)
+	scope := rbac.ScopeFilter{ActorID: ann, Scope: rbac.ScopeOwnSamples}
+	row := func(number int, id, value string) ParsedRow {
+		return ParsedRow{ImportID: 7, RowNumber: number, SampleID: id, SubType: "Rice", Region: "Central", Province: "Bangkok", Results: []ParsedToxin{{Code: "AFB1", Value: value}}}
+	}
+	for owner, ids := range map[int64][]string{ann: {"MINE", "RESULTS"}, bee: {"THEIRS"}} {
+		for _, id := range ids {
+			if err := createRow(ctx, store, row(2, id, "1"), owner); err != nil {
+				t.Fatalf("seed %s: %v", id, err)
+			}
+		}
+	}
+	stored := func() string {
+		t.Helper()
+		var got string
+		q := `SELECT string_agg(concat_ws(' ', s.sample_id, r.value::text, (SELECT string_agg(concat(a.action, '#', a.metadata->>'row_number'), ',' ORDER BY a.id)
+			FROM audit_logs a WHERE a.resource_id = s.sample_id)), '; ' ORDER BY s.sample_id) FROM samples s LEFT JOIN mycotoxin_results r ON r.sample_id = s.id`
+		if err := pool.QueryRow(ctx, q).Scan(&got); err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		return got
+	}
+
+	mixed := []RowWrite{
+		{audit.ImportCreate, row(3, "NEW-1", "0.00001")},
+		{audit.ImportOverwrite, row(4, "MINE", "2")},
+		{audit.ImportCreate, row(5, "THEIRS", "3")},
+		{audit.ImportOverwrite, row(6, "THEIRS", "4")},
+		{audit.ImportOverwrite, row(7, "GONE", "5")},
+		{audit.ImportResults, row(8, "GONE", "6")},
+		{audit.ImportResults, row(9, "RESULTS", "7")},
+		{audit.ImportCreate, row(10, "NEW-2", "8")},
+	}
+	refused, err := store.SaveRows(ctx, mixed, ann, scope)
+	want := []error{nil, nil, ErrDuplicateRace, ErrScopeForbidden, ErrDuplicateRace, ErrSampleNotFound, nil, nil}
+	if err != nil || !slices.EqualFunc(refused, want, errors.Is) {
+		t.Fatalf("SaveRows = %v, %v, want %v", refused, err, want)
+	}
+	const after = "MINE 2 sample.import_create#2,sample.import_overwrite#4; NEW-1 0.00001 sample.import_create#3; NEW-2 8 sample.import_create#10; " +
+		"RESULTS 7 sample.import_create#2,sample.import_results#9; THEIRS 1 sample.import_create#2"
+	if got := stored(); got != after {
+		t.Fatalf("stored = %q, want %q", got, after)
+	}
+
+	for name, bad := range map[string]RowWrite{
+		"a new sample": {audit.ImportCreate, row(12, "BAD", "-1")},
+		"a change":     {audit.ImportResults, row(12, "RESULTS", "-1")},
+	} {
+		refused, err := store.SaveRows(ctx, []RowWrite{{audit.ImportCreate, row(11, "NEW-3", "1")}, {audit.ImportResults, row(11, "MINE", "9")}, bad}, ann, scope)
+		if err == nil || refused != nil {
+			t.Errorf("%s with a bad value: refused=%v err=%v, want only an error", name, refused, err)
+		}
+		if got := stored(); got != after {
+			t.Errorf("%s with a bad value left %q", name, got)
+		}
 	}
 }

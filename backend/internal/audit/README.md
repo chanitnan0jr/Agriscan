@@ -14,7 +14,7 @@
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจตัวกรอง, วันตามเวลา Bangkok, `next_before` |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | สร้าง query ตามตัวกรอง และ join ผู้กระทำ/บัญชีเป้าหมาย |
 | Catalog | [`catalog.go`](./catalog.go) | [`catalog_test.go`](./catalog_test.go) | ค่าคงที่ของ action และการจับคู่กับกลุ่ม |
-| Writer | [`write.go`](./write.go) | [`write_test.go`](./write_test.go) | `Write`, `WriteUser`, `WriteSignInFailure` |
+| Writer | [`write.go`](./write.go) | [`write_test.go`](./write_test.go) | `Write`, `WriteAll` (หลายแถวใน SQL เดียว), `WriteUser`, `WriteSignInFailure` |
 
 ## 2. กติกา
 

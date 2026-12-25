@@ -46,6 +46,38 @@ func TestWriteAndWriteUser(t *testing.T) {
 	}
 }
 
+func TestWriteAll(t *testing.T) {
+	db := newTestDB(t)
+	ctx := t.Context()
+	ann := db.user(t, "ann@lab.th", "Ann")
+	entry := func(actor *int64, id string, metadata any) Entry {
+		return Entry{ActorID: actor, Action: ImportCreate, ResourceType: ResourceSample, ResourceID: id, Metadata: metadata}
+	}
+
+	// One entry that cannot be written stops all of them: unknown action, metadata that cannot be encoded.
+	good := entry(&ann, "S-1", map[string]int{"n": 1})
+	if err := WriteAll(ctx, nil, []Entry{good, {Action: "toxin.purge"}}); err == nil || !strings.Contains(err.Error(), "not in the catalog") {
+		t.Errorf("unknown action = %v", err)
+	}
+	if err := WriteAll(ctx, db.Pool, []Entry{good, entry(&ann, "S-2", func() {})}); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+		t.Errorf("unencodable = %v", err)
+	}
+	if err := WriteAll(ctx, db.Pool, nil); err != nil {
+		t.Errorf("nothing to write = %v", err)
+	}
+	if err := WriteAll(ctx, db.Pool, []Entry{good, entry(nil, "S-2", map[string]string{"ไทย": `"x"`})}); err != nil {
+		t.Fatalf("write all: %v", err)
+	}
+	var got string
+	q := `SELECT string_agg(concat_ws(' ', COALESCE(actor_id::text, '-'), action, resource_type, resource_id, metadata::text), '; ' ORDER BY id) FROM audit_logs`
+	if err := db.QueryRow(ctx, q).Scan(&got); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if want := `1 sample.import_create sample S-1 {"n": 1}; - sample.import_create sample S-2 {"ไทย": "\"x\""}`; got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+}
+
 func TestWriteSignInFailure(t *testing.T) {
 	db := newTestDB(t)
 	ctx := t.Context()

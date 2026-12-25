@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
@@ -31,12 +30,17 @@ type ExistingSample struct {
 	Status       string
 }
 
+// RowWrite is one row and what to do with it: audit.ImportCreate, ImportOverwrite or ImportResults.
+type RowWrite struct {
+	Action audit.Action
+	Row    ParsedRow
+}
+
 // Store defines the persistence operations required by the ingestion service.
 type Store interface {
 	FindExistingBySampleIDs(ctx context.Context, sampleIDs []string) (map[string]ExistingSample, error)
-	CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error
-	OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
-	UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
+	// SaveRows saves rows together and returns, for each, why it was refused (nil: it is saved). An error means that none is saved.
+	SaveRows(ctx context.Context, writes []RowWrite, actorID int64, scope rbac.ScopeFilter) ([]error, error)
 	JobStore
 }
 
@@ -75,105 +79,98 @@ func (s *PGStore) FindExistingBySampleIDs(ctx context.Context, sampleIDs []strin
 	return out, nil
 }
 
-// CreateSampleRow atomically inserts a new sample, its mycotoxin results, and an audit log entry.
-func (s *PGStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error {
-	return s.withSampleTx(ctx, "create sample", audit.ImportCreate, actorID, row, func(tx pgx.Tx) (map[string]any, error) {
-		const insertQ = `
-			INSERT INTO samples (
-				sample_id, food_feed_type, sub_type, region, province, district,
-				collection_date, purpose, sample_type, processing_type, status,
-				screening_result, collected_by, additional_info, recorded_by_id, updated_by_id
-			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
-			RETURNING id
-		`
-		var sampleDBID int64
-		status := computeStatus("pending", row)
-		err := tx.QueryRow(ctx, insertQ,
-			row.SampleID, row.FoodFeedType, row.SubType, row.Region, row.Province, row.District,
-			row.CollectionDate, row.Purpose, row.SampleType, row.ProcessingType, status,
-			row.ScreeningResult, row.CollectedBy, row.AdditionalInfo, actorID,
-		).Scan(&sampleDBID)
-		if err != nil {
-			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-				return nil, ErrDuplicateRace
-			}
-			return nil, fmt.Errorf("insert sample: %w", err)
-		}
-		if _, err := samples.UpsertResults(ctx, tx, sampleDBID, resultInputs(row)); err != nil {
-			return nil, err
-		}
-		// A new sample has no previous values, and what it holds is in the sample itself: the audit row keeps only the counts.
-		return map[string]any{}, samples.RegisterProcess(ctx, tx, sampleDBID, actorID, status)
-	})
-}
-
-// OverwriteSampleRow replaces the metadata and the listed results of an existing sample inside the actor's scope,
-// keeping recorded_by_id and received_at, and logs the old and new values.
-func (s *PGStore) OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.changeSampleRow(ctx, "overwrite sample", audit.ImportOverwrite, ErrDuplicateRace, row, actorID, scope, func(samples.SampleFields) samples.SampleFields {
-		return samples.SampleFields{
-			FoodFeedType: row.FoodFeedType, SubType: row.SubType, Region: row.Region, Province: row.Province, District: row.District,
-			CollectionDate: row.CollectionDate, Purpose: row.Purpose, SampleType: row.SampleType, ProcessingType: row.ProcessingType,
-			ScreeningResult: row.ScreeningResult, CollectedBy: row.CollectedBy, AdditionalInfo: row.AdditionalInfo,
-		}
-	})
-}
-
-// UpdateResultsRow writes only the toxin columns present in row, and the screening result when row has one,
-// to an existing sample inside the actor's scope, and logs the old and new values.
-func (s *PGStore) UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.changeSampleRow(ctx, "update results", audit.ImportResults, ErrSampleNotFound, row, actorID, scope, func(next samples.SampleFields) samples.SampleFields {
-		if row.ScreeningResult != nil {
-			next.ScreeningResult = row.ScreeningResult
-		}
-		return next
-	})
-}
-
-// changeSampleRow locks the sample, applies change to its fields (the status is derived here: flagged stays) and writes row's results.
-func (s *PGStore) changeSampleRow(
-	ctx context.Context, op string, action audit.Action, notFoundErr error, row ParsedRow, actorID int64, scope rbac.ScopeFilter,
-	change func(samples.SampleFields) samples.SampleFields,
-) error {
-	return s.withSampleTx(ctx, op, action, actorID, row, func(tx pgx.Tx) (map[string]any, error) {
-		cur, err := lockSampleForMutation(ctx, tx, row.SampleID, notFoundErr, scope)
-		if err != nil {
-			return nil, err
-		}
-		next := change(cur.Fields)
-		next.Status = computeStatus(cur.Fields.Status, row)
-		changes, err := samples.SaveChanges(ctx, tx, cur, samples.SampleChange{Fields: next, Results: resultInputs(row)}, actorID)
-		if err != nil {
-			return nil, err
-		}
-		return changes, samples.SyncProcessLog(ctx, tx, cur.ID, actorID, hasOutcome(row))
-	})
-}
-
-// withSampleTx commits what write did together with its audit row: the changes write returns plus the row's own numbers.
-// A restarted worker reads import_id and row_number back to know that this row is saved.
-func (s *PGStore) withSampleTx(ctx context.Context, op string, action audit.Action, actorID int64, row ParsedRow, write func(pgx.Tx) (map[string]any, error)) error {
+// SaveRows writes many rows in one transaction, each together with its audit row, from which a restarted worker knows
+// that the row is saved. Rows that change a sample must be inside scope.
+func (s *PGStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int64, scope rbac.ScopeFilter) ([]error, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin %s tx: %w", op, err)
+		return nil, fmt.Errorf("begin import rows tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	metadata, err := write(tx)
+	created, err := createSamples(ctx, tx, writes, actorID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	metadata["toxins_count"], metadata["import_id"], metadata["row_number"] = len(row.Results), row.ImportID, row.RowNumber
-	if err := audit.Write(ctx, tx, audit.Entry{
-		ActorID: &actorID, Action: action, ResourceType: audit.ResourceSample, ResourceID: row.SampleID, Metadata: metadata,
-	}); err != nil {
-		return err
+	refused := make([]error, len(writes))
+	entries := make([]audit.Entry, 0, len(writes))
+	for i, w := range writes {
+		// A new sample has no previous values, and what it holds is in the sample itself: its audit row keeps only the counts.
+		metadata := map[string]any{}
+		switch {
+		case w.Action != audit.ImportCreate:
+			metadata, err = changeSample(ctx, tx, w, actorID, scope)
+		case !created[w.Row.SampleID]:
+			err = ErrDuplicateRace
+		default:
+			err = nil
+		}
+		if isRefusal(err) {
+			refused[i] = err
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		metadata["toxins_count"], metadata["import_id"], metadata["row_number"] = len(w.Row.Results), w.Row.ImportID, w.Row.RowNumber
+		entries = append(entries, audit.Entry{
+			ActorID: &actorID, Action: w.Action, ResourceType: audit.ResourceSample, ResourceID: w.Row.SampleID, Metadata: metadata,
+		})
+	}
+	if err := audit.WriteAll(ctx, tx, entries); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit %s tx: %w", op, err)
+		return nil, fmt.Errorf("commit import rows tx: %w", err)
 	}
-	return nil
+	return refused, nil
+}
+
+// isRefusal reports whether err is about one row and leaves the transaction usable for the others.
+func isRefusal(err error) bool {
+	return errors.Is(err, ErrDuplicateRace) || errors.Is(err, ErrSampleNotFound) || errors.Is(err, ErrScopeForbidden)
+}
+
+// createSamples writes the new samples among writes and returns the sample_ids it wrote; the others exist already.
+func createSamples(ctx context.Context, tx pgx.Tx, writes []RowWrite, actorID int64) (map[string]bool, error) {
+	var items []samples.NewSample
+	for _, w := range writes {
+		if w.Action == audit.ImportCreate {
+			fields := rowFields(w.Row)
+			fields.Status = computeStatus("pending", w.Row)
+			items = append(items, samples.NewSample{SampleID: w.Row.SampleID, Fields: fields, Results: resultInputs(w.Row)})
+		}
+	}
+	if len(items) == 0 {
+		return nil, nil //nolint:nilnil // reading the empty map is fine
+	}
+	return samples.InsertSamples(ctx, tx, items, actorID)
+}
+
+// changeSample locks an existing sample inside the actor's scope, writes w over it and returns the old and new values.
+// An overwrite replaces the metadata and the listed results, an update only the results and screening result that the
+// row has. recorded_by_id, received_at and a flagged status stay.
+func changeSample(ctx context.Context, tx pgx.Tx, w RowWrite, actorID int64, scope rbac.ScopeFilter) (map[string]any, error) {
+	notFoundErr := ErrSampleNotFound
+	if w.Action == audit.ImportOverwrite {
+		notFoundErr = ErrDuplicateRace
+	}
+	cur, err := lockSampleForMutation(ctx, tx, w.Row.SampleID, notFoundErr, scope)
+	if err != nil {
+		return nil, err
+	}
+	next := cur.Fields
+	if w.Action == audit.ImportOverwrite {
+		next = rowFields(w.Row)
+	} else if w.Row.ScreeningResult != nil {
+		next.ScreeningResult = w.Row.ScreeningResult
+	}
+	next.Status = computeStatus(cur.Fields.Status, w.Row)
+	changes, err := samples.SaveChanges(ctx, tx, cur, samples.SampleChange{Fields: next, Results: resultInputs(w.Row)}, actorID)
+	if err != nil {
+		return nil, err
+	}
+	return changes, samples.SyncProcessLog(ctx, tx, cur.ID, actorID, hasOutcome(w.Row))
 }
 
 func lockSampleForMutation(ctx context.Context, tx pgx.Tx, sampleID string, notFoundErr error, scope rbac.ScopeFilter) (samples.LockedSample, error) {
@@ -185,6 +182,15 @@ func lockSampleForMutation(ctx context.Context, tx pgx.Tx, sampleID string, notF
 		return locked, ErrScopeForbidden
 	}
 	return locked, err
+}
+
+// rowFields returns the metadata of row; the status is the caller's to set.
+func rowFields(row ParsedRow) samples.SampleFields {
+	return samples.SampleFields{
+		FoodFeedType: row.FoodFeedType, SubType: row.SubType, Region: row.Region, Province: row.Province, District: row.District,
+		CollectionDate: row.CollectionDate, Purpose: row.Purpose, SampleType: row.SampleType, ProcessingType: row.ProcessingType,
+		ScreeningResult: row.ScreeningResult, CollectedBy: row.CollectedBy, AdditionalInfo: row.AdditionalInfo,
+	}
 }
 
 func resultInputs(row ParsedRow) []samples.ToxinResultInput {

@@ -23,6 +23,7 @@ const (
 	previewBatchSize              = 512
 	defaultPollEvery              = 10 * time.Second
 	defaultProgressEvery          = time.Second
+	defaultChunkRows              = 50
 	maxTemplateIDs                = 100
 	xlsxTemplateContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
@@ -51,6 +52,8 @@ type Config struct {
 	PollEvery time.Duration
 	// ProgressEvery is how often a running job records how far it is (default 1s).
 	ProgressEvery time.Duration
+	// ChunkRows is how many rows a job saves in one transaction (default 50).
+	ChunkRows int
 }
 
 // BackupRequester schedules a database backup after an import wrote rows.
@@ -81,7 +84,7 @@ type CommitRequest struct {
 	DuplicatePolicy       DuplicatePolicy
 }
 
-// Service implements import templates, previews, and the jobs that save a file row by row.
+// Service implements import templates, previews, and the jobs that save the rows of a file.
 type Service struct {
 	store         Store
 	signer        *platform.HMACSigner
@@ -92,6 +95,7 @@ type Service struct {
 	backup        BackupRequester
 	pollEvery     time.Duration
 	progressEvery time.Duration
+	chunkRows     int
 	wake          chan struct{} // tells the worker that a job was queued
 }
 
@@ -107,6 +111,7 @@ func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 		backup:        cfg.Backup,
 		pollEvery:     cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
 		progressEvery: cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
+		chunkRows:     cmp.Or(max(0, cfg.ChunkRows), defaultChunkRows),
 		wake:          make(chan struct{}, 1),
 	}
 }

@@ -31,6 +31,7 @@ function Harness() {
       <button type="button" onClick={() => void logout().catch(() => undefined)}>
         do-logout
       </button>
+      <button type="button" onClick={() => void logout(true).catch(() => undefined)}>do-logout-all</button>
     </div>
   )
 }
@@ -104,6 +105,22 @@ describe('AuthProvider', () => {
         headers: { Authorization: 'Bearer access-1' },
       }),
     )
+  })
+
+  it('signs out of every device, and stays signed in when that fails', async () => {
+    const user = userEvent.setup()
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(sampleSession))
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+    await user.click(screen.getByRole('button', { name: 'do-logout-all' }))
+    expect(screen.getByTestId('user')).toHaveTextContent('Nida')
+    await user.click(screen.getByRole('button', { name: 'do-logout-all' }))
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('guest'))
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout-all', expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer access-1' } }))
   })
 
   it('allows logout when already signed out without Authorization header', async () => {

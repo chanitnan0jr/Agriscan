@@ -26,9 +26,11 @@ type Entry struct {
 }
 
 // insert is the one way to the table: an action the catalog does not know is refused before any SQL.
-func insert(ctx context.Context, db Execer, action Action, sql string, args ...any) error {
-	if _, ok := catalog[action]; !ok {
-		return fmt.Errorf("action %q is not in the catalog", action)
+func insert(ctx context.Context, db Execer, actions []Action, sql string, args ...any) error {
+	for _, action := range actions {
+		if _, ok := catalog[action]; !ok {
+			return fmt.Errorf("action %q is not in the catalog", action)
+		}
 	}
 	_, err := db.Exec(ctx, sql, args...)
 	return err
@@ -41,7 +43,25 @@ func Write(ctx context.Context, db Execer, e Entry) error {
 		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
 	`
-	if err := insert(ctx, db, e.Action, q, e.ActorID, e.Action, e.ResourceType, e.ResourceID, meta); err != nil {
+	if err := insert(ctx, db, []Action{e.Action}, q, e.ActorID, e.Action, e.ResourceType, e.ResourceID, meta); err != nil {
+		return fmt.Errorf("insert audit log: %w", err)
+	}
+	return nil
+}
+
+// WriteAll appends several audit_logs rows, in order, with one statement: all of them or none.
+func WriteAll(ctx context.Context, db Execer, entries []Entry) error {
+	actors, actions := make([]*int64, len(entries)), make([]Action, len(entries))
+	types, ids, metas := make([]string, len(entries)), make([]string, len(entries)), make([][]byte, len(entries))
+	for i, e := range entries {
+		actors[i], actions[i], types[i], ids[i] = e.ActorID, e.Action, e.ResourceType, e.ResourceID
+		metas[i], _ = json.Marshal(e.Metadata) // as in Write: NULL when it cannot be encoded
+	}
+	const q = `
+		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
+		SELECT * FROM unnest($1::bigint[], $2::varchar[], $3::varchar[], $4::varchar[], $5::jsonb[])
+	`
+	if err := insert(ctx, db, actions, q, actors, actions, types, ids, metas); err != nil {
 		return fmt.Errorf("insert audit log: %w", err)
 	}
 	return nil
@@ -64,7 +84,7 @@ func WriteSignInFailure(ctx context.Context, db Execer, userID int64, method, re
 		SELECT NULL, $2, $3, u.id::text, $4::jsonb FROM relaxed, users u WHERE u.id = $1
 		ON CONFLICT DO NOTHING
 	`
-	if err := insert(ctx, db, SignInFailed, q, userID, SignInFailed, ResourceUser, meta); err != nil {
+	if err := insert(ctx, db, []Action{SignInFailed}, q, userID, SignInFailed, ResourceUser, meta); err != nil {
 		return fmt.Errorf("insert sign-in failure: %w", err)
 	}
 	return nil

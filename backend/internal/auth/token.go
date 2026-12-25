@@ -31,6 +31,7 @@ var ErrInvalidToken = errors.New("invalid or expired token")
 // Claims represents validated AgriScan token claims.
 type Claims struct {
 	UserID       int64  `json:"uid,omitempty"`
+	SessionID    int64  `json:"sid,omitempty"`
 	TokenVersion int    `json:"tv,omitempty"`
 	TokenType    string `json:"typ"`
 	State        string `json:"st,omitempty"`
@@ -48,9 +49,10 @@ func NewTokenManager(signer *platform.HMACSigner) *TokenManager {
 	return &TokenManager{signer: signer}
 }
 
-func (tm *TokenManager) issueUserToken(u User, kind string, ttl time.Duration, now time.Time) string {
+func (tm *TokenManager) issueUserToken(u User, sessionID int64, kind string, ttl time.Duration, now time.Time) string {
 	return tm.signer.Sign(Claims{
 		UserID:       u.ID,
+		SessionID:    sessionID,
 		TokenVersion: u.TokenVersion,
 		TokenType:    kind,
 		ExpiresAt:    now.Add(ttl).Unix(),
@@ -74,7 +76,7 @@ func (tm *TokenManager) parse(raw, wantType string, now time.Time) (Claims, erro
 	if c.TokenType != wantType || now.Unix() >= c.ExpiresAt {
 		return Claims{}, ErrInvalidToken
 	}
-	if wantType != claimKindOAuthState && (c.UserID <= 0 || c.TokenVersion <= 0) {
+	if wantType != claimKindOAuthState && (c.UserID <= 0 || c.SessionID <= 0 || c.TokenVersion <= 0) {
 		return Claims{}, ErrInvalidToken
 	}
 	return c, nil

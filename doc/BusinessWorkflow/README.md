@@ -47,6 +47,7 @@ flowchart TD
 - ผู้ใช้ Google ต้องถูกเชิญไว้ก่อน (ไม่มีการสมัครเอง) การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันแล้ว
 - Access token อายุ 15 นาที, refresh 7 วัน เก็บเฉพาะใน React state และ cookie `httpOnly` ไม่มีการย้ายรหัสผ่านจากระบบเดิม
 - ต้นทาง: [`auth/service.go`](../../backend/internal/auth/service.go) (`Login`, `FinishGoogleOAuth`), [`auth/handler.go`](../../backend/internal/auth/handler.go) (`GoogleCallback`), [`auth/README.md`](../../backend/internal/auth/README.md), [`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`SignInDialog.tsx`](../../frontend/src/features/auth/SignInDialog.tsx)
+- ออกจากระบบมีผลเฉพาะอุปกรณ์ที่กด (`POST /api/v1/auth/logout`) หากทำอุปกรณ์หาย ใช้ปุ่ม "ออกจากระบบทุกอุปกรณ์" ในหน้าบัญชีของฉัน (`POST /api/v1/auth/logout-all`, [`SignOutEverywhere.tsx`](../../frontend/src/features/account/SignOutEverywhere.tsx)) เปลี่ยนรหัสผ่านก็จบ session ของอุปกรณ์อื่นทั้งหมด
 - **API only**: `POST /api/v1/auth/logout` (ปุ่มออกจากระบบเรียกผ่าน `AuthProvider`) และ `GET /api/v1/auth/me` ไม่มีหน้าจอเฉพาะ
 
 ---
@@ -76,7 +77,7 @@ flowchart TD
     TK -->|"ไม่ตรงหรือหมดอายุ 15 นาที"| X["422 PREVIEW_INVALID"]
     TK -->|"ตรง"| JOB["เข้าคิวใน import_jobs ตอบ 202 ผู้ใช้ปิดหน้าได้"]
     CM2 --> JOB
-    JOB --> ROW["ตัวทำงานเบื้องหลังประมวลผลทีละแถวแบบ atomic"]
+    JOB --> ROW["ตัวทำงานเบื้องหลังบันทึกครั้งละชุด แต่ละแถว atomic"]
     ROW --> R["ผลใน GET /api/v1/imports/id: created overwritten updated skipped unmatched failed_rows"]
     R --> DL["ดาวน์โหลด CSV รายงานแถวผิดใน ImportReport"]
 ```
@@ -92,7 +93,7 @@ flowchart TD
 
 โหมด `update` ไม่มี token: จับคู่ด้วย `sample_id` ไม่พบ → `unmatched_sample_ids` นอกขอบเขต → `SCOPE_FORBIDDEN` เขียนเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ ช่องว่าง/`LOD`/`ND`/`BDL`/`<x` → `<LOD` (`0`, `is_below_lod = true`) แต่ `0` ตรง ๆ → `is_below_lod = false` ค่าติดลบ → `INVALID_TOXIN_VALUE`
 
-- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `createRow`, `skipRow`, `overwriteRow`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportDialog.tsx`](../../frontend/src/features/samples/ImportDialog.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
+- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `savePending`, `record`), [`store.go`](../../backend/internal/ingestion/store.go) (`SaveRows`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportDialog.tsx`](../../frontend/src/features/samples/ImportDialog.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
 - ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5, บัญชีละ 1 งานที่ยังไม่จบ (`409 IMPORT_IN_PROGRESS`), ทั้งระบบบันทึกทีละงาน
 - Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้าต่างนำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้

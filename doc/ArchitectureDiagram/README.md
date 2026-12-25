@@ -1,6 +1,6 @@
 # System Architecture ของ AgriScan Pro รุ่น Rewrite (MVP)
 
-เอกสารนี้สรุปสถาปัตยกรรมระบบฉบับกระชับ (**Lean Modular Monolith · 2 Containers บน EC2 · 8 ตาราง PostgreSQL**) สอดคล้องกับมติ Q1–Q7, Permission Matrix และเอกสาร Tech Stack ทั้ง 4 ด้าน เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับสองหน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-System-Architecture.drawio) · [บันทึกส่งต่อ](../agent.md) · [Tech Stack](../TechStack/Backend.md) · [CLI Entrypoint](../../backend/cmd/agriscan/README.md)
+เอกสารนี้สรุปสถาปัตยกรรมระบบฉบับกระชับ (**Lean Modular Monolith · 2 Containers บน EC2 · 9 ตาราง PostgreSQL**) สอดคล้องกับมติ Q1–Q7, Permission Matrix และเอกสาร Tech Stack ทั้ง 4 ด้าน เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับสองหน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-System-Architecture.drawio) · [บันทึกส่งต่อ](../agent.md) · [Tech Stack](../TechStack/Backend.md) · [CLI Entrypoint](../../backend/cmd/agriscan/README.md)
 
 
 > **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026):** เอกสารนี้แยก **โค้ดที่ IMPLEMENTED** ออกจาก **การ deploy บน AWS** ซึ่งใน repo มีเพียงเทมเพลต สคริปต์ และ workflow โดยไม่มีหลักฐานว่าขึ้นระบบแล้ว (`NEEDS CONFIRMATION`) ภาพ SVG/drawio ของสถาปัตยกรรมระบบรวมส่วน AWS เป้าหมายนั้นด้วย จึง **ไม่ยืนยันว่าเป็นระบบที่รันอยู่**
@@ -32,7 +32,7 @@
 > **TARGET:** `system-architecture.svg` และ `AgriScan-System-Architecture.drawio` แสดงสถาปัตยกรรม AWS ตามเทมเพลตใน [`infra/aws`](../../infra/aws/README.md) ซึ่งยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
 
 1. **เส้นทางสาธารณะ (`Guest` — Zero Load บน EC2):** หน้าแรกผ่าน **Main CloudFront → Frontend S3 (OAC)** และ Public Dashboard อ่าน `manifest.json` + `versions/<id>.json` (`schema_version: 2`, ตรวจ Zod + SHA-256) จาก **Snapshot CloudFront → Private Snapshot S3 (OAC)** โดยตรง
-2. **เส้นทางงานแล็บภายใน (`Researcher` / `Administrator`):** `/api/v1/*` ผ่าน **Main CloudFront (`CachingDisabled` + `X-Origin-Verify`) → Go API (`cmd/agriscan`) → PostgreSQL 16 (8 ตาราง)** โดย Go middleware ตรวจ `X-Origin-Verify`, จำกัดไฟล์อัปโหลด `20 MB` และเผื่อ multipart metadata ที่ชั้น HTTP, บังคับ RBAC (`own`/`lab`), สตรีม Export และยิง NASA POWER พร้อม Stale Cache Fallback
+2. **เส้นทางงานแล็บภายใน (`Researcher` / `Administrator`):** `/api/v1/*` ผ่าน **Main CloudFront (`CachingDisabled` + `X-Origin-Verify`) → Go API (`cmd/agriscan`) → PostgreSQL 16 (9 ตาราง)** โดย Go middleware ตรวจ `X-Origin-Verify`, จำกัดไฟล์อัปโหลด `20 MB` และเผื่อ multipart metadata ที่ชั้น HTTP, บังคับ RBAC (`own`/`lab`), สตรีม Export และยิง NASA POWER พร้อม Stale Cache Fallback
 3. **เส้นทาง Backup, Snapshot และ Recovery (ยังไม่มีหลักฐานการ deploy):**
    - **On-Demand Backup (+5m):** หลัง Import ที่เขียนแถวสำเร็จ Go debounce ด้วย `time.AfterFunc` + `sync.Mutex` แล้วเขียน marker; systemd path unit บน host เรียก [`backup-db`](../../infra/aws/backup-db) ซึ่งถือ `pg_advisory_lock` รัน `pg_dump -Fc` ตรวจด้วย `pg_restore --list` และอัปโหลดขึ้น Private Backup S3 (timer รายวันและรายสัปดาห์ใช้สคริปต์เดียวกัน)
    - **Scheduled Snapshot & Deploy:** GitHub Actions (OIDC) push image ขึ้น ECR → SSM deploy (`docker pull` + pre-migration `pg_dump` + `goose up`) และ schedule รายชั่วโมง (เมื่อ `SNAPSHOT_ENABLED == true`) สั่ง SSM ให้ [`publish-snapshot`](../../infra/aws/publish-snapshot) รัน `agriscan snapshot publish --stdout` แล้วอัปโหลดขึ้น S3
@@ -194,12 +194,12 @@ flowchart TD
 
 ### 3.2 HTTP edge (ลำดับ middleware จริง)
 
-ห่อจากนอกเข้าใน: `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `auth.Middleware` (แกะ Bearer + ตรวจ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route: `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
+ห่อจากนอกเข้าใน: `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route: `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
 
 | Route group | Rate limit (rps / burst, ต่อ IP) | RBAC Action |
 |---|---|---|
 | `POST /auth/login` | 1 / 5 | public |
-| `POST /auth/refresh`, `/logout`, `GET /auth/google/*` | 10 / 20 | public (logout อ่าน Bearer ถ้ามี) |
+| `POST /auth/refresh`, `/logout`, `/logout-all`, `GET /auth/google/*` | 10 / 20 | public (logout อ่าน Bearer ถ้ามี, logout-all ต้องมี identity) |
 | `GET /auth/me`, `GET`/`PATCH /auth/account` | ไม่มี limiter | ต้องมี identity |
 | `POST /auth/password` | 1 / 5 (โควตาเดียวกับ login) | ต้องมี identity |
 | `/import-templates` (POST), `/imports/preview`, `/imports` (POST) | 2 / 5 + ทีละ 1 upload พร้อมกัน ที่ชั้น service | `sample:import_create` / `sample:import_results` ตามโหมด |
@@ -217,7 +217,7 @@ flowchart TD
 ### 3.3 สถานะโมดูลและ Data adapters
 
 - *IMPLEMENTED:* [`platform`](../../backend/internal/platform/README.md), [`rbac`](../../backend/internal/rbac/README.md), [`auth`](../../backend/internal/auth/README.md), [`users`](../../backend/internal/users/README.md), [`audit`](../../backend/internal/audit/README.md), [`apidoc`](../../backend/internal/apidoc/README.md), [`locations`](../../backend/internal/locations/README.md), [`samples`](../../backend/internal/samples/README.md) (41 toxins ใน `toxins.go`), [`ingestion`](../../backend/internal/ingestion/README.md), [`export`](../../backend/internal/export/README.md) (stream CSV/XLSX `"<LOD"` + `audit_logs`), [`dashboard`](../../backend/internal/dashboard/README.md), [`weather`](../../backend/internal/weather/README.md) (NASA POWER + `external_weather_cache`, fresh/stale/unavailable), [`snapshot`](../../backend/internal/snapshot/README.md) (suppression `< 5`), [`backup`](../../backend/internal/backup/README.md) (debounce + marker)
-- *Data:* `pgx/v5` `pgxpool` ต่อ PostgreSQL 16 (8 ตาราง: `users`, `user_auth_providers`, `samples`, `mycotoxin_results`, `sample_process_logs`, `external_weather_cache`, `audit_logs`, `import_jobs` ตาม [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) [`00003`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00007`](../../backend/db/migrations/00007_import_jobs.sql)); migration ด้วย `goose` CLI ภายนอก
+- *Data:* `pgx/v5` `pgxpool` ต่อ PostgreSQL 16 (9 ตาราง: `users`, `user_auth_providers`, `user_sessions`, `samples`, `mycotoxin_results`, `sample_process_logs`, `external_weather_cache`, `audit_logs`, `import_jobs` ตาม [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) [`00003`](../../backend/db/migrations/00003_sample_process_logs.sql) [`00007`](../../backend/db/migrations/00007_import_jobs.sql) และ [`00008`](../../backend/db/migrations/00008_user_sessions.sql)); migration ด้วย `goose` CLI ภายนอก
 - *Frontend (`app → features → shared`):* `src/app` (shell, routes) → `src/features/{auth,account,users,audit,guide,homepage,dashboard,samples,dev-accounts}` → `src/shared/{api,i18n,ui,assets}` ตาม [`frontend/AGENTS.md`](../../frontend/AGENTS.md) §1; access token อยู่ใน React state ของ `AuthProvider` ส่วน refresh ผ่าน cookie ([`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`client.ts`](../../frontend/src/shared/api/client.ts) `credentials: same-origin`) ไม่เจอการเก็บ token ใน `localStorage` (พบเฉพาะ column preferences ใน `SamplesPage.tsx`)
 
 ---
@@ -228,10 +228,10 @@ flowchart TD
 
 | รหัส | การตัดสินใจ | ผลได้และข้อแลกเปลี่ยน |
 |---|---|---|
-| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย (35 routes ในโค้ดปัจจุบัน) |
+| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย (36 routes ในโค้ดปัจจุบัน) |
 | **ADR-002** (โค้ด IMPLEMENTED) | **Static Public Snapshot v2 (Private S3 + CloudFront OAC)** สำหรับ `Guest` | Guest เปิด snapshot ที่เผยแพร่แล้วระหว่าง EC2 ล่มได้ ข้อมูลสาธารณะอัปเดตรายชั่วโมงและแสดงเวลาของชุดที่เปิด [การสลับ v1/v2](../TechStack/Infrastructure.md#snapshot-cutover) |
-| **ADR-003** (IMPLEMENTED, แก้ 25 ธันวาคม 2026) | **Stateless Preview และบันทึกรายแถวเบื้องหลัง** | Browser ส่งไฟล์เดิมพร้อมการยืนยันชุดรหัสซ้ำ Backend ตรวจ token ก่อนเขียนและใช้ unique constraint จัดการการชนที่เกิดพร้อมกัน แต่ละแถวบันทึก Sample ผลตรวจ และประวัติพร้อมกัน · **เหตุที่เปลี่ยนจาก Sync Commit:** ไฟล์ 5,000 แถวใช้ราว 70 วินาที เกิน `WriteTimeout 60s` ข้อมูลถูกบันทึกแต่ผู้ใช้ไม่ได้คำตอบ จึงตอบ `202` แล้วให้ goroutine เดียวใน API ทำต่อจากตาราง `import_jobs` · **แลก:** ทำได้ครั้งละหนึ่งไฟล์ทั้งระบบ และแบ่ง CPU กับ API [สัญญา Import](../APIContract/README.md#import-confirmation) |
+| **ADR-003** (IMPLEMENTED, แก้ 25 ธันวาคม 2026) | **Stateless Preview และบันทึกเบื้องหลัง** | Browser ส่งไฟล์เดิมพร้อมการยืนยันชุดรหัสซ้ำ Backend ตรวจ token ก่อนเขียนและใช้ unique constraint จัดการการชนที่เกิดพร้อมกัน แต่ละแถวบันทึก Sample ผลตรวจ และประวัติพร้อมกัน ครั้งละ 50 แถวต่อ transaction · **เหตุที่เปลี่ยนจาก Sync Commit:** ไฟล์ 5,000 แถวใช้ราว 70 วินาที เกิน `WriteTimeout 60s` ข้อมูลถูกบันทึกแต่ผู้ใช้ไม่ได้คำตอบ จึงตอบ `202` แล้วให้ goroutine เดียวใน API ทำต่อจากตาราง `import_jobs` · **แลก:** ทำได้ครั้งละหนึ่งไฟล์ทั้งระบบ และแบ่ง CPU กับ API [สัญญา Import](../APIContract/README.md#import-confirmation) |
 | **ADR-004** (โค้ด IMPLEMENTED) | **2 Containers บน EC2 และ timer สำรองใน process** | ตั้งเวลา 5 นาทีหลัง commit ล่าสุด ครบกำหนดภายใน 15 นาทีจาก commit แรกของชุด แล้วเขียน marker ให้ host รัน `pg_dump` หาก timer สูญหายหรือ dump ยังส่งไม่สำเร็จให้กู้จากสำเนาที่ใช้ได้ล่าสุด |
-| **ADR-005** (IMPLEMENTED) | **8-Table Lean Schema** (`users.role` + Go Policy Map, `token_version`, embedded `toxins.go`) | **ได้:** ลดจาก 26 ตารางเดิมเหลือ 8 ตาราง ดูแลง่ายและไม่มี join ซับซ้อน · **แลก:** เมื่อสร้างหน้าจอ Custom Role UI ในอนาคตค่อยย้าย Policy Map ขึ้นตาราง DB |
+| **ADR-005** (IMPLEMENTED) | **9-Table Lean Schema** (`users.role` + Go Policy Map, `user_sessions` + `token_version`, embedded `toxins.go`) | **ได้:** ลดจาก 26 ตารางเดิมเหลือ 9 ตาราง ดูแลง่ายและไม่มี join ซับซ้อน · **แลก:** เมื่อสร้างหน้าจอ Custom Role UI ในอนาคตค่อยย้าย Policy Map ขึ้นตาราง DB |
 
 `lab_all_samples` ใน ADR-005 อ้างอิงแล็บเดียวในฐานนั้น หากหลายแล็บจะใช้ฐานเดียวกันต้องเพิ่มความสัมพันธ์ของบัญชีและ Sample กับแล็บ และกรองแล็บในทุก Action ที่เกี่ยวข้อง การเพิ่ม Role ในแล็บเดิมทำผ่าน Action + DataScope ตาม Permission Matrix

@@ -293,19 +293,19 @@ func TestPGStoreWrittenRowsComeFromTheAuditLog(t *testing.T) {
 		return ParsedRow{ImportID: importID, RowNumber: number, SampleID: id, SubType: "Rice", Region: "Central", Province: "Bangkok",
 			Results: []ParsedToxin{{Code: "AFB1", Value: "0.00001"}}}
 	}
-	if err := store.CreateSampleRow(ctx, row(job.ID, 2, "LAB-1"), ann); err != nil {
-		t.Fatalf("CreateSampleRow: %v", err)
+	if err := createRow(ctx, store, row(job.ID, 2, "LAB-1"), ann); err != nil {
+		t.Fatalf("create: %v", err)
 	}
-	if err := store.OverwriteSampleRow(ctx, row(job.ID, 3, "LAB-1"), ann, scope); err != nil {
-		t.Fatalf("OverwriteSampleRow: %v", err)
+	if err := overwriteRow(ctx, store, row(job.ID, 3, "LAB-1"), ann, scope); err != nil {
+		t.Fatalf("overwrite: %v", err)
 	}
-	if err := store.UpdateResultsRow(ctx, row(job.ID, 5, "LAB-1"), ann, scope); err != nil {
-		t.Fatalf("UpdateResultsRow: %v", err)
+	if err := updateRow(ctx, store, row(job.ID, 5, "LAB-1"), ann, scope); err != nil {
+		t.Fatalf("update: %v", err)
 	}
-	if err := store.CreateSampleRow(ctx, row(job.ID+1, 4, "LAB-2"), ann); err != nil {
+	if err := createRow(ctx, store, row(job.ID+1, 4, "LAB-2"), ann); err != nil {
 		t.Fatalf("row of another import: %v", err)
 	}
-	if err := store.CreateSampleRow(ctx, row(job.ID, 6, "LAB-1"), ann); !errors.Is(err, ErrDuplicateRace) {
+	if err := createRow(ctx, store, row(job.ID, 6, "LAB-1"), ann); !errors.Is(err, ErrDuplicateRace) {
 		t.Fatalf("refused row: %v, want ErrDuplicateRace", err)
 	}
 

@@ -275,8 +275,8 @@
         "operationId": "logout",
         "summary": "Sign out",
         "x-summary-th": "ออกจากระบบ",
-        "description": "Ends every session of the account. It accepts the refresh cookie or the access token, and answers 204 even when there is nothing to end.",
-        "x-description-th": "จบทุกเซสชันของบัญชี ใช้คุกกี้หรือ access token ก็ได้ และตอบ 204 แม้ไม่มีเซสชันให้จบ",
+        "description": "Ends the session of this device only; other devices stay signed in. It accepts the refresh cookie or the access token, and answers 204 even when there is nothing to end.",
+        "x-description-th": "จบเฉพาะเซสชันของอุปกรณ์นี้ อุปกรณ์อื่นยังเข้าสู่ระบบอยู่ ใช้คุกกี้หรือ access token ก็ได้ และตอบ 204 แม้ไม่มีเซสชันให้จบ",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [{}, {"refreshCookie": []}, {"bearerAuth": []}],
@@ -297,6 +297,63 @@
             "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "logoutEverywhere",
+        "summary": "Sign out of all devices",
+        "x-summary-th": "ออกจากระบบทุกอุปกรณ์",
+        "description": "Ends every session of the account, this one included. It needs an access token.",
+        "x-description-th": "จบทุกเซสชันของบัญชี รวมถึงอุปกรณ์นี้ ต้องใช้ access token",
+        "x-access": "signed_in",
+        "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
+        "security": [{"bearerAuth": []}],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "x-description-th": "ออกจากระบบแล้ว",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {"type": "string"},
+                "description": "Sets or clears the httpOnly ag_refresh cookie (path /api/v1/auth).",
+                "x-description-th": "ตั้งหรือล้างคุกกี้ ag_refresh แบบ httpOnly"
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
           },
           "403": {
             "description": "Not allowed.",

@@ -35,7 +35,7 @@ const (
 	reasonExpired       = "temporary_password_expired"
 	reasonNoPassword    = "no_password"
 
-	// auditWriteTimeout bounds the audit write of a refused sign-in.
+	// auditWriteTimeout bounds the audit write of a refused sign-in or a sign-out.
 	auditWriteTimeout = 2 * time.Second
 )
 
@@ -75,17 +75,17 @@ func NewService(store Store, tokens *TokenManager, google GoogleExchanger) *Serv
 	return &Service{store: store, tokens: tokens, google: google, now: time.Now}
 }
 
-// AuthenticateToken returns the authenticated identity and the validated session version.
-func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.Identity, int, error) {
+// AuthenticateToken returns the authenticated identity and the id of its session.
+func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (rbac.Identity, int64, error) {
 	claims, err := s.tokens.parse(rawToken, claimKindAccess, s.now())
 	if err != nil {
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
-	u, err := s.store.GetUserByID(ctx, claims.UserID)
+	u, err := s.store.GetSessionUser(ctx, claims.UserID, claims.SessionID)
 	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion {
 		return rbac.Identity{}, 0, ErrInvalidToken
 	}
-	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, MustChangePassword: u.MustChangePassword}, claims.TokenVersion, nil
+	return rbac.Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, MustChangePassword: u.MustChangePassword}, claims.SessionID, nil
 }
 
 // Login authenticates a user with email and Argon2id password and issues a new Session. Every refusal is
@@ -103,10 +103,12 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		}
 		return Session{}, ErrInvalidCredentials
 	}
-	if err := s.store.RecordSignIn(ctx, u.ID, MethodPassword); err != nil {
+	now := s.now()
+	sessionID, err := s.store.StartSession(ctx, u.ID, MethodPassword, now.Add(defaultRefreshTTL))
+	if err != nil {
 		return Session{}, fmt.Errorf("%w: %w", ErrSignInNotRecorded, err)
 	}
-	return s.newSession(u), nil
+	return s.newSession(u, sessionID, now), nil
 }
 
 // refusal returns why a password sign-in is refused, or "". Every path verifies exactly one Argon2id hash.
@@ -137,39 +139,54 @@ func (s *Service) recordFailure(ctx context.Context, userID int64, method, reaso
 	}
 }
 
-// Refresh validates a refresh token against users.token_version and issues fresh access and refresh tokens.
+// Refresh validates a refresh token against its session and users.token_version, keeps that session open for another
+// defaultRefreshTTL and issues fresh access and refresh tokens for it.
 func (s *Service) Refresh(ctx context.Context, rawRefreshToken string) (Session, error) {
-	claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, s.now())
+	now := s.now()
+	claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, now)
 	if err != nil {
 		return Session{}, ErrInvalidToken
 	}
-	u, err := s.store.GetUserByID(ctx, claims.UserID)
+	u, err := s.store.RenewSession(ctx, claims.UserID, claims.SessionID, now.Add(defaultRefreshTTL))
 	// A session opened with a temporary password cannot be renewed past that password's expiry.
-	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion || u.temporaryPasswordExpired(s.now()) {
+	if err != nil || !u.IsActive || u.TokenVersion != claims.TokenVersion || u.temporaryPasswordExpired(now) {
 		return Session{}, ErrInvalidToken
 	}
-	return s.newSession(u), nil
+	return s.newSession(u, claims.SessionID, now), nil
 }
 
-// Logout revokes the session generation identified by the refresh cookie or authenticated Bearer token.
-func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID int64, tokenVersion int) error {
+// Logout ends the session of the refresh cookie, or else of the authenticated Bearer token. Other devices stay signed in.
+func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID, sessionID int64) error {
 	if claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, s.now()); err == nil {
-		userID, tokenVersion = claims.UserID, claims.TokenVersion
+		userID, sessionID = claims.UserID, claims.SessionID
 	}
-	if userID <= 0 || tokenVersion <= 0 {
-		return nil
+	if sessionID == 0 {
+		return nil // a guest
 	}
-	revoked, err := s.store.IncrementTokenVersion(ctx, userID, tokenVersion)
-	if err != nil || !revoked {
+	ended, err := s.store.EndSession(ctx, userID, sessionID)
+	if err != nil || !ended {
 		return err
 	}
-	// The session is gone whatever happens to its row, so a failed write is only logged.
+	s.recordSignOut(ctx, userID, false)
+	return nil
+}
+
+// LogoutEverywhere ends every session of the account.
+func (s *Service) LogoutEverywhere(ctx context.Context, userID int64) error {
+	if err := s.store.EndAllSessions(ctx, userID); err != nil {
+		return err
+	}
+	s.recordSignOut(ctx, userID, true)
+	return nil
+}
+
+// recordSignOut writes the sign-out. The session is gone whatever happens to its row, so a failed write is only logged.
+func (s *Service) recordSignOut(ctx context.Context, userID int64, everywhere bool) {
 	rowCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWriteTimeout)
 	defer cancel()
-	if err := s.store.RecordSignOut(rowCtx, userID); err != nil {
+	if err := s.store.RecordSignOut(rowCtx, userID, everywhere); err != nil {
 		slog.ErrorContext(ctx, "failed to record sign-out", "error", err, "user_id", userID, "request_id", platform.RequestIDFromContext(ctx))
 	}
-	return nil
 }
 
 // Profile builds the /api/v1/auth/me response payload from an authenticated rbac.Identity.
@@ -214,7 +231,8 @@ func (s *Service) FinishGoogleOAuth(ctx context.Context, stateCookieTok, statePa
 
 	// Google is authoritative for verified Gmail and Google Workspace addresses.
 	linkByEmail := strings.HasSuffix(strings.ToLower(email), "@gmail.com") || strings.TrimSpace(gid.HostedDomain) != ""
-	u, err := s.store.ResolveGoogleUser(ctx, gid.Sub, email, linkByEmail)
+	now := s.now()
+	u, sessionID, err := s.store.SignInWithGoogle(ctx, gid.Sub, email, linkByEmail, now.Add(defaultRefreshTTL))
 	if errors.Is(err, ErrAccountInactive) {
 		s.recordFailure(ctx, u.ID, MethodGoogle, reasonInactive)
 	}
@@ -222,15 +240,14 @@ func (s *Service) FinishGoogleOAuth(ctx context.Context, stateCookieTok, statePa
 		return "", "", err
 	}
 
-	return s.tokens.issueUserToken(u, claimKindRefresh, defaultRefreshTTL, s.now()), SanitizeRedirectTo(c.RedirectTo), nil
+	return s.tokens.issueUserToken(u, sessionID, claimKindRefresh, defaultRefreshTTL, now), SanitizeRedirectTo(c.RedirectTo), nil
 }
 
-func (s *Service) newSession(u User) Session {
-	now := s.now()
+func (s *Service) newSession(u User, sessionID int64, now time.Time) Session {
 	return Session{
-		AccessToken:  s.tokens.issueUserToken(u, claimKindAccess, defaultAccessTTL, now),
+		AccessToken:  s.tokens.issueUserToken(u, sessionID, claimKindAccess, defaultAccessTTL, now),
 		ExpiresIn:    accessTTLSeconds,
-		RefreshToken: s.tokens.issueUserToken(u, claimKindRefresh, defaultRefreshTTL, now),
+		RefreshToken: s.tokens.issueUserToken(u, sessionID, claimKindRefresh, defaultRefreshTTL, now),
 		User:         u,
 		Permissions:  rbac.PermissionsFor(u.Role),
 	}
@@ -261,17 +278,19 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, currentPassw
 	if issues := passwordIssues(u, currentPassword, newPassword); len(issues) > 0 {
 		return Session{}, &InvalidError{Code: codePasswordInvalid, Issues: issues}
 	}
-	updated, err := s.store.ChangePassword(ctx, PasswordChange{
-		UserID:          u.ID,
-		ExpectedVersion: u.TokenVersion,
-		ExpectedHash:    u.PasswordHash,
-		NewHash:         HashPassword(newPassword),
-		WasTemporary:    u.MustChangePassword,
+	newHash, now := HashPassword(newPassword), s.now()
+	updated, sessionID, err := s.store.ChangePassword(ctx, PasswordChange{
+		UserID:           u.ID,
+		ExpectedVersion:  u.TokenVersion,
+		ExpectedHash:     u.PasswordHash,
+		NewHash:          newHash,
+		WasTemporary:     u.MustChangePassword,
+		SessionExpiresAt: now.Add(defaultRefreshTTL),
 	})
 	if err != nil {
 		return Session{}, err
 	}
-	return s.newSession(updated), nil
+	return s.newSession(updated, sessionID, now), nil
 }
 
 func passwordIssues(u User, currentPassword, newPassword string) []FieldIssue {
