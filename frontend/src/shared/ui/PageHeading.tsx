@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
+import { usePageTitle } from './usePageTitle'
 
-/** Workspace page title row: h1 (+ inline meta such as data scope) and description on the left, page actions on the right. */
+/** Workspace page title row: h1 (+ inline meta such as data scope) and description on the left, page actions on the right. The title also names the browser tab. */
 export function PageHeading({ title, meta, description, actions, className }: {
   title: string
   meta?: ReactNode
@@ -8,6 +9,7 @@ export function PageHeading({ title, meta, description, actions, className }: {
   actions?: ReactNode
   className?: string
 }) {
+  usePageTitle(title)
   return (
     <header className={className ? `ws-page-heading ${className}` : 'ws-page-heading'}>
       <div>

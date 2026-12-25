@@ -242,6 +242,7 @@ it('shows a localized shell around an unknown route', () => {
   expect(within(screen.getByRole('main')).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
   expect(view.container.firstElementChild).toHaveClass('ws-shell')
   expect(scrollIntoView).not.toHaveBeenCalled()
+  expect(document.title).toBe('Page not found | AgriScan Pro')
 })
 
 it('uses the editorial shell on Home and the workspace shell on inner routes', () => {

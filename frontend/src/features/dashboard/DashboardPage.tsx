@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { Link, useSearchParams } from 'react-router'
 import { formatDateTime } from '../../shared/i18n/date'
 import { PageHeading } from '../../shared/ui/PageHeading'
+import { usePageTitle } from '../../shared/ui/usePageTitle'
 import { useAuth } from '../auth/auth'
 import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
@@ -71,6 +72,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
     enabled: valid,
     placeholderData: (previous) => previous,
   })
+  usePageTitle(t.title)
   const accessRejected = result.error instanceof ApiError && (result.error.status === 401 || result.error.status === 403)
   const sections = accessRejected ? undefined : result.data
   const displayed = result.isPlaceholderData ? undefined : sections
@@ -80,6 +82,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
 
   return (
     <section className="ws-page db-page">
+      <h1 className="sr-only">{t.title}</h1>
       <DashboardFilters criteria={criteria} options={sections?.filter_options} onApply={setSearch} />
       {!valid && <p role="alert" className="ws-surface ws-surface-body text-danger">{t.invalidDates}</p>}
       {valid && (result.isPending || result.isPlaceholderData) && <DashboardLoading />}

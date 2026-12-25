@@ -22,7 +22,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ## 2. โครงหน้า (เรียงจากบนลงล่าง ข้ามส่วนที่หน้านั้นไม่มี)
 
-1. `<PageHeading title meta? description? actions? />`
+1. `<PageHeading title meta? description? actions? />` (ตั้งชื่อแท็บเบราว์เซอร์จาก `title` ให้ด้วย หน้าที่วาง `h1` เองให้เรียก `usePageTitle` ด้วยข้อความเดียวกัน)
    - `meta` = ป้ายขอบเขตข้อมูลที่อยู่ติด h1 เช่น "All lab samples"
    - `actions` = ปุ่มของหน้าวางชิดขวา มี primary ได้ไม่เกิน 1 ปุ่ม (`ws-control ws-primary`) ที่เหลือเป็น `ws-control`
 2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง (หรือ `<KpiCards>` เมื่อเป็นการ์ดมีไอคอนที่กดเพื่อกรองรายการ) ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
