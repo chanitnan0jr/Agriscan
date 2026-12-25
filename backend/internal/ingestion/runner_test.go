@@ -125,15 +125,16 @@ func TestJobOverwritesInsideTheScope(t *testing.T) {
 			},
 			stubJobs: stubJobs{role: tc.role},
 		}
-		svc := NewService(store, signer, Config{})
+		backup := &countingBackup{}
+		svc := NewService(store, signer, Config{Backup: backup})
 		start(t, svc, researcher10, createRequest(signer, 10, file, PolicyOverwrite, "OK", "SCOPE", "GONE", "ERR"))
 		if err := svc.runPending(t.Context()); err != nil {
 			t.Fatalf("runPending: %v", err)
 		}
 		outcome, report := ended(t, store, 1)
 		want := []string{"SCOPE:SCOPE_FORBIDDEN", "GONE:DUPLICATE_REQUIRES_CONFIRMATION", "ERR:INTERNAL_ERROR"}
-		if outcome.Counts != (JobCounts{ProcessedRows: 4, OverwrittenCount: 1, FailedCount: 3}) || !slices.Equal(report.failures(), want) {
-			t.Errorf("%s: outcome = %+v failures = %v", tc.role, outcome, report.failures())
+		if outcome.Counts != (JobCounts{ProcessedRows: 4, OverwrittenCount: 1, FailedCount: 3}) || !slices.Equal(report.failures(), want) || backup.n != 1 {
+			t.Errorf("%s: outcome = %+v failures = %v backups = %d, want a recovery point for the replaced row", tc.role, outcome, report.failures(), backup.n)
 		}
 	}
 }

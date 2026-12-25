@@ -374,6 +374,9 @@ func TestHandlerImportJobs(t *testing.T) {
 		assertIngestionProblem(t, get(target, nil), http.StatusUnauthorized, "MISSING_TOKEN")
 		assertIngestionProblem(t, get(target, &rbac.Identity{Role: rbac.RoleGuest}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 	}
+	if rec := get("/api/v1/imports/1", &researcher10); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "old.csv") {
+		t.Errorf("the first import ever: code=%d body=%s", rec.Code, rec.Body.String())
+	}
 	for _, target := range []string{"/api/v1/imports?before=x", "/api/v1/imports?limit=0", "/api/v1/imports?limit=101", "/api/v1/imports/x", "/api/v1/imports/0"} {
 		assertIngestionProblem(t, get(target, &researcher10), http.StatusBadRequest, "VALIDATION_ERROR")
 	}

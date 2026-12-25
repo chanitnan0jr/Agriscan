@@ -241,6 +241,11 @@ func TestServiceJobHistoryPages(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != 1 || page.NextBefore != nil {
 		t.Fatalf("last page = %+v, %v", page, err)
 	}
+	for _, limit := range []int{3, maxJobPage} { // exactly as many as there are, and the most that may be asked for
+		if page, err := svc.Jobs(t.Context(), researcher10, true, 0, limit); err != nil || len(page.Items) != 3 || page.NextBefore != nil {
+			t.Errorf("limit %d = %+v, %v", limit, page, err)
+		}
+	}
 	if want := (rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}); store.scopes[0] != want {
 		t.Fatalf("researcher scope = %+v, want %+v", store.scopes[0], want)
 	}
