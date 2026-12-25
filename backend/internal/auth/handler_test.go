@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -486,6 +488,117 @@ func TestLoginThatCannotBeRecorded(t *testing.T) {
 	NewHandler(svc, false).Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"ok@lab.th","password":"right-password"}`)))
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "SERVICE_UNAVAILABLE") || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("got %d %s cookies=%v", rec.Code, rec.Body.String(), rec.Result().Cookies())
+	}
+}
+
+// During an outage every auth entry point answers 503 without a cookie change, logs once, and keeps the session.
+func TestAuthOutageAnswers503(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	signer, err := platform.NewHMACSigner("test-jwt-secret-at-least-32-chars!!")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+	tm := NewTokenManager(signer)
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "me@lab.th", Name: "Me", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	svc := NewService(store, tm, nil)
+	h := NewHandler(svc, false)
+	mux := http.NewServeMux()
+	h.Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
+	reached := 0
+	mux.Handle("GET /api/v1/samples/protected", platform.NoStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached++
+		w.WriteHeader(http.StatusOK)
+	})))
+	srv := platform.RequestID(h.Middleware(mux))
+
+	sess, err := svc.Login(t.Context(), "me@lab.th", "right-password")
+	if err != nil {
+		t.Fatalf("sign in: %v", err)
+	}
+	signedIn := len(store.recorded)
+	do := func(method, target, requestID, bearer, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("X-Request-ID", requestID)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	refreshCookie := &http.Cookie{Name: RefreshCookieName, Value: sess.RefreshToken}
+	secret := errors.New("store secret: dial tcp 10.0.0.7:5432")
+	store.lookupErr = secret
+
+	checkOutage := func(name string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		assertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+		if body := rec.Body.String(); strings.Contains(body, "store secret") || strings.Contains(body, "10.0.0.7") {
+			t.Fatalf("%s body leaks the store error: %s", name, body)
+		}
+		if cookies := rec.Header().Values("Set-Cookie"); len(cookies) != 0 {
+			t.Fatalf("%s changed cookies on 503: %v", name, cookies)
+		}
+	}
+	checkOutage("refresh", do(http.MethodPost, "/api/v1/auth/refresh", "req-refresh-out", "", "", refreshCookie))
+	checkOutage("login", do(http.MethodPost, "/api/v1/auth/login", "req-login-out", "", `{"email":"me@lab.th","password":"right-password"}`, nil))
+	if len(store.recorded) != signedIn {
+		t.Fatalf("outage login wrote an audit row: %q", store.recorded)
+	}
+	checkOutage("bearer", do(http.MethodGet, "/api/v1/samples/protected", "req-bearer-out", sess.AccessToken, "", nil))
+	if reached != 0 {
+		t.Fatalf("a protected handler ran during the outage: %d", reached)
+	}
+
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want one log line per outage request, got %d: %s", len(lines), logs.String())
+	}
+	for i, id := range []string{"req-refresh-out", "req-login-out", "req-bearer-out"} {
+		if !strings.Contains(lines[i], `"request_id":"`+id+`"`) || !strings.Contains(lines[i], "store secret") {
+			t.Errorf("log line %d = %s", i, lines[i])
+		}
+	}
+
+	// The same cookie works again once the store is back.
+	store.lookupErr = nil
+	rec := do(http.MethodPost, "/api/v1/auth/refresh", "req-recovered", "", "", refreshCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh after outage = %d %s", rec.Code, rec.Body.String())
+	}
+	if c := findCookie(t, rec, RefreshCookieName); c.Value == "" || c.MaxAge != refreshCookieMaxAge {
+		t.Fatalf("renewed cookie = %+v", c)
+	}
+
+	// A genuinely invalid token still gets 401 INVALID_TOKEN and clears the cookie.
+	logs.Reset()
+	rec = do(http.MethodPost, "/api/v1/auth/refresh", "req-invalid", "", "", &http.Cookie{Name: RefreshCookieName, Value: "bad.token"})
+	assertProblem(t, rec, http.StatusUnauthorized, "INVALID_TOKEN")
+	if c := findCookie(t, rec, RefreshCookieName); c.MaxAge != -1 {
+		t.Fatalf("invalid token cookie = %+v", c)
+	}
+
+	// A caller that hung up gets 503 but no log line.
+	logs.Reset()
+	store.lookupErr = secret
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil).WithContext(cancelled)
+	req.Header.Set("X-Request-ID", "req-cancelled")
+	req.AddCookie(refreshCookie)
+	recCancel := httptest.NewRecorder()
+	srv.ServeHTTP(recCancel, req)
+	assertProblem(t, recCancel, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	if logs.Len() != 0 {
+		t.Fatalf("a cancelled request was logged: %s", logs.String())
 	}
 }
 

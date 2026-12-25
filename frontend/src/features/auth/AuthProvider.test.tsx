@@ -349,12 +349,12 @@ it('renames the signed-in user only, keeping the rest of the current session', a
 describe('AuthProvider access-token renewal', () => {
   const other = { ...sampleSession, access_token: 'access-2' }
 
-  function Requester({ onSignedIn }: { onSignedIn: () => void }) {
+  function Requester({ onSignedIn, onLoadError }: { onSignedIn: () => void; onLoadError: (error: unknown) => void }) {
     const { session, login, logout } = useAuth()
     const [first, setFirst] = useState('')
     if (session && !first) setFirst(session.accessToken)
     useEffect(() => { if (session) onSignedIn() }, [session, onSignedIn])
-    const load = (accessToken: string) => void apiRequest('/api/v1/samples', { accessToken }).catch(() => undefined)
+    const load = (accessToken: string) => void apiRequest('/api/v1/samples', { accessToken }).catch(onLoadError)
     return (
       <div>
         <p>{session ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
@@ -377,13 +377,14 @@ describe('AuthProvider access-token renewal', () => {
     })
     refreshes.unshift(() => Response.json(sampleSession))
     const effectsRan = vi.fn()
-    render(<AuthProvider><Requester onSignedIn={effectsRan} /></AuthProvider>)
+    const errors: unknown[] = []
+    render(<AuthProvider><Requester onSignedIn={effectsRan} onLoadError={(error) => { errors.push(error) }} /></AuthProvider>)
     // Effects of one commit run together: once the child's has run, the provider has read the clock.
     await waitFor(() => expect(effectsRan).toHaveBeenCalled())
     expect(screen.getByText('Nida access-1')).toBeVisible()
     const sent = () => request.mock.calls.map(([path, init]) =>
       `${String(path)} ${(init?.headers as Record<string, string> | undefined)?.['Authorization'] ?? '-'}`).slice(1)
-    return { user: userEvent.setup(), sent, expire: () => clock.mockReturnValue(1_000_000 + 871_000) }
+    return { user: userEvent.setup(), sent, errors, expire: () => clock.mockReturnValue(1_000_000 + 871_000) }
   }
 
   it('sends the token as it is while it is still good', async () => {
@@ -433,16 +434,55 @@ describe('AuthProvider access-token renewal', () => {
     expect(sent().slice(-2)).toEqual(['/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1'])
   })
 
-  it('leaves the answer to the server when the renewal fails, and tries again next time', async () => {
-    const { user, sent, expire } = await signedIn(() => new Response(null, { status: 503 }), () => Response.json(other))
+  it('leaves the answer to the server when the renewal answers 401, and tries again next time', async () => {
+    const { user, sent, expire, errors } = await signedIn(
+      () => Response.json({ code: 'INVALID_TOKEN' }, { status: 401 }), () => Response.json(other))
     expire()
     await user.click(screen.getByRole('button', { name: 'load twice' }))
+    await waitFor(() => expect(sent()).toEqual([
+      '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1',
+    ]))
     expect(screen.getByText('Nida access-1')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'load twice' }))
     expect(await screen.findByText('Nida access-2')).toBeVisible()
     expect(sent()).toEqual([
       '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1',
       '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2',
+    ])
+    expect(errors).toEqual([])
+  })
+
+  it('rejects requests waiting on a 503 renewal without sending them, and renews again next time', async () => {
+    const { user, sent, expire, errors } = await signedIn(
+      () => Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }), () => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    await waitFor(() => expect(errors).toHaveLength(2))
+    expect(errors).toEqual([expect.objectContaining({ status: 503 }), expect.objectContaining({ status: 503 })])
+    expect(sent()).toEqual(['/api/v1/auth/refresh -'])
+    expect(screen.getByText('Nida access-1')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(await screen.findByText('Nida access-2')).toBeVisible()
+    expect(sent()).toEqual([
+      '/api/v1/auth/refresh -', '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2',
+    ])
+  })
+
+  it('rejects requests waiting on a network failure during renewal without sending them, and renews again next time', async () => {
+    const { user, sent, expire, errors } = await signedIn(
+      () => { throw new TypeError('network down') }, () => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    await waitFor(() => expect(errors).toHaveLength(2))
+    expect(errors).toEqual([expect.objectContaining({ message: 'network down' }), expect.objectContaining({ message: 'network down' })])
+    expect(sent()).toEqual(['/api/v1/auth/refresh -'])
+    expect(screen.getByText('Nida access-1')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(await screen.findByText('Nida access-2')).toBeVisible()
+    expect(sent()).toEqual([
+      '/api/v1/auth/refresh -', '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2',
     ])
   })
 
