@@ -47,6 +47,8 @@ sequenceDiagram
 ## 3. กติกาความปลอดภัยและการเข้าถึง
 
 - **ห้ามเก็บ Access Token ใน Web Storage:** เก็บเฉพาะใน React state (`AuthProvider`) เท่านั้น และใช้ `credentials: 'same-origin'` สำหรับ cookie `ag_refresh`
+- **ต่ออายุ Access Token ก่อนใช้:** เมื่อ request กำลังจะส่ง token ที่หมดอายุ (คิดจาก `expires_in` เผื่อ 30 วินาที) `AuthProvider` เรียก `/auth/refresh` หนึ่งครั้งแล้วส่ง token ใหม่แทน ไม่ใช้ timer (timer หยุดเมื่อเครื่อง sleep) และรับเฉพาะเซสชันของผู้ใช้คนเดิม เพราะทุกแท็บใช้ cookie เดียวกัน
+- **ออกจากระบบเครื่องนี้ไม่ส่ง Access Token:** `POST /auth/logout` ใช้ cookie `ag_refresh` อย่างเดียว token ที่หมดอายุจึงไม่ทำให้ออกจากระบบไม่ได้ (`logout-all` ยังส่ง token)
 - **ป้องกัน Race Condition ตอนเปิดหน้า:** ปุ่ม Auth บน `AppHeader` จะ `disabled` + `aria-busy` ระหว่าง `initializing` และผลตอบกลับช้าของ boot refresh จะไม่ทับเซสชันที่ผู้ใช้เพิ่ง `login()` สำเร็จ
 - **รักษาบริบทหน้าเดิมหลัง Google OIDC:** ปุ่ม `Continue with Google` แนบ `redirect_to` ของ path + query ปัจจุบันเสมอ (ตาม `US-HOME-02` AC #3)
 

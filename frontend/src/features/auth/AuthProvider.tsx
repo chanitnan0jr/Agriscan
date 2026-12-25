@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { apiRequest, onPasswordChangeRequired } from '../../shared/api/client'
+import { apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
 import { AuthContext, parseAuthSession, type AuthSession } from './auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -43,9 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async (everywhere = false): Promise<void> => {
+    // This device signs out with its refresh cookie alone; only "everywhere" has to say who is asking.
     await apiRequest(
       everywhere ? '/api/v1/auth/logout-all' : '/api/v1/auth/logout',
-      session ? { method: 'POST', accessToken: session.accessToken } : { method: 'POST' },
+      everywhere && session ? { method: 'POST', accessToken: session.accessToken } : { method: 'POST' },
     )
     setSession(null)
   }, [session])
@@ -60,6 +61,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const forgetSession = useCallback(() => setSession(null), [])
   // Only for the user already signed in: an answer that arrives after sign-out must not sign them back in.
   const replaceSession = useCallback((next: AuthSession) => setSession((prev) => (prev?.user.id === next.user.id ? next : prev)), [])
+
+  const accessToken = session?.accessToken
+  const lifetime = session?.expiresIn
+  const userId = session?.user.id
+
+  // The access token lasts minutes. It is renewed when a request is about to send an expired one, not by a timer, which stalls
+  // while the computer sleeps. The margin of 30 seconds covers the time a request spends on its way.
+  useEffect(() => {
+    if (!accessToken || !lifetime) return
+    const staleAt = Date.now() + (lifetime - 30) * 1000
+    let renewal: Promise<string> | null = null
+    return onTokenUse((token) => {
+      if (Date.now() < staleAt) return token === accessToken ? null : Promise.resolve(accessToken)
+      renewal ??= apiRequest('/api/v1/auth/refresh', { method: 'POST' })
+        .then((body) => {
+          const next = parseAuthSession(body)
+          // Every tab shares the cookie: another one may have signed in as someone else since.
+          if (!next || next.user.id !== userId) return accessToken
+          replaceSession(next)
+          return next.accessToken
+        })
+        .catch(() => {
+          renewal = null
+          return accessToken
+        })
+      return renewal
+    })
+  }, [accessToken, lifetime, userId, replaceSession])
 
   // An updater, never a captured session: an older access token must not come back with the new name.
   const renameUser = useCallback((userId: number, name: string) => {

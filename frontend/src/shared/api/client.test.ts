@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest, isCount, isNullableString, isPositiveInt, isStringList } from './client'
+import { ApiError, apiDownload, apiRequest, isCount, isNullableString, isPositiveInt, isStringList, onTokenUse } from './client'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -229,4 +229,35 @@ it('classifies failures by what the person can do about them', async () => {
   expect([401, 403, 404, 429, 500].map((status) => classifyFailure(new ApiError(status, 'X', '')).kind))
     .toEqual(['expired', 'denied', 'missing', 'rate', 'failed'])
   expect(classifyFailure(new TypeError('offline'))).toEqual({ kind: 'failed' })
+})
+
+describe('onTokenUse', () => {
+  const sentTokens = (request: { mock: { calls: unknown[][] } }) =>
+    request.mock.calls.map(([, init]) => (init as RequestInit & { headers: Record<string, string> }).headers['Authorization'])
+
+  it('sends the replacement the listener answers with, for requests and downloads, until unsubscribed', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+    const renewal = vi.fn((token: string) => (token === 'old' ? Promise.resolve('new') : null))
+    const unsubscribe = onTokenUse(renewal)
+
+    await apiRequest('/api/v1/samples', { accessToken: 'old' })
+    await apiDownload('/api/v1/samples/export', { accessToken: 'old' })
+    await apiRequest('/api/v1/samples', { accessToken: 'good' })
+    await apiRequest('/api/v1/auth/logout', { method: 'POST' })
+    unsubscribe()
+    await apiRequest('/api/v1/samples', { accessToken: 'old' })
+
+    expect(sentTokens(request)).toEqual(['Bearer new', 'Bearer new', 'Bearer good', undefined, 'Bearer old'])
+    expect(renewal.mock.calls).toEqual([['old'], ['old'], ['good']])
+  })
+
+  it('keeps a newer listener when an older one unsubscribes late', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+    const first = onTokenUse(() => Promise.resolve('first'))
+    const second = onTokenUse(() => Promise.resolve('second'))
+    first()
+    await apiRequest('/api/v1/samples', { accessToken: 'old' })
+    expect(sentTokens(request)).toEqual(['Bearer second'])
+    second()
+  })
 })

@@ -113,8 +113,26 @@ type RequestOptions = {
   readonly signal?: AbortSignal
 }
 
+/** Answers with the token to send in place of `token`, or null when `token` is still good. */
+type TokenRenewal = (token: string) => Promise<string> | null
+
+let renewToken: TokenRenewal | null = null
+
+/** Every request that carries a token asks `renewal` before it is sent. Returns the unsubscribe function. */
+export function onTokenUse(renewal: TokenRenewal): () => void {
+  renewToken = renewal
+  return () => {
+    if (renewToken === renewal) renewToken = null
+  }
+}
+
+async function send(path: string, options: RequestOptions): Promise<Response> {
+  const renewed = options.accessToken ? renewToken?.(options.accessToken) : null
+  return fetch(path, buildRequestInit(renewed ? { ...options, accessToken: await renewed } : options))
+}
+
 export async function apiRequest(path: string, options: RequestOptions = {}): Promise<unknown> {
-  const response = await fetch(path, buildRequestInit(options))
+  const response = await send(path, options)
   if (response.status === 204) {
     return null
   }
@@ -132,7 +150,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
 }
 
 export async function apiDownload(path: string, options: RequestOptions): Promise<Response> {
-  const response = await fetch(path, buildRequestInit(options))
+  const response = await send(path, options)
   if (response.ok) return response
   const body: unknown = await response.json().catch(() => null)
   throw parseProblem(body, response.status, response.headers.get('X-Request-ID'))
