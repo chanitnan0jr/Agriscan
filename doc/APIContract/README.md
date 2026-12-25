@@ -29,7 +29,7 @@
 | **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
 | **Reference** | `GET /api/v1/openapi.json` | ผู้ใช้ที่เข้าสู่ระบบ (ทุกบทบาท) ไม่มี rate limit | OpenAPI 3.1 พร้อม `ETag` · `If-None-Match` ตรงได้ `304` · Guest `401 MISSING_TOKEN` · รหัสผ่านชั่วคราว `403 PASSWORD_CHANGE_REQUIRED` ([`internal/apidoc`](../../backend/internal/apidoc/README.md)) |
 | **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role, must_change_password }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` · รหัสผ่านชั่วคราวที่ถูกต้องแต่หมดอายุ `401 TEMPORARY_PASSWORD_EXPIRED` (รหัสผิดได้ `INVALID_CREDENTIALS` เสมอ) |
-| **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
+| **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ทั้งสองเส้นเปิดด้วยการนำทางของเบราว์เซอร์ เมื่อไม่สำเร็จจึงตอบ `302 /?signin_error=CODE` (หน้าเว็บเปิดกล่องเข้าสู่ระบบพร้อมคำอธิบาย): `SERVICE_UNAVAILABLE` (ไม่ได้ตั้งค่า Google), `VALIDATION_ERROR` (state ผิด/หมดอายุ), `INVALID_CREDENTIALS`, `ACCOUNT_NOT_INVITED`, `INTERNAL_ERROR` (บันทึกลง log) |
 | **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + session ยังเปิดอยู่ + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie และ session อีก 7 วัน · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
 | **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | จบเฉพาะ session ของอุปกรณ์นี้ (อุปกรณ์อื่นยังใช้งานต่อได้) แล้วล้าง cookie → `204 No Content` ส่งซ้ำได้ ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` และไม่ล้าง cookie |
 | **Auth** | `POST /api/v1/auth/logout-all` | Bearer | จบทุก session ของบัญชี รวมอุปกรณ์นี้ แล้วล้าง cookie → `204 No Content` · Guest `401 MISSING_TOKEN` · `503` เหมือน `logout` |
@@ -98,7 +98,7 @@
 
 | `action` | เมื่อใด | `metadata` |
 |---|---|---|
-| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนใน transaction เดียวกับการเปิด session ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
+| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนใน transaction เดียวกับการเปิด session ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `302 /?signin_error=INTERNAL_ERROR`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
 | `auth.sign_in_failed` | บัญชีมีจริงแต่ถูกปฏิเสธ (`actor_id` ว่าง) อย่างมากหนึ่งแถวต่อบัญชีต่อนาทีปฏิทิน | `{ method, reason: "wrong_password" \| "inactive" \| "temporary_password_expired" \| "no_password" }` |
 | `auth.sign_out` | เฉพาะเมื่อคำขอนั้นจบ session จริง (`logout-all` เขียนทุกครั้ง) เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` หรือ `{ everywhere: true }` จาก `logout-all` |
 | `account.google_linked` | ผูก Google ครั้งแรก ใน transaction เดียวกับการผูก | `{}` |
@@ -338,12 +338,12 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `400` | `VALIDATION_ERROR` | พารามิเตอร์/JSON/multipart ผิดรูปแบบ, enum/`sort`/วันที่ผิด, ค่า filter เกิน `SAMPLES_MAX_FILTER_VALUES`, XLSX Export เกิน 10,000 แถว, OAuth state ผิด · ใช้เป็น `code` ระดับแถวใน `failed_rows` ด้วย (เช่น ความยาวเกิน) |
 | `401` | `MISSING_TOKEN` | Guest เรียก route ที่ต้องมีสิทธิ์ (`rbac.Require`/service) หรือ refresh ไม่มี cookie |
 | `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุ, session จบแล้ว หรือ `token_version` ไม่ตรง |
-| `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ผ่าน |
+| `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด |
 | `401` | `TEMPORARY_PASSWORD_EXPIRED` | รหัสผ่านชั่วคราวถูกต้องแต่เกิน 72 ชั่วโมง ให้ Administrator reset |
 | `403` | `PASSWORD_CHANGE_REQUIRED` | session ที่ยังใช้รหัสชั่วคราวเรียก route นอก `/api/v1/auth/` |
 | `403` | `INSUFFICIENT_PERMISSION` | เข้าสู่ระบบแล้วแต่ไม่มี Action (`rbac.Require` หรือโหมด Import ที่ไม่มีสิทธิ์) รวม `POST /import-templates` ที่มีรหัสนอกขอบเขตหรือไม่พบ |
 | `403` | `SCOPE_FORBIDDEN` | Sample detail/`PATCH`/Export นอกขอบเขต `own_samples` รวมถึง `GET /dashboard` และ `/dashboard/weather` เมื่อ scope ใช้ไม่ได้ (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
-| `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
+| `403` | `ORIGIN_VERIFY_FAILED` | ไม่ผ่าน `X-Origin-Verify` |
 | `409` | `DUPLICATE_SAMPLE_ID`, `VERSION_CONFLICT`, `PROCESS_STEP_OUT_OF_ORDER`, `PROCESS_COMPLETE` | `POST /samples` ใช้ `sample_id` ที่มีอยู่แล้ว · `PATCH /samples/{sample_id}` หรือ `POST …/process-steps` ส่ง `updated_at` ที่ไม่ตรงกับปัจจุบัน · `POST …/process-steps` ขอขั้นที่ไม่ใช่ขั้นถัดไป หรือครบทุกขั้นแล้ว |
 | `422` | `SAMPLE_INVALID` | ค่าใน `POST`/`PATCH /samples` ไม่ผ่านการตรวจ มี `errors[]` ระดับฟิลด์ เช่น `INVALID_ENUM` (จังหวัดไม่รู้จัก), `REGION_MISMATCH` (ภูมิภาคไม่ตรงจังหวัด หรือส่ง `region` อย่างเดียวใน `PATCH`) (ดู 2.2) |
 | `404` | `USER_NOT_FOUND` | ไม่พบบัญชีตาม `id` |
@@ -355,8 +355,8 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `409` | `IMPORT_IN_PROGRESS` | `POST /imports` ขณะที่งานนำเข้าก่อนหน้าของบัญชีเดียวกันยังไม่จบ |
 | `422` | `PREVIEW_INVALID` | หลักฐานยืนยัน `create` ใช้กับคำขอนี้ไม่ได้ ให้ Preview ไฟล์เดิมหรือไฟล์ที่แก้แล้วอีกครั้ง |
 | `429` | `RATE_LIMIT_EXCEEDED` | เกิน rate limit ต่อ IP หรือจำนวนงาน Import/Export พร้อมกัน (แนบ `Retry-After`) |
-| `500` | `INTERNAL_ERROR` | panic recovery หรือ Google account resolution error (ใน `failed_rows` ใช้กับความล้มเหลวตอนบันทึกแถว) |
-| `503` | `SERVICE_UNAVAILABLE` | PostgreSQL ไม่พร้อม, ไม่ได้ตั้งค่า Google OIDC, เพิกถอน session ใน DB ไม่ได้ (logout) หรือข้อผิดพลาดภายในที่ไม่ได้จัดประเภท |
+| `500` | `INTERNAL_ERROR` | panic recovery (ใน `failed_rows` ใช้กับความล้มเหลวตอนบันทึกแถว) |
+| `503` | `SERVICE_UNAVAILABLE` | PostgreSQL ไม่พร้อม, เพิกถอน session ใน DB ไม่ได้ (logout) หรือข้อผิดพลาดภายในที่ไม่ได้จัดประเภท |
 
 **`code` ระดับแถวใน `failed_rows[]`** (Preview/Commit, ตอบ `200`): `MISSING_REQUIRED_FIELD`, `INVALID_ENUM` (รวมจังหวัดไม่รู้จัก), `REGION_MISMATCH`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `RESERVED_SAMPLE_ID`, `DUPLICATE_IN_FILE`, `NO_UPDATABLE_FIELDS`, `VALIDATION_ERROR`, `SCOPE_FORBIDDEN`, `DUPLICATE_REQUIRES_CONFIRMATION`, `INTERNAL_ERROR` (`ingestion/parser.go`, `ingestion/service.go`)
 

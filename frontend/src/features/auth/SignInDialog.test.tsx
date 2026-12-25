@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuthContext, type AuthContextValue, type AuthSession } from './auth'
@@ -15,11 +15,17 @@ const mockSession: AuthSession = {
   permissions: [],
 }
 
+function Address() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="address">{pathname + search}</output>
+}
+
 function renderDialog(options: {
   locale?: Locale
   session?: AuthSession | null
   login?: AuthContextValue['login']
   logout?: AuthContextValue['logout']
+  path?: string
 } = {}) {
   const login = options.login ?? vi.fn(async () => undefined)
   const logout = options.logout ?? vi.fn(async () => undefined)
@@ -27,7 +33,7 @@ function renderDialog(options: {
   function Wrapper() {
     const dialogRef = useRef<HTMLDialogElement>(null)
     return (
-      <MemoryRouter><LocaleContext value={{ locale: options.locale ?? 'en', setLocale: () => undefined }}>
+      <MemoryRouter initialEntries={[options.path ?? '/']}><Address /><LocaleContext value={{ locale: options.locale ?? 'en', setLocale: () => undefined }}>
         <AuthContext
           value={{
             session: options.session ?? null,
@@ -257,5 +263,42 @@ describe('SignInDialog accounts', () => {
     renderDialog({ session })
     await userEvent.click(screen.getByRole('button', { name: 'open' }))
     expect(screen.queryByRole('link', { name: 'My account' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SignInDialog after a failed Google sign-in', () => {
+  it.each([
+    ['en', 'ACCOUNT_NOT_INVITED', 'This Google account has not been invited, or it is switched off. Ask an administrator.'],
+    ['en', 'INTERNAL_ERROR', 'Google sign-in did not work. Please try again.'],
+    ['th', 'ACCOUNT_NOT_INVITED', 'บัญชี Google นี้ยังไม่ได้รับเชิญหรือถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ'],
+    ['th', 'VALIDATION_ERROR', 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่'],
+  ] as const)('opens by itself in %s and explains %s', async (locale, code, message) => {
+    renderDialog({ locale, path: '/?signin_error=' + code })
+    expect(await screen.findByRole('dialog')).toHaveAttribute('open')
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+  })
+
+  it('does not carry the error into the address a retry returns to', async () => {
+    window.history.replaceState({}, '', '/?signin_error=INTERNAL_ERROR&region=North')
+    renderDialog({ path: '/?signin_error=INTERNAL_ERROR&region=North' })
+    await screen.findByRole('dialog')
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute('href', '/api/v1/auth/google/start?redirect_to=%2F%3Fregion%3DNorth')
+  })
+
+  it('drops the parameter, and only that one, when the dialog closes', async () => {
+    renderDialog({ path: '/?signin_error=ACCOUNT_NOT_INVITED&region=North' })
+    const dialog = await screen.findByRole('dialog')
+    // jsdom leaves the close event to the test.
+    fireEvent(dialog, new Event('close'))
+    expect(screen.getByTestId('address')).toHaveTextContent('/?region=North')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('stays closed on an ordinary address, and closing it leaves the address alone', async () => {
+    renderDialog({ path: '/?region=North' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'open' }))
+    fireEvent(screen.getByRole('dialog'), new Event('close'))
+    expect(screen.getByTestId('address')).toHaveTextContent('/?region=North')
   })
 })

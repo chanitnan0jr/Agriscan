@@ -1,6 +1,6 @@
-import { useId, useState, type ComponentProps, type FormEvent, type RefObject } from 'react'
+import { useEffect, useId, useState, type ComponentProps, type FormEvent, type RefObject } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import emblem from '../../shared/assets/thammasat-emblem.webp'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
@@ -21,6 +21,8 @@ const en = {
   temporaryExpired: 'Your temporary password has expired. Ask an administrator for a new one.',
   or: 'or',
   google: 'Continue with Google',
+  googleNotInvited: 'This Google account has not been invited, or it is switched off. Ask an administrator.',
+  googleFailed: 'Google sign-in did not work. Please try again.',
 } as const
 
 type DialogText = { readonly [K in keyof typeof en]: string }
@@ -42,6 +44,8 @@ const text = {
     temporaryExpired: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
     or: 'หรือ',
     google: 'เข้าสู่ระบบด้วย Google',
+    googleNotInvited: 'บัญชี Google นี้ยังไม่ได้รับเชิญหรือถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
+    googleFailed: 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่',
   },
 } as const satisfies Record<Locale, DialogText>
 
@@ -52,6 +56,13 @@ function readCredentials(form: HTMLFormElement): { readonly email: string; reado
   const email = credentials.get('email')
   const password = credentials.get('password')
   return typeof email === 'string' && typeof password === 'string' ? { email, password } : null
+}
+
+/** The page a Google sign-in returns to: this one, without the error an earlier attempt left in it. */
+function returnPath(): string {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('signin_error')
+  return url.pathname + url.search
 }
 
 function Field(props: ComponentProps<'input'>) {
@@ -76,6 +87,20 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
   const labels = text[locale]
   const [submitState, setSubmitState] = useState<SubmitState>('idle')
   const [showPassword, setShowPassword] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // A failed Google sign-in comes back as a redirect with this parameter: open and say why.
+  const googleError = params.get('signin_error')
+
+  useEffect(() => {
+    if (googleError) dialog.current?.showModal()
+  }, [googleError, dialog])
+
+  function forgetGoogleError() {
+    if (!googleError) return
+    const rest = new URLSearchParams(params)
+    rest.delete('signin_error')
+    setParams(rest, { replace: true })
+  }
 
   async function runAction(action: () => Promise<void>) {
     setSubmitState('pending')
@@ -120,6 +145,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
       ref={dialog}
       aria-labelledby={titleId}
       onClose={() => {
+        forgetGoogleError()
         setShowPassword(false)
         setSubmitState((prev) => (prev === 'pending' ? prev : 'idle'))
       }}
@@ -155,6 +181,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             </div>
           </>
         )}
+        {googleError && <p role="alert" className="text-sm text-danger">{googleError === 'ACCOUNT_NOT_INVITED' ? labels.googleNotInvited : labels.googleFailed}</p>}
         {submitState === 'failed' && <p role="alert" className="text-sm text-danger">{labels.error}</p>}
         {submitState === 'temporaryExpired' && <p role="alert" className="text-sm text-danger">{labels.temporaryExpired}</p>}
         <div className={session ? 'flex flex-wrap items-center gap-2.5' : 'grid gap-3'}>
@@ -172,7 +199,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
                 <span className="h-px flex-1 bg-[var(--ws-border)]" aria-hidden="true" />
               </div>
               <a
-                href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
+                href={`/api/v1/auth/google/start?redirect_to=${encodeURIComponent(returnPath())}`}
                 className="ws-control w-full"
               >
                 <GoogleMark />

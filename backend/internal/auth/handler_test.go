@@ -293,37 +293,48 @@ func TestAuthHandlersFlow(t *testing.T) {
 		t.Fatalf("expected valid ag_refresh cookie on Google callback, got %+v", gRef)
 	}
 
-	// Error mappings across 400, 401, 403 (uninvited + inactive), 500, 503.
-	assertProblem(t, doCallback(oauthState, "ok-code", nil), http.StatusBadRequest, "VALIDATION_ERROR")
-	assertProblem(t, doCallback(oauthState, "ok-code", &http.Cookie{Name: OAuthStateCookieName, Value: "bad"}), http.StatusBadRequest, "VALIDATION_ERROR")
-	assertProblem(t, doCallback("wrong", "ok-code", stateCookie), http.StatusBadRequest, "VALIDATION_ERROR")
+	// These endpoints are opened by navigation, so every failure returns to the site with its code, signed out.
+	assertSignInError := func(rec *httptest.ResponseRecorder, code string) {
+		t.Helper()
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error="+code {
+			t.Fatalf("status=%d loc=%q, want 302 /?signin_error=%s", rec.Code, rec.Header().Get("Location"), code)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("expected Cache-Control: no-store")
+		}
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == RefreshCookieName {
+				t.Fatalf("a failed sign-in must not set %s", RefreshCookieName)
+			}
+		}
+	}
+	assertSignInError(doCallback(oauthState, "ok-code", nil), "VALIDATION_ERROR")
+	assertSignInError(doCallback(oauthState, "ok-code", &http.Cookie{Name: OAuthStateCookieName, Value: "bad"}), "VALIDATION_ERROR")
+	assertSignInError(doCallback("wrong", "ok-code", stateCookie), "VALIDATION_ERROR")
 
 	gStub.id = GoogleIdentity{Sub: "stranger-sub", Email: "stranger@gmail.com", EmailVerified: true}
-	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusForbidden, "ACCOUNT_NOT_INVITED")
+	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "ACCOUNT_NOT_INVITED")
 
 	gStub.id = GoogleIdentity{Sub: "sub-3", Email: "disabled@lab.th", EmailVerified: true, HostedDomain: "lab.th"}
-	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusForbidden, "ACCOUNT_NOT_INVITED")
+	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "ACCOUNT_NOT_INVITED")
 
 	store.forceErr = ErrProviderMismatch
-	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusUnauthorized, "INVALID_CREDENTIALS")
+	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "INVALID_CREDENTIALS")
 	store.forceErr = errors.New("dbboom")
 	gStub.id = GoogleIdentity{Sub: "google-sub-4", Email: "googleonly@lab.th", EmailVerified: true}
-	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusInternalServerError, "INTERNAL_ERROR")
+	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "INTERNAL_ERROR")
 	store.forceErr = nil
 
 	gStub.err = errors.New("exchange failed")
-	assertProblem(t, doCallback(oauthState, "ok-code", stateCookie), http.StatusUnauthorized, "INVALID_CREDENTIALS")
+	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "INVALID_CREDENTIALS")
 
 	hNoGoogle := NewHandler(NewService(store, tm, nil), false)
-	recNG1 := httptest.NewRecorder()
-	hNoGoogle.GoogleStart(recNG1, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/start", nil))
-	if recNG1.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503, got %d", recNG1.Code)
-	}
-	recNG2 := httptest.NewRecorder()
-	hNoGoogle.GoogleCallback(recNG2, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback", nil))
-	if recNG2.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503, got %d", recNG2.Code)
+	for _, serve := range []http.HandlerFunc{hNoGoogle.GoogleStart, hNoGoogle.GoogleCallback} {
+		rec := httptest.NewRecorder()
+		serve(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/start", nil))
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=SERVICE_UNAVAILABLE" {
+			t.Fatalf("unconfigured: status=%d loc=%q", rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }
 

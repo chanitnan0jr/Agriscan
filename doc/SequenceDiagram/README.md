@@ -319,7 +319,7 @@ sequenceDiagram
   participant DB as PostgreSQL
   U->>H: GET /api/v1/auth/google/start?redirect_to
   alt GOOGLE_* not configured
-    H-->>U: 503 SERVICE_UNAVAILABLE
+    H-->>U: 302 /?signin_error=SERVICE_UNAVAILABLE
   else
     H-->>U: 302 to Google and Set-Cookie ag_oauth_state signed state and sanitized redirect, 10m
   end
@@ -328,17 +328,17 @@ sequenceDiagram
   U->>H: GET /api/v1/auth/google/callback
   H->>S: FinishGoogleOAuth
   alt state cookie bad or state mismatch
-    H-->>U: 400 VALIDATION_ERROR
+    H-->>U: 302 /?signin_error=VALIDATION_ERROR
   else
     S->>G: POST token endpoint then GET userinfo, timeout 8s
     alt exchange failed or email not verified
-      H-->>U: 401 INVALID_CREDENTIALS
+      H-->>U: 302 /?signin_error=INVALID_CREDENTIALS
     else
       S->>DB: SignInWithGoogle by provider_user_id, or by email for gmail and Workspace domains
       alt no invited user
-        H-->>U: 403 ACCOUNT_NOT_INVITED
+        H-->>U: 302 /?signin_error=ACCOUNT_NOT_INVITED
       else user inactive
-        H-->>U: 403 ACCOUNT_NOT_INVITED
+        H-->>U: 302 /?signin_error=ACCOUNT_NOT_INVITED
       else ok
         H-->>U: 302 to sanitized relative path and Set-Cookie ag_refresh
       end
