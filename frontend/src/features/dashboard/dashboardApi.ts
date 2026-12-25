@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../shared/api/zod'
 import { apiRequest } from '../../shared/api/client'
 
 const count = z.int().nonnegative()

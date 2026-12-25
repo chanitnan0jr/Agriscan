@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../shared/api/zod'
 import { weatherSchema } from './dashboardApi'
 
 export const PUBLIC_DASHBOARD_ACTION = 'dashboard:view_public'

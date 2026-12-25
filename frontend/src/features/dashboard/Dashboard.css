@@ -324,19 +324,6 @@
   .db-stats > div:last-child { padding-inline-end: 0; }
 }
 .db-common { display: grid; gap: 1rem; }
-.db-rank-grid { display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); }
-@media (width >= 640px) { .db-rank-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (width >= 768px) { .db-rank-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (width >= 1024px) { .db-rank-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.db-rank-card { position: relative; display: grid; gap: 0.625rem; min-width: 0; padding: 0.875rem; border: 1px solid var(--db-divider); border-radius: 0.75rem; background: color-mix(in srgb, var(--db-canvas) 40%, transparent); transition: border-color 150ms; }
-.db-rank-card:hover { border-color: color-mix(in srgb, var(--color-brand) 25%, transparent); }
-.db-rank-card .db-tag.db-tag-sm { padding: 0.125rem 0.5rem; }
-.db-rank-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.db-rank-row b { color: var(--color-brand); font-size: 0.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.db-rank-combo { overflow: hidden; font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.db-rank-card .db-bar { height: 0.375rem; border: 0; }
-.db-rank-card .db-bar > i { background: var(--color-brand); }
-
 .db-panels { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
 .db-panels .db-chart-col { gap: 0.75rem; }
 @media (width >= 1024px) { .db-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
