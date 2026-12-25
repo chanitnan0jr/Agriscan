@@ -1,10 +1,13 @@
 package export
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/csv"
+	"encoding/xml"
 	"errors"
 	"io"
+	"io/fs"
 	"math"
 	"math/big"
 	"strconv"
@@ -187,6 +190,54 @@ func TestXLSXRowWriter(t *testing.T) {
 	})
 	if err := wWriteErr.Close(); err == nil || !strings.Contains(err.Error(), "write xlsx") {
 		t.Fatalf("WriteTo Close err = %v", err)
+	}
+}
+
+func TestXLSXRowWriterOmitsEmptyCells(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	w := newXLSXRowWriter([]string{"AFB1", "DON"}, func() io.Writer { return &out })
+	for _, row := range []Row{
+		{Meta: [16]string{"S1", "food"}, Results: map[string]Cell{"AFB1": {Value: "1"}}},
+		{Meta: [16]string{"S2"}, Results: map[string]Cell{"DON": {Value: "0"}}},
+	} {
+		if err := w.WriteRow(row); err != nil {
+			t.Fatalf("WriteRow: %v", err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// Reading cell values alone cannot distinguish missing cells from empty text.
+	book, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := fs.ReadFile(book, "xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sheet struct {
+		Rows []struct {
+			Cells []struct {
+				Ref   string `xml:"r,attr"`
+				Value string `xml:"v"`
+			} `xml:"c"`
+		} `xml:"sheetData>row"`
+	}
+	if err := xml.Unmarshal(data, &sheet); err != nil {
+		t.Fatal(err)
+	}
+	if len(sheet.Rows) != 3 {
+		t.Fatalf("got %d rows, want 3", len(sheet.Rows))
+	}
+	if c := sheet.Rows[1].Cells; len(c) != 3 || c[0].Ref != "A2" || c[1].Ref != "B2" || c[2].Ref != "Q2" {
+		t.Errorf("row 2 cells = %v, want A2 B2 Q2", c)
+	}
+	if c := sheet.Rows[2].Cells; len(c) != 2 || c[0].Ref != "A3" || c[1].Ref != "R3" || c[1].Value != "0" {
+		t.Errorf("row 3 cells = %v, want A3 and numeric zero in R3", c)
 	}
 }
 

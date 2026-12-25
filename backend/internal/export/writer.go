@@ -142,13 +142,16 @@ func newXLSXRowWriter(toxins []string, openSink func() io.Writer) *xlsxRowWriter
 
 func (w *xlsxRowWriter) WriteRow(r Row) error {
 	w.rowNum++
+	clear(w.buf) // The stream writer skips nil cells.
 	for i, v := range r.Meta {
-		w.buf[i] = v
+		if v != "" {
+			w.buf[i] = v
+		}
 	}
 	for i, code := range w.toxins {
 		if cell := r.Results[code]; cell.IsBelowLOD {
 			w.buf[len(r.Meta)+i] = BelowLODText
-		} else {
+		} else if cell.Value != "" {
 			w.buf[len(r.Meta)+i] = excelNumericOrText(cell.Value)
 		}
 	}
