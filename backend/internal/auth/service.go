@@ -154,8 +154,8 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, userID, se
 	if claims, err := s.tokens.parse(rawRefreshToken, claimKindRefresh, s.now()); err == nil {
 		userID, sessionID = claims.UserID, claims.SessionID
 	}
-	if userID <= 0 || sessionID <= 0 {
-		return nil
+	if sessionID == 0 {
+		return nil // a guest
 	}
 	ended, err := s.store.EndSession(ctx, userID, sessionID)
 	if err != nil || !ended {

@@ -815,4 +815,8 @@ func TestServiceRecordsSignOut(t *testing.T) {
 	if err := svc.LogoutEverywhere(t.Context(), 1); !errors.Is(err, store.logoutErr) || store.recorded != nil {
 		t.Errorf("db down: err=%v recorded=%q", err, store.recorded)
 	}
+	// A guest has no session to end, so signing out needs no database.
+	if err := svc.Logout(t.Context(), "", 0, 0); err != nil || store.recorded != nil {
+		t.Errorf("guest: err=%v recorded=%q", err, store.recorded)
+	}
 }
