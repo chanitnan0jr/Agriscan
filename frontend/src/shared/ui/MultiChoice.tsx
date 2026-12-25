@@ -7,11 +7,18 @@ const maxChoices = 20
 /** Longer lists get a search field. */
 const searchFrom = 11
 
+/** Holds the text the trigger shows (WCAG 2.5.3) and every chosen value, which a count alone would hide. */
+function nameTrigger(triggerLabel: string, placeholder: string, value: readonly string[]) {
+  if (value.length > 1) return `${triggerLabel} ${value.length}: ${value.join(', ')}`
+  if (value.length === 1) return `${triggerLabel}: ${value[0]}`
+  return triggerLabel.includes(placeholder) ? triggerLabel : `${triggerLabel}: ${placeholder}`
+}
+
 /** Checkboxes plus an All action; every tick applies at once and the popover stays open. */
 export function MultiChoice({ name, label, triggerLabel, placeholder = label, allLabel, limitNote, searchLabel, noMatch, value, options, disabled = false, triggerClassName = '', onChange }: {
   name: string
   label: string
-  /** Accessible name of the trigger. */
+  /** Start of the trigger's accessible name; the choice follows. */
   triggerLabel: string
   /** Trigger text while nothing is chosen. */
   placeholder?: string
@@ -32,16 +39,17 @@ export function MultiChoice({ name, label, triggerLabel, placeholder = label, al
   const shown = choices.filter((item) => item.toLowerCase().includes(wanted))
   const full = value.length >= maxChoices
   const toggle = (item: string, on: boolean) => onChange((current) => on ? [...current, item] : current.filter((chosen) => chosen !== item))
+  const triggerName = nameTrigger(triggerLabel, placeholder, value)
   const content = <>
-    <span className="ws-choice-value">{value.length === 1 ? value[0] : value.length ? label : placeholder}</span>
+    <span className="ws-choice-value">{value.length === 1 ? value[0] : value.length ? label : placeholder}</span>{' '}
     {value.length > 1 && <span className="ws-choice-count">{value.length}</span>}
     <span aria-hidden="true" className="ws-chevron" />
   </>
   if (disabled) {
-    return <button type="button" disabled aria-label={triggerLabel} className={`ws-control ${triggerClassName}`.trimEnd()}>{content}</button>
+    return <button type="button" disabled aria-label={triggerName} className={`ws-control ${triggerClassName}`.trimEnd()}>{content}</button>
   }
   return (
-    <Disclosure label={triggerLabel} className="ws-multi-choice" triggerClassName={triggerClassName} icon={content}>
+    <Disclosure label={triggerName} className="ws-multi-choice" triggerClassName={triggerClassName} icon={content}>
       {choices.length >= searchFrom && <input type="search" className="ws-field ws-choice-search" aria-label={searchLabel} placeholder={searchLabel}
         value={search} onChange={(event) => setSearch(event.currentTarget.value)} />}
       <fieldset className="ws-choice-list">

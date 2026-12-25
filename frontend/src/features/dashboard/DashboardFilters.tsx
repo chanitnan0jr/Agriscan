@@ -86,7 +86,7 @@ function DateFilter({ draft, applied, onChange }: { draft: Dates; applied: Dashb
   const t = dashboardCopy[locale]
   const value = applied.from || applied.to ? (applied.from ? formatDate(applied.from) : '…') + ' — ' + (applied.to ? formatDate(applied.to) : '…') : t.reset
   return (
-    <Disclosure label={t.dateRange} className="db-date" triggerClassName={pill} icon={<>
+    <Disclosure label={`${t.dateRange}: ${value}`} className="db-date" triggerClassName={pill} icon={<>
       <CalendarIcon aria-hidden="true" className="size-4 text-brand" />{value}<span aria-hidden="true" className="ws-chevron" />
     </>}>
       <div className="db-date-popover">
@@ -109,8 +109,9 @@ function ChoiceFilter({ name, label, value, options, onChange }: {
 }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
+  const triggerLabel = `${t.filterBy} ${label}`
   return (
-    <Disclosure label={`${t.filterBy} ${label}`} triggerClassName={pill}
+    <Disclosure label={value ? `${triggerLabel}: ${value}` : triggerLabel} triggerClassName={pill}
       icon={<>{value || label}<span aria-hidden="true" className="ws-chevron" /></>}>
       <fieldset className="ws-choice-list">
         <legend className="sr-only">{label}</legend>

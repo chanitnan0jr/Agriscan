@@ -97,7 +97,8 @@ function Heatmap({ data }: { data: DashboardSections['heatmap'] }) {
         </div>
         <span className="db-tag db-tag-sm">{t.hotspots}</span>
       </div>
-      <div className="db-heat-frame">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- Keyboard users scroll the heatmap inside its labelled card. */}
+      <div className="db-heat-frame" role="group" aria-label={t.heatmap} tabIndex={0}>
         <table aria-label={t.heatmap} className="dash-heat-table">
           <thead>
             <tr><th scope="col">{t.region}</th>

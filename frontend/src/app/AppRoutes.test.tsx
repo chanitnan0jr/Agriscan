@@ -75,7 +75,7 @@ it.each([
 ])('shows language, theme and account controls over the hero on Home for a %s', (_, auth, account) => {
   open('/', auth)
   const header = within(screen.getByRole('banner'))
-  expect(header.getByRole('button', { name: 'English' })).toBeVisible()
+  expect(header.getByRole('button', { name: 'EN English' })).toBeVisible()
   expect(header.getByRole('button', { name: 'Toggle color theme' })).toBeVisible()
   expect(header.getByRole('button', { name: account })).toBeVisible()
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
@@ -219,7 +219,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   // Returning Home uses the editorial header (no workspace rail) while Samples remains reachable from it
   await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Samples' }))
   expect(await screen.findByRole('link', { name: 'A+B' })).toBeVisible()
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Home' }))
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Workspace' }))
   expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
   expect(screen.getByRole('banner')).toBeVisible()
 })

@@ -27,7 +27,7 @@ it('ticks regions immediately, keeps the popover open, shows the count and keeps
   const user = userEvent.setup()
   expect(screen.queryByLabelText('Filter by Province')).not.toBeInTheDocument()
   expect(pill('Filter by Commodity')).toHaveTextContent('Commodity')
-  const region = pill('Filter by Region')
+  const region = pill('Filter by Region: Central')
   expect(region).toHaveTextContent('Central')
   await user.click(region)
   const group = within(screen.getByRole('group', { name: 'Region' }))
@@ -38,8 +38,8 @@ it('ticks regions immediately, keeps the popover open, shows the count and keeps
   expect(onApply).toHaveBeenCalledExactlyOnceWith('region=Central&region=Northern&province=Chiang+Mai')
   expect(region.closest('details')).toHaveAttribute('open')
   view.rerender(tree({ ...empty, region: ['Central', 'Northern'], province: ['Chiang Mai'] }, onApply, choices))
-  expect(region).toHaveTextContent('Region2')
-  expect(region).toHaveAccessibleName('Filter by Region')
+  expect(region).toHaveTextContent('Region 2')
+  expect(region).toHaveAccessibleName('Filter by Region 2: Central, Northern')
   expect(screen.getByText('2')).toHaveClass('ws-choice-count')
   await user.click(check('Central'))
   expect(onApply).toHaveBeenLastCalledWith('region=Northern&province=Chiang+Mai')
@@ -50,20 +50,21 @@ it('ticks regions immediately, keeps the popover open, shows the count and keeps
 it('clears a field with All, applies each commodity immediately and closes on Escape', async () => {
   const { onApply } = open({ ...empty, region: ['Central', 'Northern'], sub_type: ['Rice'] })
   const user = userEvent.setup()
-  await user.click(pill('Filter by Commodity'))
+  await user.click(pill('Filter by Commodity: Rice'))
   await user.click(check('Maize', 'Commodity'))
   expect(onApply).toHaveBeenLastCalledWith('region=Central&region=Northern&sub_type=Maize&sub_type=Rice')
-  await user.click(pill('Filter by Region'))
+  await user.click(pill('Filter by Region 2: Central, Northern'))
   await user.click(within(screen.getByRole('group', { name: 'Region' })).getByRole('checkbox', { name: 'All' }))
   expect(onApply).toHaveBeenLastCalledWith('sub_type=Rice')
-  expect(pill('Filter by Region').closest('details')).toHaveAttribute('open')
+  expect(pill('Filter by Region 2: Central, Northern').closest('details')).toHaveAttribute('open')
   await user.keyboard('{Escape}')
-  expect(pill('Filter by Region').closest('details')).not.toHaveAttribute('open')
+  expect(pill('Filter by Region 2: Central, Northern').closest('details')).not.toHaveAttribute('open')
 })
 
 it('keeps a value that is missing from the loaded options and ticks All when nothing is selected', () => {
   open({ ...empty, region: ['Southern'] }, { ...choices, regions: [] })
-  expect(pill('Filter by Region')).toHaveTextContent('Southern')
+  expect(pill('Filter by Region: Southern')).toHaveTextContent('Southern')
+  expect(pill('Filter by Region: Southern')).toHaveAccessibleName('Filter by Region: Southern')
   expect(check('Southern')).toBeChecked()
   expect(check('All')).not.toBeChecked()
   expect(check('All', 'Commodity')).toBeChecked()
@@ -90,8 +91,9 @@ it('shows no clear link when nothing is applied', () => {
 it('applies a valid date at once, rejects an inverted range without applying it, and recovers when corrected', async () => {
   const { onApply } = open()
   const user = userEvent.setup()
-  const dates = pill('Date range')
+  const dates = pill('Date range: All time')
   expect(dates).toHaveTextContent('All time')
+  expect(dates).toHaveAccessibleName('Date range: All time')
   await user.click(dates)
   await user.type(screen.getByLabelText('Collected from'), '31/05/2026')
   expect(onApply).toHaveBeenLastCalledWith('from=2026-05-31')
@@ -107,7 +109,7 @@ it('applies a valid date at once, rejects an inverted range without applying it,
 it('drops an unapplied draft and the alert when the applied dates change from outside', async () => {
   const { onApply, view } = open()
   const user = userEvent.setup()
-  await user.click(pill('Date range'))
+  await user.click(pill('Date range: All time'))
   await user.type(screen.getByLabelText('Collected from'), '31/05/2026')
   await user.type(screen.getByLabelText('Collected through'), '01/05/2026')
   expect(screen.getByRole('alert')).toBeVisible()
@@ -123,7 +125,8 @@ it.each([
   [{ from: '2026-05-31', to: '2026-05-31' }, '31/05/2026 — 31/05/2026'],
 ])('shows the applied date range %j on the trigger', (range, text) => {
   open({ ...empty, ...range })
-  expect(pill('Date range')).toHaveTextContent(text)
+  expect(pill(`Date range: ${text}`)).toHaveTextContent(text)
+  expect(pill(`Date range: ${text}`)).toHaveAccessibleName(`Date range: ${text}`)
 })
 
 it('derives quarter shortcuts from the API date range, applies them at once and clears only the dates when deselected', async () => {
@@ -131,29 +134,32 @@ it('derives quarter shortcuts from the API date range, applies them at once and 
     ...choices, date_range: { from: '2025-10-22', to: '2026-05-31' },
   })
   const user = userEvent.setup()
-  const quarter = pill('Filter by Quarter')
+  const quarter = pill('Filter by Quarter: 2026 Q1')
   expect(quarter).toHaveTextContent('2026 Q1')
+  expect(quarter).toHaveAccessibleName('Filter by Quarter: 2026 Q1')
   await user.click(quarter)
   const group = within(screen.getByRole('group', { name: 'Quarter' }))
   expect(group.getAllByRole('radio').map((item) => item.parentElement?.textContent)).toEqual(['All', '2026 Q1', '2026 Q2', '2025 Q4'])
   await user.click(radio('2025 Q4'))
   expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
-  expect(pill('Date range')).toHaveTextContent('01/01/2026 — 31/03/2026')
+  expect(pill('Date range: 01/01/2026 — 31/03/2026')).toHaveTextContent('01/01/2026 — 31/03/2026')
+  expect(quarter).toHaveAccessibleName('Filter by Quarter: 2025 Q4')
   await user.click(quarter)
   await user.click(group.getByRole('radio', { name: 'All' }))
   expect(onApply).toHaveBeenLastCalledWith('region=Central')
+  expect(quarter).toHaveAccessibleName('Filter by Quarter')
 })
 
 it('keeps direct criteria available while choices are loading and hides quarters', () => {
   render(tree({ ...empty, region: ['Central'] }, vi.fn()))
-  expect(pill('Filter by Region')).toHaveTextContent('Central')
+  expect(pill('Filter by Region: Central')).toHaveTextContent('Central')
   expect(screen.queryByLabelText('Filter by Quarter')).not.toBeInTheDocument()
-  expect(pill('Date range')).toHaveTextContent('All time')
+  expect(pill('Date range: All time')).toHaveTextContent('All time')
 })
 
 it('shows both date fields as dd/mm/yyyy with a calendar button and applies a picked date as ISO', async () => {
   const { onApply } = open({ ...empty, from: '2026-05-02' })
-  await userEvent.click(pill('Date range'))
+  await userEvent.click(pill('Date range: 02/05/2026 — …'))
   const from = screen.getByLabelText('Collected from')
   expect(from).toHaveValue('02/05/2026')
   expect(from).toHaveAttribute('placeholder', 'dd/mm/yyyy')
@@ -177,6 +183,7 @@ it('closes a popover with Escape and labels the pills in Thai', async () => {
   await user.keyboard('{Escape}')
   expect(region.closest('details')).not.toHaveAttribute('open')
   expect(region).toHaveFocus()
+  expect(screen.getByLabelText('ช่วงวันที่: ทุกช่วงเวลา')).toHaveAccessibleName('ช่วงวันที่: ทุกช่วงเวลา')
 })
 
 it('never submits the form natively', () => {

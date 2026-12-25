@@ -61,7 +61,7 @@ function FilterChoice({ name, label, all, value, options, disabled, onChange }: 
   const t = sampleCopy[locale]
   return (
     <div className="samples-filter-field">
-      <MultiChoice name={name} label={label} triggerLabel={value.length ? `${label}: ${value.join(', ')}` : label} placeholder={all}
+      <MultiChoice name={name} label={label} triggerLabel={label} placeholder={all}
         allLabel={all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} value={value} options={options} disabled={disabled} triggerClassName="ws-field"
         onChange={(update) => onChange(name, update)} />
     </div>

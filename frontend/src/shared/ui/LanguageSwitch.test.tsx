@@ -14,8 +14,11 @@ describe('LanguageSwitch', () => {
     )
 
     expect(screen.getByRole('group', { name: 'Page language' })).toBeInTheDocument()
-    const thBtn = screen.getByRole('button', { name: 'ภาษาไทย' })
-    const enBtn = screen.getByRole('button', { name: 'English' })
+    const thBtn = screen.getByRole('button', { name: 'TH ภาษาไทย' })
+    const enBtn = screen.getByRole('button', { name: 'EN English' })
+
+    expect(thBtn).toHaveAccessibleName('TH ภาษาไทย')
+    expect(enBtn).toHaveAccessibleName('EN English')
 
     expect(enBtn).toHaveAttribute('aria-pressed', 'true')
     expect(enBtn).toHaveAttribute('lang', 'en')

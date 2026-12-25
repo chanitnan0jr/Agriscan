@@ -138,7 +138,7 @@ describe('AppHeader (editorial)', () => {
 
     await user.click(menuBtn)
     expect(screen.getByRole('navigation', { name: 'Toggle menu' })).toBeVisible()
-    const brandLink = screen.getByRole('link', { name: 'CoE-GFS — Thammasat University' })
+    const brandLink = screen.getByRole('link', { name: 'CoE-GFS Thammasat University' })
     brandLink.addEventListener('click', (e) => e.preventDefault())
     await user.click(brandLink)
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
@@ -178,7 +178,9 @@ describe('AppHeader (workspace)', () => {
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
     const nav = within(navigation)
     expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Users'])
-    const root = nav.getByRole('link', { name: 'Home' })
+    const root = nav.getByRole('link', { name: 'Workspace' })
+    expect(root).toHaveAccessibleName('Workspace')
+    expect(root).not.toHaveAttribute('aria-label')
     expect(root).toHaveAttribute('href', '/#main-content')
     expect(root).not.toHaveAttribute('aria-current')
     expect(nav.getByText('/ Administration /')).toBeVisible()
@@ -199,7 +201,7 @@ describe('AppHeader (workspace)', () => {
     renderHeader({ variant: 'workspace', session: signedInSession })
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(nav.getAllByRole('link')).toHaveLength(1)
-    expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.getByRole('link', { name: 'Workspace' })).toHaveAttribute('aria-current', 'page')
     expect(nav.queryByText(/\//)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dr. Nida — Researcher' })).toBeVisible()
   })
@@ -208,7 +210,16 @@ describe('AppHeader (workspace)', () => {
     renderHeader({ variant: 'workspace', path: '/missing', homeSectionPrefix: '/' })
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace'])
-    expect(nav.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    expect(nav.getByRole('link', { name: 'Workspace' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('names the logo CoE-GFS with the university and the breadcrumb root by its visible text in Thai', async () => {
+    renderHeader({ variant: 'workspace', path: '/users', items: labItems, homeSectionPrefix: '/' })
+    expect(screen.getByRole('link', { name: 'CoE-GFS Thammasat University' })).toHaveTextContent('CoE-GFS Thammasat University')
+    await userEvent.click(screen.getByRole('button', { name: 'TH ภาษาไทย' }))
+    expect(screen.getByRole('link', { name: 'CoE-GFS มหาวิทยาลัยธรรมศาสตร์' })).toHaveTextContent('CoE-GFS มหาวิทยาลัยธรรมศาสตร์')
+    const nav = within(screen.getByRole('navigation', { name: 'เมนูหลัก' }))
+    expect(nav.getByRole('link', { name: 'พื้นที่ทำงาน' })).toHaveAccessibleName('พื้นที่ทำงาน')
   })
 
   it('omits the section crumb for a page without a section', () => {

@@ -16,8 +16,8 @@ const locations = [
 ]
 const ready = { status: 'ready', locations, subTypes: ['Maize', 'Rice'] } as const
 
-/** The trigger of a multi-choice field: its name is the field, then the chosen values. */
-const trigger = (field: string) => screen.getByLabelText(new RegExp(`^${field}(: |$)`))
+/** The trigger of a multi-choice field, by its full accessible name. */
+const trigger = (name: string) => screen.getByLabelText(name)
 const group = (field: string) => within(screen.getByRole('group', { name: field, hidden: true }))
 const box = (field: string, name: string) => group(field).getByRole('checkbox', { name, hidden: true })
 /** Option values offered, without the All box. */
@@ -120,11 +120,11 @@ it('feeds Variety from the options, keeps an unlisted current value and commits 
   const { change, unmount } = open('/samples?page=4&sort=sample_id_asc')
   expect(pickerChoices('Variety')).toEqual(['Maize', 'Rice'])
   expect(box('Variety', 'All varieties')).toBeChecked()
-  await user.click(trigger('Variety'))
+  await user.click(trigger('Variety: All varieties'))
   await user.click(box('Variety', 'Maize'))
   expect(change).toHaveBeenCalledExactlyOnceWith('sub_type=Maize&sort=sample_id_asc', false)
-  expect(trigger('Variety')).toHaveAccessibleName('Variety: Maize')
-  expect(trigger('Variety').closest('details')).toHaveAttribute('open')
+  expect(trigger('Variety: Maize')).toHaveAccessibleName('Variety: Maize')
+  expect(trigger('Variety: Maize').closest('details')).toHaveAttribute('open')
   await user.click(box('Variety', 'All varieties'))
   expect(change).toHaveBeenLastCalledWith('sort=sample_id_asc', false)
   unmount()
@@ -143,8 +143,8 @@ it('keeps every tick of several quick ones, shows one chip per value and removes
     box('Region', 'Northern').click()
   })
   expect(change).toHaveBeenLastCalledWith('region=Central&region=Northern&sub_type=Maize&sub_type=Rice', false)
-  expect(trigger('Variety')).toHaveAccessibleName('Variety: Maize, Rice')
-  expect(trigger('Variety')).toHaveTextContent(/^Variety2$/)
+  expect(trigger('Variety 2: Maize, Rice')).toHaveAccessibleName('Variety 2: Maize, Rice')
+  expect(trigger('Variety 2: Maize, Rice')).toHaveTextContent(/^Variety 2$/)
   expect(screen.getByText('Variety: Maize')).toBeVisible()
   expect(screen.getByText('Variety: Rice')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Remove filter: Variety Maize' }))
@@ -172,7 +172,8 @@ it('renders every filter in one compact row with a date range disclosure', async
   open('/samples')
   expect(screen.getByRole('heading', { level: 2, name: 'Sample filters' })).toHaveClass('sr-only')
   for (const [name, empty] of [['Region', 'All regions'], ['Province', 'All provinces'], ['Variety', 'All varieties']] as const) {
-    expect(trigger(name)).toHaveTextContent(empty)
+    expect(trigger(`${name}: ${empty}`)).toHaveTextContent(empty)
+    expect(trigger(`${name}: ${empty}`)).toHaveAccessibleName(`${name}: ${empty}`)
     expect(box(name, empty)).toBeChecked()
   }
   const food = screen.getByRole('combobox', { name: 'Food or feed' })
@@ -240,8 +241,8 @@ it('lets other filters work while geography is unavailable and retries it indepe
   const user = userEvent.setup()
   const retry = vi.fn()
   const { change, unmount } = open('/samples?food_feed_type=unknown&status=custom', { status: 'error', retry })
-  expect(screen.getByRole('button', { name: 'Province' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Variety' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Province: All provinces' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Variety: All varieties' })).toBeDisabled()
   expect(screen.getByRole('combobox', { name: 'Food or feed' })).toBeEnabled()
   expect(screen.getByText('Food or feed: unknown')).toBeVisible()
   expect(screen.getByText('Status: custom')).toBeVisible()
@@ -251,8 +252,8 @@ it('lets other filters work while geography is unavailable and retries it indepe
   unmount()
   const pending = open('/samples', { status: 'pending' })
   expect(screen.getByText('Loading locations…')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Region' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Variety' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Region: All regions' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Variety: All varieties' })).toBeDisabled()
   await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(pending.change).toHaveBeenCalledExactlyOnceWith('food_feed_type=food', false)
 })
@@ -442,9 +443,10 @@ it('localizes the headings, labels and empty options in Thai', async () => {
   await user.click(screen.getByLabelText('ช่วงวันที่'))
   expect(screen.getByLabelText('วันที่เริ่ม')).toBeVisible()
   expect(screen.getByLabelText('วันที่สิ้นสุด')).toBeVisible()
-  expect(trigger('ภูมิภาค')).toHaveTextContent('ทุกภูมิภาค')
-  expect(trigger('จังหวัด')).toHaveTextContent('ทุกจังหวัด')
-  expect(trigger('พันธุ์/ชนิดย่อย')).toHaveTextContent('ทุกพันธุ์')
+  expect(trigger('ภูมิภาค: ทุกภูมิภาค')).toHaveTextContent('ทุกภูมิภาค')
+  expect(trigger('ภูมิภาค: ทุกภูมิภาค')).toHaveAccessibleName('ภูมิภาค: ทุกภูมิภาค')
+  expect(trigger('จังหวัด: ทุกจังหวัด')).toHaveTextContent('ทุกจังหวัด')
+  expect(trigger('พันธุ์/ชนิดย่อย: ทุกพันธุ์')).toHaveTextContent('ทุกพันธุ์')
   expect(screen.getByRole('option', { name: 'อาหารและอาหารสัตว์ทั้งหมด' })).toBeInTheDocument()
 })
 

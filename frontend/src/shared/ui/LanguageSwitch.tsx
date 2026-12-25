@@ -17,7 +17,7 @@ export function LanguageSwitch() {
           type="button"
           lang={code}
           aria-pressed={locale === code}
-          aria-label={label}
+          aria-label={`${code.toUpperCase()} ${label}`}
           className="inline-flex h-full min-w-8 cursor-pointer items-center justify-center rounded-[4px] px-2 tracking-wide text-muted transition-colors hover:text-body aria-pressed:bg-surface aria-pressed:text-body aria-pressed:shadow-xs"
           onClick={() => setLocale(code)}
         >
