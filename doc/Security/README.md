@@ -143,7 +143,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | non-root uid `10001` | ใช่ (`useradd --uid 10001`) | ใช่ (`adduser -u 10001`) | ไม่ได้ตั้ง uid ในไฟล์นี้ (image `postgres:16-alpine` ใช้ user ภายในของ image: `NEEDS CONFIRMATION` ว่าตรงกฎ uid 10001) |
 | `no-new-privileges:true` | ใช่ | ใช่ | ใช่ |
 | `cap_drop: [ALL]` | ใช่ | ใช่ | ใช่ + `cap_add` CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID (ให้ initdb ทำงาน) |
-| `read_only: true` | ใช่ + tmpfs `/tmp` (`noexec,nosuid,64m`) | ใช่ | **ไม่** (ต้องเขียน data dir) |
+| `read_only: true` | ใช่ + tmpfs `/tmp` (`noexec,nosuid,128m`) | ใช่ | **ไม่** (ต้องเขียน data dir) |
 | `mem_limit` | 512m (`GOMEMLIMIT=400MiB`) | 128m | 512m |
 | พอร์ต | `127.0.0.1` เท่านั้น | `127.0.0.1` เท่านั้น | `127.0.0.1` เท่านั้น |
 
