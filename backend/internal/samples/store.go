@@ -183,19 +183,18 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 	orderExpr := OrderBySQL(f.Sort)
 	args = append(args, f.PageSize, offset)
 
+	// NOT MATERIALIZED: both readers of matched must reach the indexes of samples, not a copy of every matching row.
 	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
 	query := fmt.Sprintf(`
-		WITH matched AS (
+		WITH matched AS NOT MATERIALIZED (
 			SELECT s.* FROM samples s WHERE %s
-		),
-		filtered AS (
-			SELECT s.* FROM matched s WHERE %s
 		),
 		paged AS (
 			SELECT
 				ROW_NUMBER() OVER (ORDER BY %s) AS ord,
 				s.*
-			FROM filtered s
+			FROM matched s
+			WHERE %s
 			ORDER BY %s
 			LIMIT $%d OFFSET $%d
 		)
@@ -241,14 +240,14 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 			)
 		FROM (
 			SELECT
-				(SELECT COUNT(*) FROM filtered) AS total,
+				COUNT(*) FILTER (WHERE %s) AS total,
 				COUNT(*) FILTER (WHERE status = 'pending') AS pending,
 				COUNT(*) FILTER (WHERE status = 'in_progress') AS in_progress,
 				COUNT(*) FILTER (WHERE status = 'completed') AS completed,
 				COUNT(*) FILTER (WHERE status = 'flagged') AS flagged
-			FROM matched
+			FROM matched s
 		) c
-	`, where, statusWhere, orderExpr, orderExpr, limitPos, offsetPos)
+	`, where, orderExpr, statusWhere, orderExpr, limitPos, offsetPos, statusWhere)
 
 	var (
 		total  int64
