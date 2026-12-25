@@ -14,6 +14,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
@@ -106,20 +107,37 @@ type stubStore struct {
 	createFn    func(ctx context.Context, row ParsedRow, actorID int64) error
 	overwriteFn func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	updateFn    func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
+	saved       [][]string // the sample_ids of every transaction that was committed
 	stubJobs
 }
 
 func (s *stubStore) FindExistingBySampleIDs(ctx context.Context, ids []string) (map[string]ExistingSample, error) {
 	return s.findFn(ctx, ids)
 }
-func (s *stubStore) CreateSampleRow(ctx context.Context, row ParsedRow, actorID int64) error {
-	return s.createFn(ctx, row, actorID)
-}
-func (s *stubStore) OverwriteSampleRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.overwriteFn(ctx, row, actorID, scope)
-}
-func (s *stubStore) UpdateResultsRow(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	return s.updateFn(ctx, row, actorID, scope)
+
+// SaveRows offers each row to the function for its action. Like the database, an error that is no refusal undoes them all.
+func (s *stubStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int64, scope rbac.ScopeFilter) ([]error, error) {
+	refused := make([]error, len(writes))
+	var saved []string
+	for i, w := range writes {
+		var err error
+		switch w.Action {
+		case audit.ImportCreate:
+			err = s.createFn(ctx, w.Row, actorID)
+		case audit.ImportOverwrite:
+			err = s.overwriteFn(ctx, w.Row, actorID, scope)
+		default:
+			err = s.updateFn(ctx, w.Row, actorID, scope)
+		}
+		if err != nil && !isRefusal(err) {
+			return nil, err
+		}
+		if refused[i] = err; err == nil {
+			saved = append(saved, w.Row.SampleID)
+		}
+	}
+	s.saved = append(s.saved, saved)
+	return refused, nil
 }
 
 func TestServiceBuildTemplate(t *testing.T) {

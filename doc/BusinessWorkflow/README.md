@@ -71,7 +71,7 @@ flowchart TD
     TK -->|"ไม่ตรงหรือหมดอายุ 15 นาที"| X["422 PREVIEW_INVALID"]
     TK -->|"ตรง"| JOB["เข้าคิวใน import_jobs ตอบ 202 ผู้ใช้ปิดหน้าได้"]
     CM2 --> JOB
-    JOB --> ROW["ตัวทำงานเบื้องหลังประมวลผลทีละแถวแบบ atomic"]
+    JOB --> ROW["ตัวทำงานเบื้องหลังบันทึกครั้งละชุด แต่ละแถว atomic"]
     ROW --> R["ผลใน GET /api/v1/imports/id: created overwritten updated skipped unmatched failed_rows"]
     R --> DL["ดาวน์โหลด CSV รายงานแถวผิดใน ImportReport"]
 ```
@@ -87,7 +87,7 @@ flowchart TD
 
 โหมด `update` ไม่มี token: จับคู่ด้วย `sample_id` ไม่พบ → `unmatched_sample_ids` นอกขอบเขต → `SCOPE_FORBIDDEN` เขียนเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ ช่องว่าง/`LOD`/`ND`/`BDL`/`<x` → `<LOD` (`0`, `is_below_lod = true`) แต่ `0` ตรง ๆ → `is_below_lod = false` ค่าติดลบ → `INVALID_TOXIN_VALUE`
 
-- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `createRow`, `skipRow`, `overwriteRow`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/ingestion/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
+- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `savePending`, `record`), [`store.go`](../../backend/internal/ingestion/store.go) (`SaveRows`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/ingestion/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
 - ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5, บัญชีละ 1 งานที่ยังไม่จบ (`409 IMPORT_IN_PROGRESS`), ทั้งระบบบันทึกทีละงาน
 

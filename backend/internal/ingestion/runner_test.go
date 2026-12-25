@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -253,6 +254,64 @@ func TestJobFollowsTheAccountsRole(t *testing.T) {
 	}
 }
 
+func TestJobSavesRowsTogether(t *testing.T) {
+	t.Parallel()
+	file := func(n int) string {
+		var b strings.Builder
+		b.WriteString("sample_id,AFB1\n")
+		for i := range n {
+			fmt.Fprintf(&b, "S%d,1\n", i+1)
+		}
+		return b.String()
+	}
+	failing := map[string]bool{}
+	for _, tc := range []struct {
+		name     string
+		cfg      Config
+		file     string
+		failing  string
+		want     [][]string // the rows of every committed transaction
+		wantSize []int
+	}{
+		{name: "chunks and the rest", cfg: Config{ChunkRows: 2}, file: file(5), want: [][]string{{"S1", "S2"}, {"S3", "S4"}, {"S5"}}},
+		{name: "exactly one chunk", cfg: Config{ChunkRows: 2}, file: file(2), want: [][]string{{"S1", "S2"}}},
+		{name: "a row that breaks its chunk is reported alone", cfg: Config{ChunkRows: 3}, file: file(4), failing: "S2", want: [][]string{{"S1"}, {"S3"}, {"S4"}}},
+		{name: "saved before the progress is", cfg: Config{ProgressEvery: 1}, file: file(3), want: [][]string{{"S1"}, {"S2"}, {"S3"}}},
+		{name: "fifty by default", file: file(120), wantSize: []int{50, 50, 20}},
+	} {
+		clear(failing)
+		failing[tc.failing] = true
+		store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
+			if failing[row.SampleID] {
+				return errors.New("db fail")
+			}
+			return nil
+		}}
+		svc := NewService(store, nil, tc.cfg)
+		start(t, svc, researcher10, updateRequest(tc.file))
+		if err := svc.runPending(t.Context()); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if tc.want != nil && !slices.EqualFunc(store.saved, tc.want, slices.Equal) {
+			t.Errorf("%s: saved %v, want %v", tc.name, store.saved, tc.want)
+		}
+		for i, size := range tc.wantSize {
+			if len(store.saved) != len(tc.wantSize) || len(store.saved[i]) != size {
+				t.Fatalf("%s: %d transactions, want sizes %v", tc.name, len(store.saved), tc.wantSize)
+			}
+		}
+		outcome, report := ended(t, store, 1)
+		rows := strings.Count(tc.file, "\n") - 1
+		wantFailed := len(report.Failed)
+		if tc.failing != "" {
+			wantFailed = 1
+		}
+		if outcome.Counts != (JobCounts{ProcessedRows: rows, UpdatedCount: rows - wantFailed, FailedCount: wantFailed}) || len(report.Failed) != wantFailed {
+			t.Errorf("%s: outcome = %+v", tc.name, outcome)
+		}
+	}
+}
+
 func TestJobProgressIsSavedAtIntervals(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -260,7 +319,7 @@ func TestJobProgressIsSavedAtIntervals(t *testing.T) {
 			time.Sleep(400 * time.Millisecond)
 			return nil
 		}}
-		svc := NewService(store, nil, Config{})
+		svc := NewService(store, nil, Config{ChunkRows: 1})
 		start(t, svc, researcher10, updateRequest(fourRows))
 		if err := svc.runPending(t.Context()); err != nil {
 			t.Fatalf("runPending: %v", err)
@@ -276,15 +335,15 @@ func TestJobThatCannotGoOnDoesNotBlockTheNext(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		file string // replaces the queued file
-		want string
+		want JobOutcome
 	}{
-		{"panic while saving", "", "INTERNAL_ERROR"},
-		{"file no longer readable", "sample_id,AFB1\nR2,\"", "INVALID_FILE_FORMAT"},
+		{"panic while saving", "", JobOutcome{ErrorCode: "INTERNAL_ERROR"}},
+		{"file no longer readable", "sample_id,AFB1\nR2,1\nR3,\"", JobOutcome{ErrorCode: "INVALID_FILE_FORMAT", Counts: JobCounts{ProcessedRows: 1, UpdatedCount: 1}}},
 	} {
-		first := true
+		panics := tc.file == ""
 		store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error {
-			if first {
-				first = false
+			if panics {
+				panics = false
 				panic("bug")
 			}
 			return nil
@@ -292,7 +351,7 @@ func TestJobThatCannotGoOnDoesNotBlockTheNext(t *testing.T) {
 		svc := NewService(store, nil, Config{})
 		start(t, svc, researcher10, updateRequest("sample_id,AFB1\nR2,1\n"))
 		if tc.file != "" {
-			store.jobs[0].File, first = []byte(tc.file), false
+			store.jobs[0].File = []byte(tc.file)
 		}
 		start(t, svc, rbac.Identity{UserID: 11, Role: rbac.RoleResearcher}, updateRequest("sample_id,AFB1\nR2,1\n"))
 		if err := svc.runPending(t.Context()); err != nil {
@@ -300,8 +359,8 @@ func TestJobThatCannotGoOnDoesNotBlockTheNext(t *testing.T) {
 		}
 		bad, _ := ended(t, store, 1)
 		good, _ := ended(t, store, 2)
-		if bad.ErrorCode != tc.want || good.ErrorCode != "" || good.Counts.UpdatedCount != 1 {
-			t.Errorf("%s: first=%+v second=%+v, want %s and then a normal run", tc.name, bad, good, tc.want)
+		if bad.ErrorCode != tc.want.ErrorCode || bad.Counts != tc.want.Counts || good.ErrorCode != "" || good.Counts.UpdatedCount != 1 {
+			t.Errorf("%s: first=%+v second=%+v, want %+v and then a normal run", tc.name, bad, good, tc.want)
 		}
 	}
 }
@@ -394,19 +453,33 @@ func TestRunJobsWakesRetriesAndStops(t *testing.T) {
 // Shutting down in the middle of a file leaves the job for the next start instead of reporting the rest as failed.
 func TestRunJobsLeavesTheJobOnShutdown(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(t.Context())
-	store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
-		if strings.HasSuffix(row.SampleID, "3") {
-			cancel()
-			return ctx.Err()
+	for _, tc := range []struct {
+		name        string
+		cfg         Config
+		wantBackups int
+	}{
+		{"while saving a full chunk", Config{ChunkRows: 2}, 1},
+		{"while saving before the progress is recorded", Config{ProgressEvery: 1}, 1},
+		{"while saving the last rows", Config{}, 0}, // R4 takes the whole chunk with it
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		var tried []string
+		store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
+			tried = append(tried, row.SampleID)
+			if row.SampleID == "R4" {
+				cancel()
+				return ctx.Err()
+			}
+			return nil
+		}}
+		backup := &countingBackup{}
+		tc.cfg.Backup = backup
+		svc := NewService(store, nil, tc.cfg)
+		start(t, svc, researcher10, updateRequest(fourRows))
+		svc.RunJobs(ctx)
+		if store.jobs[0].outcome != nil || backup.n != tc.wantBackups || !slices.Equal(tried, []string{"R2", "R3", "R4"}) {
+			t.Errorf("%s: outcome=%+v backups=%d tried=%v, want an unfinished job, %d backups for saved rows and no further try",
+				tc.name, store.jobs[0].outcome, backup.n, tried, tc.wantBackups)
 		}
-		return nil
-	}}
-	backup := &countingBackup{}
-	svc := NewService(store, nil, Config{Backup: backup})
-	start(t, svc, researcher10, updateRequest(fourRows))
-	svc.RunJobs(ctx)
-	if store.jobs[0].outcome != nil || backup.n != 1 {
-		t.Fatalf("outcome=%+v backups=%d, want an unfinished job and a backup of the saved row", store.jobs[0].outcome, backup.n)
 	}
 }

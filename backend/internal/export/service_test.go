@@ -14,6 +14,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/ingestion"
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -34,6 +35,12 @@ func (s *stubStore) WriteAuditLog(ctx context.Context, actorID int64, meta Audit
 		return nil
 	}
 	return s.auditFn(ctx, actorID, meta)
+}
+
+// importRow saves one row the way an import does.
+func importRow(ctx context.Context, store *ingestion.PGStore, action audit.Action, row ingestion.ParsedRow, scope rbac.ScopeFilter) error {
+	refused, err := store.SaveRows(ctx, []ingestion.RowWrite{{Action: action, Row: row}}, scope.ActorID, scope)
+	return errors.Join(append(refused, err)...)
 }
 
 func TestServiceValidationAndErrors(t *testing.T) {
@@ -275,7 +282,7 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 	note := `ข้าวหอม, "ตัวอย่างหลัก"`
 
 	// 1. Researcher A creates LAB-2026-001 + tiny decimal + 20-digit precision + NULL collection_date.
-	if err := ingStore.CreateSampleRow(ctx, ingestion.ParsedRow{
+	if err := importRow(ctx, ingStore, audit.ImportCreate, ingestion.ParsedRow{
 		RowNumber: 2, SampleID: sidMain, FoodFeedType: new("food"), SubType: "Rice",
 		Region: "Central", Province: "Bangkok", District: "Chatuchak", CollectionDate: &colDate,
 		Purpose: new("research"), SampleType: new("field"), ProcessingType: new("raw"),
@@ -285,20 +292,20 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 			{Code: "DON", Value: "500", IsBelowLOD: false},
 			{Code: "OTA", Value: "0", IsBelowLOD: true},
 		},
-	}, resAID); err != nil {
+	}, rbac.ScopeFilter{ActorID: resAID}); err != nil {
 		t.Fatalf("create sidMain: %v", err)
 	}
 	// Admin updates ONLY AFB1=8.0 -> recorded_by_id & DON & OTA remain intact!
-	if err := ingStore.UpdateResultsRow(ctx, ingestion.ParsedRow{
+	if err := importRow(ctx, ingStore, audit.ImportResults, ingestion.ParsedRow{
 		RowNumber: 2, SampleID: sidMain,
 		Results: []ingestion.ParsedToxin{{Code: "AFB1", Value: "8.0", IsBelowLOD: false}},
-	}, adminID, rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}); err != nil {
+	}, rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}); err != nil {
 		t.Fatalf("admin update AFB1: %v", err)
 	}
 
 	// Researcher A creates second sample testing 0.00001, literal 0, 20-digit decimal, and NULL collection_date.
 	longDec := "0.12345678901234567891"
-	if err := ingStore.CreateSampleRow(ctx, ingestion.ParsedRow{
+	if err := importRow(ctx, ingStore, audit.ImportCreate, ingestion.ParsedRow{
 		RowNumber: 3, SampleID: sidTiny, SubType: "Maize", Region: "Central", Province: "Bangkok",
 		CollectionDate: nil,
 		Results: []ingestion.ParsedToxin{
@@ -307,14 +314,14 @@ func TestEndToEndImportToExportRoundTripPG16(t *testing.T) {
 			{Code: "FB1", Value: longDec, IsBelowLOD: false},
 			{Code: "OTA", Value: "0", IsBelowLOD: true},
 		},
-	}, resAID); err != nil {
+	}, rbac.ScopeFilter{ActorID: resAID}); err != nil {
 		t.Fatalf("create sidTiny: %v", err)
 	}
 	// Researcher B owns sidB.
-	if err := ingStore.CreateSampleRow(ctx, ingestion.ParsedRow{
+	if err := importRow(ctx, ingStore, audit.ImportCreate, ingestion.ParsedRow{
 		RowNumber: 2, SampleID: sidB, SubType: "Sorghum", Region: "North", Province: "Chiang Mai",
 		Results: []ingestion.ParsedToxin{{Code: "ZEA", Value: "12.5"}},
-	}, resBID); err != nil {
+	}, rbac.ScopeFilter{ActorID: resBID}); err != nil {
 		t.Fatalf("create sidB: %v", err)
 	}
 

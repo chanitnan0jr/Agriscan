@@ -18,7 +18,7 @@
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกทีละแถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
 | **Public Snapshot (PLANNED)** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | ใช้ SQL aggregation ชุดเดียวกับภายในเปิด `enforcePrivacy=true` (suppression ≥ 5 ห้าม fallback), ใช้เฉพาะแคช NASA, อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
@@ -79,12 +79,15 @@ sequenceDiagram
   opt job was started before
     W->>DB: row numbers already saved, from audit_logs import_id
   end
-  loop each row not saved yet
+  loop up to 50 rows not saved yet, in one transaction
     alt create mode
-      W->>DB: row transaction samples, mycotoxin_results, audit_logs with import_id
+      W->>DB: samples, mycotoxin_results and audit_logs with import_id of all rows
       Note over W,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
     else update mode
-      W->>DB: lock sample, check CanAccessOwner, update provided columns, audit_logs
+      W->>DB: lock each sample, check CanAccessOwner, update provided columns, audit_logs
+    end
+    opt the database refuses the transaction
+      W->>DB: the same rows one by one, so only the bad row is reported
     end
     W->>DB: every second save progress and read current role
   end

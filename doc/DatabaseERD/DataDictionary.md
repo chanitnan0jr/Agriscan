@@ -72,7 +72,7 @@
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
 |---|---|---|---|---|---|---|---|
 | `id` | BIGSERIAL | NO | sequence | PK | รหัสภายใน (FK ของ `mycotoxin_results.sample_id`) | DB | ทุก module |
-| `sample_id` | VARCHAR(64) | NO | — | UNIQUE; CHECK `!~* '^TEST-'` | รหัสตัวอย่างจากแล็บ คงตรงต้นฉบับทุกอักขระ | ingestion (`CreateSampleRow`; ไม่แก้ตอน overwrite) | samples, export, dashboard |
+| `sample_id` | VARCHAR(64) | NO | — | UNIQUE; CHECK `!~* '^TEST-'` | รหัสตัวอย่างจากแล็บ คงตรงต้นฉบับทุกอักขระ | ingestion (`SaveRows`; ไม่แก้ตอน overwrite) | samples, export, dashboard |
 | `food_feed_type` | VARCHAR(10) | YES | — | CHECK `food`/`feed` | อาหาร/อาหารสัตว์ | ingestion | samples, export |
 | `sub_type` | VARCHAR(100) | NO | — | — | ชนิดสินค้า (รวม `vegetation_variety` เดิม) | ingestion | samples, dashboard, export, filter |
 | `region` | VARCHAR(100) | NO | — | — | ภูมิภาค หนึ่งในหกค่า canonical (`Northern`/`Northeastern`/`Central`/`Eastern`/`Western`/`Southern`) ตรวจใน service ไม่ใช่ CHECK ใน DB และต้องตรงกับจังหวัด (`internal/locations`) | ingestion | samples, dashboard, export |
@@ -86,7 +86,7 @@
 | `screening_result` | VARCHAR(10) | YES | — | CHECK `positive`/`negative` | ผลคัดกรองที่ผู้ใช้ระบุ (ไม่ใช่ค่าคำนวณจาก `mycotoxin_results`) | ingestion (`COALESCE` ตอน update results) | samples, export |
 | `collected_by` | VARCHAR(255) | YES | — | — | ผู้เก็บตัวอย่าง (ข้อความอิสระ) | ingestion | samples, export |
 | `additional_info` | TEXT | YES | — | — | หมายเหตุเพิ่มเติม (parser จำกัด 4096 อักขระ) | ingestion | samples, export |
-| `recorded_by_id` | BIGINT | YES | — | FK users SET NULL | **เจ้าของตัวอย่าง** ใช้กำหนดขอบเขต `own_samples`; ตั้งตอนสร้าง และคงเดิมตอน overwrite/update results | ingestion (`CreateSampleRow` = actor) | `samples.BuildWhere`, export, dashboard, weather |
+| `recorded_by_id` | BIGINT | YES | — | FK users SET NULL | **เจ้าของตัวอย่าง** ใช้กำหนดขอบเขต `own_samples`; ตั้งตอนสร้าง และคงเดิมตอน overwrite/update results | ingestion (`SaveRows` = actor) | `samples.BuildWhere`, export, dashboard, weather |
 | `updated_by_id` | BIGINT | YES | — | FK users SET NULL | ผู้แก้ล่าสุด | ingestion | — (ไม่พบผู้อ่านใน store ที่ตรวจ) |
 | `received_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลารับตัวอย่างเดิม; import ไม่แก้ทับ; ใช้เรียง list | DB default | samples (sort), export |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาสร้างแถว | DB | — |
