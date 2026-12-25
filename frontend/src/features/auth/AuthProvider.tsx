@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
 import { AuthContext, parseAuthSession, type AuthSession } from './auth'
 
@@ -66,19 +66,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lifetime = session?.expiresIn
   const userId = session?.user.id
 
+  // Whose each access token was. A request still holding the token of an account signed in before keeps it.
+  const tokenOwners = useRef(new Map<string, number>())
+
   // The access token lasts minutes. It is renewed when a request is about to send an expired one, not by a timer, which stalls
   // while the computer sleeps. The margin of 30 seconds covers the time a request spends on its way.
   useEffect(() => {
-    if (!accessToken || !lifetime) return
+    if (!accessToken || !lifetime || userId === undefined) return
+    tokenOwners.current.set(accessToken, userId)
     const staleAt = Date.now() + (lifetime - 30) * 1000
     let renewal: Promise<string> | null = null
     return onTokenUse((token) => {
+      if (tokenOwners.current.get(token) !== userId) return null
       if (Date.now() < staleAt) return token === accessToken ? null : Promise.resolve(accessToken)
       renewal ??= apiRequest('/api/v1/auth/refresh', { method: 'POST' })
         .then((body) => {
           const next = parseAuthSession(body)
           // Every tab shares the cookie: another one may have signed in as someone else since.
-          if (!next || next.user.id !== userId) return accessToken
+          if (!next || next.user.id !== userId) {
+            // The cookie may be this account's again by the next request.
+            renewal = null
+            return accessToken
+          }
           replaceSession(next)
           return next.accessToken
         })

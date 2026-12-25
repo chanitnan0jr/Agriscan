@@ -350,7 +350,7 @@ describe('AuthProvider access-token renewal', () => {
   const other = { ...sampleSession, access_token: 'access-2' }
 
   function Requester({ onSignedIn }: { onSignedIn: () => void }) {
-    const { session, logout } = useAuth()
+    const { session, login, logout } = useAuth()
     const [first, setFirst] = useState('')
     if (session && !first) setFirst(session.accessToken)
     useEffect(() => { if (session) onSignedIn() }, [session, onSignedIn])
@@ -361,6 +361,7 @@ describe('AuthProvider access-token renewal', () => {
         <button type="button" onClick={() => { load(session?.accessToken ?? ''); load(session?.accessToken ?? '') }}>load twice</button>
         <button type="button" onClick={() => load(first)}>load with the first token</button>
         <button type="button" onClick={() => void logout(true).catch(() => undefined)}>sign out everywhere</button>
+        <button type="button" onClick={() => void logout().then(() => login('somchai@tu.ac.th', 'password'))}>switch account</button>
       </div>
     )
   }
@@ -370,6 +371,7 @@ describe('AuthProvider access-token renewal', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
     const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
       if (path === '/api/v1/auth/logout-all') return new Response(null, { status: 204 })
+      if (path === '/api/v1/auth/login') return Response.json({ ...other, access_token: 'access-b', user: { ...other.user, id: 2, name: 'Somchai' } })
       if (path !== '/api/v1/auth/refresh') return Response.json({})
       return refreshes.shift()?.() ?? new Response(null, { status: 401 })
     })
@@ -407,6 +409,28 @@ describe('AuthProvider access-token renewal', () => {
     await user.click(screen.getByRole('button', { name: 'load twice' }))
     expect(screen.getByText('Nida access-1')).toBeVisible()
     expect(sent()).toEqual(['/api/v1/auth/refresh -', '/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1'])
+  })
+
+  it('renews again once the cookie belongs to the signed-in account again', async () => {
+    const { user, sent, expire } = await signedIn(
+      () => Response.json({ ...other, user: { ...other.user, id: 2, name: 'Somchai' } }), () => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(screen.getByText('Nida access-1')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(await screen.findByText('Nida access-2')).toBeVisible()
+    expect(sent().slice(3)).toEqual(['/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2'])
+  })
+
+  it('never sends a request of the account signed in before as the one signed in now', async () => {
+    const { user, sent, expire } = await signedIn()
+    await user.click(screen.getByRole('button', { name: 'switch account' }))
+    expect(await screen.findByText('Somchai access-b')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load with the first token' }))
+    expect(sent().at(-1)).toBe('/api/v1/samples Bearer access-1')
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load with the first token' }))
+    expect(sent().slice(-2)).toEqual(['/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1'])
   })
 
   it('leaves the answer to the server when the renewal fails, and tries again next time', async () => {
