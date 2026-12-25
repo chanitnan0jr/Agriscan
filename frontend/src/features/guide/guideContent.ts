@@ -23,7 +23,7 @@ export type GuideLabels = {
   >
   readonly process: Text<'approve' | 'timelineTitle' | 'performedBy'>
   readonly account: Text<'title' | 'saveName' | 'changePassword' | 'setPassword' | 'passwordRule' | 'forcedTitle' | 'profileNote' | 'signOut'>
-  readonly users: Text<'title' | 'addUser' | 'create' | 'edit' | 'resetPassword' | 'deactivate' | 'reactivate' | 'delete' | 'viewActivity'>
+  readonly users: Text<'title' | 'addUser' | 'create' | 'edit' | 'resetPassword' | 'status' | 'delete' | 'viewActivity'> & { readonly statusLabels: Text<'active' | 'inactive'> }
   readonly audit: Text<'title' | 'subtitle' | 'loadOlder' | 'showDetails'>
   readonly dashboard: Text<'smallGroupNote'>
   readonly maxImportMiB: number
@@ -411,7 +411,10 @@ function administration({ locale, t, say, q, admin }: Context): GuideSection {
       )),
       list(
         say(`${q(u.resetPassword)} gives a new temporary password and signs the person out everywhere.`, `${q(u.resetPassword)} ออกรหัสผ่านชั่วคราวใหม่ และให้ออกจากระบบทุกอุปกรณ์`),
-        say(`${q(u.deactivate)} stops sign-in and keeps samples and history. ${q(u.reactivate)} undoes it.`, `${q(u.deactivate)} ปิดการเข้าสู่ระบบโดยเก็บตัวอย่างและประวัติไว้ ${q(u.reactivate)} เปิดกลับได้`),
+        say(
+          `In the ${q(u.status)} column, press ${q(u.statusLabels.inactive)} to deactivate a user: sign-in stops, samples and history stay. Press ${q(u.statusLabels.active)} to undo it. Both ask you to confirm.`,
+          `ในคอลัมน์ ${q(u.status)} กด ${q(u.statusLabels.inactive)} เพื่อปิดการใช้งาน ผู้ใช้จะเข้าสู่ระบบไม่ได้ แต่ตัวอย่างและประวัติยังอยู่ กด ${q(u.statusLabels.active)} เพื่อเปิดกลับ ทั้งสองอย่างจะให้ยืนยันก่อน`,
+        ),
         say(`${q(u.delete)} works only for a user with no samples or history. Otherwise deactivate the user.`, `${q(u.delete)} ใช้ได้เฉพาะผู้ใช้ที่ไม่มีตัวอย่างและไม่มีประวัติการใช้งาน มิฉะนั้นให้ปิดการใช้งานแทน`),
         say(`${q(u.edit)}: changing a user’s email address or role signs that user out on every device.`, `${q(u.edit)}: การเปลี่ยนอีเมลหรือบทบาทจะทำให้ผู้ใช้คนนั้นออกจากระบบทุกอุปกรณ์`),
         say('Changing an email address also unlinks the Google account. A user who only signs in with Google then needs a password reset.', 'การเปลี่ยนอีเมลจะยกเลิกการเชื่อมบัญชี Google ด้วย ผู้ใช้ที่เข้าสู่ระบบด้วย Google อย่างเดียวต้องได้รับการรีเซ็ตรหัสผ่าน'),

@@ -21,7 +21,7 @@ function Host({ initial = '', locale = 'en' }: { initial?: string; locale?: Loca
   )
 }
 
-const search = () => screen.getByRole('searchbox', { name: 'Search users' })
+const search = () => screen.getByRole('searchbox', { name: 'Search' })
 const wait = () => act(async () => { vi.advanceTimersByTime(400) })
 
 function setup(initial = '') {
@@ -80,14 +80,12 @@ it('follows the URL and drops a pending search when the filters change from outs
   expect(search()).toHaveValue('')
 })
 
-it('offers to clear active filters, keeping the page size', () => {
-  setup('role=researcher&page_size=50')
-  expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute('href', '/users?page_size=50')
-})
-
-it('has no clear link without filters, and speaks Thai', () => {
+it('labels each field, and speaks Thai', () => {
   render(<Host locale="th" />)
-  expect(screen.queryByRole('link')).not.toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'ตัวกรอง' })).toBeVisible()
+  expect(screen.getByText('ค้นหา')).toBeVisible()
+  expect(screen.getByRole('searchbox', { name: 'ค้นหา' })).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'บทบาท' })).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'สถานะ' })).toBeVisible()
   expect(screen.getByRole('option', { name: 'ผู้ดูแลระบบ' })).toBeInTheDocument()
 })

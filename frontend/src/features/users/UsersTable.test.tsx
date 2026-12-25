@@ -20,7 +20,7 @@ function renderRows(list: ManagedUser[], locale: Locale) {
   return render(
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
-        <UsersTable rows={list} criteria={new URLSearchParams()} total={list.length} page={1} pages={1} pageSize={25} updating={false} selfId={1}
+        <UsersTable rows={list} criteria={new URLSearchParams()} page={1} pages={1} pageSize={25} updating={false} selfId={1}
           onAction={vi.fn()} onSize={vi.fn()} />
       </LocaleContext>
     </MemoryRouter>,
@@ -32,7 +32,7 @@ function open({ page = 1, pages = 1, updating = false, locale = 'en' as Locale, 
   render(
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
-        <UsersTable rows={rows} criteria={new URLSearchParams('role=researcher')} total={60} page={page} pages={pages} pageSize={pageSize} updating={updating} selfId={1} {...spies} />
+        <UsersTable rows={rows} criteria={new URLSearchParams('role=researcher')} page={page} pages={pages} pageSize={pageSize} updating={updating} selfId={1} {...spies} />
       </LocaleContext>
     </MemoryRouter>,
   )
@@ -44,41 +44,70 @@ const row = (name: string) => within(screen.getByRole('row', { name: new RegExp(
 it('shows every column for each account', () => {
   open()
   expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
-    .toEqual(['Name and email', 'Role', 'Status', 'Sign-in', 'Samples', 'Created', 'Actions'])
+    .toEqual(['User', 'Role', 'Status', 'Sign-in', 'Samples', 'Member since', 'Actions'])
   expect(row('Admin').getAllByRole('cell').slice(0, 5).map((cell) => cell.textContent))
     .toEqual(['Administrator', 'Active', 'Password set', '4', '02/01/2026'])
+  expect(row('Admin').getByText('Administrator')).toHaveAttribute('data-tone', 'in_progress')
+  expect(row('Bee').getByText('Researcher')).toHaveAttribute('data-tone', 'tested')
+  expect(row('Cee').getByText('auditor')).toHaveAttribute('data-tone', 'neutral')
   expect(row('Bee').getByText('Temporary password')).toBeVisible()
   expect(row('Cee').getByText('Google linked')).toBeVisible()
-  expect(row('Cee').getByText('Inactive')).toBeVisible()
-  expect(row('Cee').getByText('auditor')).toBeVisible()
   const own = screen.getByRole('rowheader', { name: /Admin/ })
-  expect(own).toHaveTextContent('you')
+  expect(own).toHaveTextContent('You')
   expect(own).toHaveTextContent('me@lab.example')
   expect(screen.getByRole('region', { name: 'Users list' })).toHaveAttribute('tabindex', '0')
 })
 
-it('hides on your own row what the API forbids and links to the account page', () => {
+const pressed = (name: string) => within(row(name).getByRole('group', { name: `Account status of ${name}` }))
+  .getAllByRole('button').map((button) => [button.textContent, button.getAttribute('aria-pressed')])
+
+it('hides on your own row what the API forbids, shows only the status and links to the account page', () => {
   open()
   expect(row('Admin').getByRole('link', { name: 'My account' })).toHaveAttribute('href', '/account')
   expect(row('Admin').getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit'])
+  expect(row('Admin').queryByRole('group')).not.toBeInTheDocument()
+  expect(row('Admin').getByText('Active')).toHaveAttribute('data-tone', 'completed')
+})
+
+it('shows your own inactive status too', () => {
+  renderRows([{ ...base, is_active: false }], 'en')
+  expect(screen.getByText('Inactive')).toHaveAttribute('data-tone', 'flagged')
 })
 
 it('offers each action with the user named, delete only when deletable', async () => {
   const spies = open()
-  expect(row('Bee').getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit', 'Reset password', 'Deactivate', 'Delete'])
-  expect(row('Cee').getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit', 'Reset password', 'Reactivate'])
+  const buttons = (name: string) => row(name).getAllByRole('button').map((button) => button.textContent)
+  expect(buttons('Bee')).toEqual(['Active', 'Inactive', 'Edit', 'Reset password', 'Delete'])
+  expect(buttons('Cee')).toEqual(['Active', 'Inactive', 'Edit', 'Reset password'])
   const user = userEvent.setup()
   await user.click(row('Bee').getByRole('button', { name: 'Edit · Bee' }))
   await user.click(row('Bee').getByRole('button', { name: 'Reset password · Bee' }))
-  await user.click(row('Bee').getByRole('button', { name: 'Deactivate · Bee' }))
   await user.click(row('Bee').getByRole('button', { name: 'Delete · Bee' }))
-  await userEvent.click(row('Cee').getByRole('button', { name: 'Reactivate · Cee' }))
-  expect(spies.onAction.mock.calls.map(([action, user]) => [action, user.id])).toEqual([['edit', 2], ['reset', 2], ['deactivate', 2], ['delete', 2], ['reactivate', 3]])
+  expect(spies.onAction.mock.calls.map(([action, target]) => [action, target.id])).toEqual([['edit', 2], ['reset', 2], ['delete', 2]])
+})
+
+it('presses the current status and asks only for the other one', async () => {
+  const spies = open()
+  expect(pressed('Bee')).toEqual([['Active', 'true'], ['Inactive', 'false']])
+  expect(pressed('Cee')).toEqual([['Active', 'false'], ['Inactive', 'true']])
+  const user = userEvent.setup()
+  await user.click(row('Bee').getByRole('button', { name: 'Active · Bee' }))
+  await user.click(row('Cee').getByRole('button', { name: 'Inactive · Cee' }))
+  expect(spies.onAction).not.toHaveBeenCalled()
+  await user.click(row('Bee').getByRole('button', { name: 'Inactive · Bee' }))
+  await user.click(row('Cee').getByRole('button', { name: 'Active · Cee' }))
+  expect(spies.onAction.mock.calls.map(([action, target]) => [action, target.id])).toEqual([['deactivate', 2], ['reactivate', 3]])
+})
+
+it('puts decorative initials before the name, marked when the account is inactive', () => {
+  renderRows([{ ...base, name: 'Ada Lovelace' }, { ...base, id: 3, name: 'Cee', is_active: false }], 'en')
+  expect(screen.getByText('AL')).toHaveAttribute('data-active', 'true')
+  expect(screen.getByText('AL')).toHaveAttribute('aria-hidden', 'true')
+  expect(screen.getByText('CE')).toHaveAttribute('data-active', 'false')
 })
 
 it('pages through the URL and changes the page size', async () => {
   const spies = open({ page: 2, pages: 3 })
-  expect(screen.getByRole('status')).toHaveTextContent('26–28 of 60 users')
   expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/users?role=researcher')
   expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/users?role=researcher&page=3')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'per page' }), '50')
@@ -87,7 +116,6 @@ it('pages through the URL and changes the page size', async () => {
 
 it('has no paging links at the ends or while the next page loads', () => {
   open({ page: 2, pages: 3, updating: true, locale: 'th' })
-  expect(screen.getByRole('status')).toHaveTextContent('กำลังอัปเดต…')
   expect(screen.getByRole('region', { name: 'รายการผู้ใช้' })).toHaveAttribute('aria-busy', 'true')
   expect(screen.queryByRole('link', { name: 'ถัดไป' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'ก่อนหน้า' })).not.toBeInTheDocument()
@@ -111,11 +139,10 @@ it.each([
   expect(screen.queryByText('Reset the password so they can sign in.') !== null).toBe(label === 'No sign-in method')
 })
 
-it('tells the administrator in Thai to reset when there is no way to sign in, and counts people', () => {
+it('tells the administrator in Thai to reset when there is no way to sign in', () => {
   renderRows([{ ...base, has_password: false }], 'th')
   expect(screen.getByText('ไม่มีวิธีเข้าสู่ระบบ')).toBeVisible()
   expect(screen.getByText('รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้')).toBeVisible()
-  expect(screen.getByRole('status')).toHaveTextContent('1–1 จาก 1 คน')
 })
 
 it('links every account, your own too, to its activity', () => {

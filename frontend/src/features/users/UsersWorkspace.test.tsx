@@ -20,14 +20,25 @@ const page = (data: ManagedUser[], extra: object = {}) => ({ data, total: data.l
 
 type Reply = (method: string, path: string) => Response | Promise<Response> | undefined
 
-/** Lists answer with `rows`; writes are answered by `reply`. */
+const isCount = (path: string) => path.includes('page_size=1&') || path.endsWith('page_size=1')
+
+/** The three counts above the list are answered from `rows`; lists answer with `rows` and writes are answered by `reply`. */
 function server(rows: () => ManagedUser[], reply: Reply = () => undefined) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const method = init?.method ?? 'GET'
-    const custom = await reply(method, String(input))
+    const path = String(input)
+    if (isCount(path)) {
+      const filter = new URL(path, 'http://lab').searchParams
+      const matching = rows().filter((user) => (filter.has('role') ? user.role === filter.get('role') : user.is_active === (filter.get('status') === 'active')))
+      return Response.json(page([], { total: matching.length, page_size: 1 }))
+    }
+    const custom = await reply(method, path)
     return custom ?? Response.json(page(rows()))
   })
 }
+
+/** What was sent for the list and its actions, leaving the counts out. */
+const sent = (request: ReturnType<typeof server>) => request.mock.calls.filter(([input]) => !isCount(String(input)))
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -82,20 +93,25 @@ it('says filters in the URL are not valid, sends nothing and offers to clear the
   const request = server(() => [bee])
   open('/users?role=guest')
   expect(screen.getByRole('alert')).toHaveTextContent('These filters are not valid.')
-  expect(request).not.toHaveBeenCalled()
+  expect(sent(request)).toHaveLength(0)
   await userEvent.click(within(screen.getByRole('alert')).getByRole('link', { name: 'Reset filters' }))
   expect(location()).toHaveTextContent(/^\/users$/)
   expect(await screen.findByRole('table')).toBeVisible()
 })
 
-it.each([['/users', 'There are no users yet.', false], ['/users?status=inactive', 'No users match these filters.', true]])(
-  'shows an empty state at %s', async (path, message, filtered) => {
-    server(() => [])
-    open(path)
-    expect(await screen.findByText(message)).toBeVisible()
-    expect(screen.queryByRole('link', { name: 'Reset filters' }) !== null).toBe(filtered)
-    expect(screen.getByRole('searchbox')).toBeVisible()
-  })
+it.each([
+  ['/users', 'There are no users yet.', 'Add the first account to get started.', false],
+  ['/users?status=inactive', 'No users match these filters.', 'Try another search, role or status.', true],
+])('shows an empty state at %s', async (path, message, hint, filtered) => {
+  server(() => [])
+  open(path)
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByText(hint)).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Reset filters' }) !== null).toBe(filtered)
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+  expect(screen.getByRole('searchbox')).toBeVisible()
+})
 
 it.each([[500, 'Something went wrong. Try again.'], [403, 'You do not have permission to do this.'], [429, 'Too many requests.']])(
   'announces a list failure (HTTP %i) with its request id and retries', async (status, message) => {
@@ -163,7 +179,7 @@ it('resets a password only after confirmation and shows the new one', async () =
   const request = server(() => [me, bee], (method) => (method === 'POST' ? Response.json(issued) : undefined))
   const { client } = open()
   await userEvent.click(await rowButton('Reset password'))
-  expect(request).toHaveBeenCalledOnce()
+  expect(sent(request)).toHaveLength(1)
   await userEvent.click(dialog().getByRole('button', { name: 'Reset password' }))
   expect(await screen.findByRole('dialog', { name: 'Password reset' })).toBeVisible()
   expect(screen.getByDisplayValue(secret)).toBeVisible()
@@ -172,18 +188,78 @@ it('resets a password only after confirmation and shows the new one', async () =
 })
 
 it.each([
-  ['Deactivate', true, '{"updated_at":"stamp-2","is_active":false}', 'Bee was deactivated.'],
-  ['Reactivate', false, '{"updated_at":"stamp-2","is_active":true}', 'Bee was reactivated.'],
-])('%s sends only is_active with updated_at, announces it and focuses the notice', async (label, active, body, message) => {
+  ['Inactive', 'Deactivate', true, '{"updated_at":"stamp-2","is_active":false}', 'Bee was deactivated.'],
+  ['Active', 'Reactivate', false, '{"updated_at":"stamp-2","is_active":true}', 'Bee was reactivated.'],
+])('the %s switch asks to %s, sends only is_active with updated_at, announces it and focuses the notice', async (side, label, active, body, message) => {
   const request = server(() => [{ ...bee, is_active: active }], (method) => (method === 'PATCH' ? Response.json({ user: bee }) : undefined))
   open()
-  await userEvent.click(await rowButton(label))
+  await userEvent.click(await rowButton(side))
+  expect(sent(request)).toHaveLength(1)
   await userEvent.click(dialog().getByRole('button', { name: label }))
   const announced = await notice(message)
   await waitFor(() => expect(announced).toHaveFocus())
   expect(request).toHaveBeenCalledWith('/api/v1/users/2', expect.objectContaining({ method: 'PATCH', body }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(sent(request)).toHaveLength(3))
+})
+
+it('leaves the status as it was when the switch is cancelled', async () => {
+  const request = server(() => [bee])
+  open()
+  const other = await rowButton('Inactive')
+  await userEvent.click(other)
+  await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(other).toHaveAttribute('aria-pressed', 'false')
+  expect(sent(request)).toHaveLength(1)
+})
+
+const kpi = (label: string) => within(screen.getByRole('region', { name: 'Account summary' })).getByText(label, { selector: 'dt' }).parentElement
+
+it('counts the whole directory, whatever the filters, and again after a deactivation', async () => {
+  let rows = [me, bee]
+  const request = server(() => rows, (method) => {
+    if (method !== 'PATCH') return undefined
+    rows = [me, { ...bee, is_active: false }]
+    return Response.json({ user: bee })
+  })
+  open('/users?search=bee')
+  await waitFor(() => expect(kpi('Active')).toHaveTextContent('2100% of all accounts'))
+  expect(kpi('Inactive')).toHaveTextContent('00% cannot sign in')
+  expect(request).toHaveBeenCalledWith('/api/v1/users?status=active&page_size=1', expect.anything())
+  await userEvent.click(await rowButton('Inactive'))
+  await userEvent.click(dialog().getByRole('button', { name: 'Deactivate' }))
+  await waitFor(() => expect(kpi('Inactive')).toHaveTextContent('150% cannot sign in'))
+  expect(kpi('Active')).toHaveTextContent('150% of all accounts')
+  expect(kpi('Total users')).toHaveTextContent('2All registered accounts')
+})
+
+it('still lists users, with dashes and no second alert, when counting fails', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (
+    isCount(String(input)) ? Response.json({}, { status: 500 }) : Response.json(page([bee]))))
+  open()
+  expect(await screen.findByRole('table')).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Account summary' })).toHaveAttribute('aria-busy', 'false'))
+  expect(within(screen.getByRole('region', { name: 'Account summary' })).getAllByText('—')).toHaveLength(4)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('says how many of the matching accounts are shown, and clears the filters from there', async () => {
+  server(() => [bee], (_, path) => (path.includes('role=') ? Response.json(page([bee], { total: 30 })) : undefined))
+  open('/users?role=researcher')
+  expect(await screen.findByText('Showing 1 of 30 accounts')).toBeVisible()
+  await userEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
+  expect(location()).toHaveTextContent(/^\/users$/)
+  expect(await screen.findByText('Showing 1 of 1 accounts')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+})
+
+it('says it is updating while the next filters load', async () => {
+  server(() => [bee], (_, path) => (path.includes('status=') ? new Promise<Response>(() => undefined) : undefined))
+  open()
+  await screen.findByText('Showing 1 of 1 accounts')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
+  expect(screen.getByText('Updating…')).toBeVisible()
 })
 
 it('deletes after confirmation, and clears the notice when the next action starts', async () => {
@@ -209,7 +285,7 @@ it('sends nothing when a confirmation is cancelled', async () => {
   await userEvent.click(await rowButton('Delete'))
   await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(request).toHaveBeenCalledOnce()
+  expect(sent(request)).toHaveLength(1)
 })
 
 it.each([
@@ -225,17 +301,17 @@ it.each([
   await userEvent.click(dialog().getByRole('button', { name: 'Delete user' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(screen.getByRole('dialog')).toBeVisible()
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(refreshes ? 3 : 2))
+  await waitFor(() => expect(sent(request)).toHaveLength(refreshes ? 3 : 2))
 })
 
 it('closes a conflicting confirmation on reload', async () => {
   const request = server(() => [bee], (method) => (method === 'PATCH' ? Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }) : undefined))
   open()
-  await userEvent.click(await rowButton('Deactivate'))
+  await userEvent.click(await rowButton('Inactive'))
   await userEvent.click(dialog().getByRole('button', { name: 'Deactivate' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Reload latest' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  await waitFor(() => expect(request.mock.calls.filter(([, init]) => init?.method === 'GET').length).toBeGreaterThan(1))
+  await waitFor(() => expect(sent(request).filter(([, init]) => init?.method === 'GET').length).toBeGreaterThan(1))
 })
 
 it('signs in again when a confirmed action finds the session ended', async () => {
@@ -359,5 +435,5 @@ it('has nothing to reload when creating a user fails as out of date', async () =
   await userEvent.click(dialog().getByRole('button', { name: 'Create user' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Reload latest' }))
   expect(dialog().getByRole('textbox', { name: /^Name/ })).toHaveValue('Cee')
-  expect(request.mock.calls.filter(([, init]) => init?.method === 'GET')).toHaveLength(1)
+  expect(sent(request).filter(([, init]) => init?.method === 'GET')).toHaveLength(1)
 })

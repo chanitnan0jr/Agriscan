@@ -194,3 +194,18 @@ it('tells a Google-only account holder apart in the email note', () => {
   open({ user: stored })
   expect(screen.getByText(/Someone who only signs in with Google will need a password reset afterwards\./)).toBeVisible()
 })
+
+it('is a pop-up with a close button, which waits for a save to finish', async () => {
+  let release: (response: Response) => void = () => undefined
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>((resolve) => { release = resolve }))
+  const spies = open({ user: stored })
+  expect(screen.getByRole('heading', { name: 'Edit user' })).toHaveFocus()
+  await userEvent.click(button('Close'))
+  expect(spies.onClose).toHaveBeenCalledOnce()
+  await userEvent.type(name(), 'x')
+  await userEvent.click(button('Save changes'))
+  await userEvent.click(button('Close'))
+  expect(spies.onClose).toHaveBeenCalledOnce()
+  release(Response.json({ user: stored }))
+  await waitFor(() => expect(spies.onSaved).toHaveBeenCalledOnce())
+})

@@ -1,13 +1,4 @@
 .samples-scope { font-size: 0.8125rem; color: var(--color-muted); }
-.sample-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 1rem; overflow: hidden; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--ws-border); }
-.sample-kpi { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: space-between; gap: 0.75rem 0.5rem; min-width: 0; padding: 1rem; background: var(--color-surface); }
-.sample-kpi[data-tone="flagged"] { background: color-mix(in srgb, var(--color-danger) 4%, var(--color-surface)); }
-.sample-kpi dt { display: flex; align-items: center; gap: 0.625rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
-.sample-kpi-icon { display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); }
-.sample-kpi-value { font-size: 2rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; text-align: end; }
-.sample-kpi-meta { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; min-height: 1.5rem; color: var(--color-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
-@media (width < 1024px) { .sample-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (width < 420px) { .sample-kpis { grid-template-columns: minmax(0, 1fr); } }
 .samples-filters { margin-top: 1rem; }
 .samples-filter-surface { display: grid; gap: 0.75rem; padding: 1rem; }
 .samples-filter-heading { display: flex; align-items: center; gap: 0.625rem; }
