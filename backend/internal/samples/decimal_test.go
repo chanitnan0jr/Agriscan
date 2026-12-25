@@ -69,6 +69,11 @@ func TestParseToxinCell(t *testing.T) {
 		{",5", "", false, true},
 		{"1,,2", "", false, true},
 		{"12,34", "", false, true},
+		// A comma typed for the decimal point must not turn 0.005 into 5.
+		{"0,005", "", false, true},
+		{"0,500", "", false, true},
+		{"01,000", "", false, true},
+		{"<0,005", "", false, true},
 		{"1234,567", "", false, true},
 		{"1e", "", false, true},
 		{"1ee2", "", false, true},
