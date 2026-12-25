@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -481,5 +482,36 @@ func TestRunJobsLeavesTheJobOnShutdown(t *testing.T) {
 			t.Errorf("%s: outcome=%+v backups=%d tried=%v, want an unfinished job, %d backups for saved rows and no further try",
 				tc.name, store.jobs[0].outcome, backup.n, tried, tc.wantBackups)
 		}
+	}
+}
+
+// An operator learns from the log why imports stand still; a normal shutdown says nothing.
+// It is not parallel: it captures the default logger.
+func TestRunJobsLogsWhatStoppedIt(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error {
+		cancel()
+		return ctx.Err()
+	}}
+	svc := NewService(store, nil, Config{})
+	start(t, svc, researcher10, updateRequest("sample_id,AFB1\nR1,1\n"))
+	svc.RunJobs(ctx)
+	if logs.Len() != 0 {
+		t.Errorf("shutdown logged %s", logs.String())
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		store := &stubStore{errs: map[string][]error{"lock": {errors.New("db down")}}}
+		NewService(store, nil, Config{PollEvery: time.Hour}).RunJobs(ctx)
+	})
+	if got := logs.String(); !strings.Contains(got, "import worker stopped") || !strings.Contains(got, "db down") {
+		t.Errorf("log = %q, want the reason the worker stopped", got)
 	}
 }
