@@ -140,7 +140,7 @@ it('offers details only for what the sentence does not say', () => {
 
 /** Every metadata key the backend writes (samples, ingestion, export with its filters, users, auth). */
 const written = [
-  'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'performed_by', 'toxins_count', 'row_number',
+  'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'performed_by', 'toxins_count', 'import_id', 'row_number',
   'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort',
   'sample_ids_count', 'from', 'to', 'email', 'name', 'role', 'source', 'is_active', 'google_unlinked', 'expires_at', 'method', 'reason', 'by', 'was_temporary',
   // the fields of a sample

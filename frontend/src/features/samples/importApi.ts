@@ -19,12 +19,30 @@ export type ImportPreview = Diagnostics & {
   duplicate_sample_ids: string[]
   preview_token?: string
 }
-export type ImportResult = Diagnostics & {
+export type ImportJobStatus = 'queued' | 'processing' | 'completed' | 'failed'
+/** One uploaded file and how its import went. The counts grow while it runs. */
+export type ImportJob = {
+  id: number
+  /** `null` once the account is gone. */
+  user_name: string | null
+  filename: string
+  mode: ImportMode
+  status: ImportJobStatus
+  /** Why a failed import stopped. */
+  error_code: string | null
+  total_rows: number
+  processed_rows: number
   created_count: number
   overwritten_count: number
   updated_count: number
   skipped_count: number
+  unmatched_count: number
+  failed_count: number
+  created_at: string
 }
+/** The lists stay empty until the job has ended. */
+export type ImportJobDetail = ImportJob & Diagnostics
+export type ImportJobPage = { items: ImportJob[]; next_before: number | null }
 
 type ImportCommit =
   | { mode: 'update'; file: File }
@@ -34,6 +52,13 @@ const templatePath = '/api/v1/import-templates'
 const importsPath = '/api/v1/imports'
 export const maxImportBytes = 20 * 1024 * 1024
 export const importTimeout = 90_000
+const historyPageSize = '10'
+/** Query key of every cached page of the import history. */
+export const importListKey = ['import-jobs', 'list'] as const
+
+export function isRunning({ status }: Pick<ImportJob, 'status'>) {
+  return status === 'queued' || status === 'processing'
+}
 
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -67,10 +92,20 @@ function isPreview(value: unknown, mode: ImportMode): value is ImportPreview {
       : preview_token === undefined)
 }
 
-function isResult(value: unknown): value is ImportResult {
-  if (!isDiagnostics(value)) return false
-  return isCount(value['created_count']) && isCount(value['overwritten_count'])
-    && isCount(value['updated_count']) && isCount(value['skipped_count'])
+const jobStatuses: ReadonlySet<unknown> = new Set<ImportJobStatus>(['queued', 'processing', 'completed', 'failed'])
+const jobCounts = ['total_rows', 'processed_rows', 'created_count', 'overwritten_count', 'updated_count', 'skipped_count',
+  'unmatched_count', 'failed_count'] as const
+
+function isTextOrNull(value: unknown) {
+  return value === null || typeof value === 'string'
+}
+
+function isJob(value: unknown): value is ImportJob {
+  if (!isRecord(value)) return false
+  const { id, user_name, filename, mode, status, error_code, created_at } = value
+  return isCount(id) && id > 0 && typeof filename === 'string' && typeof created_at === 'string'
+    && (mode === 'create' || mode === 'update') && jobStatuses.has(status)
+    && isTextOrNull(user_name) && isTextOrNull(error_code) && jobCounts.every(key => isCount(value[key]))
 }
 
 function importForm(mode: ImportMode, file: File) {
@@ -95,8 +130,26 @@ export async function commitImport(input: ImportCommit, accessToken: string, sig
     body.set('duplicate_policy', input.policy)
   }
   const response = await apiRequest(importsPath, { method: 'POST', accessToken, signal, body })
-  if (!isResult(response)) throw new Error('Invalid import commit response')
+  if (!isJob(response)) throw new Error('Invalid import job response')
   return response
+}
+
+export async function getImportJob(id: number, accessToken: string, signal: AbortSignal): Promise<ImportJobDetail> {
+  const response = await apiRequest(`${importsPath}/${id}`, { accessToken, signal })
+  if (!isDiagnostics(response) || !isJob(response)) throw new Error('Invalid import job response')
+  return response
+}
+
+/** One page of earlier imports, newest first. `before` is the id to continue below. */
+export async function listImportJobs(before: number | null, accessToken: string, signal: AbortSignal): Promise<ImportJobPage> {
+  const query = new URLSearchParams({ limit: historyPageSize })
+  if (before !== null) query.set('before', String(before))
+  const response = await apiRequest(`${importsPath}?${query}`, { accessToken, signal })
+  if (isRecord(response)) {
+    const { items, next_before } = response
+    if (Array.isArray(items) && items.every(isJob) && (next_before === null || isCount(next_before))) return { items, next_before }
+  }
+  throw new Error('Invalid import history response')
 }
 
 export async function downloadTemplate(mode: ImportMode, format: SampleFileFormat, accessToken: string, signal: AbortSignal) {

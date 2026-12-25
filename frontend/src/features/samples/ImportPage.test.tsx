@@ -1,10 +1,11 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, type InitialEntry } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { ApiError } from '../../shared/api/client'
-import { commitImport, maxImportBytes, previewImport } from './importApi'
+import { commitImport, getImportJob, listImportJobs, maxImportBytes, previewImport, type ImportJobDetail } from './importApi'
 import ImportPage from './ImportPage'
 
 vi.mock('./ImportTemplate', () => ({
@@ -14,28 +15,36 @@ vi.mock('./importApi', async (importOriginal) => ({
   ...await importOriginal<typeof import('./importApi')>(),
   previewImport: vi.fn(),
   commitImport: vi.fn(),
+  getImportJob: vi.fn(),
+  listImportJobs: vi.fn(),
 }))
 
 const file = new File(['sample_id,AFB1\nABC,1\n'], 'batch.csv')
 const diagnostics = { failed_rows: [], unmatched_sample_ids: [] }
 const preview = { ...diagnostics, total_rows: 2, valid_rows: 2, duplicate_sample_ids: [], preview_token: 'proof' }
 const failure = { row_number: 3, sample_id: 'OTHER-2', code: 'DUPLICATE_REQUIRES_CONFIRMATION', import_error: 'Existing ID', raw_row: {} }
-const result = { ...diagnostics, updated_count: 0, created_count: 1, overwritten_count: 0, skipped_count: 0 }
+const job: ImportJobDetail = {
+  ...diagnostics, id: 12, user_name: 'Ann', filename: 'batch.csv', mode: 'create', status: 'completed', error_code: null, total_rows: 2, processed_rows: 2,
+  created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0, unmatched_count: 0, failed_count: 0, created_at: '2026-12-25T08:00:00Z',
+}
 const query = '/samples/import?province=Bangkok&page=2'
 const signInAgain = vi.fn()
 const mockPreview = vi.mocked(previewImport)
 const mockCommit = vi.mocked(commitImport)
+const mockJob = vi.mocked(getImportJob)
+const mockHistory = vi.mocked(listImportJobs)
 
 function renderImport(canCreate = true, canUpdate = true, canView = true, entry: InitialEntry = query) {
   const user = userEvent.setup({ applyAccept: false })
-  const view = render(<LocaleProvider><MemoryRouter initialEntries={[entry]}>
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  const view = render(<QueryClientProvider client={client}><LocaleProvider><MemoryRouter initialEntries={[entry]}>
     <Routes>
-      <Route element={<Outlet context={{ token: 'test-token', canCreate, canUpdate, canView, signInAgain }} />}>
+      <Route element={<Outlet context={{ token: 'test-token', scope: 'lab_all_samples', canCreate, canUpdate, canView, signInAgain }} />}>
         <Route path="/samples/import" element={<ImportPage />} />
         <Route path="/samples" element={<h1>Samples list</h1>} />
       </Route>
     </Routes>
-  </MemoryRouter></LocaleProvider>)
+  </MemoryRouter></LocaleProvider></QueryClientProvider>)
   return { user, ...view }
 }
 
@@ -71,11 +80,16 @@ function statValue(label: string) {
   return value
 }
 
+beforeEach(() => {
+  mockHistory.mockResolvedValue({ items: [], next_before: null })
+  mockJob.mockResolvedValue(job)
+})
 afterEach(() => vi.resetAllMocks())
 
-it('requires duplicate policy and saves the original file once, showing the partial result', async () => {
+it('requires duplicate policy, sends the original file once and shows how its import went', async () => {
   mockPreview.mockResolvedValue({ ...preview, duplicate_sample_ids: ['A+01'] })
-  mockCommit.mockResolvedValue({ ...result, failed_rows: [failure] })
+  mockCommit.mockResolvedValue(job)
+  mockJob.mockResolvedValue({ ...job, failed_rows: [failure] })
   const { user } = renderImport()
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
   expect(check()).toBeDisabled()
@@ -91,10 +105,9 @@ it('requires duplicate policy and saves the original file once, showing the part
   expect(mockCommit).toHaveBeenCalledExactlyOnceWith(
     { mode: 'create', file, ids: ['A+01'], token: 'proof', policy: 'overwrite' }, 'test-token', expect.any(AbortSignal),
   )
-  expect(screen.getByRole('heading', { name: 'Import results' })).toHaveFocus()
-  expect(screen.getByText('Existing ID')).toBeVisible()
-  expect(screen.getByText(/Some Sample IDs changed/)).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Download error report (CSV)' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Import results' })).toHaveFocus()
+  expect(await screen.findByText('Existing ID')).toBeVisible()
+  expect(mockJob).toHaveBeenCalledExactlyOnceWith(12, 'test-token', expect.any(AbortSignal))
   await user.click(screen.getByRole('button', { name: 'Start another import' }))
   expect(check()).toBeDisabled()
 })
@@ -102,7 +115,7 @@ it('requires duplicate policy and saves the original file once, showing the part
 it('supports update-only accounts, lists unmatched IDs, and reports when no rows were written', async () => {
   const { preview_token: _proof, ...updatePreview } = preview
   mockPreview.mockResolvedValue({ ...updatePreview, unmatched_sample_ids: ['MISSING'] })
-  mockCommit.mockResolvedValue({ ...result, created_count: 0 })
+  mockCommit.mockResolvedValue({ ...job, mode: 'update' })
   const { user } = renderImport(false, true, false)
   expect(screen.queryByRole('radio', { name: 'Register new samples' })).toBeNull()
   expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/')
@@ -111,12 +124,13 @@ it('supports update-only accounts, lists unmatched IDs, and reports when no rows
   expect(screen.getByText('MISSING')).toBeVisible()
   await user.click(save())
   expect(mockCommit).toHaveBeenCalledExactlyOnceWith({ mode: 'update', file }, 'test-token', expect.any(AbortSignal))
-  expect(screen.getByText('No samples were saved.')).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Import results' })).toBeVisible()
 })
 
-it('blocks overwrite for a create-only account and saving a file with no valid rows', async () => {
+it('blocks overwrite and the history for a create-only account and saving a file with no valid rows', async () => {
   mockPreview.mockResolvedValue({ ...preview, valid_rows: 0, failed_rows: [failure], duplicate_sample_ids: ['OLD'] })
   const { user } = renderImport(true, false)
+  expect(screen.queryByRole('heading', { name: 'Recent imports' })).toBeNull()
   await review(user)
   expect(screen.queryByRole('radio', { name: 'Overwrite existing samples' })).toBeNull()
   await user.click(screen.getByRole('radio', { name: 'Skip existing samples' }))
@@ -179,8 +193,10 @@ it('allows recheck for an expired preview and requires investigation after an am
   await screen.findByRole('heading', { name: 'Review import' })
   await user.click(save())
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('could not be confirmed')
+  expect(alert).toHaveTextContent('Look for it under Recent imports')
   expect(alert).toHaveTextContent('proxy-7')
+  // On opening the page and after each of the two attempts, so the file shows up there if it did arrive.
+  await waitFor(() => expect(mockHistory).toHaveBeenCalledTimes(3))
   expect(screen.getByRole('heading', { name: 'Import results' })).toHaveFocus()
   expectSteps(3, ['✓', '✓', '✓', '4'], [true, true, true, false])
   expect(screen.queryByRole('button', { name: 'Confirm import' })).toBeNull()
@@ -225,7 +241,7 @@ it('keeps a pending commit on the page when leaving is declined', async () => {
     fireEvent.drop(picker(), { dataTransfer: { files: [file] } })
     await user.click(screen.getByRole('link', { name: 'Back to samples' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce())
-    expect(screen.getByText('Saving…')).toBeVisible()
+    expect(screen.getByText('Sending file…')).toBeVisible()
     expectSteps(2, ['✓', '✓', '3', '4'], [true, true, false, false])
     expect(screen.getByRole('radio', { name: 'Register new samples' })).toBeDisabled()
     confirm.mockReturnValue(true)
@@ -236,15 +252,18 @@ it('keeps a pending commit on the page when leaving is declined', async () => {
   }
 })
 
-it('retains the confirmed preview and selected policy when the server rejects commit for rate limiting', async () => {
+it.each([
+  [429, 'RATE_LIMIT_EXCEEDED', 'service is busy'],
+  [409, 'IMPORT_IN_PROGRESS', 'previous import is still being saved'],
+] as const)('retains the confirmed preview and selected policy when the server cannot take the file yet (%s)', async (status, code, text) => {
   mockPreview.mockResolvedValue({ ...preview, duplicate_sample_ids: ['ABC'] })
-  mockCommit.mockRejectedValueOnce(new ApiError(429, 'RATE_LIMIT_EXCEEDED', '')).mockResolvedValueOnce(result)
+  mockCommit.mockRejectedValueOnce(new ApiError(status, code, '')).mockResolvedValueOnce(job)
   const { user } = renderImport()
   await review(user)
   await user.click(screen.getByRole('radio', { name: 'Skip existing samples' }))
   expect(screen.queryByText(/Blank sample details/)).toBeNull()
   await user.click(save())
-  expect(screen.getByRole('alert')).toHaveTextContent('service is busy')
+  expect(screen.getByRole('alert')).toHaveTextContent(text)
   expect(screen.getByRole('radio', { name: 'Skip existing samples' })).toBeChecked()
   await user.click(save())
   expect(await screen.findByRole('heading', { name: 'Import results' })).toBeVisible()
@@ -268,7 +287,7 @@ it('surfaces discarded response state only for the active account while a commit
   mockPreview.mockImplementationOnce(async (_mode, _file, _token, signal) =>
     new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })))
     .mockResolvedValue(preview)
-  let release: (data: typeof result) => void = () => { throw new Error('Commit was not started') }
+  let release: (data: typeof job) => void = () => { throw new Error('Commit was not started') }
   mockCommit.mockImplementation(() => new Promise(resolve => { release = resolve }))
   const { user, unmount } = renderImport(true, true, true, { pathname: '/samples/import', state: { fromSamples: false } })
   await user.upload(picker(), file)
@@ -279,18 +298,18 @@ it('surfaces discarded response state only for the active account while a commit
   await review(user)
   await user.click(save())
   unmount()
-  await act(async () => release(result))
+  await act(async () => release(job))
   expect(mockCommit.mock.calls[0]?.[2].aborted).toBe(true)
 })
 
 it('treats a malformed commit response as uncertain even without a request ID', async () => {
   mockPreview.mockResolvedValue(preview)
-  mockCommit.mockRejectedValue(new Error('Invalid import commit response'))
+  mockCommit.mockRejectedValue(new Error('Invalid import job response'))
   const { user } = renderImport()
   await review(user)
   await user.click(save())
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent(/could not be confirmed/)
+  expect(alert).toHaveTextContent(/Look for it under Recent imports/)
   expect(alert).not.toHaveTextContent(/request id/i)
 })
 
@@ -317,7 +336,7 @@ it('coalesces repeated check and commit events even before the pending UI paints
 
 it('tracks the four-step indicator from file selection through results', async () => {
   mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue(result)
+  mockCommit.mockResolvedValue(job)
   const { user } = renderImport()
   expectSteps(0, ['1', '2', '3', '4'], [false, false, false, false])
   expect(screen.queryByText('Checking file…')).toBeNull()
@@ -345,96 +364,6 @@ it('summarises the review with file, validation, duplicate, and error counts', a
   expect(statValue('Passed checks')).toHaveTextContent('5')
   expect(statValue('Existing Sample IDs')).toHaveTextContent('2')
   expect(statValue('Rows with errors')).toHaveTextContent('3')
-})
-
-it('reports created, overwritten, updated, and skipped counts with a partial note', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({ created_count: 1, overwritten_count: 2, updated_count: 3, skipped_count: 4, failed_rows: [failure], unmatched_sample_ids: [] })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(statValue('Created')).toHaveTextContent('1')
-  expect(statValue('Overwritten')).toHaveTextContent('2')
-  expect(statValue('Updated')).toHaveTextContent('3')
-  expect(statValue('Skipped')).toHaveTextContent('4')
-  expect(screen.getByText(/Some rows need attention/)).toBeVisible()
-  expect(screen.queryByText('No samples were saved.')).toBeNull()
-})
-
-it('treats a file that only overwrote rows as written, not empty', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({ created_count: 0, overwritten_count: 3, updated_count: 0, skipped_count: 0, failed_rows: [failure], unmatched_sample_ids: [] })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.getByText(/Some rows need attention/)).toBeVisible()
-  expect(screen.queryByText('No samples were saved.')).toBeNull()
-})
-
-it('flags rows needing attention when only sample IDs are missing', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({ created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0, failed_rows: [], unmatched_sample_ids: ['MISSING'] })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.getByText(/Some rows need attention/)).toBeVisible()
-})
-
-it('shows no partial note when every row was written cleanly', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({ created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0, failed_rows: [], unmatched_sample_ids: [] })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.queryByText(/Some rows need attention/)).toBeNull()
-  expect(screen.queryByText('No samples were saved.')).toBeNull()
-})
-
-it('reports no writes and suppresses the partial note when nothing was saved', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({
-    created_count: 0, overwritten_count: 0, updated_count: 0, skipped_count: 0,
-    failed_rows: [{ ...failure, row_number: 9, sample_id: 'X-9', code: 'INVALID_DATE', import_error: 'Date not valid' }],
-    unmatched_sample_ids: [],
-  })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.getByText('No samples were saved.')).toBeVisible()
-  expect(screen.queryByText(/Some rows need attention/)).toBeNull()
-})
-
-it('mentions changed Sample IDs only when a duplicate-confirmation row is present', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({
-    created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0,
-    failed_rows: [failure, { ...failure, row_number: 9, sample_id: 'X-9', code: 'INVALID_DATE', import_error: 'Date not valid' }],
-    unmatched_sample_ids: [],
-  })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.getByText(/Some Sample IDs changed/)).toBeVisible()
-})
-
-it('does not mention changed Sample IDs when no confirmation row failed', async () => {
-  mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue({
-    created_count: 1, overwritten_count: 0, updated_count: 0, skipped_count: 0,
-    failed_rows: [{ ...failure, row_number: 9, sample_id: 'X-9', code: 'INVALID_DATE', import_error: 'Date not valid' }],
-    unmatched_sample_ids: [],
-  })
-  const { user } = renderImport()
-  await review(user)
-  await user.click(save())
-  await screen.findByRole('heading', { name: 'Import results' })
-  expect(screen.queryByText(/Some Sample IDs changed/)).toBeNull()
 })
 
 it('switches import mode and reflects the choice in radios and help text', async () => {
@@ -513,7 +442,7 @@ it('removes the beforeunload guard once the committing state ends', async () => 
   const { user, unmount } = renderImport()
   await review(user)
   await user.click(save())
-  expect(screen.getByText('Saving…')).toBeVisible()
+  expect(screen.getByText('Sending file…')).toBeVisible()
   unmount()
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
@@ -529,7 +458,7 @@ it('does not block navigation before a commit starts', () => {
 
 it('auto-selects the skip policy for a file without duplicates', async () => {
   mockPreview.mockResolvedValue(preview)
-  mockCommit.mockResolvedValue(result)
+  mockCommit.mockResolvedValue(job)
   const { user } = renderImport()
   await review(user)
   expect(screen.queryByText('How should existing samples be handled?')).toBeNull()
@@ -538,4 +467,52 @@ it('auto-selects the skip policy for a file without duplicates', async () => {
   expect(mockCommit).toHaveBeenCalledWith(
     { mode: 'create', file, ids: [], token: 'proof', policy: 'skip' }, 'test-token', expect.any(AbortSignal),
   )
+})
+
+it('lets the person leave while the import runs, and start another', async () => {
+  mockPreview.mockResolvedValue(preview)
+  mockCommit.mockResolvedValue({ ...job, status: 'queued' })
+  mockJob.mockResolvedValue({ ...job, status: 'processing', processed_rows: 1 })
+  const { user } = renderImport()
+  await review(user)
+  await user.click(save())
+  expect(await screen.findByText('1 of 2 rows handled')).toBeVisible()
+  await waitFor(() => expect(mockHistory).toHaveBeenCalledTimes(2))
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
+  expectSteps(3, ['✓', '✓', '✓', '4'], [true, true, true, false])
+  expect(screen.getByRole('radio', { name: 'Register new samples' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Start another import' }))
+  expect(check()).toBeDisabled()
+  expect(screen.queryByText('1 of 2 rows handled')).toBeNull()
+})
+
+it('opens an earlier import from the history in place of the form, one after another', async () => {
+  mockHistory.mockResolvedValue({ items: [job, { ...job, id: 11, filename: 'older.csv' }], next_before: null })
+  mockJob.mockImplementation(async (id) => ({ ...job, id, filename: id === 11 ? 'older.csv' : 'batch.csv' }))
+  const { user } = renderImport()
+  await user.upload(picker(), file)
+  await user.click(await screen.findByRole('button', { name: 'View older.csv (11)' }))
+  expect(await screen.findByText('older.csv · Import no. 11')).toBeVisible()
+  expect(screen.queryByLabelText('Choose or drop a file')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'View batch.csv (12)' }))
+  expect(await screen.findByText('batch.csv · Import no. 12')).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Import results' })).toHaveFocus()
+  expect(mockPreview).not.toHaveBeenCalled()
+})
+
+it('cannot open the history while a file is being sent, and drops a check that is under way when one is opened', async () => {
+  mockHistory.mockResolvedValue({ items: [job], next_before: null })
+  mockPreview.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(preview)
+  mockCommit.mockImplementation(() => new Promise(() => {}))
+  const { user } = renderImport()
+  await user.upload(picker(), file)
+  await user.click(check())
+  await user.click(await screen.findByRole('button', { name: 'View batch.csv (12)' }))
+  expect(mockPreview.mock.calls[0]?.[3].aborted).toBe(true)
+  await user.click(await screen.findByRole('button', { name: 'Start another import' }))
+  await review(user)
+  await user.click(save())
+  expect(screen.getByRole('button', { name: 'View batch.csv (12)' })).toBeDisabled()
 })

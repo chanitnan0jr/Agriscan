@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from 'react'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router'
 import { ApiError, isRecord } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { importCopy } from './importCopy'
-import { commitImport, importTimeout, maxImportBytes, previewImport, type DuplicatePolicy,
-  type ImportMode, type ImportPreview, type ImportResult } from './importApi'
+import { commitImport, importListKey, importTimeout, maxImportBytes, previewImport, type DuplicatePolicy,
+  type ImportMode, type ImportPreview } from './importApi'
+import { ImportHistory } from './ImportHistory'
+import { ImportJob } from './ImportJob'
 import { ImportFailures, ImportIDs } from './ImportReport'
 import { ImportTemplate } from './ImportTemplate'
 import { sampleCopy } from './copy'
@@ -14,7 +17,7 @@ import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
-  | 'verifyAgain' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
+  | 'verifyAgain' | 'busy' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
 type Failure = { key: FailureKey; detail?: string; requestId?: string | null }
 
 type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; error?: Failure }
@@ -23,7 +26,7 @@ type Flow =
   | { status: 'previewing'; file: File }
   | Review
   | { status: 'committing' }
-  | { status: 'result'; data: ImportResult }
+  | { status: 'job'; id: number }
   | { status: 'uncertain'; requestId: string | null }
 
 function fileProblem(file: File, count: number): FailureKey | null {
@@ -36,6 +39,7 @@ function fileProblem(file: File, count: number): FailureKey | null {
 const reportedProblems = new Map<string, FailureKey>([
   ['VALIDATION_ERROR', 'invalidRequest'], ['INVALID_FILE_FORMAT', 'invalidFormat'],
   ['FILE_TOO_LARGE', 'reportLimit'], ['RATE_LIMIT_EXCEEDED', 'limited'], ['PREVIEW_INVALID', 'verifyAgain'],
+  ['IMPORT_IN_PROGRESS', 'busy'],
 ])
 
 function requestProblem(error: unknown): Failure | null {
@@ -127,25 +131,6 @@ function ReviewContent({ review, canOverwrite, onPolicy, onSave, signInAgain }: 
   )
 }
 
-function ResultContent({ data }: { data: ImportResult }) {
-  const { locale } = useLocale()
-  const t = importCopy[locale]
-  const written = data.created_count + data.overwritten_count + data.updated_count
-  return (
-    <>
-      <StatStrip stats={[
-        { label: t.created, value: data.created_count }, { label: t.overwritten, value: data.overwritten_count },
-        { label: t.updated, value: data.updated_count }, { label: t.skipped, value: data.skipped_count },
-      ]} />
-      {written === 0 && <p className="ws-section-note">{t.noWrites}</p>}
-      {written > 0 && (data.failed_rows.length > 0 || data.unmatched_sample_ids.length > 0) && <p className="ws-section-note">{t.partial}</p>}
-      {data.failed_rows.some(row => row.code === 'DUPLICATE_REQUIRES_CONFIRMATION') && <p className="ws-section-note">{t.newDuplicates}</p>}
-      <ImportIDs ids={data.unmatched_sample_ids} label={t.missing} />
-      <ImportFailures rows={data.failed_rows} />
-    </>
-  )
-}
-
 function ModePicker({ mode, canCreate, canUpdate, disabled, onChange }: {
   mode: ImportMode; canCreate: boolean; canUpdate: boolean; disabled: boolean; onChange: (mode: ImportMode) => void
 }) {
@@ -204,7 +189,8 @@ function FilePicker({ file, flow, onPick, onPreview, signInAgain }: {
 export default function ImportPage() {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const { token, canCreate, canUpdate, canView, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { token, scope, canCreate, canUpdate, canView, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const client = useQueryClient()
   const { state } = useLocation()
   const [params] = useSearchParams()
   const criteria = parseSampleCriteria(params)?.toString() ?? ''
@@ -217,7 +203,7 @@ export default function ImportPage() {
   const committing = flow.status === 'committing'
   useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
-    if (flow.status === 'review' || flow.status === 'result' || flow.status === 'uncertain') heading.current?.focus()
+    if (flow.status === 'review' || flow.status === 'uncertain') heading.current?.focus()
   }, [flow.status])
   useEffect(() => {
     if (!committing) return
@@ -226,10 +212,14 @@ export default function ImportPage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [committing])
 
-  function reset() {
+  function show(next: Flow) {
     active.current?.abort()
     active.current = null
-    setFlow({ status: 'ready', file: null })
+    setFlow(next)
+  }
+
+  function reset() {
+    show({ status: 'ready', file: null })
   }
 
   function choose(next: ImportMode) {
@@ -285,13 +275,13 @@ export default function ImportPage() {
     const { controller, signal } = request
     setFlow({ status: 'committing' })
     try {
-      const data = await commitImport(input, token, signal)
+      const { id } = await commitImport(input, token, signal)
       signal.throwIfAborted()
-      setFlow({ status: 'result', data })
+      setFlow({ status: 'job', id })
     } catch (error) {
       if (controller.signal.aborted) return
       const failure = requestProblem(error)
-      if (failure?.key === 'limited') {
+      if (failure?.key === 'limited' || failure?.key === 'busy') {
         setFlow({ ...review, error: failure })
         return
       }
@@ -300,6 +290,7 @@ export default function ImportPage() {
         : { status: 'uncertain', requestId: error instanceof ApiError ? error.requestId : null })
     } finally {
       active.current = null
+      void client.invalidateQueries({ queryKey: importListKey })
     }
   }
 
@@ -308,7 +299,7 @@ export default function ImportPage() {
   }
 
   const file = 'file' in flow ? flow.file : null
-  const complete = flow.status === 'result' || flow.status === 'uncertain'
+  const complete = flow.status === 'job' || flow.status === 'uncertain'
   return (
     <section className="ws-page samples-import">
       <PageHeading title={t.title} description={t.subtitle}
@@ -335,11 +326,14 @@ export default function ImportPage() {
         )}
         {complete && (
           <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-result">
-            <h2 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
-            {flow.status === 'result' ? <ResultContent data={flow.data} /> : <UncertainResult text={t.uncertain} requestId={flow.requestId} />}
+            {flow.status === 'job'
+              ? <ImportJob key={flow.id} id={flow.id} token={token} signInAgain={signInAgain} />
+              : <UncertainResult heading={heading} requestId={flow.requestId} />}
             <button type="button" className="ws-control import-submit" onClick={reset}>{t.again}</button>
           </section>
         )}
+        {canUpdate && <ImportHistory token={token} showPerson={scope === 'lab_all_samples'} disabled={committing}
+          onOpen={id => show({ status: 'job', id })} signInAgain={signInAgain} />}
       </div>
     </section>
   )
@@ -348,7 +342,7 @@ export default function ImportPage() {
 /** 0 = mode and template, 1 = file, 2 = review, 3 = result. Mode and template stay editable until a file is checked. */
 function stepOf(flow: Flow): number {
   if (flow.status === 'review' || flow.status === 'committing') return 2
-  if (flow.status === 'result' || flow.status === 'uncertain') return 3
+  if (flow.status === 'job' || flow.status === 'uncertain') return 3
   return flow.status === 'previewing' || flow.file ? 1 : 0
 }
 
@@ -367,6 +361,13 @@ function ImportSteps({ current, hasFile }: { current: number; hasFile: boolean }
   )
 }
 
-function UncertainResult({ text, requestId }: { text: string; requestId: string | null }) {
-  return <div role="alert" className="import-error"><p>{text}</p><RequestId value={requestId} /></div>
+function UncertainResult({ heading, requestId }: { heading: RefObject<HTMLHeadingElement | null>; requestId: string | null }) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  return (
+    <>
+      <h2 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
+      <div role="alert" className="import-error"><p>{t.uncertain}</p><RequestId value={requestId} /></div>
+    </>
+  )
 }

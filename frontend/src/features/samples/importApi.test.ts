@@ -1,10 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { commitImport, downloadPrefilledTemplate, downloadTemplate, listTemplateColumns, previewImport } from './importApi'
+import { commitImport, downloadPrefilledTemplate, downloadTemplate, getImportJob, isRunning, listImportJobs, listTemplateColumns, previewImport } from './importApi'
 
 const file = new File(['Sample ID,AFB1\nA-01,1'], 'data.csv')
 const diagnostics = { failed_rows: [], unmatched_sample_ids: [] }
 const preview = { ...diagnostics, total_rows: 1, valid_rows: 1, duplicate_sample_ids: [], preview_token: 'proof' }
-const result = { ...diagnostics, created_count: 0, overwritten_count: 0, updated_count: 1, skipped_count: 0 }
+const job = {
+  id: 7, user_name: 'Ann', filename: 'data.csv', mode: 'update', status: 'completed', error_code: null, total_rows: 1, processed_rows: 1,
+  created_count: 0, overwritten_count: 0, updated_count: 1, skipped_count: 0, unmatched_count: 0, failed_count: 0, created_at: '2026-12-25T08:00:00Z',
+}
 const signal = new AbortController().signal
 const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -13,10 +16,10 @@ afterEach(() => vi.restoreAllMocks())
 it('sends the same File as multipart on preview and commit while preserving bearer token', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json(preview))
-    .mockResolvedValueOnce(Response.json(result))
-    .mockResolvedValueOnce(Response.json(result))
+    .mockResolvedValueOnce(Response.json(job, { status: 202 }))
+    .mockResolvedValueOnce(Response.json(job, { status: 202 }))
   expect(await previewImport('create', file, 'token', signal)).toEqual(preview)
-  await commitImport({ mode: 'create', file, token: 'proof', ids: ['A+B'], policy: 'overwrite' }, 'token', signal)
+  expect(await commitImport({ mode: 'create', file, token: 'proof', ids: ['A+B'], policy: 'overwrite' }, 'token', signal)).toEqual(job)
   await commitImport({ mode: 'update', file }, 'token', signal)
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/v1/imports/preview', '/api/v1/imports', '/api/v1/imports'])
   for (const [, init] of fetch.mock.calls) {
@@ -59,12 +62,57 @@ it('requires a creation preview token, accepts an update preview without one and
   }
   fetch.mockResolvedValueOnce(Response.json(preview))
   await expect(previewImport('update', file, 'token', signal)).rejects.toThrow('Invalid import preview')
-  for (const invalid of [false, { ...result, created_count: -1 }, { ...result, unmatched_sample_ids: null }, ...['created_count', 'overwritten_count', 'updated_count', 'skipped_count']
-    .map(key => Object.assign({}, result, { [key]: 1.5 }))]) {
-    fetch.mockResolvedValueOnce(Response.json(invalid))
+})
+
+it('accepts a job only when every field it shows is usable', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  const send = () => commitImport({ mode: 'update', file }, 'token', signal)
+  for (const valid of [{ user_name: null }, { mode: 'create' }, { status: 'queued' }, { status: 'processing' }, { status: 'failed', error_code: 'INTERNAL_ERROR' }]) {
+    fetch.mockResolvedValueOnce(Response.json({ ...job, ...valid }))
     // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.
-    await expect(commitImport({ mode: 'update', file }, 'token', signal)).rejects.toThrow('Invalid import commit')
+    await expect(send()).resolves.toMatchObject(valid)
   }
+  const counts = ['total_rows', 'processed_rows', 'created_count', 'overwritten_count', 'updated_count', 'skipped_count', 'unmatched_count', 'failed_count']
+  for (const invalid of [
+    { id: 0 }, { id: '7' }, { user_name: 3 }, { filename: null }, { mode: 'other' }, { status: 'paused' }, { error_code: 1 }, { created_at: null },
+    ...counts.map(key => ({ [key]: 1.5 })),
+  ]) {
+    fetch.mockResolvedValueOnce(Response.json({ ...job, ...invalid }))
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.
+    await expect(send()).rejects.toThrow('Invalid import job')
+  }
+  fetch.mockResolvedValueOnce(Response.json(null))
+  await expect(send()).rejects.toThrow('Invalid import job')
+})
+
+it('reads one job with its report, and pages of the history', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ...job, ...diagnostics }))
+    .mockResolvedValueOnce(Response.json(job))
+    .mockResolvedValueOnce(Response.json({ ...diagnostics, id: 7 }))
+    .mockResolvedValueOnce(Response.json({ items: [job, { ...job, id: 6 }], next_before: 6 }))
+    .mockResolvedValueOnce(Response.json({ items: [], next_before: null }))
+    .mockResolvedValueOnce(Response.json({ items: [job, null], next_before: null }))
+    .mockResolvedValueOnce(Response.json({ items: null, next_before: null }))
+    .mockResolvedValueOnce(Response.json({ items: [], next_before: '6' }))
+    .mockResolvedValueOnce(Response.json(null))
+  await expect(getImportJob(7, 'token', signal)).resolves.toEqual({ ...job, ...diagnostics })
+  await expect(getImportJob(7, 'token', signal)).rejects.toThrow('Invalid import job')
+  await expect(getImportJob(7, 'token', signal)).rejects.toThrow('Invalid import job')
+  await expect(listImportJobs(null, 'token', signal)).resolves.toMatchObject({ items: [{ id: 7 }, { id: 6 }], next_before: 6 })
+  await expect(listImportJobs(6, 'token', signal)).resolves.toEqual({ items: [], next_before: null })
+  for (let i = 0; i < 4; i++) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.
+    await expect(listImportJobs(null, 'token', signal)).rejects.toThrow('Invalid import history')
+  }
+  expect(fetch.mock.calls.map(([path]) => path).slice(0, 5)).toEqual([
+    '/api/v1/imports/7', '/api/v1/imports/7', '/api/v1/imports/7', '/api/v1/imports?limit=10', '/api/v1/imports?limit=10&before=6',
+  ])
+  for (const [, init] of fetch.mock.calls) expect(init).toMatchObject({ method: 'GET', headers: { Authorization: 'Bearer token' }, signal })
+})
+
+it('counts a job as running until it has ended', () => {
+  expect((['queued', 'processing', 'completed', 'failed'] as const).map(status => isRunning({ status }))).toEqual([true, true, false, false])
 })
 
 it('decodes template downloads, falls back to a safe filename and requests only selected columns for prefill', async () => {
