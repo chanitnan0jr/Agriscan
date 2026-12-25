@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, useState } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -97,13 +97,11 @@ describe('AuthProvider', () => {
 
     await user.click(screen.getByRole('button', { name: 'do-logout' }))
     await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('guest'))
+    // The refresh cookie is enough: an access token, which may have expired, would get the sign-out refused.
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
       '/api/v1/auth/logout',
-      expect.objectContaining({
-        method: 'POST',
-        headers: { Authorization: 'Bearer access-1' },
-      }),
+      expect.objectContaining({ method: 'POST', headers: {} }),
     )
   })
 
@@ -123,7 +121,7 @@ describe('AuthProvider', () => {
     expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout-all', expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer access-1' } }))
   })
 
-  it('allows logout when already signed out without Authorization header', async () => {
+  it('allows logout when already signed out', async () => {
     const user = userEvent.setup()
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
@@ -342,8 +340,89 @@ it('renames the signed-in user only, keeping the rest of the current session', a
   await user.click(screen.getByRole('button', { name: 'name only' }))
   expect(screen.getByText('Kit free')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'out' }))
-  expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout', expect.objectContaining({ headers: { Authorization: `Bearer ${sampleSession.access_token}` } }))
+  expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout', expect.objectContaining({ headers: {} }))
   // A late answer after sign-out must not sign anyone back in.
   await user.click(screen.getByRole('button', { name: 'name only' }))
   expect(screen.getByText('guest')).toBeVisible()
+})
+
+describe('AuthProvider access-token renewal', () => {
+  const other = { ...sampleSession, access_token: 'access-2' }
+
+  function Requester() {
+    const { session, logout } = useAuth()
+    const [first, setFirst] = useState('')
+    if (session && !first) setFirst(session.accessToken)
+    const load = (accessToken: string) => void apiRequest('/api/v1/samples', { accessToken }).catch(() => undefined)
+    return (
+      <div>
+        <p>{session ? `${session.user.name} ${session.accessToken}` : 'guest'}</p>
+        <button type="button" onClick={() => { load(session?.accessToken ?? ''); load(session?.accessToken ?? '') }}>load twice</button>
+        <button type="button" onClick={() => load(first)}>load with the first token</button>
+        <button type="button" onClick={() => void logout(true).catch(() => undefined)}>sign out everywhere</button>
+      </div>
+    )
+  }
+
+  /** Signs in from the refresh cookie, then answers each later refresh with the next entry of `refreshes`. */
+  async function signedIn(...refreshes: (() => Response)[]) {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+      if (path === '/api/v1/auth/logout-all') return new Response(null, { status: 204 })
+      if (path !== '/api/v1/auth/refresh') return Response.json({})
+      return refreshes.shift()?.() ?? new Response(null, { status: 401 })
+    })
+    refreshes.unshift(() => Response.json(sampleSession))
+    render(<AuthProvider><Requester /></AuthProvider>)
+    expect(await screen.findByText('Nida access-1')).toBeVisible()
+    const sent = () => request.mock.calls.map(([path, init]) =>
+      `${String(path)} ${(init?.headers as Record<string, string> | undefined)?.['Authorization'] ?? '-'}`).slice(1)
+    return { user: userEvent.setup(), sent, expire: () => clock.mockReturnValue(1_000_000 + 871_000) }
+  }
+
+  it('sends the token as it is while it is still good', async () => {
+    const { user, sent } = await signedIn()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(sent()).toEqual(['/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1'])
+  })
+
+  it('renews an expired token once for requests made together, and swaps in the new one for late callers', async () => {
+    const { user, sent, expire } = await signedIn(() => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(await screen.findByText('Nida access-2')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load with the first token' }))
+    expect(sent()).toEqual([
+      '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2',
+    ])
+  })
+
+  it('never takes over the session of another account that signed in in a second tab', async () => {
+    const { user, sent, expire } = await signedIn(() => Response.json({ ...other, user: { ...other.user, id: 2, name: 'Somchai' } }))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(screen.getByText('Nida access-1')).toBeVisible()
+    expect(sent()).toEqual(['/api/v1/auth/refresh -', '/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1'])
+  })
+
+  it('leaves the answer to the server when the renewal fails, and tries again next time', async () => {
+    const { user, sent, expire } = await signedIn(() => new Response(null, { status: 503 }), () => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(screen.getByText('Nida access-1')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'load twice' }))
+    expect(await screen.findByText('Nida access-2')).toBeVisible()
+    expect(sent()).toEqual([
+      '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-1', '/api/v1/samples Bearer access-1',
+      '/api/v1/auth/refresh -', '/api/v1/samples Bearer access-2', '/api/v1/samples Bearer access-2',
+    ])
+  })
+
+  it('renews before signing out everywhere, so that an idle tab can still do it', async () => {
+    const { user, sent, expire } = await signedIn(() => Response.json(other))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'sign out everywhere' }))
+    expect(await screen.findByText('guest')).toBeVisible()
+    expect(sent()).toEqual(['/api/v1/auth/refresh -', '/api/v1/auth/logout-all Bearer access-2'])
+  })
 })
