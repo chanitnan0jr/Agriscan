@@ -175,7 +175,7 @@ git apply /path/to/fixes.patch
 | [`src/features/auth`](./frontend/src/features/auth/README.md) | Memory-only `AuthProvider` (`forgetSession`, `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` (Email/Password + Google OIDC) |
 | [`src/features/homepage`](./frontend/src/features/homepage/README.md) | หน้าแรก TH/EN (`HomePage`, `HeroBanner`, `Highlights`, `Stories`, `PartnerNetwork`), `HomePage.css` และสินทรัพย์ `.webp` |
 | [`src/features/samples`](./frontend/src/features/samples/README.md) | รายการ/รายละเอียด Sample (`/samples`, `/samples/detail`), `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
-| [`src/features/dashboard`](./frontend/src/features/dashboard/README.md) | Internal Dashboard `/dashboard` (legacy layout, แผนที่ความเสี่ยง, heatmap, co-contamination, สภาพอากาศ) และคอมโพเนนต์ Public Dashboard (ยังไม่มี route) |
+| [`src/features/dashboard`](./frontend/src/features/dashboard/README.md) | Internal Dashboard `/dashboard` (legacy layout, แผนที่ความเสี่ยง, heatmap, co-contamination, สภาพอากาศ) และ Public Dashboard ที่ `/dashboard` (Guest และบัญชีที่ไม่มีสิทธิ์ internal อ่าน Snapshot v2 จาก `VITE_SNAPSHOT_URL`) |
 | [`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md) | ตัวสลับบัญชี dev (`VITE_DEV_ACCOUNTS=true`, เฉพาะ dev server) |
 | [`src/shared`](./frontend/src/shared/README.md) | Typed `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `LanguageSwitch` และโลโก้ `.webp` |
 
