@@ -73,7 +73,11 @@ func TestParseToxinCell(t *testing.T) {
 		{"0,005", "", false, true},
 		{"0,500", "", false, true},
 		{"01,000", "", false, true},
-		{"<0,005", "", false, true},
+		// After "<" the number is not stored, so there the decimal comma cannot change a value.
+		{"<0,005", "0", true, false},
+		{"< 0,5", "0", true, false},
+		{"<0,005,5", "", false, true},
+		{"<0,abc", "", false, true},
 		{"1234,567", "", false, true},
 		{"1e", "", false, true},
 		{"1ee2", "", false, true},
