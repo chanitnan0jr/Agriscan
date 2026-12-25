@@ -16,6 +16,6 @@ it('switches language and theme through the shared controls', async () => {
   expect(theme).toHaveAttribute('aria-checked', 'true')
   expect(theme).toHaveTextContent('On')
   expect(screen.getByText('Language')).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: 'ภาษาไทย' }))
+  await userEvent.click(screen.getByRole('button', { name: 'TH ภาษาไทย' }))
   expect(screen.getByRole('switch', { name: 'ธีมมืด' })).toHaveTextContent('เปิด')
 })

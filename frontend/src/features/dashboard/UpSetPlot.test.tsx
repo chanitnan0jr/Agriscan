@@ -124,6 +124,9 @@ it('lists the same numbers in a table behind a disclosure', async () => {
     ['4', 'ZEA + DON + FB1', '300', '10.5%'],
   ])
   expect(within(body[0]!).getByRole('rowheader')).toHaveTextContent('AFB1')
+  const scroll = screen.getByRole('group', { name: 'Common Co-occurrences' })
+  expect(scroll).toHaveAttribute('tabindex', '0')
+  expect(within(scroll).getByRole('table')).toBeInTheDocument()
 })
 
 it('shows at most twelve combinations and says so only when there are more', () => {
@@ -156,4 +159,6 @@ it('is localized to Thai', async () => {
   expect(screen.getByText('แสดงเป็นตาราง')).toBeVisible()
   await userEvent.click(screen.getByText('แสดงเป็นตาราง'))
   expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['อันดับ', 'ชุดสาร', 'ตัวอย่าง', 'สัดส่วน'])
+  const scroll = screen.getByRole('group', { name: 'ชุดสารที่พบร่วมกันบ่อย' })
+  expect(scroll).toHaveAttribute('tabindex', '0')
 })

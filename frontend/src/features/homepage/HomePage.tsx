@@ -9,8 +9,8 @@ import { Stories } from './Stories'
 import './HomePage.css'
 
 const HOME_CTA_BASE = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-6 py-2.5 text-sm font-semibold transition-colors'
-const HOME_CTA_PRIMARY = `${HOME_CTA_BASE} border-brand bg-brand text-white hover:bg-brand-hover`
-const HOME_CTA_OUTLINE = `${HOME_CTA_BASE} border-brand text-brand hover:bg-brand hover:text-white`
+const HOME_CTA_PRIMARY = `${HOME_CTA_BASE} border-brand-surface bg-brand-surface text-white hover:border-brand-hover hover:bg-brand-hover`
+const HOME_CTA_OUTLINE = `${HOME_CTA_BASE} border-brand text-brand hover:border-brand-surface hover:bg-brand-surface hover:text-white`
 
 type HomePageProps = {
   dashboardPath?: string | undefined

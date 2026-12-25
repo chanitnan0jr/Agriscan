@@ -103,7 +103,8 @@ function CombinationTable({ shown }: { shown: Combination[] }) {
   return (
     <details className="upset-details">
       <summary>{t.upsetTable}</summary>
-      <div className="upset-table-scroll">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- Keyboard users scroll the table inside its disclosure. */}
+      <div className="upset-table-scroll" role="group" aria-label={t.commonTitle} tabIndex={0}>
         <table className="upset-table">
           <thead>
             <tr><th scope="col">{t.upsetRank}</th><th scope="col">{t.upsetCombination}</th><th scope="col">{t.samples}</th><th scope="col">{t.upsetShare}</th></tr>

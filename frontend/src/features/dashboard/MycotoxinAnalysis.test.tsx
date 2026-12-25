@@ -154,6 +154,13 @@ it('puts every heatmap row in its own scroll frame so the page never gets wider'
   const table = screen.getByRole('table', { name: 'Region × Commodity Detection Intensity' })
   expect(table.className).toBe('dash-heat-table')
   expect(table.parentElement).toHaveClass('db-heat-frame')
+  const frame = table.parentElement
+  expect(frame).toHaveAttribute('role', 'group')
+  expect(frame).toHaveAccessibleName('Region × Commodity Detection Intensity')
+  expect(frame).toHaveAttribute('tabindex', '0')
+  if (!frame) throw new Error('Expected heatmap frame')
+  frame.focus()
+  expect(frame).toHaveFocus()
   expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual(fixture.sections.heatmap.regions)
 })
 
@@ -234,4 +241,6 @@ it('explains small groups in Thai', () => {
   }} /></LocaleContext>)
   expect(screen.getByText(/^n<5: มีตัวอย่างน้อยกว่า 5 ตัวอย่าง/)).toBeVisible()
   expect(screen.getByRole('cell', { name: '100% 4/4 n<5' })).toBeVisible()
+  expect(screen.getByRole('table', { name: 'ความเข้มการตรวจพบตามภูมิภาคและชนิดสินค้า' }).parentElement).toHaveAttribute('aria-label', 'ความเข้มการตรวจพบตามภูมิภาคและชนิดสินค้า')
+  expect(screen.getByRole('table', { name: 'ความเข้มการตรวจพบตามภูมิภาคและชนิดสินค้า' }).parentElement).toHaveAttribute('role', 'group')
 })

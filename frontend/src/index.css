@@ -25,7 +25,7 @@
   --color-body: #4a4543;
   --color-muted: #6e6763;
   --color-success: #1f7a53;
-  --color-warning: #a16207;
+  --color-warning: #8f5606;
   --color-danger: #b42334;
   --color-info: #1d5fa7;
   --ws-border: #e5dfd6;
@@ -69,5 +69,3 @@ main[tabindex='-1']:focus-visible {
   --ws-border-strong: rgb(244 236 230 / 21%);
   --ws-surface-subtle: #262123;
 }
-
-.app-dark .bg-brand.text-white { color: #ffffff; }

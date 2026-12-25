@@ -129,24 +129,24 @@ it('sorts through column headers, resets to the first page, and keeps the filter
   expect(screen.getByRole('columnheader', { name: 'Sample ID' })).toHaveAttribute('aria-sort', 'ascending')
   expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute('href', '/samples?province=Bangkok&sort=sample_id_asc&page=2')
 
-  await userEvent.click(screen.getByRole('link', { name: /Sample ID Z–A/ }))
-  await screen.findByRole('link', { name: /Sample ID A–Z/ })
+  await userEvent.click(screen.getByRole('link', { name: 'Sample ID · Sort by · Sample ID Z–A' }))
+  await screen.findByRole('link', { name: 'Sample ID · Sort by · Sample ID A–Z' })
   expect(screen.getByRole('columnheader', { name: 'Sample ID' })).toHaveAttribute('aria-sort', 'descending')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=sample_id_desc', expect.any(Object))
 
-  await userEvent.click(screen.getByRole('link', { name: /Oldest collection first/ }))
-  await screen.findByRole('link', { name: /Newest collection first/ })
+  await userEvent.click(screen.getByRole('link', { name: 'Collection date · Sort by · Oldest collection first' }))
+  await screen.findByRole('link', { name: 'Collection date · Sort by · Newest collection first' })
   expect(screen.getByRole('columnheader', { name: 'Collection date' })).toHaveAttribute('aria-sort', 'ascending')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&sort=collection_date_asc', expect.any(Object))
 
   await userEvent.click(screen.getByLabelText('Customize view'))
   await userEvent.click(screen.getByRole('switch', { name: 'Received at' }))
-  await userEvent.click(screen.getByRole('link', { name: /Oldest received first/ }))
-  const newest = await screen.findByRole('link', { name: /Newest received first/ })
+  await userEvent.click(screen.getByRole('link', { name: 'Received at · Sort by · Oldest received first' }))
+  const newest = await screen.findByRole('link', { name: 'Received at · Sort by · Newest received first' })
   expect(newest).toHaveAttribute('href', '/samples?province=Bangkok')
   expect(newest.closest('th')).toHaveAttribute('aria-sort', 'ascending')
   await userEvent.click(newest)
-  await screen.findByRole('link', { name: /Oldest received first/ })
+  await screen.findByRole('link', { name: 'Received at · Sort by · Oldest received first' })
   expect(screen.getByRole('columnheader', { name: 'Received at' })).toHaveAttribute('aria-sort', 'descending')
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok', expect.any(Object))
 })
@@ -294,7 +294,7 @@ it('replaces an empty result with a loading status while the new filter and geog
   open('/samples')
   await screen.findByText('There are no samples in your scope yet.')
   expect(screen.getByText('Loading locations…')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Region' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Region: All regions' })).toBeDisabled()
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(await screen.findByText('Loading samples…')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
@@ -543,8 +543,12 @@ it('shows Edit and Export in the row overflow menu only when permitted', async (
 })
 
 it.each([
-  ['Region', 'region'], ['Province', 'province'], ['District', 'district'], ['Food / Feed', 'food_feed_type'], ['Status', 'status'],
-])('sorts by the %s header and toggles direction', async (name, key) => {
+  ['Region', 'region', 'Region A–Z', 'Region Z–A'],
+  ['Province', 'province', 'Province A–Z', 'Province Z–A'],
+  ['District', 'district', 'District A–Z', 'District Z–A'],
+  ['Food / Feed', 'food_feed_type', 'Feed, then food', 'Food, then feed'],
+  ['Status', 'status', 'Status A–Z', 'Status Z–A'],
+])('sorts by the %s header and toggles direction', async (name, key, ascLabel, descLabel) => {
   const user = userEvent.setup()
   localStorage.setItem('agriscan.samples.hidden-columns', '[]')
   const { list } = mockList()
@@ -552,12 +556,22 @@ it.each([
   open('/samples')
   const header = await screen.findByRole('columnheader', { name })
   expect(header).not.toHaveAttribute('aria-sort')
-  await user.click(within(header).getByRole('link'))
+  expect(within(header).getByRole('link', { name: `${name} · Sort by · ${ascLabel}` })).toHaveAccessibleName(`${name} · Sort by · ${ascLabel}`)
+  await user.click(within(header).getByRole('link', { name: `${name} · Sort by · ${ascLabel}` }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?sort=${key}_asc`, expect.any(Object)))
   expect(screen.getByRole('columnheader', { name })).toHaveAttribute('aria-sort', 'ascending')
-  await user.click(within(screen.getByRole('columnheader', { name })).getByRole('link'))
+  await user.click(within(screen.getByRole('columnheader', { name })).getByRole('link', { name: `${name} · Sort by · ${descLabel}` }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith(`/api/v1/samples?sort=${key}_desc`, expect.any(Object)))
   expect(screen.getByRole('columnheader', { name })).toHaveAttribute('aria-sort', 'descending')
+  expect(within(screen.getByRole('columnheader', { name })).getByRole('link', { name: `${name} · Sort by · ${ascLabel}` })).toHaveAccessibleName(`${name} · Sort by · ${ascLabel}`)
+})
+
+it('names sort headers in Thai with column, sort label and next order', async () => {
+  localStorage.setItem('agriscan.samples.hidden-columns', '[]')
+  listOf(full)
+  open('/samples?sort=sample_id_asc', 'own_samples', false, false, 'th')
+  const header = await screen.findByRole('columnheader', { name: 'รหัสตัวอย่าง' })
+  expect(within(header).getByRole('link', { name: 'รหัสตัวอย่าง · เรียงตาม · รหัสตัวอย่าง Z–A' })).toHaveAccessibleName('รหัสตัวอย่าง · เรียงตาม · รหัสตัวอย่าง Z–A')
 })
 
 it('does not offer sorting for the risk or toxins columns', async () => {

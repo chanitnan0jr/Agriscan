@@ -117,7 +117,7 @@ function WorkspaceBreadcrumb({ messages, active, subLabel, subLabelMono, homeSec
   const page = active && active.id !== 'home' ? active : null
   return (
     <nav aria-label={messages.mainNav} className="mr-auto hidden min-w-0 items-center gap-2.5 border-l border-[var(--ws-border)] pl-4 text-sm md:flex">
-      <HomeLink prefix={homeSectionPrefix} ariaLabel={messages.home} ariaCurrent={active?.id === 'home' ? 'page' : undefined} onClick={onClose} className="shrink-0 text-muted hover:text-body">
+      <HomeLink prefix={homeSectionPrefix} ariaCurrent={active?.id === 'home' ? 'page' : undefined} onClick={onClose} className="shrink-0 text-muted hover:text-body">
         {messages.workspace}
       </HomeLink>
       {page && (
@@ -211,13 +211,13 @@ export function AppHeader({ variant, items, active, subLabel, subLabelMono, dark
       <div className={workspace ? 'flex min-h-14 w-full items-center justify-between gap-3 px-4 sm:px-6' : 'mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8'}>
         <HomeLink
           prefix={homeSectionPrefix}
-          ariaLabel={`CoE-GFS — ${t.university}`}
+          ariaLabel={`CoE-GFS ${t.university}`}
           onClick={closeMobile}
           className="flex shrink-0 items-center gap-2.5"
         >
           <img src={emblem} alt="" width={500} height={500} className="h-8 w-auto sm:h-[34px]" />
           <span className={workspace ? 'flex items-center gap-2.5 leading-tight max-[359px]:hidden' : 'flex flex-col leading-tight max-[359px]:hidden'}>
-            <span className="text-lg font-bold tracking-tight text-brand">CoE-GFS</span>
+            <span className="text-lg font-bold tracking-tight text-brand">CoE-GFS</span>{' '}
             <span className={workspace ? 'hidden border-l border-[var(--ws-border)] pl-2.5 text-sm font-medium text-muted lg:block' : 'hidden text-[11px] font-semibold text-muted sm:block'}>{t.university}</span>
           </span>
         </HomeLink>

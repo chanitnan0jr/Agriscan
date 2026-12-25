@@ -120,8 +120,8 @@ function ResultsTable({ detail, tones }: { detail: SampleDetail; tones: ToneCoun
         </div>
       ) : (
         <div className="ws-table-frame mt-0">
-          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users can scroll the table. */}
-          <section className="ws-table-scroll" aria-label={t.results} tabIndex={0}>
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- Keyboard users scroll the table; a group here avoids a second region with the card's name. */}
+          <div className="ws-table-scroll" role="group" aria-label={t.results} tabIndex={0}>
             <table className="ws-table">
               <caption className="sr-only">{t.results}</caption>
               <thead>
@@ -131,7 +131,7 @@ function ResultsTable({ detail, tones }: { detail: SampleDetail; tones: ToneCoun
                 {visible.map((result) => <ResultRow key={result.toxin_code} result={result} />)}
               </tbody>
             </table>
-          </section>
+          </div>
         </div>
       )}
     </section>

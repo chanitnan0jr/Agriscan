@@ -305,7 +305,7 @@ function SortHeader({ column, criteria }: { column: SampleSortColumn; criteria: 
     <th scope="col" aria-label={t[column]} aria-sort={isActive ? direction : undefined} className="samples-sort">
       <Link
         to={samplesUrl(next)}
-        aria-label={`${t.sort} · ${sortCopy[locale][nextSort]}`}
+        aria-label={`${t[column]} · ${t.sort} · ${sortCopy[locale][nextSort]}`}
         className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap hover:text-brand focus-visible:text-brand"
       >
         {t[column]}
