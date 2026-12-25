@@ -39,6 +39,10 @@ func ParseToxinCell(raw string) (ToxinCell, error) {
 	if belowLOD && strings.EqualFold(numeric, "lod") {
 		return ToxinCell{Value: "0", IsBelowLOD: true}, nil
 	}
+	// The number after "<" is checked and then dropped, so a decimal comma there cannot change a stored value.
+	if rest, ok := strings.CutPrefix(numeric, "0,"); ok && belowLOD {
+		numeric = "0." + rest
+	}
 	value, err := normalizeToxinNumber(numeric)
 	if err != nil {
 		return ToxinCell{}, err
