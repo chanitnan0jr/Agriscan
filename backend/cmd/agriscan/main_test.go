@@ -514,12 +514,16 @@ func TestAccountFlowThroughRealMux(t *testing.T) {
 	secrets = append(secrets, reset["temporary_password"].(string))
 	call("GET", "/api/v1/samples", own, "", 401, "INVALID_TOKEN")
 	updatedAt := reset["user"].(map[string]any)["updated_at"].(string)
+	// The user signs in and out after the administrator read the account; the edit must still be accepted.
+	leaving := login("new@lab.th", reset["temporary_password"].(string))
+	call("POST", "/api/v1/auth/logout", leaving, "", 204, "")
+	call("GET", "/api/v1/auth/me", leaving, "", 401, "INVALID_TOKEN")
 	call("PATCH", fmt.Sprintf("/api/v1/users/%d", id), admin, fmt.Sprintf(`{"updated_at":%q,"is_active":false}`, updatedAt), 200, "")
 
 	var audit string
 	var actions []string
 	err = pool.QueryRow(ctx, `SELECT string_agg(metadata::text || action || resource_id, ' '), array_agg(DISTINCT action) FROM audit_logs`).Scan(&audit, &actions)
-	if err != nil || len(actions) != 6 {
+	if err != nil || len(actions) != 7 {
 		t.Fatalf("audit actions = %v err=%v", actions, err)
 	}
 	var hashes []string

@@ -3243,8 +3243,8 @@
           "updated_at": {
             "type": "string",
             "format": "date-time",
-            "description": "Version of the account, to send back in PATCH; signing out and password changes move it too.",
-            "x-description-th": "รุ่นของข้อมูลบัญชี ใช้ส่งกลับตอน PATCH การออกจากระบบและการเปลี่ยนรหัสผ่านก็ทำให้ค่านี้เปลี่ยน"
+            "description": "Version of the account, to send back in PATCH; password changes move it too, signing out does not.",
+            "x-description-th": "รุ่นของข้อมูลบัญชี ใช้ส่งกลับตอน PATCH การเปลี่ยนรหัสผ่านก็ทำให้ค่านี้เปลี่ยน ส่วนการออกจากระบบไม่เปลี่ยน"
           }
         },
         "required": [
@@ -4347,8 +4347,8 @@
           "date": {
             "type": "string",
             "format": "date",
-            "description": "Day in NASA POWER's default local solar time.",
-            "x-description-th": "วันตามเวลาสุริยะท้องถิ่น ซึ่งเป็นค่าเริ่มต้นของ NASA POWER"
+            "description": "The Thai day, as NASA POWER labels it (local solar time).",
+            "x-description-th": "วันตามเวลาไทย ตามที่ NASA POWER ระบุ (เวลาสุริยะท้องถิ่น)"
           },
           "temperature_c": {
             "type": ["number", "null"],

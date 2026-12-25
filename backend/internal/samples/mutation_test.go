@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 func strp(s string) *string { return &s }
@@ -346,6 +348,17 @@ func TestMutationHelpers(t *testing.T) {
 	} {
 		if got := idPrefix(tc.sub, tc.date, now); got != tc.want {
 			t.Errorf("idPrefix(%q) = %q, want %q", tc.sub, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 31, 23, 59, 0, 0, platform.Bangkok), "RIC-2026-"},
+		{time.Date(2027, 1, 1, 0, 0, 0, 0, platform.Bangkok), "RIC-2027-"},
+	} {
+		if got := idPrefix("Rice", nil, tc.now); got != tc.want {
+			t.Errorf("idPrefix at %s = %q, want %q", tc.now, got, tc.want)
 		}
 	}
 

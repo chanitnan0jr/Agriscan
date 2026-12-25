@@ -20,6 +20,27 @@ var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
 
+func TestToday(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name              string
+		year              int
+		month             time.Month
+		day, hour, minute int
+		want              string
+	}{
+		{"23:59 Bangkok", 2026, 12, 31, 23, 59, "2026-12-31"},
+		{"00:00 Bangkok across year end", 2027, 1, 1, 0, 0, "2027-01-01"},
+		{"06:59 Bangkok across year end", 2027, 1, 1, 6, 59, "2027-01-01"},
+	} {
+		now := time.Date(tc.year, tc.month, tc.day, tc.hour, tc.minute, 0, 0, platform.Bangkok).UTC()
+		got := platform.Today(now)
+		if got.Format(time.DateOnly) != tc.want || got.Location() != time.UTC || got.Hour() != 0 || got.Minute() != 0 || got.Second() != 0 || got.Nanosecond() != 0 {
+			t.Errorf("%s: Today(%s) = %s (%s), want %s UTC midnight", tc.name, now, got, got.Location(), tc.want)
+		}
+	}
+}
+
 func TestWriteJSONStream(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()

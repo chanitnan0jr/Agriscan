@@ -118,11 +118,12 @@ func (s *PGStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	return s.queryUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
 }
 
-// IncrementTokenVersion revokes the matching session generation.
+// IncrementTokenVersion revokes the matching session generation. It leaves updated_at alone: that is the
+// version an administrator's edit is checked against, and signing out changes nothing they edit.
 func (s *PGStore) IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE users
-		SET token_version = token_version + 1, updated_at = NOW()
+		SET token_version = token_version + 1
 		WHERE id = $1 AND token_version = $2
 	`, userID, expectedVersion)
 	if err != nil {

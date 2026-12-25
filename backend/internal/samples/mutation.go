@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/locations"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 // Enum catalogs and field limits shared by single-sample writes and file imports.
@@ -555,7 +556,7 @@ func idPrefix(subType string, collected *time.Time, now time.Time) string {
 	if len(letters) >= 2 {
 		pfx = string(letters)
 	}
-	year := now.UTC().Year()
+	year := platform.Today(now).Year()
 	if collected != nil {
 		year = collected.Year()
 	}

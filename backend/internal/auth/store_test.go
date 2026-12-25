@@ -59,8 +59,19 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("GetUserByEmail mismatch: u=%+v err=%v", u, err)
 	}
 
+	version := func() (at time.Time) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT updated_at FROM users WHERE id = $1`, userID).Scan(&at); err != nil {
+			t.Fatalf("read updated_at: %v", err)
+		}
+		return at
+	}
+	before := version()
 	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || !revoked {
 		t.Fatalf("IncrementTokenVersion: revoked=%v err=%v", revoked, err)
+	}
+	if after := version(); !after.Equal(before) {
+		t.Fatalf("signing out moved updated_at from %s to %s", before, after)
 	}
 	if revoked, err := store.IncrementTokenVersion(ctx, userID, u.TokenVersion); err != nil || revoked {
 		t.Fatalf("retry IncrementTokenVersion with a revoked version: revoked=%v err=%v", revoked, err)

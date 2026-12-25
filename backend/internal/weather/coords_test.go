@@ -155,3 +155,25 @@ func TestAggregateDailyPoints(t *testing.T) {
 		t.Fatalf("unexpected summary=%+v", data.Summary)
 	}
 }
+
+// The default window ends on the Thai day, which turns over at 17:00 UTC.
+func TestResolveWindow_EndsOnTheThaiDay(t *testing.T) {
+	t.Parallel()
+	bangkok := time.FixedZone("test", 7*60*60)
+	for _, tc := range []struct {
+		hour, minute int
+		day          int
+		want         string
+	}{
+		{23, 59, 19, "2026-03-19"},
+		{0, 0, 20, "2026-03-20"},
+		{6, 59, 20, "2026-03-20"},
+	} {
+		now := time.Date(2026, 3, tc.day, tc.hour, tc.minute, 0, 0, bangkok).UTC()
+		start, end, capped := ResolveWindow(nil, nil, nil, now, 30)
+		if got := end.Format(time.DateOnly); got != tc.want || capped || end.Location() != time.UTC ||
+			!end.Equal(end.Truncate(24*time.Hour)) || !start.Equal(end.AddDate(0, 0, -29)) {
+			t.Errorf("%02d:%02d in Bangkok on day %d: window %s..%s capped=%v, want end %s", tc.hour, tc.minute, tc.day, start, end, capped, tc.want)
+		}
+	}
+}

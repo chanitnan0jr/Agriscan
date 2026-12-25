@@ -35,6 +35,15 @@ const (
 	HeaderOriginVerify = "X-Origin-Verify"
 )
 
+// Bangkok is the zone calendar days are read in. Thailand has no daylight saving, so no zone database is needed.
+var Bangkok = time.FixedZone("Asia/Bangkok", 7*60*60)
+
+// Today is the current day in Thailand as a UTC midnight, matching the local days calendar rules are read in.
+func Today(now time.Time) time.Time {
+	y, m, d := now.In(Bangkok).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 // Problem represents an RFC 9457 error payload in snake_case.
 type Problem struct {
 	Type      string `json:"type"`
