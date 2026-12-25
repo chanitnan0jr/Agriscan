@@ -1566,12 +1566,13 @@
                     }
                   ],
                   "process_logs": [
-                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"},
                     {
                       "state": "completed",
                       "test_id": "",
                       "notes": "Completed automatically: test results were recorded",
                       "conducted_by": "Example Researcher",
+                      "performed_by": "",
                       "created_at": "2026-03-02T03:00:00Z"
                     }
                   ]
@@ -1741,12 +1742,13 @@
                     }
                   ],
                   "process_logs": [
-                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"},
                     {
                       "state": "completed",
                       "test_id": "",
                       "notes": "Completed automatically: test results were recorded",
                       "conducted_by": "Example Researcher",
+                      "performed_by": "",
                       "created_at": "2026-03-02T03:00:00Z"
                     }
                   ]
@@ -1864,12 +1866,13 @@
                     }
                   ],
                   "process_logs": [
-                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"},
                     {
                       "state": "completed",
                       "test_id": "",
                       "notes": "Completed automatically: test results were recorded",
                       "conducted_by": "Example Researcher",
+                      "performed_by": "",
                       "created_at": "2026-03-02T03:00:00Z"
                     }
                   ]
@@ -2051,12 +2054,13 @@
                     }
                   ],
                   "process_logs": [
-                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"},
                     {
                       "state": "completed",
                       "test_id": "",
                       "notes": "Completed automatically: test results were recorded",
                       "conducted_by": "Example Researcher",
+                      "performed_by": "",
                       "created_at": "2026-03-02T03:00:00Z"
                     }
                   ]
@@ -2130,7 +2134,7 @@
           "content": {
             "application/json": {
               "schema": {"$ref": "#/components/schemas/ProcessStepRequest"},
-              "example": {"state": "preparing", "test_id": "", "notes": "Sample received in the laboratory", "updated_at": "2026-03-02T03:00:00Z"}
+              "example": {"state": "preparing", "test_id": "", "notes": "Sample received in the laboratory", "performed_by": "Example Technician", "updated_at": "2026-03-02T03:00:00Z"}
             }
           },
           "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
@@ -2169,12 +2173,13 @@
                   "created_at": "2026-03-02T03:00:00Z",
                   "mycotoxin_results": [],
                   "process_logs": [
-                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "created_at": "2026-03-02T03:00:00Z"},
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"},
                     {
                       "state": "preparing",
                       "test_id": "",
                       "notes": "Sample received in the laboratory",
                       "conducted_by": "Example Researcher",
+                      "performed_by": "Example Technician",
                       "created_at": "2026-03-03T04:00:00Z"
                     }
                   ]
@@ -3598,12 +3603,17 @@
           "notes": {"type": "string"},
           "conducted_by": {
             "type": ["string", "null"],
-            "description": "The approver's name, or email when the name is empty; null when none is recorded.",
-            "x-description-th": "ชื่อผู้อนุมัติ หรืออีเมลเมื่อไม่มีชื่อ เป็น null เมื่อไม่มีบันทึกไว้"
+            "description": "The account that approved the step: its name, or email when the name is empty; null when none is recorded.",
+            "x-description-th": "บัญชีที่อนุมัติขั้นนี้ เป็นชื่อ หรืออีเมลเมื่อไม่มีชื่อ เป็น null เมื่อไม่มีบันทึกไว้"
+          },
+          "performed_by": {
+            "type": "string",
+            "description": "Who did the work, as typed by the approver; empty when it was the approver.",
+            "x-description-th": "ชื่อผู้ลงมือทำตามที่ผู้อนุมัติพิมพ์ ว่างเมื่อผู้อนุมัติทำเอง"
           },
           "created_at": {"type": "string", "format": "date-time"}
         },
-        "required": ["state", "test_id", "notes", "conducted_by", "created_at"]
+        "required": ["state", "test_id", "notes", "conducted_by", "performed_by", "created_at"]
       },
       "SampleList": {
         "type": "object",
@@ -3766,6 +3776,12 @@
             "additionalProperties": {"$ref": "#/components/schemas/ToxinInput"},
             "description": "Keys are toxin codes from sample-filter-options, values in µg/kg.",
             "x-description-th": "key คือรหัสสารพิษจาก sample-filter-options ค่าเป็น µg/kg"
+          },
+          "remove_mycotoxin_results": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Toxin codes whose stored result is deleted, so the toxin counts as not tested. A code without a stored result is skipped. Do not send a new value for the same toxin. The status does not change.",
+            "x-description-th": "รหัสสารพิษที่ต้องการลบผลที่บันทึกไว้ ให้กลับเป็นไม่ได้ตรวจ รหัสที่ไม่มีผลจะถูกข้าม ห้ามส่งค่าใหม่ของสารเดียวกันมาด้วย สถานะไม่เปลี่ยน"
           }
         },
         "required": ["updated_at"]
@@ -3786,6 +3802,12 @@
             "x-description-th": "รหัสการทดสอบของห้องปฏิบัติการ ไม่บังคับ"
           },
           "notes": {"type": "string", "maxLength": 4096},
+          "performed_by": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Who did the work, when that was not you. Free text, not checked against accounts.",
+            "x-description-th": "ชื่อผู้ลงมือทำ เมื่อไม่ใช่คุณ เป็นข้อความอิสระ ไม่ตรวจกับบัญชีผู้ใช้"
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",

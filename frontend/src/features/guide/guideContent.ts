@@ -14,13 +14,13 @@ export type GuideLabels = {
   >
   readonly form: Text<
     | 'addSample' | 'sampleId' | 'subType' | 'province' | 'region' | 'district' | 'collectionDate' | 'create' | 'edit' | 'saveChanges'
-    | 'flag' | 'deleteSample' | 'reload' | 'toxinsHint' | 'toxinsHintEdit' | 'collectionDateHint' | 'sectionResults'
+    | 'flag' | 'deleteSample' | 'reload' | 'toxinsHint' | 'toxinsHintEdit' | 'collectionDateHint' | 'sectionResults' | 'removeResult'
   >
   readonly imports: Text<
     | 'stepMode' | 'stepFile' | 'stepReview' | 'stepResult' | 'create' | 'update' | 'template' | 'prefilled' | 'prefilledFields' | 'prefilledDownload'
     | 'screening' | 'preview' | 'save' | 'duplicatePolicy' | 'skip' | 'overwrite' | 'overwriteHelp' | 'formats' | 'downloadReport' | 'mode'
   >
-  readonly process: Text<'approve' | 'timelineTitle'>
+  readonly process: Text<'approve' | 'timelineTitle' | 'performedBy'>
   readonly account: Text<'title' | 'saveName' | 'changePassword' | 'setPassword' | 'passwordRule' | 'forcedTitle' | 'profileNote' | 'signOut'>
   readonly users: Text<'title' | 'addUser' | 'create' | 'edit' | 'resetPassword' | 'deactivate' | 'reactivate' | 'delete' | 'viewActivity'>
   readonly audit: Text<'title' | 'subtitle' | 'loadOlder' | 'showDetails'>
@@ -162,8 +162,8 @@ function workflow({ locale, t, say, q, lab }: Context): GuideSection {
       table(t.process.timelineTitle, [say('Step', 'ขั้นตอน'), say('Meaning', 'ความหมาย')],
         Object.entries(processStateCopy[locale]).map(([state, { description }]) => [stateLabel(locale, state), description])),
       p(say(
-        `Each step is approved by an administrator, one at a time and in order: open the sample and press ${q(t.process.approve)}. The system records who approved it. An approved step cannot be undone. Saving a result changes the status to ${q(status.completed)} by itself, unless it is ${q(status.flagged)}.`,
-        `ผู้ดูแลระบบอนุมัติทีละขั้นตามลำดับ โดยเปิดตัวอย่างแล้วกด ${q(t.process.approve)} ระบบบันทึกว่าใครเป็นผู้อนุมัติ ขั้นที่อนุมัติแล้วย้อนกลับไม่ได้ และเมื่อบันทึกผลตรวจ ระบบจะเปลี่ยนสถานะเป็น ${q(status.completed)} เอง ยกเว้นตัวอย่างที่มีสถานะ ${q(status.flagged)}`,
+        `Each step is approved by an administrator, one at a time and in order: open the sample and press ${q(t.process.approve)}. The system records who approved it; if someone else did the work, enter that name under ${q(t.process.performedBy)}. An approved step cannot be undone. Saving a result changes the status to ${q(status.completed)} by itself, unless it is ${q(status.flagged)}.`,
+        `ผู้ดูแลระบบอนุมัติทีละขั้นตามลำดับ โดยเปิดตัวอย่างแล้วกด ${q(t.process.approve)} ระบบบันทึกว่าใครเป็นผู้อนุมัติ หากผู้อื่นเป็นคนลงมือทำ ให้กรอกชื่อที่ช่อง ${q(t.process.performedBy)} ขั้นที่อนุมัติแล้วย้อนกลับไม่ได้ และเมื่อบันทึกผลตรวจ ระบบจะเปลี่ยนสถานะเป็น ${q(status.completed)} เอง ยกเว้นตัวอย่างที่มีสถานะ ${q(status.flagged)}`,
       )),
       link('/samples', appCopy[locale].samples, ['sample:view_list_detail']),
     ],
@@ -210,8 +210,8 @@ function sampleForm(context: Context): GuideSection {
         say(`Press ${q(t.form.saveChanges)}. If someone else saved first, press ${q(t.form.reload)} and enter your change again.`, `กด ${q(t.form.saveChanges)} หากมีผู้อื่นบันทึกก่อน ให้กด ${q(t.form.reload)} แล้วกรอกการแก้ไขอีกครั้ง`),
       ),
       note(say(
-        'A saved toxin result can be replaced with a new value, but it cannot be removed.',
-        'ผลตรวจสารพิษที่บันทึกแล้วแก้เป็นค่าใหม่ได้ แต่ลบออกไม่ได้',
+        `To take back a toxin result saved by mistake, press ${q(t.form.removeResult)} next to it, then ${q(t.form.saveChanges)}. The toxin then counts as not tested. The status of the sample does not change.`,
+        `หากบันทึกผลสารพิษผิด ให้กด ${q(t.form.removeResult)} ข้างผลนั้น แล้วกด ${q(t.form.saveChanges)} สารนั้นจะกลับเป็นไม่ได้ตรวจ โดยสถานะของตัวอย่างไม่เปลี่ยน`,
       )),
       note(say(`Only an administrator can delete a sample (${q(t.form.deleteSample)}). A deleted sample cannot be brought back.`, `เฉพาะผู้ดูแลระบบที่ลบตัวอย่างได้ (${q(t.form.deleteSample)}) ลบแล้วกู้คืนไม่ได้`)),
       link('/samples/new', t.form.addSample, ['sample:create']),
@@ -287,8 +287,8 @@ function importing(context: Context): GuideSection {
         'คอลัมน์สารพิษที่สะกดชื่อผิดหรือระบบไม่รู้จักจะถูกข้ามโดยไม่มีข้อความแจ้ง และขั้นตรวจสอบไม่แสดงรายชื่อคอลัมน์ที่อ่านได้ หลังนำเข้าให้เปิดตัวอย่างหนึ่งรายการแล้วตรวจว่ามีสารพิษที่ตรวจครบ',
       )),
       note(say(
-        'An import can replace a saved toxin result, but cannot remove one.',
-        'การนำเข้าเปลี่ยนผลตรวจสารพิษที่บันทึกแล้วได้ แต่ลบออกไม่ได้',
+        'An import can replace a saved toxin result, but cannot remove one. Remove it on the edit form.',
+        'การนำเข้าเปลี่ยนผลตรวจสารพิษที่บันทึกแล้วได้ แต่ลบออกไม่ได้ ให้ลบในฟอร์มแก้ไข',
       )),
       p(i.overwriteHelp),
       ...prefilledSteps(context),

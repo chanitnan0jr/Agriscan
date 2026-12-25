@@ -639,6 +639,7 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 	bound("samples.maxAdditionalLen", "CreateSampleRequest.additional_info maxLength", "PatchSampleRequest.additional_info maxLength")
 	bound("samples.maxTestIDLen", "ProcessStepRequest.test_id maxLength")
 	bound("samples.maxNotesLen", "ProcessStepRequest.notes maxLength")
+	bound("samples.maxPerformedByLen", "ProcessStepRequest.performed_by maxLength")
 	bound("samples.DefaultMaxFilterValues", "parameter region maxItems", "parameter province maxItems", "parameter sub_type maxItems")
 	bound("auth.MaxNameLen", "UpdateAccountRequest.name maxLength", "CreateUserRequest.name maxLength", "PatchUserRequest.name maxLength")
 	bound("auth.MinPasswordLen", "ChangePasswordRequest.new_password minLength")

@@ -68,7 +68,8 @@ describe('guideSections', () => {
     for (const part of ['can replace a saved toxin result, but cannot remove one', 'misspelled or unknown is ignored', 'ภาคอีสาน', 'feed (อาหารสัตว์)', 'imports.prefilledDownload', 'up to 100']) {
       expect(english('import')).toContain(part)
     }
-    expect(english('samples')).toContain('cannot be removed')
+    expect(english('samples')).toContain('press “form.removeResult” next to it, then “form.saveChanges”')
+    expect(english('workflow')).toContain('enter that name under “process.performedBy”')
     expect(english('samples')).toContain('sample ID, commodity and province')
     expect(english('export')).toContain('only when you come from the list')
     expect(english('workflow')).toContain('whoever can edit the sample ticks “form.flag”')
