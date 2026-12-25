@@ -280,7 +280,8 @@ it('renders the page in legacy order with no heading strip, one footer line, own
   const filters = screen.getByRole('form', { name: 'ตัวกรองแดชบอร์ด' })
   expect(filters.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(summary.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'แดชบอร์ดเฝ้าระวัง' })).toHaveClass('sr-only')
+  expect(document.title).toBe('แดชบอร์ดเฝ้าระวัง | AgriScan Pro')
   expect(within(kpis).getByText('ขอบเขตรายงาน').nextElementSibling).toHaveTextContent('ตัวอย่างของฉัน')
   for (const label of ['ตัวอย่างทั้งหมด', 'ตัวอย่างที่ตรวจพบ', 'อัตราการตรวจพบ', 'จังหวัดที่ครอบคลุม', 'สินค้าเสี่ยงสูงสุด', 'ชนิดสารที่ตรวจพบ']) {
     expect(within(kpis).getByText(label)).toBeVisible()

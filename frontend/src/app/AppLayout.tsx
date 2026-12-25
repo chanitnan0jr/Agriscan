@@ -31,6 +31,7 @@ function deriveBreadcrumbSub(pathname: string, params: URLSearchParams, t: AppMe
     const id = readSampleID(params)
     return id ? { subLabel: id, subLabelMono: true } : { subLabel: t.editSample }
   }
+  if (pathname === '/guide/api') return { subLabel: t.apiReference }
   return {}
 }
 

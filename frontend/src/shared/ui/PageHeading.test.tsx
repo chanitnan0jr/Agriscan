@@ -12,6 +12,7 @@ it('renders the title with inline meta, the description, and actions in one head
   expect(banner).toHaveClass('ws-page-heading', 'extra')
   expect(banner).toHaveTextContent('Manage lab samples.')
   expect(screen.getByRole('button', { name: 'Export' }).parentElement).toHaveClass('ws-header-actions')
+  expect(document.title).toBe('Samples | AgriScan Pro')
 })
 
 it('omits the meta row, description and actions slot when they are not given', () => {

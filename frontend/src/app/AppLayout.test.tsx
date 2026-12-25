@@ -89,7 +89,7 @@ describe('AppLayout', () => {
     expect(rail).toHaveAttribute('data-collapsed', 'true')
   })
 
-  it('derives breadcrumb sub-labels for sample detail, new, and edit routes', () => {
+  it('derives breadcrumb sub-labels for sample detail, new, edit and API reference routes', () => {
     const detail = renderLayout({ path: '/samples/detail?sample_id=%20A%2BB%20' })
     const detailNav = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })
     expect(within(detailNav).getByText('A+B')).toHaveClass('font-mono')
@@ -111,8 +111,12 @@ describe('AppLayout', () => {
     expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('S-9')
     editId.unmount()
 
-    renderLayout({ path: '/samples/edit' })
+    const edit = renderLayout({ path: '/samples/edit' })
     expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Edit sample')
+    edit.unmount()
+
+    renderLayout({ path: '/guide/api' })
+    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent('Guide/API reference')
   })
 
   it('switches to the editorial shell without rail, offset or workspace palette and keeps the full footer', () => {

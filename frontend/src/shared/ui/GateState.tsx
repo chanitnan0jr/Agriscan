@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { appCopy, useLocale } from '../i18n/locale'
+import { usePageTitle } from './usePageTitle'
 
 /** Full-page notice for guests and accounts without the permission a page needs (title, optional action such as "Sign in"). */
 export function GateMessage({ title, action }: { title: string; action?: ReactNode }) {
+  usePageTitle(title)
   return (
     <section className="mx-auto max-w-[1440px] px-4 pt-28 pb-20 sm:px-10 lg:px-12">
       <div className="ws-state mx-auto max-w-xl">

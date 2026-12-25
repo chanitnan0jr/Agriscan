@@ -9,6 +9,7 @@ it('announces the reason as the page heading with its optional action', () => {
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible()
   rerender(<GateMessage title="No access" />)
   expect(screen.getByRole('heading', { name: 'No access' })).toBeVisible()
+  expect(document.title).toBe('No access | AgriScan Pro')
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 

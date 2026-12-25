@@ -6,6 +6,7 @@ import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
 import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, EXPORT_SAMPLES_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
 import { appCopy, useLocale } from '../shared/i18n/locale'
+import { usePageTitle } from '../shared/ui/usePageTitle'
 import { AppLayout } from './AppLayout'
 
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
@@ -26,6 +27,7 @@ const samplesListAddress = /^\/samples(\/(import|export))?\/?$/i
 function NotFoundPage() {
   const { locale } = useLocale()
   const t = appCopy[locale]
+  usePageTitle(t.notFound)
   return (
     <section className="mx-auto max-w-6xl px-4 pt-24 pb-20">
       <div className="ws-state">
