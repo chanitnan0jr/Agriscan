@@ -107,7 +107,7 @@ flowchart TB
 | `ORIGIN_VERIFY_SECRET` | ว่าง = ปิดตรวจ; มีค่า = ตรวจทุก request และเชื่อ `X-Forwarded-For` 1 hop สำหรับ rate limit | `newMux`, `newHandler` |
 | `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ผิด = start ไม่ขึ้น | `main.go` `runServe` |
 | `SAMPLES_MAX_FILTER_VALUES` | ค่าเริ่มต้น 20, ช่วง 1..1000, ใช้ร่วม samples/export/dashboard/weather | `main.go` `runServe` |
-| `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = Google ตอบ 503 ที่ `/google/start` (NASA ใช้ endpoint เริ่มต้น) | `main.go` `runServe` |
+| `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = `/google/start` ตอบ `302 /?signin_error=SERVICE_UNAVAILABLE` (NASA ใช้ endpoint เริ่มต้น) | `main.go` `runServe` |
 | `BACKUP_REQUEST_FILE`, `BACKUP_DEBOUNCE`, `BACKUP_MAX_WAIT` | ไฟล์ marker ว่าง = ปิด backup request; ระยะเวลาว่าง = 5 และ 15 นาที | [`backup.go`](../../backend/cmd/agriscan/backup.go) |
 | HTTP server | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB`, graceful shutdown 25s | `main.go` `runServe` |
 
