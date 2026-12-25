@@ -128,7 +128,9 @@ func TestHandlerRoutesTemplatesPreviewAndCommit(t *testing.T) {
 		csvBody := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,0.00001\n"
 		recPrev := do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "ok.csv", csvBody, map[string]string{"mode": "create"})))
 		var prev PreviewResponse
-		if recPrev.Code != http.StatusOK || json.Unmarshal(recPrev.Body.Bytes(), &prev) != nil || prev.PreviewToken == "" {
+		if recPrev.Code != http.StatusOK || json.Unmarshal(recPrev.Body.Bytes(), &prev) != nil || prev.PreviewToken == "" ||
+			!bytes.Contains(recPrev.Body.Bytes(), []byte(`"blank_toxin_cells":0`)) ||
+			!bytes.Contains(recPrev.Body.Bytes(), []byte(`"ignored_columns":[]`)) {
 			t.Fatalf("preview mismatch: code=%d body=%s", recPrev.Code, recPrev.Body.String())
 		}
 

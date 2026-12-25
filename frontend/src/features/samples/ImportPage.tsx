@@ -17,7 +17,7 @@ type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'l
   | 'verifyAgain' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
 type Failure = { key: FailureKey; detail?: string; requestId?: string | null }
 
-type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; error?: Failure }
+type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; blanksConfirmed: boolean; error?: Failure }
 type Flow =
   | { status: 'ready'; file: File | null; error?: Failure }
   | { status: 'previewing'; file: File }
@@ -101,16 +101,47 @@ function DuplicateChoice({ review, canOverwrite, onPolicy }: {
   )
 }
 
-function ReviewContent({ review, canOverwrite, onPolicy, onSave, signInAgain }: {
+function ToxinColumnChecks({ review, onConfirmBlanks }: { review: Review; onConfirmBlanks: (confirmed: boolean) => void }) {
+  const { locale } = useLocale()
+  const t = importCopy[locale]
+  const id = useId()
+  const { blank_toxin_cells, ignored_columns } = review.data
+  return (
+    <>
+      {ignored_columns.length > 0 && (
+        <>
+          <ImportIDs ids={[...new Set(ignored_columns)]} label={t.ignoredColumns} />
+          <p className="ws-section-note">{t.ignoredColumnsHelp}</p>
+        </>
+      )}
+      {blank_toxin_cells > 0 && (
+        <div className="ws-options">
+          <label className="ws-option">
+            <input type="checkbox" checked={review.blanksConfirmed} onChange={event => onConfirmBlanks(event.currentTarget.checked)}
+              aria-labelledby={`${id}-title`} aria-describedby={`${id}-note`} />
+            <span id={`${id}-title`} className="ws-option-title">
+              {t.blankCells.replace('{count}', new Intl.NumberFormat(locale).format(blank_toxin_cells))}
+            </span>
+            <span id={`${id}-note`} className="ws-option-note">{t.blankCellsNote}</span>
+          </label>
+        </div>
+      )}
+    </>
+  )
+}
+
+function ReviewContent({ review, canOverwrite, onPolicy, onConfirmBlanks, onSave, signInAgain }: {
   review: Review
   canOverwrite: boolean
   onPolicy: (policy: DuplicatePolicy) => void
+  onConfirmBlanks: (confirmed: boolean) => void
   onSave: (policy: DuplicatePolicy) => void
   signInAgain: () => void
 }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const { data: stats, policy } = review
+  const { data: stats, policy, blanksConfirmed } = review
+  const blanksPending = stats.blank_toxin_cells > 0 && !blanksConfirmed
   return (
     <>
       <StatStrip stats={[
@@ -118,8 +149,9 @@ function ReviewContent({ review, canOverwrite, onPolicy, onSave, signInAgain }: 
         { label: t.duplicates, value: stats.duplicate_sample_ids.length }, { label: t.invalid, value: stats.failed_rows.length },
       ]} note={t.reviewNote} />
       <DuplicateChoice review={review} canOverwrite={canOverwrite} onPolicy={onPolicy} />
+      <ToxinColumnChecks review={review} onConfirmBlanks={onConfirmBlanks} />
       {review.error && <FailureMessage failure={review.error} signInAgain={signInAgain} />}
-      <button type="button" className="ws-control ws-primary import-submit" disabled={stats.valid_rows === 0 || policy === null}
+      <button type="button" className="ws-control ws-primary import-submit" disabled={stats.valid_rows === 0 || policy === null || blanksPending}
         onClick={policy === null ? undefined : () => onSave(policy)}>{t.save}</button>
       <ImportIDs ids={stats.unmatched_sample_ids} label={t.missing} />
       <ImportFailures rows={stats.failed_rows} />
@@ -265,7 +297,7 @@ export default function ImportPage() {
     try {
       const data = await previewImport(mode, file, token, signal)
       signal.throwIfAborted()
-      setFlow({ status: 'review', file, data, policy: data.duplicate_sample_ids.length ? null : 'skip' })
+      setFlow({ status: 'review', file, data, policy: data.duplicate_sample_ids.length ? null : 'skip', blanksConfirmed: false })
     } catch (error) {
       if (controller.signal.aborted) return
       const failure = requestProblem(error) ?? { key: 'failedRequest', requestId: error instanceof ApiError ? error.requestId : null }
@@ -333,6 +365,7 @@ export default function ImportPage() {
           <section className="ws-surface ws-surface-body import-stage" aria-labelledby="import-review">
             <h2 className="ws-section-title" id="import-review" ref={heading} tabIndex={-1}>{t.review}</h2>
             <ReviewContent review={flow} canOverwrite={canUpdate} onPolicy={policy => setFlow({ ...flow, policy })}
+              onConfirmBlanks={blanksConfirmed => setFlow({ ...flow, blanksConfirmed })}
               onSave={policy => { void save(flow, policy) }} signInAgain={signInAgain} />
           </section>
         )}

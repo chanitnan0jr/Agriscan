@@ -19,6 +19,7 @@ export type GuideLabels = {
   readonly imports: Text<
     | 'stepMode' | 'stepFile' | 'stepReview' | 'stepResult' | 'create' | 'update' | 'template' | 'prefilled' | 'prefilledFields' | 'prefilledDownload'
     | 'screening' | 'preview' | 'save' | 'duplicatePolicy' | 'skip' | 'overwrite' | 'overwriteHelp' | 'formats' | 'downloadReport' | 'mode'
+    | 'ignoredColumns'
   >
   readonly process: Text<'approve' | 'timelineTitle' | 'performedBy'>
   readonly account: Text<'title' | 'saveName' | 'changePassword' | 'setPassword' | 'passwordRule' | 'forcedTitle' | 'profileNote' | 'signOut'>
@@ -242,11 +243,11 @@ function importSteps({ t, say, q }: Context): GuideBlock {
   return steps(
     say(`${q(i.stepMode)}: choose ${q(i.create)} or ${q(i.update)}, then under ${q(i.template)} download CSV or Excel.`, `${q(i.stepMode)}: เลือก ${q(i.create)} หรือ ${q(i.update)} แล้วที่ ${q(i.template)} ดาวน์โหลด CSV หรือ Excel`),
     say(
-      'The template has a column for every toxin. Delete the columns of toxins you did not test, and do not rename the ones you keep. A blank cell in a column you keep is saved as <LOD ("not detected"), and a new sample with such a column becomes Completed. If you fill in only the sample details and leave the toxin columns in, every toxin is recorded as not detected.',
-      'แม่แบบมีคอลัมน์ของสารพิษทุกชนิด ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ และห้ามเปลี่ยนชื่อคอลัมน์ที่เก็บไว้ ช่องว่างในคอลัมน์ที่เก็บไว้จะบันทึกเป็น <LOD (ตรวจไม่พบ) และตัวอย่างใหม่ที่มีคอลัมน์เช่นนี้จะมีสถานะเสร็จแล้ว หากกรอกเฉพาะข้อมูลตัวอย่างแล้วปล่อยคอลัมน์สารพิษไว้ ระบบจะบันทึกว่าตรวจไม่พบสารพิษทุกชนิด',
+      `The ${q(i.create)} template has the sample details only. To include lab results, add one column for each toxin you tested, named with its code, such as AFB1. The ${q(i.update)} template has a column for every toxin: delete the ones you did not test. A blank cell in a toxin column is saved as <LOD ("not detected"), and a new sample with toxin columns becomes Completed.`,
+      `แม่แบบ ${q(i.create)} มีเฉพาะรายละเอียดตัวอย่าง หากต้องการใส่ผลตรวจ ให้เพิ่มหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิดที่ตรวจ โดยตั้งชื่อคอลัมน์ด้วยรหัสของสาร เช่น AFB1 ส่วนแม่แบบ ${q(i.update)} มีคอลัมน์ของสารพิษทุกชนิด ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ ช่องว่างในคอลัมน์สารพิษจะบันทึกเป็น <LOD (ตรวจไม่พบ) และตัวอย่างใหม่ที่มีคอลัมน์สารพิษจะมีสถานะเสร็จแล้ว`,
     ),
     say(`${q(i.stepFile)}: choose the file and press ${q(i.preview)}. Nothing is saved yet.`, `${q(i.stepFile)}: เลือกไฟล์แล้วกด ${q(i.preview)} ขั้นนี้ยังไม่บันทึก`),
-    say(`${q(i.stepReview)}: read the counts and the rows with errors, then press ${q(i.save)}. With ${q(i.create)}, do this within 15 minutes of checking, and if some IDs already exist, first answer ${q(i.duplicatePolicy)} with ${q(i.skip)} or ${q(i.overwrite)}.`, `${q(i.stepReview)}: ดูยอดและแถวที่ผิด แล้วกด ${q(i.save)} หากเลือก ${q(i.create)} ต้องกดภายใน 15 นาทีหลังตรวจไฟล์ และถ้ามีรหัสที่มีอยู่แล้ว ให้ตอบ ${q(i.duplicatePolicy)} ก่อน โดยเลือก ${q(i.skip)} หรือ ${q(i.overwrite)}`),
+    say(`${q(i.stepReview)}: read the counts and the rows with errors, then press ${q(i.save)}. If the file has blank toxin cells, you confirm their number first. With ${q(i.create)}, do this within 15 minutes of checking, and if some IDs already exist, first answer ${q(i.duplicatePolicy)} with ${q(i.skip)} or ${q(i.overwrite)}.`, `${q(i.stepReview)}: ดูยอดและแถวที่ผิด แล้วกด ${q(i.save)} หากไฟล์มีช่องสารพิษที่ว่าง ต้องยืนยันจำนวนก่อน หากเลือก ${q(i.create)} ต้องกดภายใน 15 นาทีหลังตรวจไฟล์ และถ้ามีรหัสที่มีอยู่แล้ว ให้ตอบ ${q(i.duplicatePolicy)} ก่อน โดยเลือก ${q(i.skip)} หรือ ${q(i.overwrite)}`),
     say(`${q(i.stepResult)}: rows are saved one by one, so some can fail while others are saved. ${q(i.downloadReport)} lists the failed rows. Import only those again after fixing them.`, `${q(i.stepResult)}: ระบบบันทึกทีละแถว บางแถวอาจไม่สำเร็จขณะที่แถวอื่นบันทึกแล้ว ${q(i.downloadReport)} จะได้รายการแถวที่ผิด แก้แล้วนำเข้าเฉพาะแถวเหล่านั้น`),
   )
 }
@@ -267,7 +268,7 @@ function prefilledSteps({ locale, t, say, q }: Context): GuideBlock[] {
 
 /** Columns and behaviour: backend ingestion/parser.go and ingestion/service.go. */
 function importing(context: Context): GuideSection {
-  const { locale, t, say, lab } = context
+  const { locale, t, say, q, lab } = context
   const i = t.imports
   return {
     id: 'import',
@@ -283,8 +284,8 @@ function importing(context: Context): GuideSection {
       h(say('Step by step', 'ทีละขั้น')),
       importSteps(context),
       note(say(
-        'A toxin column whose name is misspelled or unknown is ignored without any message, and the review step does not list the columns it read. After importing, open one of the samples and check that every toxin you tested is there.',
-        'คอลัมน์สารพิษที่สะกดชื่อผิดหรือระบบไม่รู้จักจะถูกข้ามโดยไม่มีข้อความแจ้ง และขั้นตรวจสอบไม่แสดงรายชื่อคอลัมน์ที่อ่านได้ หลังนำเข้าให้เปิดตัวอย่างหนึ่งรายการแล้วตรวจว่ามีสารพิษที่ตรวจครบ',
+        `A column whose name is misspelled or unknown is not imported, nor is a second column for the same toxin. ${q(i.stepReview)} lists such columns under ${q(i.ignoredColumns)}. Check that no toxin you tested is among them.`,
+        `คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น ${q(i.stepReview)} แสดงคอลัมน์เหล่านี้ที่ ${q(i.ignoredColumns)} ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น`,
       )),
       note(say(
         'An import can replace a saved toxin result, but cannot remove one. Remove it on the edit form.',

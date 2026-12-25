@@ -2244,8 +2244,8 @@
         "operationId": "getImportTemplate",
         "summary": "Download a template",
         "x-summary-th": "ดาวน์โหลดแม่แบบ",
-        "description": "A CSV or XLSX file with the standard headers. format=columns (update only) lists the columns you may choose.",
-        "x-description-th": "ไฟล์ CSV หรือ XLSX ที่มีหัวคอลัมน์มาตรฐาน format=columns (เฉพาะ update) คืนรายชื่อคอลัมน์ที่เลือกได้",
+        "description": "A CSV or XLSX file with the standard headers. The create template has sample-detail columns only; add toxin columns by code when results are known. The update template has sample_id, screening_result and every toxin column. format=columns (update only) lists the columns you may choose.",
+        "x-description-th": "ไฟล์ CSV หรือ XLSX ที่มีหัวคอลัมน์มาตรฐาน แม่แบบ create มีเฉพาะคอลัมน์รายละเอียดตัวอย่าง ให้เพิ่มคอลัมน์สารพิษด้วยรหัสเองเมื่อมีผลตรวจ แม่แบบ update มี sample_id, screening_result และสารพิษทุกคอลัมน์ format=columns (เฉพาะ update) คืนรายชื่อคอลัมน์ที่เลือกได้",
         "x-access": "permission",
         "x-rbac-actions": ["sample:import_create", "sample:import_results"],
         "security": [{"bearerAuth": []}],
@@ -2426,8 +2426,10 @@
                 "example": {
                   "total_rows": 2,
                   "valid_rows": 2,
+                  "blank_toxin_cells": 0,
                   "duplicate_sample_ids": ["DEMO-2026-001"],
                   "unmatched_sample_ids": [],
+                  "ignored_columns": [],
                   "failed_rows": [],
                   "preview_token": "<preview token>"
                 }
@@ -3865,6 +3867,11 @@
             "description": "Rows that pass the checks; in create mode this includes duplicates.",
             "x-description-th": "จำนวนแถวที่ผ่านการตรวจ ในโหมด create รวมรหัสซ้ำ"
           },
+          "blank_toxin_cells": {
+            "type": "integer",
+            "description": "Empty toxin cells in the valid rows; each is stored as <LOD when its row is saved, so ask the user before committing. ND, LOD and 0 are not empty.",
+            "x-description-th": "จำนวนช่องสารพิษที่ว่างในแถวที่ผ่านการตรวจ แต่ละช่องจะเก็บเป็น <LOD เมื่อบันทึกแถวนั้น จึงควรถามผู้ใช้ก่อนบันทึก ND, LOD และ 0 ไม่ใช่ช่องว่าง"
+          },
           "duplicate_sample_ids": {
             "type": "array",
             "items": {"type": "string"},
@@ -3877,6 +3884,12 @@
             "description": "update mode: IDs that no sample has.",
             "x-description-th": "โหมด update: รหัสที่ไม่พบตัวอย่าง"
           },
+          "ignored_columns": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Column titles whose values are not imported, as written in the file: unknown or misspelled names, columns of the other mode, another column for the same toxin or sample ID.",
+            "x-description-th": "หัวคอลัมน์ตามที่เขียนในไฟล์ซึ่งมีค่าที่ไม่ถูกนำเข้า ได้แก่ ชื่อที่ไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด และคอลัมน์ที่ซ้ำกันของสารพิษหรือรหัสตัวอย่าง"
+          },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}},
           "preview_token": {
             "type": "string",
@@ -3884,7 +3897,7 @@
             "x-description-th": "ส่งเฉพาะโหมด create อายุ 15 นาที"
           }
         },
-        "required": ["total_rows", "valid_rows", "duplicate_sample_ids", "unmatched_sample_ids", "failed_rows"]
+        "required": ["total_rows", "valid_rows", "blank_toxin_cells", "duplicate_sample_ids", "unmatched_sample_ids", "ignored_columns", "failed_rows"]
       },
       "CommitResponse": {
         "type": "object",

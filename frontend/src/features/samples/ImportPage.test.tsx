@@ -19,7 +19,9 @@ vi.mock('./importApi', async (importOriginal) => ({
 
 const file = new File(['sample_id,AFB1\nABC,1\n'], 'batch.csv')
 const diagnostics = { failed_rows: [], unmatched_sample_ids: [] }
-const preview = { ...diagnostics, total_rows: 2, valid_rows: 2, duplicate_sample_ids: [], preview_token: 'proof' }
+const preview = {
+  ...diagnostics, total_rows: 2, valid_rows: 2, duplicate_sample_ids: [], blank_toxin_cells: 0, ignored_columns: [], preview_token: 'proof',
+}
 const failure = { row_number: 3, sample_id: 'OTHER-2', code: 'DUPLICATE_REQUIRES_CONFIRMATION', import_error: 'Existing ID', raw_row: {} }
 const result = { ...diagnostics, updated_count: 0, created_count: 1, overwritten_count: 0, skipped_count: 0 }
 const query = '/samples/import?province=Bangkok&page=2'
@@ -238,16 +240,19 @@ it('keeps a pending commit on the page when leaving is declined', async () => {
   }
 })
 
-it('retains the confirmed preview and selected policy when the server rejects commit for rate limiting', async () => {
-  mockPreview.mockResolvedValue({ ...preview, duplicate_sample_ids: ['ABC'] })
+it('retains the confirmed preview, selected policy and blank-cells tick when the server rejects commit for rate limiting', async () => {
+  mockPreview.mockResolvedValue({ ...preview, duplicate_sample_ids: ['ABC'], blank_toxin_cells: 3 })
   mockCommit.mockRejectedValueOnce(new ApiError(429, 'RATE_LIMIT_EXCEEDED', '')).mockResolvedValueOnce(result)
   const { user } = renderImport()
   await review(user)
+  await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('radio', { name: 'Skip existing samples' }))
+  expect(screen.getByRole('checkbox')).toBeChecked()
   expect(screen.queryByText(/Blank sample details/)).toBeNull()
   await user.click(save())
   expect(screen.getByRole('alert')).toHaveTextContent('service is busy')
   expect(screen.getByRole('radio', { name: 'Skip existing samples' })).toBeChecked()
+  expect(screen.getByRole('checkbox')).toBeChecked()
   await user.click(save())
   expect(await screen.findByRole('heading', { name: 'Import results' })).toBeVisible()
   expect(mockPreview).toHaveBeenCalledOnce()
@@ -339,7 +344,7 @@ it('summarises the review with file, validation, duplicate, and error counts', a
   mockPreview.mockResolvedValue({
     total_rows: 7, valid_rows: 5, duplicate_sample_ids: ['A+01', 'A+02'],
     failed_rows: [failure, { ...failure, row_number: 4, sample_id: 'X-1' }, { ...failure, row_number: 5, sample_id: 'X-2' }],
-    unmatched_sample_ids: ['MISSING'], preview_token: 'proof',
+    unmatched_sample_ids: ['MISSING'], preview_token: 'proof', blank_toxin_cells: 0, ignored_columns: [],
   })
   const { user } = renderImport()
   await review(user)
@@ -444,7 +449,7 @@ it('switches import mode and reflects the choice in radios and help text', async
   expect(screen.getByRole('radio', { name: 'Register new samples' })).toBeChecked()
   expect(screen.getByRole('radio', { name: 'Update lab results' })).not.toBeChecked()
   expect(screen.getByText(/Include Sample ID, commodity/)).toBeVisible()
-  expect(screen.getByText(/delete the ones you did not test and do not rename the ones you keep.*saved as <LOD/)).toBeVisible()
+  expect(screen.getByText(/The template has the sample details only\. To include lab results, add one column for each toxin you tested, named with its code, such as AFB1\. A blank cell in a toxin column is saved as <LOD, and a sample with toxin columns becomes Completed\./)).toBeVisible()
   await user.click(screen.getByRole('radio', { name: 'Update lab results' }))
   expect(screen.getByRole('radio', { name: 'Update lab results' })).toBeChecked()
   expect(screen.getByRole('radio', { name: 'Register new samples' })).not.toBeChecked()
@@ -541,4 +546,125 @@ it('auto-selects the skip policy for a file without duplicates', async () => {
   expect(mockCommit).toHaveBeenCalledWith(
     { mode: 'create', file, ids: [], token: 'proof', policy: 'skip' }, 'test-token', expect.any(AbortSignal),
   )
+})
+
+it('lists ignored columns with spelling help only when the preview reports them', async () => {
+  mockPreview.mockResolvedValueOnce(preview)
+    .mockResolvedValueOnce({ ...preview, ignored_columns: ['AFB2x', 'comment', 'AFB2x'] })
+  const { user } = renderImport()
+  await review(user)
+  expect(screen.queryByRole('list', { name: 'Columns with values that will not be imported' })).toBeNull()
+  expect(screen.queryByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column.')).toBeNull()
+
+  await user.upload(picker(), file)
+  await user.click(check())
+  const list = await screen.findByRole('list', { name: 'Columns with values that will not be imported' })
+  expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(['AFB2x', 'comment'])
+  expect(screen.getByText('Columns with values that will not be imported (2)')).toBeVisible()
+  expect(screen.getByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column.')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+it('gates saving on the blank-cells checkbox with the exact title, note and formatted count, operable by keyboard', async () => {
+  mockPreview.mockResolvedValue({ ...preview, blank_toxin_cells: 1234 })
+  mockCommit.mockResolvedValue(result)
+  const { user } = renderImport()
+  await review(user)
+  const checkbox = screen.getByRole('checkbox', {
+    name: 'I understand that blank toxin cells are saved as <LOD (not detected). The rows that passed have 1,234.',
+    description: 'If a toxin was not tested, delete its column from the file and check the file again.',
+  })
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  expect(checkbox).not.toBeChecked()
+  expect(save()).toBeDisabled()
+  await user.click(save())
+  expect(mockCommit).not.toHaveBeenCalled()
+
+  checkbox.focus()
+  expect(checkbox).toHaveFocus()
+  await user.keyboard(' ')
+  expect(checkbox).toBeChecked()
+  expect(save()).toBeEnabled()
+
+  await user.keyboard(' ')
+  expect(checkbox).not.toBeChecked()
+  expect(save()).toBeDisabled()
+
+  await user.click(checkbox)
+  expect(checkbox).toBeChecked()
+  expect(save()).toBeEnabled()
+  await user.click(save())
+  await screen.findByRole('heading', { name: 'Import results' })
+  expect(mockCommit).toHaveBeenCalledExactlyOnceWith(
+    { mode: 'create', file, ids: [], token: 'proof', policy: 'skip' }, 'test-token', expect.any(AbortSignal),
+  )
+})
+
+it('combines the blank-cells confirmation with the valid-row and duplicate-policy conditions', async () => {
+  mockPreview.mockResolvedValueOnce({ ...preview, valid_rows: 0, blank_toxin_cells: 2 })
+    .mockResolvedValueOnce({ ...preview, duplicate_sample_ids: ['ABC'], blank_toxin_cells: 2 })
+  const { user } = renderImport()
+  await review(user)
+  const zeroValidBox = screen.getByRole('checkbox')
+  await user.click(zeroValidBox)
+  expect(zeroValidBox).toBeChecked()
+  expect(save()).toBeDisabled()
+
+  await user.upload(picker(), file)
+  await user.click(check())
+  const policyBox = await screen.findByRole('checkbox')
+  expect(policyBox).not.toBeChecked()
+  await user.click(policyBox)
+  expect(policyBox).toBeChecked()
+  expect(save()).toBeDisabled()
+
+  await user.click(screen.getByRole('radio', { name: 'Skip existing samples' }))
+  expect(save()).toBeEnabled()
+  await user.click(policyBox)
+  expect(policyBox).not.toBeChecked()
+  expect(save()).toBeDisabled()
+})
+
+it('starts the blank-cells checkbox unticked for each newly checked file in update mode', async () => {
+  const { preview_token: _proof, ...updatePreview } = preview
+  mockPreview.mockResolvedValue({ ...updatePreview, blank_toxin_cells: 5 })
+  mockCommit.mockResolvedValue(result)
+  const { user } = renderImport(false, true)
+  await review(user)
+  await user.click(screen.getByRole('checkbox'))
+  expect(save()).toBeEnabled()
+
+  await user.upload(picker(), file)
+  await user.click(check())
+  await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2))
+  await waitFor(() => {
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(save()).toBeDisabled()
+  })
+
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(save())
+  await screen.findByRole('heading', { name: 'Import results' })
+  expect(mockCommit).toHaveBeenCalledExactlyOnceWith({ mode: 'update', file }, 'test-token', expect.any(AbortSignal))
+})
+
+it('shows the blank-cells confirmation and ignored columns in Thai', async () => {
+  window.localStorage.setItem('agriscan-locale', 'th')
+  mockPreview.mockResolvedValue({ ...preview, blank_toxin_cells: 2500, ignored_columns: ['AFB2x'] })
+  const { user } = renderImport()
+  await user.upload(screen.getByLabelText('เลือกหรือลากไฟล์มาวาง'), file)
+  await user.click(screen.getByRole('button', { name: 'ตรวจไฟล์' }))
+  await screen.findByRole('heading', { name: 'ตรวจสอบก่อนนำเข้า' })
+
+  expect(screen.getByRole('list', { name: 'คอลัมน์ที่มีค่าไม่ถูกนำเข้า' })).toHaveTextContent('AFB2x')
+  expect(screen.getByText('หากมีสารพิษที่ตรวจอยู่ในรายการนี้ ให้ตรวจตัวสะกดของชื่อคอลัมน์ และดูว่าสารนั้นมีเพียงคอลัมน์เดียว')).toBeVisible()
+  const checkbox = screen.getByRole('checkbox', {
+    name: 'รับทราบว่าช่องสารพิษที่ว่างจะบันทึกเป็น <LOD (ตรวจไม่พบ) แถวที่ผ่านการตรวจมี 2,500 ช่อง',
+    description: 'หากไม่ได้ตรวจสารใด ให้ลบคอลัมน์ของสารนั้นออกจากไฟล์ แล้วตรวจไฟล์อีกครั้ง',
+  })
+  const thaiSave = screen.getByRole('button', { name: 'ยืนยันนำเข้า' })
+  expect(checkbox).not.toBeChecked()
+  expect(thaiSave).toBeDisabled()
+  await user.click(checkbox)
+  expect(thaiSave).toBeEnabled()
 })

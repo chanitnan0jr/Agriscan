@@ -53,14 +53,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["เลือกโหมดใน ImportPage"] --> B{"โหมด"}
-    B -->|"create sample:import_create"| T1["ดาวน์โหลดแม่แบบ GET /api/v1/import-templates"]
+    B -->|"create sample:import_create"| T1["ดาวน์โหลดแม่แบบรายละเอียดตัวอย่าง GET /api/v1/import-templates"]
     B -->|"update sample:import_results"| T2["แม่แบบเติมรหัส POST /api/v1/import-templates"]
-    T1 --> F["เลือกไฟล์ CSV หรือ XLSX"]
+    T1 --> F["เลือกไฟล์ CSV หรือ XLSX และเพิ่มคอลัมน์สารพิษด้วยรหัสเองถ้ามีผลตรวจ"]
     T2 --> F
     F --> P["POST /api/v1/imports/preview"]
     P --> PV{"โหมด"}
-    PV -->|"create"| PC["คืน duplicate_sample_ids failed_rows และ preview_token"]
-    PV -->|"update"| PU["คืน unmatched_sample_ids และ failed_rows ตามขอบเขต"]
+    PV -->|"create"| PC["คืน duplicate_sample_ids failed_rows blank_toxin_cells ignored_columns และ preview_token"]
+    PV -->|"update"| PU["คืน unmatched_sample_ids failed_rows blank_toxin_cells ignored_columns ตามขอบเขต"]
     PC --> D{"มีรหัสซ้ำ"}
     D -->|"ไม่มี"| CM["POST /api/v1/imports พร้อม preview_token"]
     D -->|"มี ให้ผู้ใช้เลือก"| PO{"duplicate_policy"}
@@ -89,6 +89,7 @@ flowchart TD
 - ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`, `Commit`, `commitCreate`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/ingestion/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
 - ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5
+- Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้านำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้
 
 ---
 

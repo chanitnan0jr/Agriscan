@@ -45,13 +45,19 @@ describe('guideSections', () => {
     expect(rows[5]?.[0]).toBe('Completed')
   })
 
-  it('warns in the import steps that a blank toxin column records "not detected"', () => {
-    const importSteps = en.find(({ id }) => id === 'import')?.blocks.find((block) => block.kind === 'steps')
-    const step = importSteps?.kind === 'steps' ? importSteps.items[1] : ''
-    for (const part of ['Delete the columns of toxins you did not test', 'do not rename', 'saved as <LOD', 'becomes Completed', 'every toxin is recorded as not detected']) {
-      expect(step).toContain(part)
+  it('warns in the import steps about blank toxin cells and confirming their count', () => {
+    const stepsOf = (sections: typeof en) => {
+      const importSteps = sections.find(({ id }) => id === 'import')?.blocks.find((block) => block.kind === 'steps')
+      return importSteps?.kind === 'steps' ? importSteps.items : []
     }
-    expect(text(th.flatMap(({ blocks }) => blocks))).toContain('ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ')
+    const enSteps = stepsOf(en)
+    const thSteps = stepsOf(th)
+    expect(enSteps[1]).toBe('The “imports.create” template has the sample details only. To include lab results, add one column for each toxin you tested, named with its code, such as AFB1. The “imports.update” template has a column for every toxin: delete the ones you did not test. A blank cell in a toxin column is saved as <LOD ("not detected"), and a new sample with toxin columns becomes Completed.')
+    expect(thSteps[1]).toBe('แม่แบบ “imports.create” มีเฉพาะรายละเอียดตัวอย่าง หากต้องการใส่ผลตรวจ ให้เพิ่มหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิดที่ตรวจ โดยตั้งชื่อคอลัมน์ด้วยรหัสของสาร เช่น AFB1 ส่วนแม่แบบ “imports.update” มีคอลัมน์ของสารพิษทุกชนิด ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ ช่องว่างในคอลัมน์สารพิษจะบันทึกเป็น <LOD (ตรวจไม่พบ) และตัวอย่างใหม่ที่มีคอลัมน์สารพิษจะมีสถานะเสร็จแล้ว')
+    expect(enSteps[3]).toContain('then press “imports.save”. If the file has blank toxin cells, you confirm their number first. With “imports.create”')
+    expect(thSteps[3]).toContain('แล้วกด “imports.save” หากไฟล์มีช่องสารพิษที่ว่าง ต้องยืนยันจำนวนก่อน หากเลือก “imports.create”')
+    expect(english('import')).toContain('A column whose name is misspelled or unknown is not imported, nor is a second column for the same toxin. “imports.stepReview” lists such columns under “imports.ignoredColumns”. Check that no toxin you tested is among them.')
+    expect(text(th.flatMap(({ blocks }) => blocks))).toContain('คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น “imports.stepReview” แสดงคอลัมน์เหล่านี้ที่ “imports.ignoredColumns” ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น')
   })
 
   it('says who sees which dashboard and what the public one leaves out', () => {
@@ -65,7 +71,7 @@ describe('guideSections', () => {
   })
 
   it('tells a new researcher what a file and the list will and will not do', () => {
-    for (const part of ['can replace a saved toxin result, but cannot remove one', 'misspelled or unknown is ignored', 'ภาคอีสาน', 'feed (อาหารสัตว์)', 'imports.prefilledDownload', 'up to 100']) {
+    for (const part of ['can replace a saved toxin result, but cannot remove one', 'misspelled or unknown is not imported', 'ภาคอีสาน', 'feed (อาหารสัตว์)', 'imports.prefilledDownload', 'up to 100']) {
       expect(english('import')).toContain(part)
     }
     expect(english('samples')).toContain('press “form.removeResult” next to it, then “form.saveChanges”')

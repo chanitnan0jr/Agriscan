@@ -48,6 +48,133 @@ func TestServicePreviewQueriesBatches(t *testing.T) {
 	}
 }
 
+func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	ownerA, ownerB := int64(10), int64(20)
+	signer, err := platform.NewHMACSigner("test-secret-for-preview-reporting-32b")
+	if err != nil {
+		t.Fatalf("NewHMACSigner: %v", err)
+	}
+
+	t.Run("create counts blank and spaces, markers and 0, failed rows, duplicates and unknown columns", func(t *testing.T) {
+		t.Parallel()
+		csv := "sample_id,sub_type,region,province,AFB1,AFB2,DON,FB1,FB2,ZEA,,AFB!,notes\n" +
+			"LAB-BLANK,Rice,Central,Bangkok,,   ,LOD,<LOD,ND,BDL,,1,2\n" +
+			"LAB-MARK,Rice,Central,Bangkok,<0.5,0,0.0,LOD,<LOD,ND,,1,2\n" +
+			"LAB-FAIL,,Central,Bangkok,,,,,,0,,1,2\n"
+		svc := NewService(&stubStore{findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+			if !slices.Equal(ids, []string{"LAB-BLANK", "LAB-MARK"}) {
+				t.Fatalf("unexpected preview lookup ids: %v", ids)
+			}
+			return map[string]ExistingSample{"LAB-BLANK": {SampleID: "LAB-BLANK"}}, nil
+		}}, signer, Config{})
+		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "blanks.csv", strings.NewReader(csv))
+		if err != nil || got.TotalRows != 3 || got.ValidRows != 2 || got.BlankToxinCells != 2 ||
+			!slices.Equal(got.DuplicateSampleIDs, []string{"LAB-BLANK"}) ||
+			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "MISSING_REQUIRED_FIELD" ||
+			!slices.Equal(got.IgnoredColumns, []string{"AFB!", "notes"}) {
+			t.Fatalf("create preview = %+v, err=%v", got, err)
+		}
+	})
+
+	t.Run("duplicate toxin column counts only the first used value and is reported ignored", func(t *testing.T) {
+		t.Parallel()
+		csv := "sample_id,sub_type,region,province,AFG1,Aflatoxin G1\n" +
+			"LAB-DUP1,Rice,Central,Bangkok,,7\n" +
+			"LAB-DUP2,Rice,Central,Bangkok,3,\n" +
+			"LAB-DUP3,Rice,Central,Bangkok,3,garbage\n"
+		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+			return map[string]ExistingSample{}, nil
+		}}, signer, Config{})
+		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "dup.csv", strings.NewReader(csv))
+		if err != nil || got.TotalRows != 3 || got.ValidRows != 2 || got.BlankToxinCells != 1 ||
+			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "INVALID_TOXIN_VALUE" ||
+			!slices.Equal(got.IgnoredColumns, []string{"Aflatoxin G1"}) {
+			t.Fatalf("duplicate toxin preview = %+v, err=%v", got, err)
+		}
+	})
+
+	t.Run("update counts only matched in-scope rows and reports create-only columns ignored", func(t *testing.T) {
+		t.Parallel()
+		csv := "sample_id,sub_type,food_feed_type,screening_result,AFB1,AFB2\n" +
+			"LAB-OWN,Rice,food,positive,,   \n" +
+			"LAB-OTHER,Rice,food,,,\n" +
+			"LAB-MISS,Rice,food,,,\n" +
+			"LAB-BAD,Rice,food,,bad,\n"
+		svc := NewService(&stubStore{findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+			if !slices.Equal(ids, []string{"LAB-OWN", "LAB-OTHER", "LAB-MISS"}) {
+				t.Fatalf("unexpected preview lookup ids: %v", ids)
+			}
+			return map[string]ExistingSample{
+				"LAB-OWN":   {SampleID: "LAB-OWN", RecordedByID: &ownerA},
+				"LAB-OTHER": {SampleID: "LAB-OTHER", RecordedByID: &ownerB},
+			}, nil
+		}}, nil, Config{})
+		got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "update.csv", strings.NewReader(csv))
+		if err != nil || got.TotalRows != 4 || got.ValidRows != 1 || got.BlankToxinCells != 2 ||
+			!slices.Equal(got.UnmatchedSampleIDs, []string{"LAB-MISS"}) ||
+			!slices.Equal(got.IgnoredColumns, []string{"sub_type", "food_feed_type"}) || len(got.FailedRows) != 2 ||
+			got.FailedRows[0].Code != "INVALID_TOXIN_VALUE" || got.FailedRows[1].Code != "SCOPE_FORBIDDEN" {
+			t.Fatalf("update preview = %+v, err=%v", got, err)
+		}
+	})
+
+	t.Run("two-row LC-MS header reports only titles nothing is imported from", func(t *testing.T) {
+		t.Parallel()
+		// Aflatoxin B1 keeps its retention time unlisted, Ochratoxin A has no concentration column, Zearalenon is misspelled.
+		twoRowCSV := ",Sample,,Aflatoxin B1 Results,Aflatoxin B1 Results,DON Results,Ochratoxin A Results,Zearalenon Results,\n" +
+			"Name,Acq. Date-Time,Data File,RT,Final Conc.,Final Conc.,RT,RT,Final Conc.\n" +
+			"LAB-2026-001,3/13/2026 11:46,QC,9.99,7.5,,1,2,3\n" +
+			"test-999,3/13/2026 11:50,QC,1,4,2,1,2,3\n"
+		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+			return map[string]ExistingSample{"LAB-2026-001": {SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, nil
+		}}, nil, Config{})
+		got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "lcms.csv", strings.NewReader(twoRowCSV))
+		if err != nil || got.TotalRows != 2 || got.ValidRows != 1 || got.BlankToxinCells != 1 ||
+			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "RESERVED_SAMPLE_ID" ||
+			!slices.Equal(got.IgnoredColumns, []string{"Ochratoxin A Results", "Zearalenon Results"}) {
+			t.Fatalf("two-row preview = %+v, err=%v", got, err)
+		}
+	})
+
+	for name, tc := range map[string]struct {
+		csv  string
+		want []string
+	}{
+		"a toxin measured twice under one merged title": {"Sample,AFB1 Results,,\nName,RT,Final Conc.,Final Conc.\nLAB-OWN,1,,44\n", []string{"AFB1 Results"}},
+		"the same title twice in a row":                 {"Sample,AFB1 Results,AFB1 Results\nName,Final Conc.,Final Conc.\nLAB-OWN,2,3\n", []string{"AFB1 Results"}},
+		"titles without Latin letters":                  {"Sample,AFB1 Results,อะฟลาทอกซิน,***\nName,Final Conc.,Final Conc.,Final Conc.\nLAB-OWN,2,9,9\n", []string{"อะฟลาทอกซิน", "***"}},
+		"the same header three times":                   {"sample_id,AFB1,AFB1,AFB1\nLAB-OWN,1,2,3\n", []string{"AFB1", "AFB1"}},
+		"a second sample ID column":                     {"Sample Code,AFB1,sample_id\nLAB-OLD,1,LAB-OWN\n", []string{"Sample Code"}},
+	} {
+		t.Run("reports "+name, func(t *testing.T) {
+			t.Parallel()
+			svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+				return map[string]ExistingSample{"LAB-OWN": {SampleID: "LAB-OWN", RecordedByID: &ownerA}}, nil
+			}}, nil, Config{})
+			got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "titles.csv", strings.NewReader(tc.csv))
+			if err != nil || got.ValidRows != 1 || !slices.Equal(got.IgnoredColumns, tc.want) {
+				t.Fatalf("preview = %+v, err=%v, want ignored %v", got, err, tc.want)
+			}
+		})
+	}
+
+	t.Run("file without toxin columns has zero blanks and no ignored columns", func(t *testing.T) {
+		t.Parallel()
+		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+			return map[string]ExistingSample{}, nil
+		}}, signer, Config{})
+		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "details.csv",
+			strings.NewReader("sample_id,sub_type,region,province\nLAB-NONE,Rice,Central,Bangkok\n"))
+		if err != nil || got.TotalRows != 1 || got.ValidRows != 1 || got.BlankToxinCells != 0 ||
+			got.IgnoredColumns == nil || len(got.IgnoredColumns) != 0 {
+			t.Fatalf("no-toxin preview = %+v, err=%v", got, err)
+		}
+	})
+}
+
 func TestServiceCommitChecksWholeFileBeforeWriting(t *testing.T) {
 	t.Parallel()
 	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}

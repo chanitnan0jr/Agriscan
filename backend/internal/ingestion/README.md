@@ -24,10 +24,10 @@
 
 | Endpoint | สิทธิ์ | Rate Limit (`main.go`) | หน้าที่ |
 |---|---|---|---|
-| `GET /api/v1/import-templates?mode=create\|update&format=csv\|xlsx` | `sample:import_create` หรือ `sample:import_results` | — | ดาวน์โหลดไฟล์แม่แบบ `53` คอลัมน์ (`create`) หรือ `42` คอลัมน์ (`update`: `sample_id`, `screening_result` + `40` toxins) |
+| `GET /api/v1/import-templates?mode=create\|update&format=csv\|xlsx` | `sample:import_create` หรือ `sample:import_results` | — | ดาวน์โหลดไฟล์แม่แบบ `13` คอลัมน์ (`create`: เฉพาะรายละเอียดตัวอย่าง เพิ่มคอลัมน์สารพิษด้วยรหัสเองเมื่อมีผลตรวจ) หรือ `42` คอลัมน์ (`update`: `sample_id`, `screening_result` + `40` toxins) |
 | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | — | คืนชื่อคอลัมน์ผลตรวจสำหรับตัวเลือกของแม่แบบ XLSX |
 | `POST /api/v1/import-templates` | `sample:view_list_detail` และ `sample:import_results` รายรหัส | `2 req/s, burst 5` | สร้างแม่แบบ Update XLSX จาก `sample_ids` สูงสุด 100 รายการและ `columns` ที่เลือก |
-| `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `duplicate_sample_ids`, `unmatched_sample_ids`, `failed_rows` และ `preview_token` สำหรับ `create` |
+| `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `blank_toxin_cells`, `duplicate_sample_ids`, `unmatched_sample_ids`, `ignored_columns`, `failed_rows` และ `preview_token` สำหรับ `create` |
 | `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | บันทึกทีละแถว คืน `created_count`, `overwritten_count`, `updated_count`, `skipped_count`, `unmatched_sample_ids` และ `failed_rows` |
 
 คำขอ `POST` ใช้ rate limiter ต่อ IP ร่วมกัน ทุกเส้นทางต้องมี Bearer token และตั้ง `Cache-Control: no-store` สำหรับผลตอบกลับ [จุดลงทะเบียน routes](../../cmd/agriscan/main.go)
@@ -107,6 +107,9 @@ flowchart TD
 - **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
   - ตรวจแถวที่ 2 จากตำแหน่งหัวกลุ่ม Sample และสารพิษ และรองรับหัวกลุ่มที่ Merge ใน XLSX
   - อ่านค่าความเข้มข้นจากคอลัมน์ย่อยที่ว่างหรือชื่อ `Final Conc.` และข้าม `RT`, `Area` และ `Acq. Date-Time`
+- **ช่องสารพิษว่างและคอลัมน์ที่ถูกละเว้น** ([`parser.go`](./parser.go) · [`service.go`](./service.go))
+  - `blank_toxin_cells` นับช่องสารพิษที่ว่างหรือมีแต่ช่องว่างในแถวที่อยู่ใน `valid_rows` ทั้งโหมด `create` และ `update` ไม่นับแถวที่ผิด รหัสไม่พบ หรืออยู่นอกขอบเขต เครื่องหมาย `LOD`/`<LOD`/`ND`/`BDL`/`<x` และ `0` ไม่ถือว่าว่าง ถ้ามีหลายคอลัมน์ของสารพิษเดียวกันนับเฉพาะคอลัมน์ที่ใช้ค่า
+  - `ignored_columns` คือหัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า ตามที่เขียนและเรียงตามไฟล์: ชื่อที่สะกดผิดหรือไม่รู้จัก คอลัมน์รายละเอียดเมื่ออยู่ในโหมด `update` และคอลัมน์ที่ซ้ำกันของสารพิษ (ใช้คอลัมน์แรก แต่ค่าที่อ่านไม่ได้ในคอลัมน์หลังยังทำให้แถวไม่ผ่าน) หรือรหัสตัวอย่าง (ใช้คอลัมน์สุดท้าย) ไม่รวมหัวว่าง ไฟล์ LC-MS/MS หัวสองแถวนับทั้งกลุ่ม: ถ้า `Final Conc.` ถูกนำเข้า `RT` ข้างกันไม่ถูกรายงาน และไม่รายงานข้อมูลการรันเครื่องใต้ `Sample`
 - **การตรวจข้อมูลและการบันทึก**
   - CSV ต้องเป็น UTF-8 และมีจำนวนช่องเท่าหัวตาราง แถวเสียระบุเลขบรรทัดที่ record เริ่มจริง รวมบรรทัดว่างและ record ที่มีหลายบรรทัด
   - โหมด `create` ตรวจ `region`/`province` ด้วย `locations.Validate` ชุดเดียวกับฟอร์ม (`canonicalizeLocation` ใน [`parser.go`](./parser.go)): จังหวัดไม่รู้จัก → `INVALID_ENUM`, ภูมิภาคไม่ตรงจังหวัด → `REGION_MISMATCH` รับชื่อไทยและชื่อเรียกอื่น และบันทึกชื่อ canonical ภาษาอังกฤษ โหมด `update` ไม่แตะตำแหน่ง

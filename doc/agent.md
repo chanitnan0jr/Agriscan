@@ -64,7 +64,7 @@
 
 | ขั้น | สิ่งที่ต้องตรวจได้ |
 |---|---|
-| 1. นักวิจัย A ลงทะเบียน | `LAB-2026-001` เป็น Rice, `region=Central`, `province=Bangkok`, `district=Chatuchak`, `AFB1=7.5`, `DON=500` µg/kg คอลัมน์สารที่มีในแม่แบบและเว้นว่างเป็น `<LOD` ให้บันทึกเจ้าของ A และเวลารับแรกไว้เทียบ [แถวแม่แบบ](UserStory/Import.md#us-imp-01) |
+| 1. นักวิจัย A ลงทะเบียน | `LAB-2026-001` เป็น Rice, `region=Central`, `province=Bangkok`, `district=Chatuchak`, `AFB1=7.5`, `DON=500` µg/kg (แม่แบบมีเฉพาะรายละเอียดตัวอย่าง ผู้ใช้เพิ่มคอลัมน์ `AFB1` และ `DON` เอง) คอลัมน์สารพิษที่เพิ่มแต่เว้นว่างเป็น `<LOD` ให้บันทึกเจ้าของ A และเวลารับแรกไว้เทียบ [แถวแม่แบบ](UserStory/Import.md#us-imp-01) |
 | 2. Admin แก้เฉพาะ `AFB1` | ไฟล์ `update` มีเพียง `sample_id,AFB1` และค่าใหม่ `8` ค่า `DON` ยังเป็น `500` เจ้าของและเวลารับเดิม ส่วน `updated_by_id` เป็น Admin [การอัปเดตผล](UserStory/Import.md#us-imp-02) |
 | 3. A และ B ส่งออก | ทั้ง CSV และ XLSX ของ A มีรหัสเดิม `AFB1=8`, `DON=500` และ `<LOD` ตรงกับ flag ส่วน B ส่งออกทั้งหมดแล้วไม่มีแถวของ A [การตรวจไฟล์ส่งออก](UserStory/Export.md#us-exp-01) |
 | 4. เปิด Dashboard | ให้ B มีอีก 1 Sample ที่มีแต่ `<LOD` Dashboard ภายในของ A ได้ `1/1` Positive ของ B ได้ `0/1` และของ Admin ได้ `1/2 = 50%` จำนวนผลรายสารไม่เปลี่ยนตัวหาร Guest เห็นเฉพาะข้อมูลที่ผ่านการปกปิดแล้ว [สูตร KPI](APIContract/README.md#dashboard-counts) · [ตัวอย่าง JSON สาธารณะ](APIContract/README.md#public-privacy) |

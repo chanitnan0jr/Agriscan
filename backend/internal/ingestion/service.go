@@ -57,8 +57,10 @@ type BackupRequester interface {
 type PreviewResponse struct {
 	TotalRows          int         `json:"total_rows"`
 	ValidRows          int         `json:"valid_rows"`
+	BlankToxinCells    int         `json:"blank_toxin_cells"`
 	DuplicateSampleIDs []string    `json:"duplicate_sample_ids"`
 	UnmatchedSampleIDs []string    `json:"unmatched_sample_ids"`
+	IgnoredColumns     []string    `json:"ignored_columns"`
 	FailedRows         []FailedRow `json:"failed_rows"`
 	PreviewToken       string      `json:"preview_token,omitempty"`
 }
@@ -215,7 +217,7 @@ func (s *Service) Preview(ctx context.Context, actor rbac.Identity, authenticate
 		batch = batch[:0]
 		return err
 	}
-	resp.TotalRows, err = s.scanValidated(ctx, upload, mode, func(row ParsedRow, failure *FailedRow) error {
+	resp.TotalRows, resp.IgnoredColumns, err = s.scanValidated(ctx, upload, mode, func(row ParsedRow, failure *FailedRow) error {
 		if failure != nil {
 			resp.FailedRows = append(resp.FailedRows, *failure)
 			return nil
@@ -252,6 +254,7 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 		ex, found := existing[row.SampleID]
 		if mode == ModeCreate {
 			resp.ValidRows++
+			resp.BlankToxinCells += row.BlankToxinCells
 			if found {
 				resp.DuplicateSampleIDs = append(resp.DuplicateSampleIDs, strings.Clone(row.SampleID))
 			}
@@ -267,6 +270,7 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 			continue
 		}
 		resp.ValidRows++
+		resp.BlankToxinCells += row.BlankToxinCells
 	}
 
 	return nil
@@ -274,9 +278,9 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 
 // Account for a possible diagnostic for every row, including rows that could fail only during storage.
 // Commit checks this limit before it starts writing so it can still return all per-row failures.
-func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mode, visit func(ParsedRow, *FailedRow) error) (int, error) {
+func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mode, visit func(ParsedRow, *FailedRow) error) (int, []string, error) {
 	remaining := s.maxReportCost
-	return upload.scan(mode, func(row ParsedRow, failure *FailedRow) error {
+	return upload.scanWithHeader(mode, func(row ParsedRow, failure *FailedRow) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -344,7 +348,7 @@ func (s *Service) commitRows(ctx context.Context, actor rbac.Identity, authentic
 		FailedRows:         []FailedRow{},
 	}
 	// Preflight checks the whole file before the first write. A second pass processes one row at a time.
-	if _, err := s.scanValidated(ctx, upload, req.Mode, func(_ ParsedRow, failure *FailedRow) error {
+	if _, _, err := s.scanValidated(ctx, upload, req.Mode, func(_ ParsedRow, failure *FailedRow) error {
 		if failure != nil {
 			resp.FailedRows = append(resp.FailedRows, *failure)
 		}

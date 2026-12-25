@@ -17,6 +17,8 @@ export type ImportPreview = Diagnostics & {
   total_rows: number
   valid_rows: number
   duplicate_sample_ids: string[]
+  blank_toxin_cells: number
+  ignored_columns: string[]
   preview_token?: string
 }
 export type ImportResult = Diagnostics & {
@@ -59,9 +61,9 @@ function isDiagnostics(value: unknown): value is Diagnostics & Record<string, un
 
 function isPreview(value: unknown, mode: ImportMode): value is ImportPreview {
   if (!isDiagnostics(value)) return false
-  const { total_rows, valid_rows, preview_token, duplicate_sample_ids } = value
+  const { total_rows, valid_rows, preview_token, duplicate_sample_ids, blank_toxin_cells, ignored_columns } = value
   return isCount(total_rows) && isCount(valid_rows) && valid_rows <= total_rows
-    && isStringArray(duplicate_sample_ids)
+    && isStringArray(duplicate_sample_ids) && isCount(blank_toxin_cells) && isStringArray(ignored_columns)
     && (mode === 'create'
       ? typeof preview_token === 'string' && preview_token.length > 0
       : preview_token === undefined)
