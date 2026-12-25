@@ -330,19 +330,76 @@ it('requires district on edit only when the stored sample already has one', asyn
   expect(withDistrict.onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', district: 'Dusit' })
 })
 
-it('explains that clearing a saved toxin cannot remove it, without counting it as a change', async () => {
+it('explains that clearing a saved toxin keeps it, without counting it as a change', async () => {
   const user = userEvent.setup()
   const { onSubmit } = renderForm({ mode: 'edit', initial: detail })
   const don = screen.getByLabelText('Deoxynivalenol (DON)')
-  expect(don).not.toHaveAccessibleDescription(/can't be removed/)
+  expect(don).not.toHaveAccessibleDescription(/stays when blank/)
   await user.clear(don)
-  expect(don).toHaveAccessibleDescription("Saved results can't be removed here. Enter <LOD or ND if not detected.")
-  expect(screen.getByLabelText('Zearalenone (ZEA)')).not.toHaveAccessibleDescription(/can't be removed/)
+  expect(don).toHaveAccessibleDescription('The saved result stays when blank. Enter <LOD or ND if not detected, or use Remove.')
+  expect(screen.getByLabelText('Zearalenone (ZEA)')).not.toHaveAccessibleDescription(/stays when blank/)
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   expect(screen.getByText('Nothing has changed yet.')).toBeVisible()
   await user.type(don, 'ND')
-  expect(don).not.toHaveAccessibleDescription(/can't be removed/)
+  expect(don).not.toHaveAccessibleDescription(/stays when blank/)
   expect(onSubmit).not.toHaveBeenCalled()
+})
+
+describe('removing a saved result', () => {
+  const removeDon = 'Remove: Deoxynivalenol (DON)'
+
+  it('marks it, says when it goes, and sends its code on save', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm({ mode: 'edit', initial: detail })
+    const don = screen.getByLabelText('Deoxynivalenol (DON)')
+    await user.clear(don)
+    await user.type(don, '7')
+    await user.click(screen.getByRole('button', { name: removeDon }))
+    expect(don).toHaveValue('<LOD')
+    expect(don).toHaveAttribute('readonly')
+    expect(don).toHaveAccessibleDescription('This result will be deleted when you save.')
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).not.toHaveAttribute('readonly')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', remove_mycotoxin_results: ['DON'] })
+  })
+
+  it('can be taken back before saving, with the focus still on the button', async () => {
+    const user = userEvent.setup()
+    renderForm({ mode: 'edit', initial: detail })
+    await user.click(screen.getByRole('button', { name: 'Remove: Aflatoxin B1 (AFB1)' }))
+    await user.click(screen.getByRole('button', { name: removeDon }))
+    const keep = screen.getByRole('button', { name: 'Keep: Deoxynivalenol (DON)' })
+    expect(keep).toHaveFocus()
+    await user.click(keep)
+    expect(screen.getByRole('button', { name: removeDon })).toHaveFocus()
+    expect(screen.getByLabelText('Deoxynivalenol (DON)')).not.toHaveAttribute('readonly')
+    expect(screen.getByRole('button', { name: 'Keep: Aflatoxin B1 (AFB1)' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Keep: Aflatoxin B1 (AFB1)' }))
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('is offered only for saved results, and not when adding a sample', () => {
+    renderForm({ mode: 'edit', initial: detail })
+    expect(screen.getAllByRole('button', { name: /^Remove:/ }).map((button) => button.getAttribute('aria-label')))
+      .toEqual(['Remove: Aflatoxin B1 (AFB1)', removeDon])
+    cleanup()
+    renderForm()
+    expect(screen.queryByRole('button', { name: /^Remove:/ })).not.toBeInTheDocument()
+  })
+
+  it('works for a saved result that has no input, in Thai too', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm({
+      mode: 'edit', locale: 'th', initial: { ...detail, toxins: { ...detail.toxins, UNKNOWN: '3.5' } },
+      stored: [...storedResults(detailRecord), { code: 'UNKNOWN', label: 'Unknown toxin', value: '3.5' }],
+    })
+    await user.click(screen.getByRole('button', { name: 'ลบผล: Unknown toxin (UNKNOWN)' }))
+    expect(screen.getByText('ผลนี้จะถูกลบเมื่อบันทึก')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'เก็บผลไว้: Unknown toxin (UNKNOWN)' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'บันทึกการเปลี่ยนแปลง' }))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', remove_mycotoxin_results: ['UNKNOWN'] })
+  })
 })
 
 it('focuses the first invalid field after a failed local check, falling back to nothing once everything is valid', async () => {
@@ -380,8 +437,8 @@ it('builds the toxin inputs from the catalog it was given and lists unwritable s
     mode: 'edit', initial: { ...detail, toxins: { ...detail.toxins, UNKNOWN: '3.5' } },
     stored: [...storedResults(detailRecord), { code: 'UNKNOWN', label: 'Unknown toxin', value: '3.5' }],
   })
-  expect(screen.queryByLabelText(/UNKNOWN/)).not.toBeInTheDocument()
-  expect(screen.getByText('Saved with this sample but not editable here:')).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: /UNKNOWN/ })).not.toBeInTheDocument()
+  expect(screen.getByText('Saved with this sample. The values cannot be changed here, only removed:')).toBeVisible()
   const stored = screen.getByText('Unknown toxin (UNKNOWN)').closest('div')
   expect(stored).toHaveTextContent('3.5 µg/kg')
   expect(screen.queryByText('Aflatoxin B1 (AFB1)', { selector: 'dt' })).not.toBeInTheDocument()
@@ -389,7 +446,7 @@ it('builds the toxin inputs from the catalog it was given and lists unwritable s
 
 it('shows no read-only section when every saved result is writable', () => {
   renderForm({ mode: 'edit', initial: detail, stored: storedResults(detailRecord) })
-  expect(screen.queryByText('Saved with this sample but not editable here:')).not.toBeInTheDocument()
+  expect(screen.queryByText('Saved with this sample. The values cannot be changed here, only removed:')).not.toBeInTheDocument()
 })
 
 it('waits for the toxin list: shows a loading state and cannot be submitted', async () => {

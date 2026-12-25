@@ -86,7 +86,7 @@ func (s *PGStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.
 		if !cur.versionMatches(patch.ExpectedUpdatedAt) {
 			return "", ErrVersionConflict
 		}
-		changes, err := SaveChanges(ctx, tx, cur, patch.Apply(cur.Fields, cur.LatestState), patch.Results, scope.ActorID)
+		changes, err := SaveChanges(ctx, tx, cur, SampleChange{Fields: patch.Apply(cur.Fields, cur.LatestState), Results: patch.Results, Removed: patch.Removed}, scope.ActorID)
 		if err != nil {
 			return "", err
 		}
@@ -97,9 +97,17 @@ func (s *PGStore) UpdateSample(ctx context.Context, sampleID string, scope rbac.
 	})
 }
 
-// SaveChanges writes next and results over a locked sample and returns the old and new value of everything that
+// SampleChange is what one write leaves in a stored sample: all its fields, the results to write and the codes of those to delete.
+type SampleChange struct {
+	Fields  SampleFields
+	Results []ToxinResultInput
+	Removed []string
+}
+
+// SaveChanges writes change over a locked sample and returns the old and new value of everything that
 // differs, as the "fields" and "results" of its audit row. recorded_by_id and received_at never change.
-func SaveChanges(ctx context.Context, tx pgx.Tx, cur LockedSample, next SampleFields, results []ToxinResultInput, actorID int64) (map[string]any, error) {
+func SaveChanges(ctx context.Context, tx pgx.Tx, cur LockedSample, change SampleChange, actorID int64) (map[string]any, error) {
+	next := change.Fields
 	const q = `
 		UPDATE samples
 		SET food_feed_type = $2, sub_type = $3, region = $4, province = $5, district = $6,
@@ -115,11 +123,15 @@ func SaveChanges(ctx context.Context, tx pgx.Tx, cur LockedSample, next SampleFi
 	); err != nil {
 		return nil, fmt.Errorf("update sample: %w", err)
 	}
-	changed, err := UpsertResults(ctx, tx, cur.ID, results)
+	changed, err := UpsertResults(ctx, tx, cur.ID, change.Results)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"fields": diffMaps(fieldMap(cur.Fields), fieldMap(next)), "results": changed}, nil
+	changes := map[string]any{"fields": diffMaps(fieldMap(cur.Fields), fieldMap(next)), "results": changed}
+	if len(change.Removed) == 0 {
+		return changes, nil
+	}
+	return changes, removeResults(ctx, tx, cur.ID, change.Removed, changed, changes)
 }
 
 // DeleteSample removes a sample (toxin results and process steps cascade through the FKs) and logs a full copy of all three.
@@ -147,14 +159,38 @@ func (s *PGStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.
 	return nil
 }
 
+// lostResults reads what deleting rows of the relation named after it loses: the values, and any unit or note that differs from the default.
+const lostResults = `
+	SELECT COALESCE(jsonb_object_agg(toxin_code, CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END), '{}'::jsonb) AS vals,
+	       jsonb_object_agg(toxin_code, unit) FILTER (WHERE unit <> 'ug_kg') AS units,
+	       jsonb_object_agg(toxin_code, notes) FILTER (WHERE notes <> '') AS notes
+	FROM `
+
+// removeResults deletes the named results and adds each one that existed to changed (To stays nil), and lost units and notes to changes.
+func removeResults(ctx context.Context, tx pgx.Tx, dbID int64, codes []string, changed map[string]ResultChange, changes map[string]any) error {
+	const q = `
+		WITH gone AS (DELETE FROM mycotoxin_results WHERE sample_id = $1 AND toxin_code = ANY($2::varchar[]) RETURNING *)
+	` + lostResults + `gone`
+	var vals, units, notes map[string]string
+	if err := tx.QueryRow(ctx, q, dbID, codes).Scan(&vals, &units, &notes); err != nil {
+		return fmt.Errorf("remove mycotoxin results: %w", err)
+	}
+	for code, text := range vals {
+		changed[code] = ResultChange{From: &text}
+	}
+	if len(units) > 0 {
+		changes["result_units"] = units
+	}
+	if len(notes) > 0 {
+		changes["result_notes"] = notes
+	}
+	return nil
+}
+
 // deleteWithCopy deletes the sample and returns what is lost with it. Units, notes and steps appear only when there are any.
 func deleteWithCopy(ctx context.Context, tx pgx.Tx, cur LockedSample) (map[string]any, error) {
 	const q = `
-		WITH res AS (
-			SELECT COALESCE(jsonb_object_agg(toxin_code, CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END), '{}'::jsonb) AS vals,
-			       jsonb_object_agg(toxin_code, unit) FILTER (WHERE unit <> 'ug_kg') AS units,
-			       jsonb_object_agg(toxin_code, notes) FILTER (WHERE notes <> '') AS notes
-			FROM mycotoxin_results WHERE sample_id = $1
+		WITH res AS (` + lostResults + `mycotoxin_results WHERE sample_id = $1
 		), steps AS (
 			SELECT jsonb_agg(jsonb_build_object('state', state, 'test_id', test_id, 'notes', notes,
 			                                    'performed_by', performed_by, 'conducted_by_id', conducted_by_id, 'created_at', created_at) ORDER BY id) AS logs
@@ -245,7 +281,7 @@ func LockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.Scop
 	return l, nil
 }
 
-// ResultChange is the old and new text of one toxin result ("<LOD" or the exact decimal); From is nil for a new one.
+// ResultChange is the old and new text of one toxin result ("<LOD" or the exact decimal); From is nil for a new one, To for a removed one.
 type ResultChange struct {
 	From *string `json:"from"`
 	To   *string `json:"to"`

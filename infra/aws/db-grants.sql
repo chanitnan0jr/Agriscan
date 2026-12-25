@@ -4,7 +4,7 @@ BEGIN;
 GRANT SELECT, INSERT, DELETE ON users TO agriscan_app;
 GRANT UPDATE (email, name, password_hash, role, token_version, is_active, temporary_password_expires_at, updated_at) ON users TO agriscan_app;
 GRANT SELECT, INSERT, UPDATE ON user_auth_providers, samples, mycotoxin_results, external_weather_cache TO agriscan_app;
-GRANT DELETE ON user_auth_providers, samples TO agriscan_app;
+GRANT DELETE ON user_auth_providers, samples, mycotoxin_results TO agriscan_app;
 GRANT SELECT, INSERT ON sample_process_logs TO agriscan_app;
 -- The activity log page reads every column; rows are never changed or removed by the application.
 GRANT SELECT, INSERT ON audit_logs TO agriscan_app;

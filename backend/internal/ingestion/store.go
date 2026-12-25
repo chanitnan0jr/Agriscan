@@ -142,7 +142,7 @@ func (s *PGStore) changeSampleRow(
 		}
 		next := change(cur.Fields)
 		next.Status = computeStatus(cur.Fields.Status, row)
-		changes, err := samples.SaveChanges(ctx, tx, cur, next, resultInputs(row), actorID)
+		changes, err := samples.SaveChanges(ctx, tx, cur, samples.SampleChange{Fields: next, Results: resultInputs(row)}, actorID)
 		if err != nil {
 			return nil, err
 		}

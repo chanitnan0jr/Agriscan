@@ -3,6 +3,7 @@ package samples
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -280,6 +281,31 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 		p, _ := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","additional_info":null}`).Normalize()
 		if next := p.Apply(cur, "registered"); next.Status != "pending" || next.AdditionalInfo != nil {
 			t.Errorf("Apply = %+v", next)
+		}
+	})
+
+	t.Run("removes named results without completing the sample", func(t *testing.T) {
+		t.Parallel()
+		p, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","remove_mycotoxin_results":["don"," Unknown toxin "]}`).Normalize()
+		if err != nil || !slices.Equal(p.Removed, []string{"DON", "UNKNOWN"}) || len(p.Results) != 0 {
+			t.Fatalf("Removed = %v Results = %v err=%v", p.Removed, p.Results, err)
+		}
+		if got := p.Apply(cur, "registered").Status; got != "pending" {
+			t.Errorf("status = %s, want pending: a removal is not an outcome", got)
+		}
+	})
+
+	t.Run("rejects unknown, repeated and contradictory removals", func(t *testing.T) {
+		t.Parallel()
+		_, err := decode(t, `{"updated_at":"2026-01-02T03:04:05Z","mycotoxin_results":{"AFB1":"1"},"remove_mycotoxin_results":["aflatoxin b1","bogus","DON","don"]}`).Normalize()
+		got := issueFields(t, err)
+		if len(got) != 3 || got["remove_mycotoxin_results.aflatoxin b1"] != "DUPLICATE_TOXIN" || got["remove_mycotoxin_results.bogus"] != "INVALID_TOXIN_CODE" ||
+			got["remove_mycotoxin_results.don"] != "DUPLICATE_TOXIN" {
+			t.Errorf("issues = %v", got)
+		}
+		_, err = decode(t, `{"updated_at":"2026-01-02T03:04:05Z","remove_mycotoxin_results":[]}`).Normalize()
+		if got := issueFields(t, err); got["body"] != "NO_UPDATABLE_FIELDS" {
+			t.Errorf("empty removal issues = %v", got)
 		}
 	})
 

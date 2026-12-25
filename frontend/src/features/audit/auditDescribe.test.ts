@@ -49,6 +49,7 @@ it('shows field and toxin changes as old and new values with readable names', ()
     'Screening result: — > Positive', 'Collection date: — > 04/03/2026', 'moisture: 1 > 2', 'AFB1: — > <LOD',
   ])
   expect(rows({ results_deleted: { OTA: '0.5' } })).toEqual(['OTA: 0.5 > Deleted'])
+  expect(rows({ results: { OTA: { from: '0.5', to: null } }, fields: { purpose: { from: 'research', to: null } } })).toEqual(['OTA: 0.5 > Deleted', 'Purpose: Research > —'])
 })
 
 it('shows what an import replaced, and how many results the row had', () => {

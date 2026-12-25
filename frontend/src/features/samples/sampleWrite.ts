@@ -15,12 +15,14 @@ export type SampleFormValues = { readonly [K in SampleFormTextField]: string } &
   readonly toxins: Readonly<Record<string, string>>
   /** The "Flag for review" checkbox; PATCH sends `flagged` only when it changed. */
   readonly flagged: boolean
+  /** Codes of saved results to delete on save. */
+  readonly removed: readonly string[]
 }
 
 export const emptySampleValues: SampleFormValues = {
   sample_id: '', sub_type: '', food_feed_type: '', region: '', province: '', district: '', collection_date: '',
   purpose: '', sample_type: '', processing_type: '', collected_by: '', additional_info: '', screening_result: '',
-  toxins: {}, flagged: false,
+  toxins: {}, flagged: false, removed: [],
 }
 
 export const toxinFieldPrefix = 'mycotoxin_results.'
@@ -42,7 +44,7 @@ export function valuesFromDetail(detail: SampleDetail): SampleFormValues {
     region: detail.region, province: detail.province, district: detail.district, collection_date: detail.collection_date ?? '',
     purpose: detail.purpose ?? '', sample_type: detail.sample_type ?? '', processing_type: detail.processing_type ?? '',
     collected_by: detail.collected_by ?? '', additional_info: detail.additional_info ?? '',
-    screening_result: detail.screening_result ?? '', toxins, flagged: detail.status === 'flagged',
+    screening_result: detail.screening_result ?? '', toxins, flagged: detail.status === 'flagged', removed: [],
   }
 }
 
@@ -58,7 +60,7 @@ export function isDistrictRequired(mode: SampleFormMode, initial: SampleFormValu
   return mode === 'create' || initial.district.trim() !== ''
 }
 
-/** Stored toxin inputs the user emptied: saving cannot remove a result, so the form says so instead of ignoring it silently. */
+/** Stored toxin inputs the user emptied: a blank keeps the saved result, so the form says so instead of ignoring it silently. */
 export function clearedToxinCodes(initial: Readonly<Record<string, string>>, values: Readonly<Record<string, string>>): ReadonlySet<string> {
   return new Set(Object.keys(initial).filter((code) => initial[code] !== '' && (values[code] ?? '').trim() === ''))
 }
@@ -111,7 +113,9 @@ export function patchBody(initial: SampleFormValues, values: SampleFormValues, u
     body['province'] = values.province.trim()
   }
   const toxins = typedToxins(values.toxins, initial.toxins)
+  for (const code of values.removed) delete toxins[code]
   if (Object.keys(toxins).length > 0) body['mycotoxin_results'] = toxins
+  if (values.removed.length > 0) body['remove_mycotoxin_results'] = values.removed
   if (values.flagged !== initial.flagged) body['flagged'] = values.flagged
   return Object.keys(body).length === 0 ? null : { updated_at: updatedAt, ...body }
 }

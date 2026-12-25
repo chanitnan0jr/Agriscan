@@ -31,7 +31,9 @@ DELETE FROM users WHERE email = 'ci-perms2@example.test';
 INSERT INTO samples (sample_id, sub_type, region, province) VALUES ('CI-PERMS', 'rice', 'Central', 'Bangkok');
 INSERT INTO mycotoxin_results (sample_id, toxin_code, value) SELECT id, 'AFB1', 1 FROM samples WHERE sample_id = 'CI-PERMS';
 INSERT INTO sample_process_logs (sample_id, state) SELECT id, 'registered' FROM samples WHERE sample_id = 'CI-PERMS';
-SELECT state FROM sample_process_logs LIMIT 1;
+SELECT state, performed_by FROM sample_process_logs LIMIT 1;
+-- Editing a sample can remove one result, and reads what it removed for the activity log.
+DELETE FROM mycotoxin_results WHERE toxin_code = 'AFB1' AND sample_id = (SELECT id FROM samples WHERE sample_id = 'CI-PERMS') RETURNING *;
 DELETE FROM samples WHERE sample_id = 'CI-PERMS';
 ROLLBACK;
 RESET ROLE;

@@ -152,23 +152,39 @@ function FlagField({ checked, onChange }: { checked: boolean; onChange: (flagged
   )
 }
 
-function ToxinInputs({ toxins, values, cleared, errors, onChange }: {
-  toxins: readonly ToxinOption[]; values: Readonly<Record<string, string>>; cleared: ReadonlySet<string>
-  errors: Readonly<Record<string, FieldError>>; onChange: (code: string, text: string) => void
-}) {
+/** Marks a saved result to be deleted on save, or takes the mark back. One button does both, so the focus stays on it. */
+function RemoveResultButton({ name, removed, onToggle }: { name: string; removed: boolean; onToggle: () => void }) {
+  const { locale } = useLocale()
+  const text = removed ? formCopy[locale].keepResult : formCopy[locale].removeResult
+  return <button type="button" className={removed ? 'ws-control' : 'ws-control text-danger'} aria-label={`${text}: ${name}`} onClick={onToggle}>{text}</button>
+}
+
+type ToxinInputsProps = {
+  values: Readonly<Record<string, string>>; saved: Readonly<Record<string, string>>; removed: readonly string[]
+  errors: Readonly<Record<string, FieldError>>; onChange: (code: string, text: string) => void; onToggleRemoved: (code: string, saved: string) => void
+}
+
+function ToxinInputs({ toxins, values, saved, removed, errors, onChange, onToggleRemoved }: ToxinInputsProps & { toxins: readonly ToxinOption[] }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
+  const cleared = clearedToxinCodes(saved, values)
   return (
     <div className="sample-toxin-grid">
       {toxins.map(({ code, label }) => {
         const error = errors[toxinFieldPrefix + code]
+        const name = `${label} (${code})`
+        const savedValue = saved[code]
+        const gone = removed.includes(code)
+        const blankHint = cleared.has(code) ? t.toxinClearedHint : undefined
         return (
-          <Field key={code} label={`${label} (${code})`} hint={cleared.has(code) ? t.toxinClearedHint : undefined} error={error ? errorText(error, t) : undefined}>
+          <Field key={code} label={name} hint={gone ? t.toxinRemovedHint : blankHint} error={error ? errorText(error, t) : undefined}>
             {(props) => (
               <span className="sample-toxin-input">
-                <input {...props} className="ws-field font-mono" name={`toxin-${code}`} value={values[code] ?? ''} inputMode="decimal"
-                  autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} onChange={(event) => onChange(code, event.currentTarget.value)} />
+                <input {...props} className={gone ? 'ws-field ws-field-readonly sample-toxin-removed font-mono' : 'ws-field font-mono'} name={`toxin-${code}`}
+                  value={values[code] ?? ''} inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} readOnly={gone}
+                  onChange={(event) => onChange(code, event.currentTarget.value)} />
                 <span className="sample-toxin-unit">{t.toxinUnit}</span>
+                {savedValue !== undefined && <RemoveResultButton name={name} removed={gone} onToggle={() => onToggleRemoved(code, savedValue)} />}
               </span>
             )}
           </Field>
@@ -178,28 +194,36 @@ function ToxinInputs({ toxins, values, cleared, errors, onChange }: {
   )
 }
 
-/** Results saved with the sample whose code is not writable (for example UNKNOWN from an import): shown, never silently hidden. */
-function StoredOnlyResults({ results }: { results: readonly StoredResult[] }) {
+/** Results saved with the sample whose code is not writable (for example UNKNOWN from an import): shown, never silently hidden, and removable. */
+function StoredOnlyResults({ results, removed, onToggleRemoved }: { results: readonly StoredResult[] } & Pick<ToxinInputsProps, 'removed' | 'onToggleRemoved'>) {
   const { locale } = useLocale()
+  const t = formCopy[locale]
   if (results.length === 0) return null
   return (
     <div className="sample-toxin-stored">
-      <p className="ws-section-note">{formCopy[locale].toxinsStoredNote}</p>
+      <p className="ws-section-note">{t.toxinsStoredNote}</p>
       <dl>
-        {results.map(({ code, label, value }) => (
-          <div key={code}>
-            <dt>{`${label} (${code})`}</dt>
-            <dd className="font-mono">{`${value} ${formCopy[locale].toxinUnit}`}</dd>
-          </div>
-        ))}
+        {results.map(({ code, label, value }) => {
+          const name = `${label} (${code})`
+          const gone = removed.includes(code)
+          return (
+            <div key={code}>
+              <dt>{name}</dt>
+              <dd className="sample-toxin-input">
+                <span className={gone ? 'sample-toxin-removed font-mono' : 'font-mono'}>{`${value} ${t.toxinUnit}`}</span>
+                <RemoveResultButton name={name} removed={gone} onToggle={() => onToggleRemoved(code, value)} />
+              </dd>
+              {gone && <dd className="ws-section-note">{t.toxinRemovedHint}</dd>}
+            </div>
+          )
+        })}
       </dl>
     </div>
   )
 }
 
-function ToxinFields({ state, values, cleared, errors, stored, hint, onChange, onRetry }: {
-  state: ToxinState; values: Readonly<Record<string, string>>; cleared: ReadonlySet<string>; errors: Readonly<Record<string, FieldError>>
-  stored: readonly StoredResult[]; hint: string; onChange: (code: string, text: string) => void; onRetry: () => void
+function ToxinFields({ state, stored, hint, onRetry, ...inputs }: ToxinInputsProps & {
+  state: ToxinState; stored: readonly StoredResult[]; hint: string; onRetry: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
@@ -216,8 +240,8 @@ function ToxinFields({ state, values, cleared, errors, stored, hint, onChange, o
   return (
     <>
       <p className="ws-section-note">{hint}</p>
-      <ToxinInputs toxins={state.toxins} values={values} cleared={cleared} errors={errors} onChange={onChange} />
-      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} />
+      <ToxinInputs toxins={state.toxins} {...inputs} />
+      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} removed={inputs.removed} onToggleRemoved={inputs.onToggleRemoved} />
     </>
   )
 }
@@ -334,6 +358,13 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   function changeToxin(code: string, text: string) {
     setValues((previous) => ({ ...previous, toxins: { ...previous.toxins, [code]: text } }))
   }
+  /** The saved value comes back either way: it is what the mark deletes, and what stays when the mark is taken back. */
+  function toggleRemoved(code: string, saved: string) {
+    setValues((previous) => ({
+      ...previous, toxins: { ...previous.toxins, [code]: saved },
+      removed: previous.removed.includes(code) ? previous.removed.filter((item) => item !== code) : [...previous.removed, code],
+    }))
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending || body === null || toxins.kind !== 'ready') return
@@ -406,8 +437,8 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
         </div>
       </Section>
       <Section title={t.sectionResults}>
-        <ToxinFields state={toxins} values={values.toxins} cleared={clearedToxinCodes(initial.toxins, values.toxins)} errors={byField} stored={stored}
-          hint={editing ? t.toxinsHintEdit : t.toxinsHint} onChange={changeToxin} onRetry={onRetryOptions} />
+        <ToxinFields state={toxins} values={values.toxins} saved={initial.toxins} removed={values.removed} errors={byField} stored={stored}
+          hint={editing ? t.toxinsHintEdit : t.toxinsHint} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
       </Section>
       <FailureAlert failure={failure} rows={rows} onReload={onReload} onSignIn={onSignIn} />
       <div className="sample-form-actions">

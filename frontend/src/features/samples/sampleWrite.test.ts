@@ -27,7 +27,7 @@ describe('valuesFromDetail', () => {
       sample_id: 'RIC-2026-001', sub_type: 'Rice', food_feed_type: 'food', region: 'Central', province: 'Bangkok', district: 'Chatuchak',
       collection_date: '2026-03-04', purpose: 'research', sample_type: 'field', processing_type: 'raw', collected_by: 'Somchai',
       additional_info: 'cold', screening_result: 'positive',
-      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' }, flagged: false,
+      toxins: { AFB1: '0.00001', DON: '<LOD', OTA: '0' }, flagged: false, removed: [],
     })
   })
 
@@ -131,6 +131,12 @@ describe('patchBody', () => {
     expect(patchBody(filled, { ...filled, toxins: { AFB1: '0.00001', DON: '2.25', OTA: '<LOD', FB1: '3.10' } }, version)).toEqual({
       updated_at: version, mycotoxin_results: { DON: '2.25', OTA: '<LOD', FB1: '3.10' },
     })
+  })
+
+  it('names the results to remove, and never sends a value for one of them', () => {
+    const removed = { ...filled, removed: ['AFB1', 'DON'], toxins: { ...filled.toxins, AFB1: '9', OTA: '4' } }
+    expect(patchBody(filled, removed, version)).toEqual({ updated_at: version, mycotoxin_results: { OTA: '4' }, remove_mycotoxin_results: ['AFB1', 'DON'] })
+    expect(patchBody(filled, { ...filled, removed: ['OTA'] }, version)).toEqual({ updated_at: version, remove_mycotoxin_results: ['OTA'] })
   })
 
   it('never sends the immutable sample id', () => {

@@ -84,14 +84,17 @@ function change(key: string, label: string, from: unknown, to: unknown, locale: 
 /** Metadata keys that hold a set of changes rather than one value. */
 function nestedChanges(key: string, value: Record<string, unknown>, locale: Locale): Change[] | null {
   const labels: Readonly<Record<string, string>> = auditFieldCopy[locale]
+  const { deletedResult } = auditCopy[locale]
   if (key === 'results_deleted') {
-    return Object.entries(value).map(([code, result]) => change(code, code, result, auditCopy[locale].deletedResult, locale))
+    return Object.entries(value).map(([code, result]) => change(code, code, result, deletedResult, locale))
   }
   if (key !== 'fields' && key !== 'results') return null
   return Object.entries(value).map(([name, diff]) => {
     // Toxin codes are labels already; sample fields are translated.
     const label = key === 'fields' ? translate(labels, name) : name
-    return isDiff(diff) ? change(name, label, diff.from, diff.to, locale) : change(name, label, null, diff, locale)
+    if (!isDiff(diff)) return change(name, label, null, diff, locale)
+    // A result without a new value was removed in the edit form; a field without one was cleared.
+    return change(name, label, diff.from, key === 'results' && diff.to === null ? deletedResult : diff.to, locale)
   })
 }
 

@@ -269,6 +269,66 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("update removes named results, keeps the rest and the status, and audits what was removed", func(t *testing.T) {
+		id := ns + "-R1"
+		first, err := create(id, CreateInput{Results: []ToxinResultInput{{Code: "AFB1", Value: "0.00001"}, {Code: "DON", Value: "0", IsBelowLOD: true}, {Code: "OTA", Value: "3"}}})
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ppb', notes = 'old run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, first.ID))
+		got, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{
+			ExpectedUpdatedAt: first.UpdatedAt, Results: []ToxinResultInput{{Code: "OTA", Value: "4"}}, Removed: []string{"AFB1", "DON", "FB1"},
+		})
+		if err != nil {
+			t.Fatalf("UpdateSample: %v", err)
+		}
+		if len(got.MycotoxinResults) != 1 || got.MycotoxinResults[0].ToxinCode != "OTA" || got.MycotoxinResults[0].Value != "4" || got.Status != "completed" || !got.UpdatedAt.After(first.UpdatedAt) {
+			t.Fatalf("after removal = %+v results=%+v", got.SampleSummary, got.MycotoxinResults)
+		}
+		want := map[string]any{
+			"fields": map[string]any{},
+			"results": map[string]any{
+				"AFB1": map[string]any{"from": "0.00001", "to": nil}, "DON": map[string]any{"from": "<LOD", "to": nil}, "OTA": map[string]any{"from": "3", "to": "4"},
+			},
+			"result_units": map[string]any{"AFB1": "ppb"}, "result_notes": map[string]any{"AFB1": "old run"},
+		}
+		if a := audits(id); len(a) != 2 || a[1].Action != "sample.update" || !reflect.DeepEqual(a[1].Metadata, want) {
+			t.Fatalf("audit = %s (FB1 was never stored and must be left out)", mustJSON(a))
+		}
+
+		last, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Removed: []string{"OTA"}})
+		if err != nil || len(last.MycotoxinResults) != 0 || last.TestedToxinCount != 0 || last.Status != "completed" || len(last.ProcessLogs) != len(first.ProcessLogs) {
+			t.Fatalf("after the last result went = %+v logs=%d err=%v", last.SampleSummary, len(last.ProcessLogs), err)
+		}
+		if meta := audits(id)[2].Metadata; len(meta) != 2 {
+			t.Fatalf("audit of a default result = %s, want only fields and results", mustJSON(meta))
+		}
+		if _, err := store.UpdateSample(ctx, id, scopeA, SamplePatch{ExpectedUpdatedAt: got.UpdatedAt, Removed: []string{"OTA"}}); !errors.Is(err, ErrVersionConflict) {
+			t.Errorf("stale removal err = %v, want ErrVersionConflict", err)
+		}
+	})
+
+	t.Run("a removal does not happen without its audit row", func(t *testing.T) {
+		id := ns + "-AF-R"
+		dbID := seed(id, ownerA)
+		mustExec(fmt.Sprintf(`INSERT INTO mycotoxin_results (sample_id, toxin_code, value) VALUES (%d, 'AFB1', 1)`, dbID))
+		before, err := store.GetBySampleID(ctx, id)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		patch := SamplePatch{ExpectedUpdatedAt: before.UpdatedAt, Removed: []string{"AFB1"}}
+		if _, err := store.UpdateSample(ctx, id, scopeA, patch); err == nil || !strings.Contains(err.Error(), "insert audit log") {
+			t.Errorf("audit failure err = %v", err)
+		}
+		patch.Removed = []string{"bad\xff"}
+		if _, err := store.UpdateSample(ctx, id, scopeA, patch); err == nil || !strings.Contains(err.Error(), "remove mycotoxin results") {
+			t.Errorf("invalid UTF-8 code err = %v", err)
+		}
+		if after, err := store.GetBySampleID(ctx, id); err != nil || len(after.MycotoxinResults) != 1 {
+			t.Errorf("results after a rolled back removal = %+v err=%v", after.MycotoxinResults, err)
+		}
+	})
+
 	t.Run("update enforces existence and DataScope under lock", func(t *testing.T) {
 		id := ns + "-U2"
 		seed(id, ownerA)

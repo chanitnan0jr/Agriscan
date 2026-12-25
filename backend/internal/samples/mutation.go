@@ -139,6 +139,8 @@ type PatchRequest struct {
 	ScreeningResult  Field[string]         `json:"screening_result"`
 	Flagged          *bool                 `json:"flagged"`
 	MycotoxinResults map[string]ToxinInput `json:"mycotoxin_results"`
+	// RemoveMycotoxinResults names stored results to delete: a null or blank value above means "<LOD", not "no result".
+	RemoveMycotoxinResults []string `json:"remove_mycotoxin_results"`
 }
 
 // SampleFields is the normalized, persisted metadata of one sample.
@@ -190,6 +192,7 @@ type SamplePatch struct {
 	ScreeningResult   Field[string]
 	Flagged           *bool
 	Results           []ToxinResultInput
+	Removed           []string // toxin codes whose stored result is deleted
 }
 
 // DeriveStatus marks a sample completed once it has a screening result or toxin results; flagged is sticky.
@@ -243,7 +246,7 @@ func (p SamplePatch) flagStatus(current, latestState string) string {
 
 // Empty reports whether the patch changes nothing.
 func (p SamplePatch) Empty() bool {
-	return len(p.Results) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
+	return len(p.Results) == 0 && len(p.Removed) == 0 && !p.FoodFeedType.Set && !p.SubType.Set && !p.Region.Set && !p.Province.Set &&
 		!p.District.Set && !p.CollectionDate.Set && !p.Purpose.Set && !p.SampleType.Set && !p.ProcessingType.Set &&
 		!p.CollectedBy.Set && !p.AdditionalInfo.Set && !p.ScreeningResult.Set && p.Flagged == nil
 }
@@ -389,6 +392,27 @@ func (v *validator) results(in map[string]ToxinInput) []ToxinResultInput {
 	return out
 }
 
+// removals resolves the toxins to delete. UNKNOWN is allowed, unlike in results: an import can store it and only this removes it.
+func (v *validator) removals(in []string, results []ToxinResultInput) []string {
+	taken := codesOf(results)
+	var out []string
+	for _, name := range in {
+		field := "remove_mycotoxin_results." + name
+		code, ok := ResolveToxinCode(name)
+		if !ok {
+			v.add(field, "INVALID_TOXIN_CODE", "unknown toxin %q", name)
+			continue
+		}
+		if slices.Contains(taken, code) {
+			v.add(field, "DUPLICATE_TOXIN", "toxin %s appears more than once", code)
+			continue
+		}
+		taken = append(taken, code)
+		out = append(out, code)
+	}
+	return out
+}
+
 func codesOf(rs []ToxinResultInput) []string {
 	codes := make([]string, len(rs))
 	for i, r := range rs {
@@ -443,6 +467,7 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	p.ScreeningResult = optEnumField(v, "screening_result", r.ScreeningResult, ValidScreening)
 	p.Flagged = r.Flagged
 	p.Results = v.results(r.MycotoxinResults)
+	p.Removed = v.removals(r.RemoveMycotoxinResults, p.Results)
 	if err := v.err(); err != nil {
 		return SamplePatch{}, err
 	}

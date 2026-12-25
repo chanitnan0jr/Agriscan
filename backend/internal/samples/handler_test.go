@@ -383,6 +383,10 @@ func TestHandlerWrites(t *testing.T) {
 		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "Southern" {
 			t.Fatalf("store got scope=%+v patch=%+v", gotScope, gotPatch)
 		}
+		rec = do("PATCH", "/api/v1/samples/OK-1", `{"updated_at":"2026-01-02T03:04:05Z","remove_mycotoxin_results":["AFB1"]}`, admin)
+		if rec.Code != http.StatusOK || len(gotPatch.Removed) != 1 || gotPatch.Removed[0] != "AFB1" {
+			t.Fatalf("removal: %d %s, store got %+v", rec.Code, rec.Body.String(), gotPatch)
+		}
 		for id, want := range map[string][2]any{
 			"NOTFOUND": {http.StatusNotFound, "RESOURCE_NOT_FOUND"}, "FORBIDDEN": {http.StatusForbidden, "SCOPE_FORBIDDEN"},
 			"STALE": {http.StatusConflict, "VERSION_CONFLICT"}, "DOWN": {http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
