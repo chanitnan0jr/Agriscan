@@ -48,7 +48,7 @@ flowchart LR
 
 - **Zero TOCTOU & True Index Streaming:** `PGStore.StreamSamples` ทำงานใน `REPEATABLE READ READ ONLY` tx โดยแยก query แรก (`EXISTS` + distinct normalized active toxins) ออกจาก query ที่สอง (stream ตรงจาก `samples` + `LEFT JOIN LATERAL` + `json_object_agg` ด้วย index โดยไม่มี `COUNT(*) OVER ()` ที่บังคับ PG materialize แถว)
 - **Deferred HTTP Sink & Safe Mid-Stream Abort:** ยังไม่ส่ง `200 OK` จนกว่า `403`/`404` และ (สำหรับ XLSX) `sw.Flush()` จะผ่านเรียบร้อย หากเกิด `ErrAuditLog` หลังส่งไฟล์ครบแล้วจะ log และคืนสถานะปกติ แต่หาก stream ขาดกลางทางจะ log และทำ `panic(http.ErrAbortHandler)` (ซึ่ง `platform.Recover` ส่งต่อโดยไม่ปน JSON ลงไฟล์)
-- **Resource & OOM Protection:** จำกัด `MaxConcurrentExports = 2`, `MaxXLSXRows = 10000` (แนะนำ `csv` สำหรับชุดข้อมูลใหญ่), ทำงานคู่กับ `tmpfs /tmp` `64m` และ `GOMEMLIMIT=400MiB`
+- **Resource & OOM Protection:** จำกัด `MaxConcurrentExports = 2`, `MaxXLSXRows = 10000` (แนะนำ `csv` สำหรับชุดข้อมูลใหญ่), ทำงานคู่กับ `tmpfs /tmp` (`128m` บน EC2, `64m` ใน compose ภายในเครื่อง) และ `GOMEMLIMIT=400MiB`
 - **Canonical Columns (16 Metadata + Active Toxins):**
   - `sample_id`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date` (`NULL` → `""` ไม่ใช่ `"null"`), `purpose`, `sample_type`, `processing_type`, `collected_by`, `additional_info`, `screening_result`, `status`, `recorded_by` (`name` หรือ fallback เป็น `email`), `received_at` (RFC 3339 UTC)
   - ตามด้วยคอลัมน์สารพิษที่มีผลตรวจในชุดข้อมูลที่ส่งออก เรียงลำดับมาตรฐานจาก [`samples.OrderToxinCodes`](../samples/toxins.go) (ไม่มีคอลัมน์ `Risk Level` ตาม Q5)
