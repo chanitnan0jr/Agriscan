@@ -84,8 +84,8 @@ it('shows counts and moves between pages while preserving the filters and exact 
   await screen.findByText('Page 1 / 2')
   const kpis = within(screen.getByRole('navigation', { name: 'Sample status summary' }))
   for (const [label, value, pct] of [
-    ['Total samples', '28', '100%'], ['Completed', '3', '11%'],
-    ['In analysis', '3', '11%'], ['Flagged', '4', '14%'],
+    ['Total samples', '10', '100%'], ['Completed', '3', '30%'],
+    ['In analysis', '3', '30%'], ['Flagged', '4', '40%'],
   ] as const) {
     expect(kpis.getByRole('link', { name: new RegExp(label) })).toHaveTextContent(`${label}${value}${pct}`)
   }
@@ -752,4 +752,16 @@ it('keeps a line about the import after its pop-up closes, refreshes the list wh
   await user.click(screen.getByRole('button', { name: 'Dismiss' }))
   expect(screen.queryByText(/^Import finished/)).not.toBeInTheDocument()
   expect(listed()).toBe(2)
+})
+
+it('keeps every status on the cards and tabs while the table shows one status', async () => {
+  mockList().list.mockImplementation(async () => Response.json({ data: [sample], total: 3, page: 1, page_size: 25, status_counts }))
+  open('/samples?status=completed')
+  await screen.findByRole('link', { name: 'A+B' })
+  const kpis = within(screen.getByRole('navigation', { name: 'Sample status summary' }))
+  expect(kpis.getByRole('link', { name: /Total samples/ })).toHaveTextContent('Total samples10100%')
+  expect(kpis.getByRole('link', { name: /Flagged/ })).toHaveTextContent('Flagged440%')
+  const tabs = within(screen.getByRole('navigation', { name: 'Status' }))
+  expect(tabs.getByRole('link', { name: /All samples/ })).toHaveTextContent('All samples10')
+  expect(screen.getByRole('status')).toHaveTextContent('of 3 matching samples')
 })

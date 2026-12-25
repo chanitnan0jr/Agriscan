@@ -489,9 +489,9 @@ export default function SamplesPage() {
   } else if (filterOptions.isError) {
     optionsState = { status: 'error', retry: () => { void filterOptions.refetch() } }
   }
-  const stats = criteria && result.isSuccess && !result.isPlaceholderData
-    ? { total: result.data.total, counts: result.data.status_counts }
-    : null
+  // The counts cover every status, unlike `total`, which follows the status filter for the table.
+  const counts = criteria && result.isSuccess && !result.isPlaceholderData ? result.data.status_counts : null
+  const stats = counts && { total: counts.pending + counts.in_progress + counts.completed + counts.flagged, counts }
   const count = criteria && result.isSuccess ? { shown: result.data.data.length, total: result.data.total } : null
   const filtered = criteria !== null && sampleFilterFields.some((field) => criteria.has(field))
 
