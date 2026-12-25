@@ -183,6 +183,7 @@ function findingSamples({ locale, t, say, q }: Context): GuideBlock[] {
       say(`The tabs ${tabs} narrow the list by status.`, `แท็บ ${tabs} กรองรายการตามสถานะ`),
       say('The search box looks in the sample ID, commodity and province.', 'ช่องค้นหาค้นจากรหัสตัวอย่าง ชนิดสินค้า และจังหวัด'),
       say(`Filter by ${filters}. The date range is the collection date, so samples without one drop out. ${q(s.clear)} removes them all.`, `กรองได้ตาม ${filters} ช่วงวันที่หมายถึงวันที่เก็บตัวอย่าง ตัวอย่างที่ไม่มีวันที่จึงไม่แสดง กด ${q(s.clear)} เพื่อเอาออกทั้งหมด`),
+      say(`In ${q(s.region)}, ${q(s.province)} and ${q(s.variety)} you can tick more than one choice, up to 20 each.`, `ช่อง ${q(s.region)} ${q(s.province)} และ ${q(s.variety)} ติ๊กเลือกได้หลายรายการ ช่องละไม่เกิน 20 รายการ`),
       say('Press a column heading that has an arrow to sort by it.', 'กดหัวคอลัมน์ที่มีลูกศรเพื่อเรียงลำดับตามคอลัมน์นั้น'),
     ),
   ]

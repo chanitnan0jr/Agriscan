@@ -19,6 +19,9 @@ export const defaultSampleSort = sampleSortColumns.received[1]
 export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'from', 'to'] as const
 const allCriteriaFields = [...sampleFilterFields, 'sort', 'page'] as const
 const sampleSorts = Object.values(sampleSortColumns).flat()
+/** These repeat in the URL and the API call: OR within a field, AND across fields. */
+const multiFields: readonly string[] = ['region', 'province', 'sub_type']
+const maxValuesPerField = 20
 
 function isDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -38,6 +41,12 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
   const result = new URLSearchParams()
   for (const field of allCriteriaFields) {
     const values = input.getAll(field)
+    if (multiFields.includes(field)) {
+      const chosen = [...new Set(values.map((value) => value.trim()).filter(Boolean))].sort()
+      if (chosen.length > maxValuesPerField) return null
+      for (const value of chosen) result.append(field, value)
+      continue
+    }
     if (values.length > 1) return null
     const value = values[0]?.trim()
     if (value) result.set(field, value)

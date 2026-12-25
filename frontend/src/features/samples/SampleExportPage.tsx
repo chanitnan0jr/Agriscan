@@ -38,7 +38,7 @@ function FilterChips({ chips }: { chips: ReturnType<typeof sampleFilterChips> })
   if (chips.length === 0) return null
   return (
     <ul aria-label={sampleCopy[locale].activeFilters} className="samples-export-chips">
-      {chips.map(({ field, label, value }) => <li key={field}>{label} · {value}</li>)}
+      {chips.map(({ field, raw, label, value }) => <li key={`${field}:${raw}`}>{label} · {value}</li>)}
     </ul>
   )
 }

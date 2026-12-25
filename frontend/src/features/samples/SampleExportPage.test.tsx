@@ -125,7 +125,7 @@ it('keeps the download available when the count cannot be loaded', async () => {
 
 it('blocks downloads with invalid filters instead of broadening their scope', () => {
   const request = mockApi(1)
-  open('?province=Bangkok&province=Chiang+Mai')
+  open('?status=completed&status=flagged')
   expect(screen.getByRole('alert')).toHaveTextContent('The export filters are invalid.')
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples')
   expect(screen.queryByRole('button', { name: /Export as/ })).not.toBeInTheDocument()
@@ -165,4 +165,16 @@ it('keeps non-default sorting for the current selection even without filters', a
   await userEvent.click(screen.getByRole('button', { name: 'Export as CSV' }))
   expect(await screen.findByRole('alert')).toBeVisible()
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples/export?sort=sample_id_asc&format=csv', expect.any(Object))
+})
+
+it('counts, lists and downloads every value of a repeated filter', async () => {
+  const request = mockApi(2)
+  open('?province=Chiang+Mai&province=Bangkok&page=2')
+  const chips = within(screen.getByRole('list', { name: 'Active filters' }))
+  expect(chips.getByText('Province · Bangkok')).toBeVisible()
+  expect(chips.getByText('Province · Chiang Mai')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&province=Chiang+Mai&page=2')
+  expect(await screen.findByText('2 records')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples/export?province=Bangkok&province=Chiang+Mai&format=csv', expect.any(Object))
 })

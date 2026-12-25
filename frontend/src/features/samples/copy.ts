@@ -33,7 +33,7 @@ const en = {
   allRegions: 'All regions', allProvinces: 'All provinces', allVarieties: 'All varieties', allFood: 'All food / feed',
   sort: 'Sort by',
   updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
-  retryLocations: 'Retry loading locations', provinceCleared: 'The selected province was cleared for this region.',
+  retryLocations: 'Retry loading locations', provinceCleared: 'Provinces outside the chosen regions were cleared.', choiceLimit: 'You can choose at most 20.', choiceSearch: 'Search the list', choiceNoMatch: 'Nothing matches.',
   invalidDates: 'Enter a valid collection date range.',
   id: 'Sample ID', collected: 'Collection date', tested: 'Toxins tested', positive: 'Toxins detected',
   previous: 'Previous page', next: 'Next page', page: 'Page', loading: 'Loading samples…',
@@ -89,7 +89,7 @@ export const sampleCopy = {
     allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
     sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
-    retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่เลือกแล้ว เนื่องจากไม่อยู่ในภูมิภาคนี้',
+    retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่ไม่อยู่ในภูมิภาคที่เลือกแล้ว', choiceLimit: 'เลือกได้สูงสุด 20 รายการ', choiceSearch: 'ค้นหาในรายการ', choiceNoMatch: 'ไม่พบรายการที่ตรงกัน',
     invalidDates: 'กรอกช่วงวันที่เก็บตัวอย่างให้ถูกต้อง',
     id: 'รหัสตัวอย่าง', collected: 'วันที่เก็บตัวอย่าง', tested: 'สารที่ตรวจ', positive: 'สารที่ตรวจพบ',
     previous: 'หน้าก่อนหน้า', next: 'หน้าถัดไป', page: 'หน้า', loading: 'กำลังโหลดตัวอย่าง…',
@@ -125,15 +125,15 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
   const t = sampleCopy[locale]
   const statuses: Readonly<Record<string, string>> = { ...statusCopy[locale], in_analysis: t.statInQueue }
   const foods: Readonly<Record<string, string>> = foodCopy[locale]
-  const chips: { field: SampleFilterField; label: string; value: string }[] = []
+  const chips: { field: SampleFilterField; raw: string; label: string; value: string }[] = []
   for (const field of sampleFilterFields) {
-    const raw = criteria.get(field)
-    if (!raw) continue
-    let value = raw
-    if (field === 'status') value = statuses[raw] ?? raw
-    if (field === 'food_feed_type') value = foods[raw] ?? raw
-    if (field === 'from' || field === 'to') value = formatDate(raw)
-    chips.push({ field, label: t[filterLabels[field]], value })
+    for (const raw of criteria.getAll(field)) {
+      let value = raw
+      if (field === 'status') value = statuses[raw] ?? raw
+      if (field === 'food_feed_type') value = foods[raw] ?? raw
+      if (field === 'from' || field === 'to') value = formatDate(raw)
+      chips.push({ field, raw, label: t[filterLabels[field]], value })
+    }
   }
   return chips
 }

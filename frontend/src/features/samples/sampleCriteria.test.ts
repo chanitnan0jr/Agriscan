@@ -1,7 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
+import { clearedSampleFilters, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
+  it('trims, deduplicates and sorts the values of region, province and variety', () => {
+    const criteria = parseSampleCriteria(new URLSearchParams('sub_type=Rice&province=Phrae&region=Northern&region= Central &region=Northern&region=&sub_type=Maize&province=Bangkok'))
+    expect(criteria?.toString()).toBe('region=Central&region=Northern&province=Bangkok&province=Phrae&sub_type=Maize&sub_type=Rice')
+    expect(parseSampleCriteria(new URLSearchParams('province=Bangkok'))?.toString()).toBe('province=Bangkok')
+  })
+
+  it.each(['region', 'province', 'sub_type'])('takes at most 20 distinct values of %s', (field) => {
+    const params = new URLSearchParams()
+    for (let index = 0; index < 20; index++) params.append(field, `v${index}`)
+    params.append(field, 'v0')
+    expect(parseSampleCriteria(params)?.getAll(field)).toHaveLength(20)
+    params.append(field, 'v20')
+    expect(parseSampleCriteria(params)).toBeNull()
+  })
+
+  it('keeps every value in record links and drops them all on reset', () => {
+    const criteria = new URLSearchParams('region=Central&region=Northern&sort=sample_id_asc')
+    for (const link of [sampleDetailUrl, sampleEditUrl, sampleExportUrl]) {
+      expect(new URL(link('A', criteria), 'https://example.invalid').searchParams.getAll('region')).toEqual(['Central', 'Northern'])
+    }
+    expect(clearedSampleFilters(criteria).toString()).toBe('sort=sample_id_asc')
+  })
+
   it('preserves filters and encodes IDs and punctuation separately', () => {
     const criteria = parseSampleCriteria(new URLSearchParams('province= Bangkok &from=2024-02-29&to=2024-02-29&status=completed&food_feed_type=food&sort=sample_id_asc&page=2&page_size=101'))
     expect(criteria?.toString()).toBe('province=Bangkok&food_feed_type=food&status=completed&from=2024-02-29&to=2024-02-29&sort=sample_id_asc&page=2')
@@ -52,6 +75,7 @@ describe('sample URLs', () => {
     'from=bad', 'from=2025-02-29', 'from=2026-05-01T00:00:00Z', 'from=x2026-05-01',
     'to=bad', 'from=2025-04-02&to=2025-04-01',
     'food_feed_type=drink', 'status=missing', 'sort=unknown',
+    'search=a&search=b', 'status=completed&status=flagged', 'from=2026-05-01&from=2026-05-02', 'food_feed_type=food&food_feed_type=feed',
   ])('rejects %s', (query) => {
     expect(parseSampleCriteria(new URLSearchParams(query))).toBeNull()
   })
