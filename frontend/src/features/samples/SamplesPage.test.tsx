@@ -723,8 +723,10 @@ it('keeps the pop-up open when the page number is past the end', async () => {
     ...listBody, total: 30, page: Number(new URL(String(input), 'http://localhost').searchParams.get('page') ?? 1),
   }))
   open('/samples/export?page=9', 'own_samples', true)
+  // The same pop-up, not a new one: a second one would flash and lose what was chosen in it.
+  const popup = screen.getByRole('dialog', { name: 'Export samples' })
   await waitFor(() => expect(address()).toHaveTextContent('/samples/export?page=2'))
-  expect(screen.getByRole('dialog', { name: 'Export samples' })).toBeVisible()
+  expect(popup).toBeVisible()
 })
 
 it('keeps a line about the import after its pop-up closes, refreshes the list when it ends, and reopens on it', async () => {
