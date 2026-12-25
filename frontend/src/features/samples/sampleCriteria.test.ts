@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clearedSampleFilters, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleStatusUrl, samplesUrl } from './sampleCriteria'
+import { clearedSampleFilters, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, sampleStatusUrl, samplesUrl } from './sampleCriteria'
 
 describe('sample URLs', () => {
   it('trims, deduplicates and sorts the values of region, province and variety', () => {
@@ -19,7 +19,7 @@ describe('sample URLs', () => {
 
   it('keeps every value in record links and drops them all on reset', () => {
     const criteria = new URLSearchParams('region=Central&region=Northern&sort=sample_id_asc')
-    for (const link of [sampleDetailUrl, sampleEditUrl]) {
+    for (const link of [sampleDetailUrl, sampleEditUrl, sampleExportUrl]) {
       expect(new URL(link('A', criteria), 'https://example.invalid').searchParams.getAll('region')).toEqual(['Central', 'Northern'])
     }
     expect(clearedSampleFilters(criteria).toString()).toBe('sort=sample_id_asc')

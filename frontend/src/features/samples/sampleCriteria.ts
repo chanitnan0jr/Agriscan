@@ -98,6 +98,10 @@ export function sampleEditUrl(id: string, criteria: URLSearchParams): string {
   return sampleRecordUrl('/samples/edit', id, criteria)
 }
 
+export function sampleExportUrl(id: string, criteria: URLSearchParams): string {
+  return sampleRecordUrl('/samples/export', id, criteria)
+}
+
 function sampleRecordUrl(path: string, id: string, criteria: URLSearchParams): string {
   const params = new URLSearchParams({ sample_id: id })
   for (const [key, value] of criteria) {
