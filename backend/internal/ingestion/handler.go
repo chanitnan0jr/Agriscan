@@ -65,16 +65,19 @@ func (h *Handler) DownloadTemplate(w http.ResponseWriter, r *http.Request) {
 	writeTemplateDownload(w, &buf, filename, contentType)
 }
 
+// PrefillRequest is the body of POST /api/v1/import-templates.
+type PrefillRequest struct {
+	SampleIDs []string `json:"sample_ids"`
+	Columns   []string `json:"columns"`
+}
+
 func (h *Handler) downloadPrefilledTemplate(w http.ResponseWriter, r *http.Request) {
 	actor, authenticated := rbac.IdentityFromContext(r.Context())
 	if !authenticated {
 		writeIngestionError(w, r, ErrUnauthenticated)
 		return
 	}
-	var req struct {
-		SampleIDs []string `json:"sample_ids"`
-		Columns   []string `json:"columns"`
-	}
+	var req PrefillRequest
 	// #nosec G120 -- the request is limited to 64 KiB.
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()

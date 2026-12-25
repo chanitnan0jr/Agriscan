@@ -21,18 +21,20 @@ const mockList = vi.mocked(listImportJobs)
 const onOpen = vi.fn()
 const signInAgain = vi.fn()
 
-function renderHistory({ showPerson = true, disabled = false } = {}) {
+function renderHistory({ showPerson = true } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   render(
     <QueryClientProvider client={client}><LocaleProvider>
-      <ImportHistory token="test-token" showPerson={showPerson} disabled={disabled} onOpen={onOpen} signInAgain={signInAgain} />
+      <ImportHistory token="test-token" showPerson={showPerson} onOpen={onOpen} signInAgain={signInAgain} />
     </LocaleProvider></QueryClientProvider>,
   )
   return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 }
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
-const cells = (id: string) => within(screen.getByRole('row', { name: new RegExp(`^${id} `) })).getAllByRole('cell').map(cell => cell.textContent)
+const row = (file: string, id: string) => screen.getByRole('row', { name: new RegExp(`^${file.replace('.', '\\.')} ?No\\. ${id}\\b`) })
+const cells = (file: string, id: string) => within(row(file, id)).getAllByRole('cell').map(cell => cell.textContent)
+const about = (file: string, id: string) => within(row(file, id)).getByRole('rowheader').textContent
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
 afterEach(() => {
@@ -46,25 +48,28 @@ it('lists who imported which file with what result, and opens one', async () => 
   expect(screen.getByText('Loading recent imports…')).toBeVisible()
   await pass(0)
   expect(mockList).toHaveBeenCalledExactlyOnceWith(null, 'test-token', expect.any(AbortSignal))
-  expect(cells('12')).toEqual(['new.csv', 'Finished', '11', '3', 'Register new samples', 'Ann', '25/12/2026 15:00', 'View'])
-  expect(cells('11')).toEqual(['results.xlsx', 'Finished', '7', '0', 'Update lab results', 'Ann', '25/12/2026 15:00', 'View'])
-  expect(cells('10').slice(1, 6)).toEqual(['Stopped', '7', '0', 'Update lab results', '—'])
-  expect(screen.getAllByRole('columnheader').map(head => head.textContent)).toEqual(['No.', 'File', 'Status', 'Saved', 'Need attention', 'Import mode', 'Imported by', 'Started', 'View'])
+  expect(screen.getByRole('heading', { name: 'Recent imports', level: 3 })).toHaveFocus()
+  expect(about('new.csv', '12')).toBe('new.csvNo. 12 · Register new samples · Ann')
+  expect(cells('new.csv', '12')).toEqual(['Finished', '11', '3', '25/12/2026 15:00', 'View'])
+  expect(about('results.xlsx', '11')).toBe('results.xlsxNo. 11 · Update lab results · Ann')
+  expect(cells('results.xlsx', '11')).toEqual(['Finished', '7', '0', '25/12/2026 15:00', 'View'])
+  expect(about('results.xlsx', '10')).toBe('results.xlsxNo. 10 · Update lab results')
+  expect(cells('results.xlsx', '10').slice(0, 3)).toEqual(['Stopped', '7', '0'])
+  expect(screen.getAllByRole('columnheader').map(head => head.textContent)).toEqual(['File', 'Status', 'Saved', 'Need attention', 'Started', 'View'])
   expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
   expect(screen.queryByText('No files have been imported yet.')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'View results.xlsx (11)' }))
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith(11)
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(update)
   await pass(20_000)
   expect(mockList).toHaveBeenCalledOnce()
 })
 
-it('leaves the person out for an account that only sees its own imports, and cannot open one while a file is being sent', async () => {
+it('leaves the person out for an account that only sees its own imports', async () => {
   mockList.mockResolvedValue({ items: [job], next_before: null })
-  renderHistory({ showPerson: false, disabled: true })
+  renderHistory({ showPerson: false })
   await pass(0)
-  expect(screen.queryByRole('columnheader', { name: 'Imported by' })).toBeNull()
-  expect(cells('12')).toHaveLength(7)
-  expect(screen.getByRole('button', { name: 'View new.csv (12)' })).toBeDisabled()
+  expect(about('new.csv', '12')).toBe('new.csvNo. 12 · Register new samples')
+  expect(screen.getByRole('button', { name: 'View new.csv (12)' })).toBeEnabled()
 })
 
 it('refreshes while any import is running', async () => {
@@ -73,11 +78,11 @@ it('refreshes while any import is running', async () => {
     .mockResolvedValue({ items: [{ ...job, id: 13 }, job], next_before: null })
   renderHistory()
   await pass(0)
-  expect(cells('13')[1]).toBe('Saving 30 / 40')
+  expect(cells('new.csv', '13')[0]).toBe('Saving 30 / 40')
   await pass(2100)
-  expect(cells('13')[1]).toBe('Waiting')
+  expect(cells('new.csv', '13')[0]).toBe('Waiting')
   await pass(2100)
-  expect(cells('13')[1]).toBe('Finished')
+  expect(cells('new.csv', '13')[0]).toBe('Finished')
   await pass(20_000)
   expect(mockList).toHaveBeenCalledTimes(3)
 })

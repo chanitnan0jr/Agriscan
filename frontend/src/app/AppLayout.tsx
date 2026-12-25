@@ -39,7 +39,7 @@ type SidebarSection = Exclude<NavItem['section'], null>
 function groupBySection(items: readonly NavItem[]): { section: SidebarSection; items: NavItem[] }[] {
   const groups: { section: SidebarSection; items: NavItem[] }[] = []
   for (const item of items) {
-    if (item.id === 'home' || item.section === null) continue
+    if (item.section === null) continue
     const last = groups[groups.length - 1]
     if (last && last.section === item.section) last.items.push(item)
     else groups.push({ section: item.section, items: [item] })
@@ -105,6 +105,8 @@ function WorkspaceRail({ items, active, collapsed, onToggle }: {
   const { locale } = useLocale()
   const t = appCopy[locale]
   const homeItem = items.find(({ id }) => id === 'home')
+  // Pages outside any section, such as the guide, sit at the foot of the sidebar.
+  const footItems = items.filter(({ id, section }) => section === null && id !== 'home')
   const groups = groupBySection(items)
   const toggleLabel = collapsed ? t.expandSidebar : t.collapseSidebar
 
@@ -123,6 +125,9 @@ function WorkspaceRail({ items, active, collapsed, onToggle }: {
         ))}
       </div>
       <div className="grid gap-1 border-t border-[var(--ws-border)] p-2.5">
+        {footItems.map((item) => (
+          <SidebarLink key={item.id} item={item} active={active} collapsed={collapsed} label={t[item.label]} />
+        ))}
         {homeItem && <SidebarLink item={homeItem} active={active} collapsed={collapsed} label={t.publicHome} />}
         <button
           type="button"

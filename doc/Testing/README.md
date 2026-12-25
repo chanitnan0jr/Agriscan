@@ -8,17 +8,17 @@
 
 ## 1. ผลการรันล่าสุด (บันทึกจริง)
 
-รันล่าสุดเมื่อ **21 ธันวาคม 2026** บน HEAD `215780d` ด้วย DB container `agriscan-rework-db-1` (`postgres:16-alpine`, พอร์ต `5436`, healthy) — แถว backend ในตารางด้านล่างคือผลรันนี้ ส่วน frontend เป็นผลรันเดิม 19 ธันวาคม 2026 (ยังไม่ได้รันซ้ำ)
+รันล่าสุดเมื่อ **25 ธันวาคม 2026** บน commit `a5aeed5` (หลังรวมทุก feature branch) ด้วย `scripts/verify.sh` ทั้งสองฝั่ง โดยใช้ฐานข้อมูลเปล่าที่ migrate ถึง `00008` บน `postgres:16-alpine` (พอร์ต `5436`)
 
 | คำสั่ง | ผล | รายละเอียดที่บันทึกได้ |
 |---|---|---|
-| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `11/11` packages ทุกแพ็กเกจ `coverage: 100.0% of statements`, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
-| `scripts/verify.sh frontend` | **PASS** | pairing, `tsc --noEmit`, `oxlint --deny-warnings`, vitest `Test Files 76 passed (76)` · `Tests 737 passed (737)` · `76 files fully covered` (per-file 100%), `vite build` สำเร็จ |
+| `scripts/verify.sh backend` | **PASS** | pairing ผ่าน, `gofmt` ไม่มีไฟล์ค้าง, `go test -race` ผ่าน `15/15` packages, `total coverage: 100.0%`, `golangci-lint` `0 issues`, `govulncheck` `No vulnerabilities found` |
+| `scripts/verify.sh frontend` | **PASS** | pairing, `tsc`, `oxlint`, vitest `Test Files 154 passed (154)` · `Tests 1544 passed (1544)` · `153 files fully covered` (per-file 100%), `vite build` สำเร็จ |
 | `--full` (mutation) | **ไม่ได้รัน** (CI รันรายสัปดาห์ใน `mutation.yml`) | ใช้เวลานาน ไม่มีผลใหม่ให้บันทึก |
 
-หมายเหตุ: backend รันนี้ผ่าน `scripts/verify.sh backend` ครบทุกขั้น (pairing, gofmt, `go test -race -count=1` coverage 100.0%, `golangci-lint` 0 issues, `govulncheck` ไม่พบช่องโหว่) ด้วย Go 1.27.5 และเครื่องมือ lint รุ่นเดียวกับ CI
+หมายเหตุ: ใช้ Go 1.27.5 และ migrate ด้วย `goose` ก่อนรัน ฐานข้อมูลที่ยัง migrate ไม่ครบจะทำให้เทส store ล้ม
 
-ขนาดชุดโค้ด ณ HEAD `215780d`: backend `47` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `47` ไฟล์ `_test.go` (frontend ตามผลรันเดิม 19 ธันวาคม 2026: `78` ไฟล์ `.ts/.tsx` ไม่รวมเทส โดย `76` ไฟล์มีเทส `main.tsx` กับ `testSetup.ts` ได้รับยกเว้นจาก pairing)
+ขนาดชุดโค้ด ณ `a5aeed5`: backend `71` ไฟล์ `.go` (ไม่รวมเทส) คู่กับ `71` ไฟล์ `_test.go` (`main.tsx` กับ `testSetup.ts` ของ frontend ได้รับยกเว้นจาก pairing)
 
 ---
 
@@ -69,7 +69,7 @@ CI รายคอมมิตและ release gate **ไม่รัน** `--f
 
 | ชื่อ | ไฟล์ |
 |---|---|
-| `FuzzParseToxinCell` | [`ingestion/decimal_test.go`](../../backend/internal/ingestion/decimal_test.go) |
+| `FuzzParseToxinCell` | [`samples/decimal_test.go`](../../backend/internal/samples/decimal_test.go) |
 | `FuzzCSVImportParser` | [`ingestion/parser_test.go`](../../backend/internal/ingestion/parser_test.go) |
 | `FuzzExcelNumericOrText`, `BenchmarkExportCSV`, `BenchmarkExportXLSX` | [`export/writer_test.go`](../../backend/internal/export/writer_test.go) |
 | `BenchmarkPreviewCSV20MB` | [`ingestion/service_test.go`](../../backend/internal/ingestion/service_test.go) |

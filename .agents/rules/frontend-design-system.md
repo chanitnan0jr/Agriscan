@@ -25,7 +25,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 1. `<PageHeading title meta? description? actions? />`
    - `meta` = ป้ายขอบเขตข้อมูลที่อยู่ติด h1 เช่น "All lab samples"
    - `actions` = ปุ่มของหน้าวางชิดขวา มี primary ได้ไม่เกิน 1 ปุ่ม (`ws-control ws-primary`) ที่เหลือเป็น `ws-control`
-2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
+2. `<StatStrip stats note? />` แถว KPI 2–6 ช่อง (หรือ `<KpiRow>` เมื่อ legacy เป็นการ์ดมีไอคอนและคำอธิบาย) ถ้าค่าไม่ครบจะแสดง `—` จนโหลดเสร็จ
    - ถ้าตัวเลขนับเฉพาะหน้าที่แสดงอยู่ ให้ใส่ `note` บอก
 3. Toolbar
    - ใช้ `.ws-surface` + แถบตัวกรองแบบ flex/grid
@@ -42,9 +42,11 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 | ต้องการ | ใช้ |
 |---|---|
+| การ์ด KPI พร้อมไอคอน คำอธิบาย และป้าย | `<KpiRow label busy cards />` (`.ws-kpi*`) ค่า `null` แสดง `—`, `highlight` ย้อมพื้นตาม tone ใช้ใน Samples และ Users |
 | ปุ่ม / ลิงก์ปุ่ม | `.ws-control` (สูงขั้นต่ำ 2.75rem = 44px), primary ใช้ `.ws-control.ws-primary` |
 | ปุ่มทรง pill บน header | `.ws-pill` (สูง 2.25rem ขอบมน) ใช้กับ `Sign in` และ `View as …` ส่วน trigger ของ `<Disclosure>` ส่งผ่าน `triggerClassName="ws-pill"` |
 | เมนูหรือแผงที่เปิดลงมา | `<Disclosure label icon? triggerClassName?>` (ปิดด้วย Escape หรือคลิกด้านนอก แล้วคืน focus) + `.ws-popover` |
+| งานที่เปิดเป็น pop-up ทับหน้าเดิม | `<ModalDialog title icon note? closeLabel wide? onClose>` หัวอยู่กับที่ เนื้อหาเลื่อนข้างใน ปิดด้วยปุ่มหรือ Escape แล้วคืน focus ส่วนคำถามยืนยันสั้น ๆ ใช้ `<ConfirmDialog>` |
 | สถานะในตาราง | `<span className="ws-status" data-tone="…"><i aria-hidden />label</span>` |
 | ป้ายผลหรือค่า | `.ws-badge[data-tone]`, จุดใช้ `.ws-dot[data-tone]` |
 | กำลังโหลด | ไอคอน `.ws-spinner` + `<output>` |
@@ -109,7 +111,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
 
 ## 8. Checklist ตรวจ Draft
 
-1. ใช้ shell, PageHeading และ StatStrip ไม่สร้าง header หรือ sidebar ซ้อน
+1. ใช้ shell, PageHeading และ StatStrip/KpiRow ไม่สร้าง header หรือ sidebar ซ้อน
 2. ข้อมูลและลำดับครบเมื่อเทียบกับภาพ legacy ของหน้านั้น
 3. ไม่มี hex ตรง ๆ, `rounded-2xl`, `shadow-*` หรือ class legacy/editorial ในส่วนใหม่
 4. มีครบ 4 สถานะใน §5

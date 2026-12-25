@@ -140,7 +140,7 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 		return Job{}, err
 	}
 	// Everything that refuses a file as a whole is found here, while the person is still waiting for the answer.
-	total, err := s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
+	total, _, err := s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
 	if err != nil {
 		return Job{}, err
 	}

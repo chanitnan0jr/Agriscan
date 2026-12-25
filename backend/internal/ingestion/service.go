@@ -23,6 +23,7 @@ const (
 	previewBatchSize              = 512
 	defaultPollEvery              = 10 * time.Second
 	defaultProgressEvery          = time.Second
+	defaultChunkRows              = 50
 	maxTemplateIDs                = 100
 	xlsxTemplateContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
@@ -51,6 +52,8 @@ type Config struct {
 	PollEvery time.Duration
 	// ProgressEvery is how often a running job records how far it is (default 1s).
 	ProgressEvery time.Duration
+	// ChunkRows is how many rows a job saves in one transaction (default 50).
+	ChunkRows int
 }
 
 // BackupRequester schedules a database backup after an import wrote rows.
@@ -63,8 +66,10 @@ type BackupRequester interface {
 type PreviewResponse struct {
 	TotalRows          int         `json:"total_rows"`
 	ValidRows          int         `json:"valid_rows"`
+	BlankToxinCells    int         `json:"blank_toxin_cells"`
 	DuplicateSampleIDs []string    `json:"duplicate_sample_ids"`
 	UnmatchedSampleIDs []string    `json:"unmatched_sample_ids"`
+	IgnoredColumns     []string    `json:"ignored_columns"`
 	FailedRows         []FailedRow `json:"failed_rows"`
 	PreviewToken       string      `json:"preview_token,omitempty"`
 }
@@ -79,7 +84,7 @@ type CommitRequest struct {
 	DuplicatePolicy       DuplicatePolicy
 }
 
-// Service implements import templates, previews, and the jobs that save a file row by row.
+// Service implements import templates, previews, and the jobs that save the rows of a file.
 type Service struct {
 	store         Store
 	signer        *platform.HMACSigner
@@ -90,6 +95,7 @@ type Service struct {
 	backup        BackupRequester
 	pollEvery     time.Duration
 	progressEvery time.Duration
+	chunkRows     int
 	wake          chan struct{} // tells the worker that a job was queued
 }
 
@@ -105,6 +111,7 @@ func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 		backup:        cfg.Backup,
 		pollEvery:     cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
 		progressEvery: cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
+		chunkRows:     cmp.Or(max(0, cfg.ChunkRows), defaultChunkRows),
 		wake:          make(chan struct{}, 1),
 	}
 }
@@ -217,7 +224,7 @@ func (s *Service) Preview(ctx context.Context, actor rbac.Identity, authenticate
 		batch = batch[:0]
 		return err
 	}
-	resp.TotalRows, err = s.scanValidated(ctx, upload, mode, func(row ParsedRow, failure *FailedRow) error {
+	resp.TotalRows, resp.IgnoredColumns, err = s.scanValidated(ctx, upload, mode, func(row ParsedRow, failure *FailedRow) error {
 		if failure != nil {
 			resp.FailedRows = append(resp.FailedRows, *failure)
 			return nil
@@ -254,6 +261,7 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 		ex, found := existing[row.SampleID]
 		if mode == ModeCreate {
 			resp.ValidRows++
+			resp.BlankToxinCells += row.BlankToxinCells
 			if found {
 				resp.DuplicateSampleIDs = append(resp.DuplicateSampleIDs, strings.Clone(row.SampleID))
 			}
@@ -269,6 +277,7 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 			continue
 		}
 		resp.ValidRows++
+		resp.BlankToxinCells += row.BlankToxinCells
 	}
 
 	return nil
@@ -276,9 +285,9 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 
 // Account for a possible diagnostic for every row, including rows that could fail only during storage.
 // Start checks this limit before it queues the file, so the job can keep all per-row failures.
-func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mode, visit func(ParsedRow, *FailedRow) error) (int, error) {
+func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mode, visit func(ParsedRow, *FailedRow) error) (int, []string, error) {
 	remaining := s.maxReportCost
-	return upload.scan(mode, func(row ParsedRow, failure *FailedRow) error {
+	return upload.scanWithHeader(mode, func(row ParsedRow, failure *FailedRow) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { formatDateTime } from '../../shared/i18n/date'
 import { fillTemplate, useLocale } from '../../shared/i18n/locale'
-import { useModalDialog } from './useModalDialog'
+import { useModalDialog } from '../../shared/ui/useModalDialog'
 import { usersCopy } from './usersCopy'
 
 type CopyState = 'idle' | 'copied' | 'failed'

@@ -11,20 +11,32 @@ import { UserFilters } from './UserFilters'
 import { UserFormDialog } from './UserFormDialog'
 import { listUsers, type ManagedUser } from './usersApi'
 import { usersCopy, userRuleKeys } from './usersCopy'
-import { clearedUserFilters, parseUserCriteria, userPageUrl, usersUrl } from './usersCriteria'
+import { clearedUserFilters, parseUserCriteria, userFilterFields, userPageUrl, usersUrl } from './usersCriteria'
 import { classifyUserError } from './usersWrite'
+import { UsersKpis } from './UsersKpis'
 import { UsersTable, type RowAction } from './UsersTable'
 import { useUserActions } from './useUserActions'
 import './Users.css'
 
 const emptyCriteria = new URLSearchParams()
 
-function EmptyState({ filtered, criteria }: { filtered: boolean; criteria: URLSearchParams }) {
+const usersIcon = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75'
+
+function isFiltered(criteria: URLSearchParams): boolean {
+  return userFilterFields.some((field) => criteria.has(field))
+}
+
+function EmptyState({ criteria }: { criteria: URLSearchParams }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
+  const filtered = isFiltered(criteria)
   return (
     <div className="ws-state">
+      <span className="ws-state-icon">
+        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={usersIcon} /></svg>
+      </span>
       <output className="ws-state-title">{filtered ? t.noMatches : t.empty}</output>
+      <p>{filtered ? t.noMatchesHint : t.emptyHint}</p>
       {filtered && <Link to={usersUrl(clearedUserFilters(criteria))} className="ws-control">{t.resetFilters}</Link>}
     </div>
   )
@@ -63,6 +75,25 @@ function useUserList(token: string) {
   return { criteria, result, setCurrent, changePageSize }
 }
 
+/** How many accounts are on screen out of those that match, and the way back to all of them. */
+function ListSummary({ list }: { list: ReturnType<typeof useUserList> }) {
+  const { locale } = useLocale()
+  const t = usersCopy[locale]
+  const { criteria, result } = list
+  const found = criteria && !result.isError ? result.data : undefined
+  // With no match at all, the empty state says so and offers the reset itself.
+  const none = found?.total === 0
+  const clearTo = criteria && !none && isFiltered(criteria) ? usersUrl(clearedUserFilters(criteria)) : null
+  let text = ''
+  if (found && !none) text = result.isPlaceholderData ? t.updating : fillTemplate(t.showing, { shown: String(found.data.length), total: String(found.total) })
+  return (
+    <div className={text || clearTo ? 'users-summary' : 'sr-only'}>
+      <output>{text}</output>
+      {clearTo && <Link to={clearTo} className="users-clear">{t.clear}</Link>}
+    </div>
+  )
+}
+
 function ListBody({ list, selfId, onAction, onSignIn }: {
   list: ReturnType<typeof useUserList>; selfId: number; onAction: (action: RowAction, user: ManagedUser) => void; onSignIn: () => void
 }) {
@@ -78,15 +109,22 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
     )
   }
   if (result.isPending) {
-    return <div className="ws-state ws-state-inline"><output className="text-sm font-semibold text-muted">{t.loading}</output></div>
+    return (
+      <div className="ws-state ws-state-inline">
+        <svg viewBox="0 0 24 24" className="ws-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+        </svg>
+        <output className="text-sm font-semibold text-muted">{t.loading}</output>
+      </div>
+    )
   }
   if (result.isError) return <RequestAlert error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />
   const { data, total, page, page_size } = result.data
   const pages = Math.max(1, Math.ceil(total / page_size))
   if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={userPageUrl(criteria, pages)} replace />
-  if (total === 0) return <EmptyState filtered={['search', 'role', 'status'].some((field) => criteria.has(field))} criteria={criteria} />
+  if (total === 0) return <EmptyState criteria={criteria} />
   return (
-    <UsersTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size} updating={result.isPlaceholderData}
+    <UsersTable rows={data} criteria={criteria} page={page} pages={pages} pageSize={page_size} updating={result.isPlaceholderData}
       selfId={selfId} onAction={onAction} onSize={changePageSize} />
   )
 }
@@ -107,8 +145,12 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
         actions={<button type="button" className="ws-control ws-primary" onClick={() => form.open(null)}>{t.addUser}</button>}
       />
       <output ref={noticeRef} tabIndex={-1} className={notice ? 'ws-notice' : 'sr-only'}>{notice && fillTemplate(t[notice.key], { name: notice.name })}</output>
-      <UserFilters criteria={list.criteria ?? emptyCriteria} onChange={(next, replace) => list.setCurrent(next, { replace })} />
-      <ListBody list={list} selfId={session.user.id} onAction={choose} onSignIn={onSignIn} />
+      <UsersKpis token={token} />
+      <div className="ws-surface users-panel">
+        <UserFilters criteria={list.criteria ?? emptyCriteria} onChange={(next, replace) => list.setCurrent(next, { replace })} />
+        <ListSummary list={list} />
+        <ListBody list={list} selfId={session.user.id} onAction={choose} onSignIn={onSignIn} />
+      </div>
       {form.form && (
         <UserFormDialog key={form.form.nonce} user={editing} self={editing?.id === session.user.id} token={token} onClose={form.close} onSaved={form.saved}
           onReload={async () => { if (editing) await form.reloadLatest(editing) }} onSignIn={form.signIn} />

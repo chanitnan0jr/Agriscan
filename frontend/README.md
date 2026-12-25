@@ -15,6 +15,8 @@ flowchart LR
     APP --> ACCOUNT["src/features/account/ (AccountPage, ForcedPasswordPage)"]
     APP --> USERS["src/features/users/ (UsersPage)"]
     APP --> AUDIT["src/features/audit/ (AuditPage)"]
+    APP --> GUIDE["src/features/guide/ (GuidePage, ApiDocsPage)"]
+    GUIDE --> SHARED
     ACCOUNT --> SHARED
     AUDIT --> SHARED
     USERS --> SHARED
@@ -37,6 +39,7 @@ flowchart LR
 | **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม) และหน้าบังคับตั้งรหัสผ่านเอง |
 | **Users Feature** | [`src/features/users/README.md`](./src/features/users/README.md) | `/users` สำหรับ `user:manage`: ค้นหา/กรอง, สร้าง, แก้ไข, รีเซ็ตรหัสผ่าน, ปิด/เปิดใช้งาน, ลบ |
 | **Audit Feature** | [`src/features/audit/README.md`](./src/features/audit/README.md) | `/audit` สำหรับ `audit:view`: ประวัติการใช้งาน ตัวกรองใน URL, โหลดรายการเก่ากว่า และการเปลี่ยนแปลงค่าเดิม/ค่าใหม่ |
+| **Guide Feature** | [`src/features/guide/README.md`](./src/features/guide/README.md) | `/guide` คู่มือผู้ใช้ (ทุกคน) และ `/guide/api` เอกสาร API จาก OpenAPI (ผู้ที่เข้าสู่ระบบ) |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
 | **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples`, `/samples/detail`, `/samples/import` (Preview → ถามซ้ำ → Commit), `/samples/export` (CSV/XLSX) ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | **Dashboard Feature** | [`src/features/dashboard/README.md`](./src/features/dashboard/README.md) | `/dashboard`: `dashboard:view_internal` → Internal (ตัวกรองหลายค่า, แผนที่ Leaflet, Recharts, NASA POWER) ไม่มีสิทธิ์ → Public Snapshot v2 (อ่าน `VITE_SNAPSHOT_URL`) |
@@ -44,8 +47,8 @@ flowchart LR
 | **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `ActionLink`, `LanguageSwitch` และ `thammasat-emblem.webp` |
 
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
-- **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard ฝั่งอ่านพร้อม แต่ตัวเผยแพร่ Snapshot v2 ใน backend ยัง `PLANNED` และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
-- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export`, `/account`, `/users`, `*` (404)
+- **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard อ่าน Snapshot v2 ที่เผยแพร่ด้วย `agriscan snapshot publish` (โค้ดพร้อม ยังไม่ยืนยันการ deploy) และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
+- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/samples/new`, `/samples/edit`, `/account`, `/users`, `/audit`, `/guide`, `/guide/api`, `*` (404)
 
 ---
 

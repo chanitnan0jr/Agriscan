@@ -61,12 +61,12 @@ flowchart LR
   - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
   - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
-  - Refresh, Logout และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
+  - Refresh, Logout (รวม `logout-all`) และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
   - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Audit](../../internal/audit/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 33 เส้นทาง `/api/v1` (auth 9, users 6, audit 1, samples 8, import/templates 6, export 1, dashboard 1, weather 1)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 35 เส้นทาง `/api/v1` (auth 10, users 6, audit 1, samples 8, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
 - **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
 - **ตัวทำงานนำเข้า** `runServe` เริ่ม [`ingestion.Service.RunJobs`](../../internal/ingestion/runner.go) ผ่าน `startWorker` ตอนปิดระบบจะรอให้หยุดก่อนเขียน marker สำรองข้อมูลและปิด pool งานที่ค้างทำต่อเมื่อเปิดใหม่
 - **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง

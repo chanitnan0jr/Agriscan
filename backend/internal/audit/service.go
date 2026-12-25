@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 const (
@@ -17,9 +19,6 @@ const (
 
 // ErrValidation indicates a filter value the API does not know (400 VALIDATION_ERROR).
 var ErrValidation = errors.New("validation failed")
-
-// bangkok is the zone whole-day filters are read in; Thailand has no daylight saving, so no zone database is needed.
-var bangkok = time.FixedZone("Asia/Bangkok", 7*60*60)
 
 // Filter is the request as received: empty values do not filter.
 type Filter struct {
@@ -130,7 +129,7 @@ func parseDay(raw, key string) (*time.Time, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	day, err := time.ParseInLocation(time.DateOnly, raw, bangkok)
+	day, err := time.ParseInLocation(time.DateOnly, raw, platform.Bangkok)
 	if err != nil || day.Year() < 1 {
 		return nil, invalid("%s must be a date as YYYY-MM-DD", key)
 	}

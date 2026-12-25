@@ -42,9 +42,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(next)
   }, [])
 
-  const logout = useCallback(async (): Promise<void> => {
+  const logout = useCallback(async (everywhere = false): Promise<void> => {
     await apiRequest(
-      '/api/v1/auth/logout',
+      everywhere ? '/api/v1/auth/logout-all' : '/api/v1/auth/logout',
       session ? { method: 'POST', accessToken: session.accessToken } : { method: 'POST' },
     )
     setSession(null)

@@ -1,15 +1,15 @@
 # Sequence Diagrams และแผนลดความซับซ้อนจากระบบเดิม (AgriScan Pro รุ่น Rewrite)
 
-แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `token_version`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `user_sessions`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
 
-> **สถานะเทียบกับโค้ด (ตรวจที่ `8929e77`):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` จริงใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพออกแบบเดิม ไม่ได้ regenerate และมี **ส่วน PLANNED** (On-Demand Backup `+5m`, Public Snapshot publisher, CloudFront/S3) ปะปนอยู่ ให้ถือ Mermaid เป็นภาพของระบบที่มีจริง และใช้ SVG เป็นภาพเป้าหมาย
+> **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` ใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพย่อ ส่วน AWS (CloudFront/S3, SSM, systemd) มีเทมเพลตและสคริปต์ใน `infra/aws` แต่ยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
 >
 > | Sequence | สถานะ | Mermaid |
 > |---|---|---|
-> | 1 Import | Preview/Commit IMPLEMENTED · Backup `+5m` PLANNED | §2.1 |
+> | 1 Import | Preview/Commit และ Backup request `+5m` IMPLEMENTED | §2.1 |
 > | 2 Export | IMPLEMENTED | §3.1 |
 > | 3 Dashboard + Weather | IMPLEMENTED | §4.1 |
-> | 4 Public Snapshot | PLANNED (มีแค่ [README](../../backend/internal/snapshot/README.md)) | §5.1 |
+> | 4 Public Snapshot | โค้ด IMPLEMENTED ([`internal/snapshot`](../../backend/internal/snapshot/README.md)) การ deploy ยังไม่ยืนยัน | §5.1 |
 > | 5 Auth | IMPLEMENTED (ไม่มี legacy PBKDF2) | §6.1-6.3 |
 
 ---
@@ -18,21 +18,19 @@
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกทีละแถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
-| **Public Snapshot (PLANNED)** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | ใช้ SQL aggregation ชุดเดียวกับภายในเปิด `enforcePrivacy=true` (suppression ≥ 5 ห้าม fallback), ใช้เฉพาะแคช NASA, อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
-| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **6 Auth Endpoints + `users.token_version`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` โดยไม่ต้องมีตาราง `refresh_tokens` |
+| **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน แล้วปกปิดกลุ่ม `< 5` ใน `internal/snapshot` (ห้าม fallback), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
+| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **10 Auth Endpoints + `user_sessions`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` · หนึ่งแถวต่อหนึ่งอุปกรณ์ จึงออกจากระบบทีละเครื่องได้ |
 
 ---
 
-## 2. Sequence 1: Stateless Preview, Sync Import & On-Demand Backup (+5m)
+## 2. Sequence 1: Stateless Preview, Background Import & On-Demand Backup (+5m)
 
-ใน `create` เซิร์ฟเวอร์ตรวจไฟล์เดิมกับ `preview_token` และ `confirmed_duplicate_ids` เฉพาะรหัสที่ยืนยันจึงเขียนทับได้หลังตรวจสิทธิ์ใน transaction ของแถว หากเพิ่งชนให้คืน `DUPLICATE_REQUIRES_CONFIRMATION` แล้วบันทึกแถวอื่นต่อ `update` ตรวจสิทธิ์ผลรายแถวและคงเจ้าของกับเวลารับเดิม เมื่องานเขียนสำเร็จให้ตั้ง timer สำรอง 5 นาทีซึ่งเลื่อนได้ถึง 15 นาทีหลัง commit แรกของชุด [US-IMP-01..03](../UserStory/Import.md) · [สัญญา Import](../APIContract/README.md#import-confirmation) · [จุดกู้คืน](../TechStack/Infrastructure.md#backup-recovery-point)
+ใน `create` เซิร์ฟเวอร์ตรวจไฟล์เดิมกับ `preview_token` และ `confirmed_duplicate_ids` เฉพาะรหัสที่ยืนยันจึงเขียนทับได้หลังตรวจสิทธิ์ใน transaction ของชุดแถว หากเพิ่งชนให้คืน `DUPLICATE_REQUIRES_CONFIRMATION` แล้วบันทึกแถวอื่นต่อ `update` ตรวจสิทธิ์ผลรายแถวและคงเจ้าของกับเวลารับเดิม เมื่องานเขียนสำเร็จให้ตั้ง timer สำรอง 5 นาทีซึ่งเลื่อนได้ถึง 15 นาทีหลัง commit แรกของชุด [US-IMP-01..03](../UserStory/Import.md) · [สัญญา Import](../APIContract/README.md#import-confirmation) · [จุดกู้คืน](../TechStack/Infrastructure.md#backup-recovery-point)
 
-![ลำดับการนำเข้า Sample แบบเดิมที่ตอบหลังบันทึกครบ และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
-
-> **STALE บางส่วน:** `seq-import-backup.svg` แสดง Commit แบบตอบหลังบันทึกครบ ซึ่งเปลี่ยนเป็นงานเบื้องหลังแล้ว (25 ธันวาคม 2026) ส่วน `pg_dump`/S3 ทำโดยสคริปต์บน host หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่าง
+![ลำดับการนำเข้า Sample: ตอบ 202 แล้วบันทึกเบื้องหลัง และการสำรองฐานข้อมูล +5 นาที](./seq-import-backup.svg)
 
 ### 2.1 Mermaid: Preview → งานเบื้องหลัง (IMPLEMENTED)
 
@@ -79,17 +77,20 @@ sequenceDiagram
   opt job was started before
     W->>DB: row numbers already saved, from audit_logs import_id
   end
-  loop each row not saved yet
+  loop up to 50 rows not saved yet, in one transaction
     alt create mode
-      W->>DB: row transaction samples, mycotoxin_results, audit_logs with import_id
+      W->>DB: samples, mycotoxin_results and audit_logs with import_id of all rows
       Note over W,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
     else update mode
-      W->>DB: lock sample, check CanAccessOwner, update provided columns, audit_logs
+      W->>DB: lock each sample, check CanAccessOwner, update provided columns, audit_logs
+    end
+    opt the database refuses the transaction
+      W->>DB: the same rows one by one, so only the bad row is reported
     end
     W->>DB: every second save progress and read current role
   end
   W->>DB: completed or failed, counts and report, file removed
-  W->>W: request a backup when rows were written
+  W->>W: request a backup when rows were written (debounce 5m, max 15m, marker file for the host)
   loop until the job has ended, or later from the history
     U->>H: GET /api/v1/imports/id
     H-->>U: 200 progress, then unmatched_sample_ids and failed_rows
@@ -201,19 +202,25 @@ sequenceDiagram
 
 ![ลำดับการเผยแพร่ Public Snapshot v2 และการเปิดดูจาก CloudFront/S3 โดยตรง](./seq-public-snapshot.svg)
 
-### 5.1 สถานะจริง: PLANNED
+### 5.1 สถานะจริง: โค้ด IMPLEMENTED, การ deploy ยังไม่ยืนยัน
 
-- **ไม่มีโค้ดผู้ผลิต snapshot:** `backend/internal/snapshot` มีเฉพาะ [README](../../backend/internal/snapshot/README.md) ไม่มีคำสั่ง `agriscan snapshot publish` ใน [`main.go`](../../backend/cmd/agriscan/main.go) `run()` และไม่มีการ upload S3
-- **ฝั่งผู้บริโภคมีแล้ว (IMPLEMENTED ใน frontend):** [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) อ่าน `manifest.json` จาก `VITE_SNAPSHOT_URL`, ตรวจ schema ด้วย Zod, ใช้ Cache API `agriscan-public-snapshot-v2` และคำนวณ `fresh`/`stale` จาก `expires_at`
+- **ผู้ผลิต:** `agriscan snapshot publish (--stdout | --out-dir DIR)` ([`cmd/agriscan/snapshot.go`](../../backend/cmd/agriscan/snapshot.go), [`internal/snapshot`](../../backend/internal/snapshot/README.md)) Go ไม่อัปโหลด S3 เอง
+- **การเผยแพร่:** workflow [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) (รายชั่วโมง เมื่อ `SNAPSHOT_ENABLED == true`) สั่ง SSM ให้ [`publish-snapshot`](../../infra/aws/publish-snapshot) อัปโหลดไฟล์เวอร์ชันก่อน manifest ยังไม่มีหลักฐานว่ารันจริง (`NEEDS CONFIRMATION`)
+- **ผู้บริโภค:** [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) อ่าน `manifest.json` จาก `VITE_SNAPSHOT_URL`, ตรวจ schema ด้วย Zod, ใช้ Cache API `agriscan-public-snapshot-v2` และคำนวณ `fresh`/`stale` จาก `expires_at`
 
 ```mermaid
 sequenceDiagram
-  participant P as snapshot publisher PLANNED
-  participant S3 as Snapshot S3 PLANNED
-  participant CF as Snapshot CloudFront PLANNED
+  participant GH as GitHub Actions
+  participant H as publish-snapshot on host
+  participant P as agriscan snapshot publish
+  participant S3 as Snapshot S3
+  participant CF as Snapshot CloudFront
   actor G as Guest browser
-  P-->>S3: PLANNED write versions id json first
-  P-->>S3: PLANNED write manifest json last
+  GH->>H: SSM document
+  H->>P: publish --stdout
+  P-->>H: version payload
+  H->>S3: put versions id json first
+  H->>S3: copy manifest json last
   G->>CF: GET manifest.json from VITE_SNAPSHOT_URL
   alt manifest and version file valid
     CF-->>G: manifest then version json, Zod and sha256 check in browser
@@ -224,13 +231,11 @@ sequenceDiagram
 
 ---
 
-## 6. Sequence 5: Auth, `token_version` Refresh & Permission UI
+## 6. Sequence 5: Auth, Session Refresh & Permission UI
 
-ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` และ `token_version` ก่อนเปิดสิทธิ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
+ระบบเป็น Greenfield Authentication: รหัสผ่านตรวจด้วย **Argon2id** เท่านั้น (ไม่มี PBKDF2 หรือการย้ายบัญชี Django ในโค้ด) บัญชี Google ต้องถูกเชิญไว้ใน `users` ก่อน (invite-only) ทั้งสองช่องทางตรวจ `is_active` แล้วเปิดแถวใน `user_sessions` หนึ่งแถวต่อหนึ่งอุปกรณ์ ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1.2 [US-HOME-01..02](../UserStory/Homepage.md)
 
 ![ลำดับการเข้าสู่ระบบ การตรวจ token_version และส่งรายการ Action Permission ให้ Frontend](./seq-auth-rbac.svg)
-
-> **STALE:** `seq-auth-rbac.svg` อาจยังแสดงขั้นตอนอัปเกรด PBKDF2 → Argon2id ซึ่งไม่มีในโค้ด ไม่ได้ regenerate ใช้ Mermaid ด้านล่าง
 
 ที่มา: [`auth/handler.go`](../../backend/internal/auth/handler.go) · [`service.go`](../../backend/internal/auth/service.go) · [`token.go`](../../backend/internal/auth/token.go) · [`google.go`](../../backend/internal/auth/google.go) · [`store.go`](../../backend/internal/auth/store.go)
 
@@ -254,8 +259,11 @@ sequenceDiagram
       H-->>U: 401 INVALID_CREDENTIALS
     else wrong password
       H-->>U: 401 INVALID_CREDENTIALS
+    else correct but temporary password expired
+      H-->>U: 401 TEMPORARY_PASSWORD_EXPIRED
     else ok
-      S->>S: issue access 15m and refresh 7d HMAC tokens with token_version
+      S->>DB: StartSession, insert user_sessions and audit auth.sign_in in one transaction
+      S->>S: issue access 15m and refresh 7d HMAC tokens with session id and token_version
       H-->>U: 200 access_token, user, permissions, Set-Cookie ag_refresh httpOnly
     end
   end
@@ -272,25 +280,33 @@ sequenceDiagram
   participant DB as PostgreSQL
   U->>M: any API call with Bearer access token
   M->>S: AuthenticateToken
-  S->>DB: GetUserByID
-  alt signature, type or exp bad, user inactive, or token_version differs
+  S->>DB: GetSessionUser, users row only while the session row exists
+  alt signature, type or exp bad, session ended, user inactive, or token_version differs
     M-->>U: 401 INVALID_TOKEN
   else ok
+    M->>M: temporary password outside /api/v1/auth/ gives 403 PASSWORD_CHANGE_REQUIRED
     M->>M: attach Identity to context, rbac.Require resolves DataScope per route
   end
   U->>H: POST /api/v1/auth/refresh with ag_refresh cookie
   alt no cookie
     H-->>U: 401 MISSING_TOKEN
-  else token invalid or token_version mismatch
+  else token invalid, session ended or token_version mismatch
     H-->>U: 401 INVALID_TOKEN and clear cookie
   else ok
-    H-->>U: 200 new access token and new refresh cookie, same token_version
+    S->>DB: RenewSession, move expires_at 7d ahead
+    H-->>U: 200 new access token and new refresh cookie, same session
   end
   U->>H: POST /api/v1/auth/logout
   H->>S: Logout
-  S->>DB: UPDATE users SET token_version = token_version + 1 WHERE id AND token_version = current
-  H-->>U: 204 and clear cookie, all tokens of that generation become invalid
+  S->>DB: EndSession, DELETE that user_sessions row
+  H-->>U: 204 and clear cookie, other devices stay signed in
+  U->>H: POST /api/v1/auth/logout-all with Bearer access token
+  H->>S: LogoutEverywhere
+  S->>DB: EndAllSessions, DELETE every user_sessions row of the account
+  H-->>U: 204 and clear cookie, every token of the account becomes invalid
 ```
+
+`POST /api/v1/auth/password` เปลี่ยนรหัสผ่าน (รวมขั้นบังคับเปลี่ยนรหัสชั่วคราว): ตรวจนโยบาย 12–128 ตัวอักษร ตั้ง hash ใหม่ ล้าง `temporary_password_expires_at` เพิ่ม `token_version` และคืน session ใหม่ ([`service.go`](../../backend/internal/auth/service.go) `ChangePassword`)
 
 ### 6.3 Google OIDC invite-only (IMPLEMENTED เมื่อตั้ง `GOOGLE_*`)
 
@@ -318,7 +334,7 @@ sequenceDiagram
     alt exchange failed or email not verified
       H-->>U: 401 INVALID_CREDENTIALS
     else
-      S->>DB: ResolveGoogleUser by provider_user_id, or by email for gmail and Workspace domains
+      S->>DB: SignInWithGoogle by provider_user_id, or by email for gmail and Workspace domains
       alt no invited user
         H-->>U: 403 ACCOUNT_NOT_INVITED
       else user inactive
@@ -330,4 +346,4 @@ sequenceDiagram
   end
 ```
 
-> รายการ API ทั้ง 18 route, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)
+> รายการ API ทั้ง 33 route, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)

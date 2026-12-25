@@ -40,7 +40,7 @@ it('ticks regions immediately, keeps the popover open, shows the count and keeps
   view.rerender(tree({ ...empty, region: ['Central', 'Northern'], province: ['Chiang Mai'] }, onApply, choices))
   expect(region).toHaveTextContent('Region2')
   expect(region).toHaveAccessibleName('Filter by Region')
-  expect(screen.getByText('2')).toHaveClass('db-count')
+  expect(screen.getByText('2')).toHaveClass('ws-choice-count')
   await user.click(check('Central'))
   expect(onApply).toHaveBeenLastCalledWith('region=Northern&province=Chiang+Mai')
   expect(screen.queryByRole('button', { name: 'Apply filters' })).not.toBeInTheDocument()

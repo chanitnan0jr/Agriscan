@@ -5,11 +5,8 @@ import { FormField } from '../../shared/ui/FormField'
 import type { AuthSession } from '../auth/auth'
 import { changePassword } from './accountApi'
 import { accountCopy } from './accountCopy'
-import { fieldMessages } from './accountProblem'
+import { fieldMessages, passwordMaxLength, passwordMinLength } from './accountProblem'
 import { GeneralAlert } from './GeneralAlert'
-
-const MIN_LENGTH = 12
-const MAX_LENGTH = 128
 
 type Values = { readonly current: string; readonly next: string; readonly repeat: string }
 const emptyValues: Values = { current: '', next: '', repeat: '' }
@@ -20,8 +17,8 @@ function validate(values: Values, needsCurrent: boolean): FieldError[] {
   const length = [...values.next].length
   if (needsCurrent && values.current === '') add('current_password', 'MISSING_REQUIRED_FIELD')
   if (length === 0) add('new_password', 'MISSING_REQUIRED_FIELD')
-  else if (length < MIN_LENGTH) add('new_password', 'PASSWORD_TOO_SHORT')
-  else if (length > MAX_LENGTH) add('new_password', 'PASSWORD_TOO_LONG')
+  else if (length < passwordMinLength) add('new_password', 'PASSWORD_TOO_SHORT')
+  else if (length > passwordMaxLength) add('new_password', 'PASSWORD_TOO_LONG')
   if (values.repeat !== values.next) add('repeat', 'PASSWORD_MISMATCH')
   return errors
 }

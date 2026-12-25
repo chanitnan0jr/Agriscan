@@ -90,7 +90,7 @@ it('preserves decimal strings, distinguishes true zero from below LOD, filters r
   expect(within(screen.getByRole('table', { name: 'Mycotoxin results' })).getAllByRole('row')).toHaveLength(4)
 
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples?province=Bangkok&page=2')
-  expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Export this sample' })).not.toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.any(Object))
 })
 
@@ -109,14 +109,21 @@ it('shows an empty-filter notice when a result filter pill has zero matches', as
   expect(screen.getByText('No mycotoxin results match this filter.')).toBeVisible()
 })
 
-it('offers an export link only to users with export permission', async () => {
+it('opens the export pop-up for this sample over its detail page', async () => {
   const id = 'ข้าว/A+B,2569'
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, sample_id: id, mycotoxin_results: [] }))
   const params = new URLSearchParams({ sample_id: id, province: 'Bangkok', page: '2' })
   open('/samples/detail?' + params, { canExport: true })
-  expect(screen.getByRole('link', { name: 'Export this sample' })).toHaveAttribute('href', '/samples/export?' + params)
   expect(await screen.findByText('No test results have been recorded.')).toBeVisible()
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/sample-details?' + new URLSearchParams({ sample_id: id })])
+  const opener = screen.getByRole('button', { name: 'Export this sample' })
+  await userEvent.click(opener)
+  expect(screen.getByRole('dialog', { name: 'Export this sample' })).toHaveTextContent(id)
+  expect(screen.getByRole('button', { name: 'Export as CSV' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(opener).toHaveFocus()
+  expect(request).toHaveBeenCalledOnce()
 })
 
 it('reports errors and allows retry to a record without test results', async () => {
@@ -134,7 +141,7 @@ it.each(['/samples/detail', '/samples/detail?sample_id=x&sample_id=y&status=inva
   expect(screen.getByRole('alert')).toHaveTextContent('Enter one sample ID.')
   expect(screen.getByRole('heading', { level: 1, name: 'Sample details' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Back to samples' })).toHaveAttribute('href', '/samples')
-  expect(screen.queryByRole('link', { name: 'Export this sample' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Export this sample' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -182,7 +189,7 @@ it('renders the detail in Thai', async () => {
   expect(await screen.findByText('เสร็จแล้ว')).toBeVisible()
   expect(screen.getByRole('heading', { level: 1, name: 'TH-1' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'กลับรายการตัวอย่าง' })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'ส่งออกตัวอย่างนี้' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'ส่งออกตัวอย่างนี้' })).toBeVisible()
   expect(terms().slice(0, 4)).toEqual(['สารที่ตรวจ', 'สารที่ตรวจพบ', 'ค่าศูนย์ (0.0)', 'ต่ำกว่า LOD'])
   expect(definitions().slice(0, 4)).toEqual(['3', '1', '0', '0'])
   expect(terms().slice(4)).toEqual([

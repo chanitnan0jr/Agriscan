@@ -13,7 +13,7 @@ const en = {
   customize: 'Customize view', columnSearch: 'Search columns', resetColumns: 'Restore defaults', columns: 'Show in table', noColumns: 'No columns match your search.',
   perPage: 'Rows per page', rangeOf: 'of', actions: 'Actions', viewDetails: 'View details', close: 'Close',
   export: 'Export', exporting: 'Exporting…', exportFailed: 'Could not export the samples.',
-  exportTitle: 'Export samples', exportOptions: 'Export options', importData: 'Import Data',
+  exportTitle: 'Export samples', importData: 'Import Data',
   exportScope: 'Records to export', exportAll: 'All records in my scope', exportFiltered: 'Records matching the current filters',
   exportThisSample: 'Export this sample', exportCurrentSort: 'All records in the current sort order',
   exportFormat: 'File format', exportCsv: 'Export as CSV', exportXlsx: 'Export as Excel (XLSX)',
@@ -23,21 +23,23 @@ const en = {
   exportAllOwn: 'Every sample recorded by you.', exportAllLab: 'Every sample in the laboratory.',
   exportFilteredNote: 'Only the rows shown on the Samples page, across all pages.',
   exportNoFilters: 'No filters are set. Apply filters on the Samples page to export a subset.',
-  exportSummary: 'Summary', exportSelection: 'Selection', exportRecordCount: 'Records to export', exportCountUnknown: 'Count unavailable',
+  exportRecordCount: 'Number of records', exportCountUnknown: 'Count unavailable',
   exportRecords: 'records', exportEmpty: 'Nothing to export with this selection.',
   exportCsvName: 'CSV', exportCsvNote: 'Plain text with a UTF-8 BOM. Opens in any spreadsheet or script.',
   exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'A spreadsheet with a header row. Best for smaller selections.',
-  exportMenuHint: 'Uses the current filters.', exportSelected: 'Selected sample',
+  exportSaved: 'File downloaded:',
+  importRunning: 'Importing', importDone: 'Import finished:', importStopped: 'Import stopped:', importSaved: 'Samples saved: {count}',
+  importView: 'View import', importCheckFailed: 'Could not check the import.',
   search: 'Search by sample ID, commodity, or province', searchChip: 'Search', region: 'Region', province: 'Province',
   commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Start date', openCalendar: 'Open calendar', to: 'End date', variety: 'Variety',
   allRegions: 'All regions', allProvinces: 'All provinces', allVarieties: 'All varieties', allFood: 'All food / feed',
   sort: 'Sort by',
   updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
-  retryLocations: 'Retry loading locations', provinceCleared: 'The selected province was cleared for this region.',
+  retryLocations: 'Retry loading locations', provinceCleared: 'Provinces outside the chosen regions were cleared.', choiceLimit: 'You can choose at most 20.', choiceSearch: 'Search the list', choiceNoMatch: 'Nothing matches.',
   invalidDates: 'Enter a valid collection date range.',
   id: 'Sample ID', collected: 'Collection date', tested: 'Toxins tested', positive: 'Toxins detected',
   previous: 'Previous page', next: 'Next page', page: 'Page', loading: 'Loading samples…',
-  empty: 'There are no samples in your scope yet.', noMatches: 'No samples match these filters.',
+  empty: 'There are no samples in your scope yet.', noMatches: 'No samples match these filters.', emptyGuide: 'How to add or import samples',
   invalidFilters: 'Check the filters, dates, and page number.', invalidId: 'Enter one sample ID.',
   missing: 'Sample not found.', denied: 'You do not have access to this sample.',
   expired: 'Your session has expired. Sign in again to continue.',
@@ -70,7 +72,7 @@ export const sampleCopy = {
     customize: 'ปรับมุมมอง', columnSearch: 'ค้นหาคอลัมน์', resetColumns: 'คืนค่าเริ่มต้น', columns: 'แสดงในตาราง', noColumns: 'ไม่พบคอลัมน์ที่ตรงกับคำค้น',
     perPage: 'จำนวนแถวต่อหน้า', rangeOf: 'จาก', actions: 'การทำงาน', viewDetails: 'ดูรายละเอียด', close: 'ปิด',
     export: 'ส่งออก', exporting: 'กำลังส่งออก…', exportFailed: 'ส่งออกข้อมูลตัวอย่างไม่สำเร็จ',
-    exportTitle: 'ส่งออกตัวอย่าง', exportOptions: 'ตัวเลือกการส่งออก', importData: 'นำเข้าข้อมูล',
+    exportTitle: 'ส่งออกตัวอย่าง', importData: 'นำเข้าข้อมูล',
     exportScope: 'ข้อมูลที่จะส่งออก', exportAll: 'ข้อมูลทั้งหมดในขอบเขตของฉัน', exportFiltered: 'ข้อมูลที่ตรงกับตัวกรองปัจจุบัน',
     exportThisSample: 'ส่งออกตัวอย่างนี้', exportCurrentSort: 'ข้อมูลทั้งหมดตามลำดับที่เลือก',
     exportFormat: 'รูปแบบไฟล์', exportCsv: 'ส่งออกเป็น CSV', exportXlsx: 'ส่งออกเป็น Excel (XLSX)',
@@ -80,21 +82,23 @@ export const sampleCopy = {
     exportAllOwn: 'ตัวอย่างทั้งหมดที่คุณบันทึก', exportAllLab: 'ตัวอย่างทั้งหมดของห้องปฏิบัติการ',
     exportFilteredNote: 'เฉพาะแถวที่แสดงในหน้ารายการตัวอย่าง ครอบคลุมทุกหน้า',
     exportNoFilters: 'ยังไม่ได้ตั้งตัวกรอง ตั้งตัวกรองในหน้ารายการตัวอย่างเพื่อส่งออกบางส่วน',
-    exportSummary: 'สรุป', exportSelection: 'ตัวเลือก', exportRecordCount: 'จำนวนที่จะส่งออก', exportCountUnknown: 'ไม่สามารถนับจำนวนได้',
+    exportRecordCount: 'จำนวนรายการ', exportCountUnknown: 'ไม่สามารถนับจำนวนได้',
     exportRecords: 'รายการ', exportEmpty: 'ไม่มีข้อมูลให้ส่งออกตามตัวเลือกนี้',
     exportCsvName: 'CSV', exportCsvNote: 'ไฟล์ข้อความ UTF-8 BOM เปิดได้ในโปรแกรมสเปรดชีตหรือสคริปต์ทั่วไป',
     exportXlsxName: 'Excel (.xlsx)', exportXlsxNote: 'ไฟล์สเปรดชีตพร้อมหัวตาราง เหมาะกับข้อมูลจำนวนไม่มาก',
-    exportMenuHint: 'ใช้ตัวกรองปัจจุบัน', exportSelected: 'ตัวอย่างที่เลือก',
+    exportSaved: 'ดาวน์โหลดไฟล์แล้ว:',
+    importRunning: 'กำลังนำเข้า', importDone: 'นำเข้าเสร็จแล้ว:', importStopped: 'การนำเข้าหยุดกลางทาง:', importSaved: 'บันทึกแล้ว {count} ตัวอย่าง',
+    importView: 'ดูการนำเข้า', importCheckFailed: 'ตรวจสอบสถานะการนำเข้าไม่สำเร็จ',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', searchChip: 'คำค้น', region: 'ภูมิภาค', province: 'จังหวัด',
     commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', openCalendar: 'เปิดปฏิทิน', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
     allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
     sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
-    retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่เลือกแล้ว เนื่องจากไม่อยู่ในภูมิภาคนี้',
+    retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่ไม่อยู่ในภูมิภาคที่เลือกแล้ว', choiceLimit: 'เลือกได้สูงสุด 20 รายการ', choiceSearch: 'ค้นหาในรายการ', choiceNoMatch: 'ไม่พบรายการที่ตรงกัน',
     invalidDates: 'กรอกช่วงวันที่เก็บตัวอย่างให้ถูกต้อง',
     id: 'รหัสตัวอย่าง', collected: 'วันที่เก็บตัวอย่าง', tested: 'สารที่ตรวจ', positive: 'สารที่ตรวจพบ',
     previous: 'หน้าก่อนหน้า', next: 'หน้าถัดไป', page: 'หน้า', loading: 'กำลังโหลดตัวอย่าง…',
-    empty: 'ยังไม่มีตัวอย่างในขอบเขตข้อมูลของคุณ', noMatches: 'ไม่พบตัวอย่างที่ตรงกับตัวกรอง',
+    empty: 'ยังไม่มีตัวอย่างในขอบเขตข้อมูลของคุณ', noMatches: 'ไม่พบตัวอย่างที่ตรงกับตัวกรอง', emptyGuide: 'วิธีเพิ่มหรือนำเข้าตัวอย่าง',
     invalidFilters: 'ตรวจสอบตัวกรอง ช่วงวันที่ และเลขหน้า', invalidId: 'ระบุรหัสตัวอย่างหนึ่งรหัส',
     missing: 'ไม่พบตัวอย่าง', denied: 'คุณไม่มีสิทธิ์เข้าถึงตัวอย่างนี้',
     expired: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง',
@@ -127,15 +131,15 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
   const t = sampleCopy[locale]
   const statuses: Readonly<Record<string, string>> = { ...statusCopy[locale], in_analysis: t.statInQueue }
   const foods: Readonly<Record<string, string>> = foodCopy[locale]
-  const chips: { field: SampleFilterField; label: string; value: string }[] = []
+  const chips: { field: SampleFilterField; raw: string; label: string; value: string }[] = []
   for (const field of sampleFilterFields) {
-    const raw = criteria.get(field)
-    if (!raw) continue
-    let value = raw
-    if (field === 'status') value = statuses[raw] ?? raw
-    if (field === 'food_feed_type') value = foods[raw] ?? raw
-    if (field === 'from' || field === 'to') value = formatDate(raw)
-    chips.push({ field, label: t[filterLabels[field]], value })
+    for (const raw of criteria.getAll(field)) {
+      let value = raw
+      if (field === 'status') value = statuses[raw] ?? raw
+      if (field === 'food_feed_type') value = foods[raw] ?? raw
+      if (field === 'from' || field === 'to') value = formatDate(raw)
+      chips.push({ field, raw, label: t[filterLabels[field]], value })
+    }
   }
   return chips
 }

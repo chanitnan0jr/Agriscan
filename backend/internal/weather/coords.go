@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/locations"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 // Weather response status values per API Contract.
@@ -104,7 +105,8 @@ func truncateDay(t time.Time) time.Time {
 	return t.UTC().Truncate(24 * time.Hour)
 }
 
-// ResolveWindow computes the [start, end] UTC dates clamped to at most maxDays.
+// ResolveWindow computes the [start, end] dates, as UTC midnights, clamped to at most maxDays. Without
+// an end date or a collection date, the window ends on today's date in Thailand.
 func ResolveWindow(from, to, maxCollectionDate *time.Time, now time.Time, maxDays int) (start, end time.Time, capped bool) {
 	if maxDays <= 0 {
 		maxDays = 30
@@ -115,7 +117,7 @@ func ResolveWindow(from, to, maxCollectionDate *time.Time, now time.Time, maxDay
 	case maxCollectionDate != nil:
 		end = truncateDay(*maxCollectionDate)
 	default:
-		end = truncateDay(now)
+		end = platform.Today(now)
 	}
 
 	minStart := end.AddDate(0, 0, -(maxDays - 1))

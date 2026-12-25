@@ -47,7 +47,7 @@ it('denies an account without user:manage', () => {
 it('lists users for an administrator, and signs in again when the session ended', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}, { status: 401 }))
   const spies = open(session)
-  expect(screen.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 1, name: 'User management' })).toBeVisible()
   await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
   expect(spies.forgetSession).toHaveBeenCalledOnce()
   expect(spies.onOpenSignIn).toHaveBeenCalledOnce()

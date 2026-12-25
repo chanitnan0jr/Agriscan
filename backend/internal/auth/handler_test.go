@@ -236,7 +236,7 @@ func TestAuthHandlersFlow(t *testing.T) {
 		})
 	}
 
-	// 8. Bearer-authenticated logout revokes that user's token version even without refresh cookie.
+	// 8. Bearer-authenticated logout ends that session even without the refresh cookie.
 	adminSess, err := svc.Login(t.Context(), "admin@lab.th", "researcherPass")
 	if err != nil {
 		t.Fatalf("admin Login: %v", err)
@@ -503,4 +503,65 @@ func TestRefusedSignInsAnswerAlike(t *testing.T) {
 	if len(answers) != 1 || len(store.recorded) != 8 {
 		t.Fatalf("answers = %v, records = %q", answers, store.recorded)
 	}
+}
+
+// Two devices of one account: signing out of one leaves the other, and "all devices" ends both.
+func TestSignOutOneOrAllDevices(t *testing.T) {
+	t.Parallel()
+	hash := testHashPassword(t, "right-password")
+	store := newMemStore(User{ID: 1, Email: "me@lab.th", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true})
+	svc, _ := newTestService(t, store)
+	mux := http.NewServeMux()
+	NewHandler(svc, false).Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(0.001, 4, 0))
+	srv := platform.RequestID(NewHandler(svc, false).Middleware(mux))
+	do := func(method, target, bearer string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	signIn := func() (string, *http.Cookie) {
+		sess, err := svc.Login(t.Context(), "me@lab.th", "right-password")
+		if err != nil {
+			t.Fatalf("sign in: %v", err)
+		}
+		return sess.AccessToken, &http.Cookie{Name: RefreshCookieName, Value: sess.RefreshToken}
+	}
+	const me, all = "/api/v1/auth/me", "/api/v1/auth/logout-all"
+	phone, phoneCookie := signIn()
+	laptop, laptopCookie := signIn()
+
+	if rec := do(http.MethodPost, "/api/v1/auth/logout", phone, phoneCookie); rec.Code != http.StatusNoContent {
+		t.Fatalf("sign out = %d", rec.Code)
+	}
+	assertProblem(t, do(http.MethodGet, me, phone, nil), http.StatusUnauthorized, "INVALID_TOKEN")
+	if rec := do(http.MethodGet, me, laptop, nil); rec.Code != http.StatusOK {
+		t.Fatalf("the other device = %d", rec.Code)
+	}
+
+	// It needs a signed-in caller: the cookie alone is not enough.
+	assertProblem(t, do(http.MethodPost, all, "", laptopCookie), http.StatusUnauthorized, "MISSING_TOKEN")
+	store.logoutErr = errors.New("database unavailable")
+	rec := do(http.MethodPost, all, laptop, laptopCookie)
+	assertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("a failed sign-out cleared the cookie: %v", rec.Result().Cookies())
+	}
+	store.logoutErr = nil
+
+	tablet, _ := signIn()
+	rec = do(http.MethodPost, all, laptop, laptopCookie)
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Cache-Control") != "no-store" || findCookie(t, rec, RefreshCookieName).MaxAge != -1 {
+		t.Fatalf("sign out everywhere = %d %v", rec.Code, rec.Header())
+	}
+	for _, token := range []string{laptop, tablet} {
+		assertProblem(t, do(http.MethodGet, me, token, nil), http.StatusUnauthorized, "INVALID_TOKEN")
+	}
+	assertProblem(t, do(http.MethodPost, all, "", nil), http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
 }

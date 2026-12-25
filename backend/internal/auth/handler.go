@@ -24,7 +24,7 @@ const (
 	maxAccountBodyBytes = 16 << 10
 )
 
-type accessTokenVersionKey struct{}
+type sessionIDKey struct{}
 
 // Handler is the HTTP controller layer for /api/v1/auth/* endpoints, delegating business logic to Service.
 type Handler struct {
@@ -42,6 +42,7 @@ func (h *Handler) Register(mux *http.ServeMux, loginLimiter, authLimiter *platfo
 	mux.Handle("POST /api/v1/auth/login", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.Login))))
 	mux.Handle("POST /api/v1/auth/refresh", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.Refresh))))
 	mux.Handle("POST /api/v1/auth/logout", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.Logout))))
+	mux.Handle("POST /api/v1/auth/logout-all", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.LogoutEverywhere))))
 	mux.Handle("GET /api/v1/auth/me", platform.NoStore(http.HandlerFunc(h.Me)))
 	mux.Handle("GET /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.Account)))
 	mux.Handle("PATCH /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.UpdateAccount)))
@@ -64,7 +65,7 @@ func (h *Handler) Middleware(next http.Handler) http.Handler {
 			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "malformed authorization header")
 			return
 		}
-		id, version, err := h.svc.AuthenticateToken(r.Context(), tokenStr)
+		id, sessionID, err := h.svc.AuthenticateToken(r.Context(), tokenStr)
 		if err != nil {
 			platform.WriteProblem(w, r, http.StatusUnauthorized, "INVALID_TOKEN", "access token is invalid or expired")
 			return
@@ -74,7 +75,7 @@ func (h *Handler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		ctx := rbac.WithIdentity(r.Context(), id)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, accessTokenVersionKey{}, version)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionIDKey{}, sessionID)))
 	})
 }
 
@@ -84,15 +85,27 @@ func underAuthPath(u *url.URL) bool {
 	return strings.HasPrefix(u.EscapedPath(), authPathPrefix) && strings.HasPrefix(path.Clean(u.Path), authPathPrefix)
 }
 
-type loginRequest struct {
+// LoginRequest is the body of POST /api/v1/auth/login.
+type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// UpdateAccountRequest is the body of PATCH /api/v1/auth/account.
+type UpdateAccountRequest struct {
+	Name string `json:"name"`
+}
+
+// ChangePasswordRequest is the body of POST /api/v1/auth/password.
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 // Login handles POST /api/v1/auth/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	var req loginRequest
+	var req LoginRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" || req.Password == "" {
@@ -142,8 +155,22 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		rawRefresh = cookie.Value
 	}
 	id, _ := rbac.IdentityFromContext(r.Context())
-	version, _ := r.Context().Value(accessTokenVersionKey{}).(int)
-	if err := h.svc.Logout(r.Context(), rawRefresh, id.UserID, version); err != nil {
+	sessionID, _ := r.Context().Value(sessionIDKey{}).(int64)
+	h.finishLogout(w, r, h.svc.Logout(r.Context(), rawRefresh, id.UserID, sessionID))
+}
+
+// LogoutEverywhere handles POST /api/v1/auth/logout-all.
+func (h *Handler) LogoutEverywhere(w http.ResponseWriter, r *http.Request) {
+	id, ok := requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	h.finishLogout(w, r, h.svc.LogoutEverywhere(r.Context(), id.UserID))
+}
+
+// finishLogout answers a sign-out; after a failure the cookie stays, so that the caller can try again.
+func (h *Handler) finishLogout(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil {
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to revoke session")
 		return
 	}
@@ -188,9 +215,7 @@ func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Name string `json:"name"`
-	}
+	var req UpdateAccountRequest
 	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
 		return
 	}
@@ -208,10 +233,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		CurrentPassword string `json:"current_password"`
-		NewPassword     string `json:"new_password"`
-	}
+	var req ChangePasswordRequest
 	if !platform.DecodeJSONBody(w, r, &req, maxAccountBodyBytes) {
 		return
 	}

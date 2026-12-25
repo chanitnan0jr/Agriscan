@@ -2,6 +2,10 @@ import type { RequestFailure } from '../../shared/api/client'
 import type { Locale } from '../../shared/i18n/locale'
 import { accountCopy, accountErrorKeys } from './accountCopy'
 
+/** The password length the server accepts (backend auth/policy.go). */
+export const passwordMinLength = 12
+export const passwordMaxLength = 128
+
 type Copy = (typeof accountCopy)[Locale]
 const errorKeys: Readonly<Record<string, (typeof accountErrorKeys)[keyof typeof accountErrorKeys]>> = accountErrorKeys
 

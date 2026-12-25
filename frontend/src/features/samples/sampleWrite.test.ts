@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import {
   canEditSample, classifyWriteError, clearedToxinCodes, createBody, isDistrictRequired, emptySampleValues, invalidateSampleQueries, noticeState, patchBody,
@@ -254,6 +254,13 @@ it('marks every cached sample query stale without refetching', () => {
   for (const key of keys) client.setQueryData([key, 'own_samples'], 1)
   invalidateSampleQueries(client)
   expect(keys.map((key) => client.getQueryState([key, 'own_samples'])?.isInvalidated)).toEqual([true, true, true, true, false])
+})
+
+it('refetches the sample queries on screen when asked to', async () => {
+  const client = new QueryClient()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  invalidateSampleQueries(client, 'active')
+  expect(invalidate.mock.calls.map(([filters]) => filters?.refetchType)).toEqual(['active', 'active', 'active', 'active'])
 })
 
 it('lets administrators edit everything and researchers only their own samples', () => {

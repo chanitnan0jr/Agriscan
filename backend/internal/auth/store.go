@@ -53,27 +53,35 @@ type Account struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
-// PasswordChange is a password replacement verified against one session generation and one stored hash.
+// PasswordChange is a password replacement verified against one token version and one stored hash.
 type PasswordChange struct {
 	UserID          int64
 	ExpectedVersion int
 	ExpectedHash    *string
 	NewHash         string
 	WasTemporary    bool
+	// SessionExpiresAt is when the session that the change opens ends.
+	SessionExpiresAt time.Time
 }
 
 // Store defines the persistence operations required by the authentication service.
 type Store interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
-	// IncrementTokenVersion reports whether it revoked a session; a repeated or stale request revokes nothing.
-	IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) (bool, error)
-	RecordSignOut(ctx context.Context, userID int64) error
+	// GetSessionUser and RenewSession return ErrUserNotFound for a session that has ended or is someone else's.
+	GetSessionUser(ctx context.Context, userID, sessionID int64) (User, error)
+	RenewSession(ctx context.Context, userID, sessionID int64, expiresAt time.Time) (User, error)
+	// StartSession records the sign-in and returns the id of the session it opens.
+	StartSession(ctx context.Context, userID int64, method string, expiresAt time.Time) (int64, error)
+	// EndSession reports whether it ended the session; a repeated request ends nothing.
+	EndSession(ctx context.Context, userID, sessionID int64) (bool, error)
+	EndAllSessions(ctx context.Context, userID int64) error
+	RecordSignOut(ctx context.Context, userID int64, everywhere bool) error
 	GetAccount(ctx context.Context, id int64) (Account, error)
 	UpdateName(ctx context.Context, id int64, name string) (Account, error)
-	ChangePassword(ctx context.Context, change PasswordChange) (User, error)
-	ResolveGoogleUser(ctx context.Context, providerUserID, email string, linkByEmail bool) (User, error)
-	RecordSignIn(ctx context.Context, userID int64, method string) error
+	// ChangePassword and SignInWithGoogle also return the id of the session they open.
+	ChangePassword(ctx context.Context, change PasswordChange) (User, int64, error)
+	SignInWithGoogle(ctx context.Context, providerUserID, email string, linkByEmail bool, expiresAt time.Time) (User, int64, error)
 	RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error
 }
 
@@ -97,8 +105,8 @@ func scanUser(row pgx.Row) (User, error) {
 	return u, err
 }
 
-func (s *PGStore) queryUser(ctx context.Context, query string, arg any) (User, error) {
-	u, err := scanUser(s.pool.QueryRow(ctx, query, arg))
+func (s *PGStore) queryUser(ctx context.Context, query string, args ...any) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUserNotFound
 	}
@@ -118,31 +126,87 @@ func (s *PGStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	return s.queryUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
 }
 
-// IncrementTokenVersion revokes the matching session generation.
-func (s *PGStore) IncrementTokenVersion(ctx context.Context, userID int64, expectedVersion int) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE users
-		SET token_version = token_version + 1, updated_at = NOW()
-		WHERE id = $1 AND token_version = $2
-	`, userID, expectedVersion)
+// GetSessionUser looks up the owner of an open session.
+func (s *PGStore) GetSessionUser(ctx context.Context, userID, sessionID int64) (User, error) {
+	return s.queryUser(ctx, `
+		SELECT `+userColumns+` FROM users
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = $2 AND s.user_id = users.id)
+	`, userID, sessionID)
+}
+
+// RenewSession moves the end of an open session and returns its owner.
+func (s *PGStore) RenewSession(ctx context.Context, userID, sessionID int64, expiresAt time.Time) (User, error) {
+	return s.queryUser(ctx, `
+		WITH renewed AS (
+			UPDATE user_sessions SET expires_at = $3 WHERE id = $2 AND user_id = $1 RETURNING user_id
+		)
+		SELECT `+userColumns+` FROM users WHERE id = (SELECT user_id FROM renewed)
+	`, userID, sessionID, expiresAt)
+}
+
+// StartSession opens a session for a password sign-in and records it.
+func (s *PGStore) StartSession(ctx context.Context, userID int64, method string, expiresAt time.Time) (int64, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, fmt.Errorf("increment token version: %w", err)
+		return 0, fmt.Errorf("begin sign-in tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	sessionID, err := signIn(ctx, tx, userID, method, expiresAt)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit sign-in tx: %w", err)
+	}
+	return sessionID, nil
+}
+
+// signIn opens a session and records the sign-in, so that neither exists without the other.
+func signIn(ctx context.Context, tx pgx.Tx, userID int64, method string, expiresAt time.Time) (int64, error) {
+	sessionID, err := openSession(ctx, tx, userID, expiresAt, false)
+	if err != nil {
+		return 0, err
+	}
+	return sessionID, audit.WriteUser(ctx, tx, &userID, audit.SignIn, userID, map[string]any{"method": method})
+}
+
+// openSession adds a session and removes the account's expired ones, or with endOthers all its other ones.
+func openSession(ctx context.Context, tx pgx.Tx, userID int64, expiresAt time.Time, endOthers bool) (id int64, err error) {
+	const q = `
+		WITH ended AS (DELETE FROM user_sessions WHERE user_id = $1 AND ($3 OR expires_at <= NOW()))
+		INSERT INTO user_sessions (user_id, expires_at) VALUES ($1, $2) RETURNING id
+	`
+	if err := tx.QueryRow(ctx, q, userID, expiresAt, endOthers).Scan(&id); err != nil {
+		return 0, fmt.Errorf("open session: %w", err)
+	}
+	return id, nil
+}
+
+// EndSession signs one device out.
+func (s *PGStore) EndSession(ctx context.Context, userID, sessionID int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM user_sessions WHERE id = $2 AND user_id = $1`, userID, sessionID)
+	if err != nil {
+		return false, fmt.Errorf("end session: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
 
-// RecordSignOut records that the person ended their sessions.
-func (s *PGStore) RecordSignOut(ctx context.Context, userID int64) error {
-	return audit.WriteUser(ctx, s.pool, &userID, audit.SignOut, userID, map[string]any{})
+// EndAllSessions signs every device of the account out.
+func (s *PGStore) EndAllSessions(ctx context.Context, userID int64) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM user_sessions WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("end all sessions: %w", err)
+	}
+	return nil
 }
 
-// RecordSignIn records a successful sign-in that changes nothing else.
-func (s *PGStore) RecordSignIn(ctx context.Context, userID int64, method string) error {
-	return writeSignIn(ctx, s.pool, userID, method)
-}
-
-func writeSignIn(ctx context.Context, db audit.Execer, userID int64, method string) error {
-	return audit.WriteUser(ctx, db, &userID, audit.SignIn, userID, map[string]any{"method": method})
+// RecordSignOut records that the person signed out, of one device or everywhere.
+func (s *PGStore) RecordSignOut(ctx context.Context, userID int64, everywhere bool) error {
+	metadata := map[string]any{}
+	if everywhere {
+		metadata["everywhere"] = true
+	}
+	return audit.WriteUser(ctx, s.pool, &userID, audit.SignOut, userID, metadata)
 }
 
 // RecordSignInFailure records a refused sign-in; userID 0 (no such account) writes nothing.
@@ -150,36 +214,37 @@ func (s *PGStore) RecordSignInFailure(ctx context.Context, userID int64, method,
 	return audit.WriteSignInFailure(ctx, s.pool, userID, method, reason)
 }
 
-// ResolveGoogleUser finds a linked Google subject or uses an authoritative email to link an invite.
-func (s *PGStore) ResolveGoogleUser(ctx context.Context, providerUserID, email string, linkByEmail bool) (User, error) {
+// SignInWithGoogle opens a session for the account linked to a Google subject, or for the invite that an
+// authoritative email links to it.
+func (s *PGStore) SignInWithGoogle(ctx context.Context, providerUserID, email string, linkByEmail bool, expiresAt time.Time) (User, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return User{}, fmt.Errorf("begin google auth tx: %w", err)
+		return User{}, 0, fmt.Errorf("begin google auth tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	cleanEmail := strings.TrimSpace(email)
 	u, err := lockGoogleUser(ctx, tx, providerUserID, cleanEmail, linkByEmail)
 	if err != nil {
-		return User{}, err
+		return User{}, 0, err
 	}
 	if !u.IsActive {
-		return User{ID: u.ID}, ErrAccountInactive // the id lets the refusal be recorded against the account
+		return User{ID: u.ID}, 0, ErrAccountInactive // the id lets the refusal be recorded against the account
 	}
 	if err := linkGoogle(ctx, tx, u.ID, providerUserID, cleanEmail); err != nil {
-		return User{}, err
+		return User{}, 0, err
 	}
 	if u, err = clearTemporaryPassword(ctx, tx, u); err != nil {
-		return User{}, err
+		return User{}, 0, err
 	}
-
-	if err := writeSignIn(ctx, tx, u.ID, MethodGoogle); err != nil {
-		return User{}, err
+	sessionID, err := signIn(ctx, tx, u.ID, MethodGoogle, expiresAt)
+	if err != nil {
+		return User{}, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return User{}, fmt.Errorf("commit google auth tx: %w", err)
+		return User{}, 0, fmt.Errorf("commit google auth tx: %w", err)
 	}
-	return u, nil
+	return u, sessionID, nil
 }
 
 // linkGoogle stores or refreshes the account's Google link; a first link is recorded in the audit log.
@@ -326,12 +391,13 @@ func (s *PGStore) UpdateName(ctx context.Context, id int64, name string) (Accoun
 	return acct, nil
 }
 
-// ChangePassword sets a new hash only if the session generation and stored hash that were verified are still current,
-// so two parallel changes, or a reset in between, cannot both win. It ends every other session and clears a temporary password.
-func (s *PGStore) ChangePassword(ctx context.Context, c PasswordChange) (User, error) {
+// ChangePassword sets a new hash only if the token version and stored hash that were verified are still current,
+// so two parallel changes, or a reset in between, cannot both win. It clears a temporary password, ends every session
+// and opens a new one.
+func (s *PGStore) ChangePassword(ctx context.Context, c PasswordChange) (User, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return User{}, fmt.Errorf("begin change password tx: %w", err)
+		return User{}, 0, fmt.Errorf("begin change password tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -342,16 +408,20 @@ func (s *PGStore) ChangePassword(ctx context.Context, c PasswordChange) (User, e
 		RETURNING ` + userColumns
 	u, err := scanUser(tx.QueryRow(ctx, q, c.UserID, c.ExpectedVersion, c.NewHash, c.ExpectedHash))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrPasswordChangeConflict
+		return User{}, 0, ErrPasswordChangeConflict
 	}
 	if err != nil {
-		return User{}, fmt.Errorf("change password: %w", err)
+		return User{}, 0, fmt.Errorf("change password: %w", err)
+	}
+	sessionID, err := openSession(ctx, tx, c.UserID, c.SessionExpiresAt, true)
+	if err != nil {
+		return User{}, 0, err
 	}
 	if err := audit.WriteUser(ctx, tx, &c.UserID, audit.AccountPasswordChange, c.UserID, map[string]any{"was_temporary": c.WasTemporary}); err != nil {
-		return User{}, err
+		return User{}, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return User{}, fmt.Errorf("commit change password tx: %w", err)
+		return User{}, 0, fmt.Errorf("commit change password tx: %w", err)
 	}
-	return u, nil
+	return u, sessionID, nil
 }

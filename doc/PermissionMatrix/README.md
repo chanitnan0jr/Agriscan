@@ -55,7 +55,7 @@
 | `audit:view` | `GET /api/v1/audit-logs` | `rbac.Require(ActionAuditView)` ใน [`audit/handler.go`](../../backend/internal/audit/handler.go) | ไม่มี scope รายแถว เห็นทั้งแล็บ |
 | `homepage:view_public`, `dashboard:view_public` | ไม่มี route ใน Go | ปรากฏใน `policy` และใน `permissions[]` ของ `/auth/me` เท่านั้น | Public Dashboard เป็นไฟล์ snapshot ที่ฝั่ง backend สร้างโดย [`internal/snapshot`](../../backend/internal/snapshot/README.md) (publisher ปกปิดกลุ่ม `< 5` + complementary suppression ในไฟล์ JSON) — ไม่มี HTTP route สำหรับ Public Snapshot |
 
-กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) บัญชีที่ยังใช้รหัสผ่านชั่วคราวถูกปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` นอก `/api/v1/auth/` ก่อนถึงการตรวจสิทธิ์ → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `users.token_version` (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`
+กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) บัญชีที่ยังใช้รหัสผ่านชั่วคราวถูกปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` นอก `/api/v1/auth/` ก่อนถึงการตรวจสิทธิ์ → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `user_sessions` (ทีละอุปกรณ์) หรือ `users.token_version` (ทั้งบัญชี) (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`
 
 ความไม่สอดคล้องเล็กน้อยที่พบ (ไม่ใช่ช่องโหว่สิทธิ์): Dashboard/Weather ตอบ scope ผิดด้วย `code: FORBIDDEN` ขณะโมดูลอื่นใช้ `SCOPE_FORBIDDEN` และ `GET /import-templates` ไม่มี rate limit
 
@@ -65,7 +65,7 @@
 |---|---|---|
 | `can(action)` | ค้นใน `permissions[]` ที่ได้จาก `/auth/login`, `/auth/refresh` | [`features/auth/AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`auth.ts`](../../frontend/src/features/auth/auth.ts) |
 | เมนูและทางลัด | แสดงตาม `actions` ของแต่ละเมนู (`sample:view_list_detail`, `sample:import_create`/`import_results`, `sample:export_records`) | [`app/shell.ts`](../../frontend/src/app/shell.ts) |
-| Route guard | `/samples`, `/samples/export`, `/samples/import` ผ่าน `SamplesBoundary` (ไม่ผ่านแสดงข้อความ/ปุ่มเข้าสู่ระบบ); `/dashboard` เลือกหน้าภายในเมื่อ `can('dashboard:view_internal')` ไม่เช่นนั้นแสดง Public Dashboard | [`SamplesBoundary.tsx`](../../frontend/src/features/samples/SamplesBoundary.tsx), [`app/AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx) |
+| Route guard | `/samples`, `/samples/export`, `/samples/import` (หน้าเดียวกัน) ผ่าน `SamplesBoundary` ด้วย `sample:view_list_detail` (ไม่ผ่านแสดงข้อความ/ปุ่มเข้าสู่ระบบ); pop-up ส่งออก/นำเข้าแจ้งเองเมื่อไม่มีสิทธิ์; `/dashboard` เลือกหน้าภายในเมื่อ `can('dashboard:view_internal')` ไม่เช่นนั้นแสดง Public Dashboard | [`SamplesBoundary.tsx`](../../frontend/src/features/samples/SamplesBoundary.tsx), [`app/AppRoutes.tsx`](../../frontend/src/app/AppRoutes.tsx) |
 
 การซ่อนเมนู/หน้าเป็นเพียง UX หากแก้ฝั่งเบราว์เซอร์ คำขอยังถูกปฏิเสธโดยชั้นเซิร์ฟเวอร์ข้างต้นเสมอ
 

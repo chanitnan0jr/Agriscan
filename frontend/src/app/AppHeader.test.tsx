@@ -15,7 +15,7 @@ const signedInSession: AuthSession = {
 }
 
 const home = navItems.filter(({ id }) => id === 'home')
-const labItems = navItems.filter(({ id }) => id === 'home' || id === 'samples' || id === 'import')
+const labItems = navItems.filter(({ id }) => id === 'home' || id === 'samples' || id === 'users')
 
 function renderHeader(options: {
   variant?: ShellVariant
@@ -146,21 +146,21 @@ describe('AppHeader (editorial)', () => {
 
   it('uses SPA links prefixed with / off the home page and marks the nested active item in desktop and mobile navs', async () => {
     const user = userEvent.setup()
-    renderHeader({ items: labItems, path: '/samples/import', homeSectionPrefix: '/' })
+    renderHeader({ items: labItems, path: '/users', homeSectionPrefix: '/' })
 
     const desktopNav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Samples', 'Import'])
+    expect(within(desktopNav).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Samples', 'Users'])
     const homeLink = within(desktopNav).getByRole('link', { name: 'Home' })
     expect(homeLink).toHaveAttribute('href', '/#main-content')
     expect(homeLink).not.toHaveAttribute('aria-current')
     expect(within(desktopNav).getByRole('link', { name: 'Samples' })).not.toHaveAttribute('aria-current')
-    expect(within(desktopNav).getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
-    expect(within(desktopNav).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/samples/import')
+    expect(within(desktopNav).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page')
+    expect(within(desktopNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users')
 
     await user.click(screen.getByRole('button', { name: 'Toggle menu' }))
     const mobileNav = screen.getByRole('navigation', { name: 'Toggle menu' })
     expect(within(mobileNav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/#main-content')
-    expect(within(mobileNav).getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mobileNav).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page')
     await user.click(within(mobileNav).getByRole('link', { name: 'Samples' }))
     expect(screen.queryByRole('navigation', { name: 'Toggle menu' })).not.toBeInTheDocument()
   })
@@ -171,18 +171,18 @@ describe('AppHeader (workspace)', () => {
     renderHeader({
       variant: 'workspace',
       items: labItems,
-      path: '/samples/import',
+      path: '/users',
       homeSectionPrefix: '/',
       session: { ...signedInSession, user: { ...signedInSession.user, name: 'Lab Admin', role: 'administrator', must_change_password: false } },
     })
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
     const nav = within(navigation)
-    expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Import'])
+    expect(nav.getAllByRole('link').map((el) => el.textContent)).toEqual(['Workspace', 'Users'])
     const root = nav.getByRole('link', { name: 'Home' })
     expect(root).toHaveAttribute('href', '/#main-content')
     expect(root).not.toHaveAttribute('aria-current')
-    expect(nav.getByText('/ Laboratory /')).toBeVisible()
-    expect(nav.getByRole('link', { name: 'Import' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.getByText('/ Administration /')).toBeVisible()
+    expect(nav.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page')
     expect(navigation).toHaveClass('border-l', 'gap-2.5')
     const banner = screen.getByRole('banner')
     expect(banner).toHaveClass('fixed', 'border-b')

@@ -5,11 +5,11 @@ import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { SampleExportButton } from './SampleExportButton'
 import type { SampleFileFormat } from './samplesApi'
 
-function open(formats: readonly SampleFileFormat[] = ['csv'], signInAgain = vi.fn(), extra: { primary?: boolean; disabled?: boolean } = {}) {
+function open(format: SampleFileFormat = 'csv', signInAgain = vi.fn(), extra: { disabled?: boolean } = {}) {
   return render(
     <LocaleProvider>
       <SampleExportButton criteria={new URLSearchParams('search=rice')} token="test-token"
-        signInAgain={signInAgain} formats={formats} {...extra} />
+        signInAgain={signInAgain} format={format} {...extra} />
     </LocaleProvider>,
   )
 }
@@ -32,7 +32,7 @@ it.each([
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'FAILED' }, { status }))
   const signIn = vi.fn()
   const user = userEvent.setup()
-  open([format], signIn)
+  open(format, signIn)
   await user.click(screen.getByRole('button', { name: labels[format] }))
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(request).toHaveBeenCalledWith('/api/v1/samples/export?search=rice&format=' + format, expect.objectContaining({
@@ -88,34 +88,30 @@ it('reports a broken response and releases the previous object URL when starting
   expect(click.mock.instances[1]).toHaveAttribute('href', 'blob:export')
 })
 
-it('offers one button per format, shares one in-flight request, and marks only the active one busy', async () => {
+it('offers one primary download, busy while it runs and naming the file once it is saved', async () => {
   let finish: ((value: Response) => void) | undefined
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { finish = resolve }))
   vi.stubGlobal('URL', class extends URL { static createObjectURL = vi.fn(() => 'blob:x'); static revokeObjectURL = vi.fn() })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
   const user = userEvent.setup()
-  open(['csv', 'xlsx'])
-  await user.click(screen.getByRole('button', { name: 'Export as Excel (XLSX)' }))
+  open('xlsx')
+  const button = screen.getByRole('button', { name: 'Export as Excel (XLSX)' })
+  expect(button).toHaveClass('ws-primary')
+  expect(button).toHaveAttribute('aria-busy', 'false')
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  await user.click(button)
   expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/samples/export?search=rice&format=xlsx', expect.any(Object))
   expect(screen.getByRole('button', { name: 'Exporting…' })).toHaveAttribute('aria-busy', 'true')
-  const other = screen.getByRole('button', { name: 'Export as CSV' })
-  expect(other).toBeDisabled()
-  expect(other).toHaveAttribute('aria-busy', 'false')
-  await act(async () => { finish?.(new Response('data', { headers: { 'Content-Type': 'text/csv' } })) })
-  expect(screen.getByRole('button', { name: 'Export as CSV' })).toBeEnabled()
+  await act(async () => { finish?.(new Response('data', { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } })) })
+  expect(screen.getByRole('button', { name: 'Export as Excel (XLSX)' })).toBeEnabled()
+  expect(screen.getByRole('status')).toHaveTextContent('File downloaded: samples.xlsx')
 })
 
-it('styles the primary action and honours the disabled prop without sending a request', async () => {
+it('honours the disabled prop without sending a request', async () => {
   const request = vi.spyOn(globalThis, 'fetch')
-  open(['csv'], vi.fn(), { primary: true, disabled: true })
+  open('csv', vi.fn(), { disabled: true })
   const button = screen.getByRole('button', { name: 'Export as CSV' })
-  expect(button).toHaveClass('ws-primary')
   expect(button).toBeDisabled()
   await userEvent.click(button)
   expect(request).not.toHaveBeenCalled()
-})
-
-it('keeps secondary buttons unstyled as primary', () => {
-  open(['csv'])
-  expect(screen.getByRole('button', { name: 'Export as CSV' })).not.toHaveClass('ws-primary')
 })

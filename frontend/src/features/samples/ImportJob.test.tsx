@@ -61,7 +61,7 @@ it('follows a running job to its result: often at first, then every two seconds,
   expect(screen.getByText('10 of 40 rows handled')).toBeVisible()
   expect(screen.getByRole('progressbar', { name: 'Rows handled' })).toHaveAttribute('value', '10')
   expect(screen.getByRole('progressbar', { name: 'Rows handled' })).toHaveAttribute('max', '40')
-  expect(screen.getByText(/You can leave this page/)).toBeVisible()
+  expect(screen.getByText(/You can close this window/)).toBeVisible()
   expect(screen.queryByText('No samples were saved.')).toBeNull()
   await pass(1700)
   expect(mockJob).toHaveBeenCalledTimes(5)

@@ -1,48 +1,25 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { classifyFailure } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
 import { StatStrip } from '../../shared/ui/StatStrip'
-import { getImportJob, importListKey, isRunning, jobPollMs, type ImportJobDetail } from './importApi'
+import { isRunning, type ImportJobDetail } from './importApi'
 import { importCopy } from './importCopy'
 import { ImportFailures, ImportIDs } from './ImportReport'
-import { invalidateSampleQueries } from './sampleWrite'
-
-const quickPolls = 5
-const quickPollMs = 500
-
-/** Asks quickly at first, because a small file is saved within a second. */
-function useImportJob(id: number, token: string) {
-  return useQuery({
-    queryKey: ['import-jobs', 'one', id],
-    queryFn: ({ signal }) => getImportJob(id, token, signal),
-    refetchInterval: ({ state }) => {
-      if (!state.data || !isRunning(state.data) || classifyFailure(state.error).kind === 'expired') return false
-      return state.dataUpdateCount < quickPolls ? quickPollMs : jobPollMs
-    },
-  })
-}
+import { useImportJob } from './useImportJob'
 
 /** One import: its progress while it runs, then its result. It takes the focus when it opens. */
 export function ImportJob({ id, token, signInAgain }: { id: number; token: string; signInAgain: () => void }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const client = useQueryClient()
   const heading = useRef<HTMLHeadingElement>(null)
   const { data, error, isPending, refetch } = useImportJob(id, token)
   const ended = data !== undefined && !isRunning(data)
 
   useEffect(() => heading.current?.focus(), [])
-  useEffect(() => {
-    if (!ended) return
-    invalidateSampleQueries(client)
-    void client.invalidateQueries({ queryKey: importListKey })
-  }, [ended, client])
 
   return (
     <>
-      <h2 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h2>
+      <h3 className="ws-section-title" id="import-result" ref={heading} tabIndex={-1}>{t.result}</h3>
       {isPending && <output className="ws-section-note">{t.jobLoading}</output>}
       {data && <p className="ws-section-note import-filename">{data.filename} · {t.jobNumber} {data.id}</p>}
       {data && (ended ? <JobResult job={data} /> : <JobProgress job={data} />)}

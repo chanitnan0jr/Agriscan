@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Link } from 'react-router'
 import { roleLabel, useLocale } from '../../shared/i18n/locale'
 import { usersCopy } from './usersCopy'
-import { clearedUserFilters, userFilterFields, usersUrl } from './usersCriteria'
+import { userFilterFields } from './usersCriteria'
 import { userRoles, userStatuses } from './usersApi'
 
 const TEXT_DELAY = 350
@@ -56,7 +55,7 @@ function FilterSelect({ name, label, value, all, options, onChange }: {
 }) {
   return (
     <label className="users-filter-select">
-      <span className="sr-only">{label}</span>
+      <span className="users-filter-label">{label}</span>
       <select name={name} className="ws-field" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
         <option value="">{all}</option>
         {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
@@ -71,20 +70,21 @@ export function UserFilters({ criteria, onChange }: { criteria: URLSearchParams;
   const t = usersCopy[locale]
   const headingId = useId()
   const { draft, commit, typing, enter } = useSearchDraft(criteria, onChange)
-  const filtered = userFilterFields.some((field) => criteria.has(field))
   return (
-    <section aria-labelledby={headingId} className="ws-surface users-filters">
+    <section aria-labelledby={headingId} className="users-filters">
       <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
       <label className="users-filter-search">
-        <span className="sr-only">{t.search}</span>
-        <input type="search" name="search" className="ws-field" placeholder={t.searchPlaceholder} value={draft} autoComplete="off"
-          onChange={(event) => typing(event.currentTarget.value)} onKeyDown={enter} />
+        <span className="users-filter-label">{t.search}</span>
+        <span className="users-search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-3.5-3.5" /></svg>
+          <input type="search" name="search" className="ws-field ws-field-search" placeholder={t.searchPlaceholder} value={draft} autoComplete="off"
+            onChange={(event) => typing(event.currentTarget.value)} onKeyDown={enter} />
+        </span>
       </label>
       <FilterSelect name="role" label={t.role} value={criteria.get('role') ?? ''} all={t.allRoles}
         options={userRoles.map((role) => [role, roleLabel(role, locale)] as const)} onChange={(role) => commit({ search: draft, role }, false)} />
       <FilterSelect name="status" label={t.status} value={criteria.get('status') ?? ''} all={t.allStatuses}
         options={userStatuses.map((status) => [status, t.statusLabels[status]] as const)} onChange={(status) => commit({ search: draft, status }, false)} />
-      {filtered && <Link to={usersUrl(clearedUserFilters(criteria))} className="users-clear">{t.clear}</Link>}
     </section>
   )
 }

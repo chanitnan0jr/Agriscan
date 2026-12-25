@@ -3,7 +3,9 @@ import { commitImport, downloadPrefilledTemplate, downloadTemplate, getImportJob
 
 const file = new File(['Sample ID,AFB1\nA-01,1'], 'data.csv')
 const diagnostics = { failed_rows: [], unmatched_sample_ids: [] }
-const preview = { ...diagnostics, total_rows: 1, valid_rows: 1, duplicate_sample_ids: [], preview_token: 'proof' }
+const preview = {
+  ...diagnostics, total_rows: 1, valid_rows: 1, duplicate_sample_ids: [], blank_toxin_cells: 0, ignored_columns: [], preview_token: 'proof',
+}
 const job = {
   id: 7, user_name: 'Ann', filename: 'data.csv', mode: 'update', status: 'completed', error_code: null, total_rows: 1, processed_rows: 1,
   created_count: 0, overwritten_count: 0, updated_count: 1, skipped_count: 0, unmatched_count: 0, failed_count: 0, created_at: '2026-12-25T08:00:00Z',
@@ -62,6 +64,29 @@ it('requires a creation preview token, accepts an update preview without one and
   }
   fetch.mockResolvedValueOnce(Response.json(preview))
   await expect(previewImport('update', file, 'token', signal)).rejects.toThrow('Invalid import preview')
+  const { preview_token: _token, ...updatePreview } = preview
+  const richPreview = { ...preview, blank_toxin_cells: 12, ignored_columns: ['AFB2x', 'remark'] }
+  fetch.mockResolvedValueOnce(Response.json(richPreview))
+  await expect(previewImport('create', file, 'token', signal)).resolves.toEqual(richPreview)
+  fetch.mockResolvedValueOnce(Response.json({ ...updatePreview, blank_toxin_cells: 3, ignored_columns: ['AFB2x'] }))
+  await expect(previewImport('update', file, 'token', signal)).resolves.toEqual({ ...updatePreview, blank_toxin_cells: 3, ignored_columns: ['AFB2x'] })
+  for (const invalid of [
+    { blank_toxin_cells: -1 }, { blank_toxin_cells: 1.5 }, { blank_toxin_cells: '0' }, { blank_toxin_cells: null },
+    { ignored_columns: null }, { ignored_columns: 'AFB1' }, { ignored_columns: [1] }, { ignored_columns: ['AFB1', 2] },
+  ]) {
+    for (const candidate of [{ ...preview, ...invalid }, { ...updatePreview, ...invalid }]) {
+      fetch.mockResolvedValueOnce(Response.json(candidate))
+      const mode = 'preview_token' in candidate ? 'create' : 'update'
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.
+      await expect(previewImport(mode, file, 'token', signal)).rejects.toThrow('Invalid import preview')
+    }
+  }
+  const { blank_toxin_cells: _blank, ignored_columns: _ignored, ...missingBoth } = preview
+  for (const candidate of [missingBoth, { ...missingBoth, blank_toxin_cells: 0 }, { ...missingBoth, ignored_columns: [] }]) {
+    fetch.mockResolvedValueOnce(Response.json(candidate))
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.
+    await expect(previewImport('create', file, 'token', signal)).rejects.toThrow('Invalid import preview')
+  }
 })
 
 it('accepts a job only when every field it shows is usable', async () => {

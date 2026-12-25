@@ -1,14 +1,17 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { FieldError } from '../../shared/api/client'
 import { failureText, roleLabel, useLocale, type Locale } from '../../shared/i18n/locale'
 import { FormField } from '../../shared/ui/FormField'
 import { createUser, updateUser, userRoles, type ManagedUser, type TemporaryPassword, type UserPatchBody } from './usersApi'
 import { usersCopy, userErrorKeys, userRuleKeys, type UsersText } from './usersCopy'
-import { useModalDialog } from './useModalDialog'
+import { ModalDialog } from '../../shared/ui/ModalDialog'
 import {
   classifyUserError, createUserBody, emptyUserValues, patchUserBody, validateUserValues, valuesFromUser,
   type UserFailure, type UserFormValues,
 } from './usersWrite'
+
+const addIcon = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm10-3v6m3-3h-6'
+const editIcon = 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'
 
 const errorKeys: Readonly<Record<string, (typeof userErrorKeys)[keyof typeof userErrorKeys]>> = userErrorKeys
 
@@ -187,24 +190,22 @@ function UserFields({ values, change, errors, editing, self }: {
 }
 
 /**
- * Create / edit dialog. Mounted only while open: it takes focus on mount, gives it back to the opener on unmount, and keeps what was
+ * Create / edit pop-up. Mounted only while open: it takes focus on mount, gives it back to the opener on unmount, and keeps what was
  * typed when a save fails. A new `key` starts it over (used after "Reload latest").
  */
 export function UserFormDialog({ user, self, token, onClose, onSaved, onReload, onSignIn }: FormProps) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
-  const titleId = useId()
   const { values, change, failure, pending, formRef, body, submit, reload } = useUserForm({ user, self, token, onSaved, onReload })
-  const dialog = useModalDialog(() => { if (!pending) onClose() })
   const editing = user !== null
   const { byField, rows } = describeErrors(failure, t)
+  const title = editing ? t.editTitle : t.createTitle
   const idleLabel = editing ? t.saveChanges : t.create
   const showSessionNote = editing && !self && body !== null && ('email' in body || 'role' in body)
   return (
-    <dialog {...dialog} aria-labelledby={titleId} className="ws-dialog users-dialog">
-      <h2 id={titleId} className="ws-section-title">{editing ? t.editTitle : t.createTitle}</h2>
-      {self && <p className="ws-section-note">{t.selfHint}</p>}
-      <form ref={formRef} aria-labelledby={titleId} noValidate className="users-form" onSubmit={submit}>
+    <ModalDialog title={title} icon={editing ? editIcon : addIcon} note={self ? t.selfHint : undefined} closeLabel={t.close}
+      onClose={() => { if (!pending) onClose() }}>
+      <form ref={formRef} aria-label={title} noValidate className="users-form" onSubmit={submit}>
         <UserFields values={values} change={change} errors={byField} editing={editing} self={self} />
         {showSessionNote && <p className="ws-section-note">{t.sessionNote}</p>}
         <FailureAlert failure={failure} rows={rows} onReload={() => { void reload() }} onSignIn={onSignIn} />
@@ -216,6 +217,6 @@ export function UserFormDialog({ user, self, token, onClose, onSaved, onReload, 
         </div>
         {editing && body === null && <p className="ws-section-note">{t.nothingChanged}</p>}
       </form>
-    </dialog>
+    </ModalDialog>
   )
 }

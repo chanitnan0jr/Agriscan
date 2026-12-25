@@ -7,7 +7,9 @@ it('has the same non-empty keys in English and Thai, with the same placeholders'
   for (const [key, value] of Object.entries(usersCopy.en)) {
     const thai = th.get(key)
     if (typeof value !== 'string') {
-      expect(thai).toEqual(Object.fromEntries(Object.keys(value).map((name) => [name, expect.any(String)])))
+      const shape = (group: object): object => Object.fromEntries(Object.entries(group).map(
+        ([name, entry]: [string, unknown]) => [name, typeof entry === 'object' && entry !== null ? shape(entry) : expect.any(String)]))
+      expect(thai).toEqual(shape(value))
       continue
     }
     if (typeof thai !== 'string') throw new Error(`${key} is not text in Thai`)

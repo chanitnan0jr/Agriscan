@@ -8,10 +8,11 @@
 
 | ไฟล์ | หน้าที่ |
 |---|---|
-| [`AccountPage.tsx`](./AccountPage.tsx) | โปรไฟล์, รหัสผ่าน, สถานะ Google, การตั้งค่า; บันทึกชื่อแล้วอัปเดตชื่อใน header |
+| [`AccountPage.tsx`](./AccountPage.tsx) | โปรไฟล์, รหัสผ่าน, สถานะ Google, อุปกรณ์ที่เข้าสู่ระบบ, การตั้งค่า; บันทึกชื่อแล้วอัปเดตชื่อใน header |
 | [`ForcedPasswordPage.tsx`](./ForcedPasswordPage.tsx) | หน้าจอเดียวที่ใช้ได้ขณะ `must_change_password`: ฟอร์มรหัสผ่าน ภาษา ธีม ออกจากระบบ |
 | [`ProfileForm.tsx`](./ProfileForm.tsx) | แก้ชื่อ (อีเมลและบทบาทอ่านอย่างเดียว) |
 | [`PasswordForm.tsx`](./PasswordForm.tsx) | เปลี่ยนหรือตั้งรหัสผ่าน ตรวจความยาวก่อนส่ง วาง error จากเซิร์ฟเวอร์ตามช่อง |
+| [`SignOutEverywhere.tsx`](./SignOutEverywhere.tsx) | ปุ่มออกจากระบบทุกอุปกรณ์ (`logout(true)`) สำเร็จแล้วอุปกรณ์นี้ออกด้วย |
 | [`Preferences.tsx`](./Preferences.tsx) | ภาษาและธีม ใช้ state ชุดเดียวกับ header |
 | [`GeneralAlert.tsx`](./GeneralAlert.tsx) | error ที่ไม่ผูกกับช่อง พร้อมปุ่มเข้าสู่ระบบเมื่อเซสชันหมดอายุ |
 | [`useAccount.ts`](./useAccount.ts) | โหลด `GET /auth/account`; ถ้าโหลดซ้ำเบื้องหลังล้มเหลว ข้อมูลเดิมยังอยู่ |

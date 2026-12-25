@@ -1,17 +1,17 @@
 # System Architecture ของ AgriScan Pro รุ่น Rewrite (MVP)
 
-เอกสารนี้สรุปสถาปัตยกรรมระบบฉบับกระชับ (**Lean Modular Monolith · 2 Containers บน EC2 · 8 ตาราง PostgreSQL**) สอดคล้องกับมติ Q1–Q7, Permission Matrix และเอกสาร Tech Stack ทั้ง 4 ด้าน เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับสองหน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-System-Architecture.drawio) · [บันทึกส่งต่อ](../agent.md) · [Tech Stack](../TechStack/Backend.md) · [CLI Entrypoint](../../backend/cmd/agriscan/README.md)
+เอกสารนี้สรุปสถาปัตยกรรมระบบฉบับกระชับ (**Lean Modular Monolith · 2 Containers บน EC2 · 9 ตาราง PostgreSQL**) สอดคล้องกับมติ Q1–Q7, Permission Matrix และเอกสาร Tech Stack ทั้ง 4 ด้าน เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับสองหน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-System-Architecture.drawio) · [บันทึกส่งต่อ](../agent.md) · [Tech Stack](../TechStack/Backend.md) · [CLI Entrypoint](../../backend/cmd/agriscan/README.md)
 
 
-> **สถานะเทียบกับโค้ด (ตรวจที่ commit `8929e77`):** เอกสารนี้แยกส่วน **IMPLEMENTED** (มีใน `backend/cmd/agriscan/main.go` และต่อ route แล้ว) ออกจาก **PLANNED** (มีแค่ README หรือแผนใน `infra/aws`) ชัดเจน ภาพ SVG/drawio เป็นสถาปัตยกรรมเป้าหมายรวมส่วน PLANNED จึง **ไม่ใช่ภาพของระบบที่รันอยู่** ดูแผนภาพ Mermaid ในหัวข้อ 2.1–2.3 และ 3.1 แทน
+> **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026):** เอกสารนี้แยก **โค้ดที่ IMPLEMENTED** ออกจาก **การ deploy บน AWS** ซึ่งใน repo มีเพียงเทมเพลต สคริปต์ และ workflow โดยไม่มีหลักฐานว่าขึ้นระบบแล้ว (`NEEDS CONFIRMATION`) ภาพ SVG/drawio ของสถาปัตยกรรมระบบรวมส่วน AWS เป้าหมายนั้นด้วย จึง **ไม่ยืนยันว่าเป็นระบบที่รันอยู่**
 
 | ส่วนประกอบ | สถานะ | หลักฐาน |
 |---|---|---|
-| `auth` · `rbac` · `samples` · `ingestion` · `export` · `dashboard` · `weather` · `platform` | IMPLEMENTED (มี `_test.go` คู่ทุกไฟล์) | [`main.go` L121-L128](../../backend/cmd/agriscan/main.go) ต่อ handler ทั้ง 6 โมดูล |
-| `internal/snapshot` (Public Snapshot v2, suppression `< 5`) | PLANNED: มีแค่ [README](../../backend/internal/snapshot/README.md) ไม่มีไฟล์ `.go` และไม่ถูก import ใน `main.go` | `ls backend/internal/snapshot` |
-| `internal/backup` (debounced `pg_dump` → S3) | PLANNED: มีแค่ [README](../../backend/internal/backup/README.md) | `ls backend/internal/backup` |
-| CLI `snapshot publish` / `backup run` | PLANNED: `run()` รับเฉพาะ `serve` และ `healthcheck` | [`main.go` L49-L60](../../backend/cmd/agriscan/main.go) |
-| AWS (CloudFront ×2, S3 ×3, EC2, ECR, SSM, DLM) | PLANNED: มีเทมเพลต [`infra/aws/production.yml`](../../infra/aws/README.md) แต่ยังไม่ deploy (ไม่มีหลักฐานการ deploy ใน repo: `NEEDS CONFIRMATION`) และ README ระบุว่า API ยังฟังเฉพาะ HTTP `:8080` ต้องเพิ่ม TLS ก่อนเปิด traffic | [`infra/aws/README.md` L73](../../infra/aws/README.md) |
+| `auth` · `rbac` · `samples` · `ingestion` · `export` · `dashboard` · `weather` · `users` · `audit` · `apidoc` · `platform` · `locations` | IMPLEMENTED | [`main.go` `runServe` และ `newMux`](../../backend/cmd/agriscan/main.go) ต่อ handler และ route (`platform` และ `locations` เป็นแพ็กเกจที่โมดูลอื่นใช้) |
+| `internal/snapshot` (Public Snapshot v2, suppression `< 5`) | IMPLEMENTED: คำสั่ง `agriscan snapshot publish (--stdout \| --out-dir DIR)` | [`cmd/agriscan/snapshot.go`](../../backend/cmd/agriscan/snapshot.go) `runSnapshot` · [`internal/snapshot`](../../backend/internal/snapshot/README.md) |
+| `internal/backup` (debounce 5 นาที สูงสุด 15 นาที แล้วเขียน marker) | IMPLEMENTED: เปิดเมื่อตั้ง `BACKUP_REQUEST_FILE` ส่วน `pg_dump` → S3 เป็นสคริปต์บน host | [`cmd/agriscan/backup.go`](../../backend/cmd/agriscan/backup.go) `backupFromEnv` · [`backup-db`](../../infra/aws/backup-db) · [`backup-lib.sh`](../../infra/aws/backup-lib.sh) · [`systemd`](../../infra/aws/systemd) |
+| CLI | `serve` · `healthcheck` · `snapshot publish` · `create-admin` (ไม่มีคำสั่ง `backup`) | [`main.go` `run`](../../backend/cmd/agriscan/main.go) |
+| AWS (CloudFront ×2, S3 ×3, EC2, ECR, SSM, DLM) | ยังไม่มีหลักฐานการ deploy ใน repo (`NEEDS CONFIRMATION`): มีเทมเพลต สคริปต์ release และ workflow; README ของ infra ระบุว่าต้องเพิ่ม TLS ที่ API origin ก่อนเปิด traffic | [`infra/aws/README.md`](../../infra/aws/README.md) · [`production.yml`](../../infra/aws/production.yml) · [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) |
 | Local stack (Compose `db` + `api` + `frontend`/Caddy) | IMPLEMENTED | [`docker-compose.yml`](../../docker-compose.yml) |
 
 ---
@@ -21,7 +21,7 @@
 - **Import → Export (Q1, Q2, Q4)** Preview ลงลายเซ็นผูกกับผู้ใช้ ไฟล์ และชุดรหัสซ้ำ Commit ตรวจการยืนยันกับสิทธิ์แก้เดิมรายแถว คงเจ้าของและเวลารับ เก็บทศนิยมตามค่าที่ไฟล์ส่งมา และส่งออกค่าล่าสุดหรือ `"<LOD"` ตาม flag
 - **Permission-Based RBAC (Q3):** MVP 3 Role (`Guest`, `Researcher` = `own_samples`, `Administrator` = `lab_all_samples`) แยกสิทธิ์ดูยอดสรุปออกจากสิทธิ์ส่งออกด้วย Go Policy Map (`Action + DataScope`) และพร้อมย้ายขึ้น DB เมื่อสร้าง Custom Role UI
 - **Dashboard & Homepage (Q5, Q6, Q7):** หน้าแรกแบบกระชับ, เปิด Public Dashboard (ปกปิดกลุ่ม `< 5`), นับ `Positive Samples` จาก `> 0` ไม่มีตัวชี้วัดเกณฑ์ EU, และรวมกราฟสภาพอากาศ NASA POWER
-- **Availability และ Backup (PLANNED ทั้งหมด: ยังไม่มีโค้ด `snapshot`/`backup` และยังไม่ deploy)** หน้า Guest อ่าน snapshot จาก CloudFront/S3 ได้ระหว่าง EC2 ล่ม พร้อมแสดงอายุข้อมูล EC2 รัน `api` และ `db` ในการออกแบบ MVP หนึ่งฐานข้อมูลแทนหนึ่งแล็บ ใช้ `pg_dump` On-Demand/Daily และ DLM Daily EBS Snapshot จุดกู้คืนขึ้นกับสำเนาที่กู้ได้จริง [แผน Backup](../TechStack/Infrastructure.md#backup-recovery-point)
+- **Availability และ Backup (โค้ดมีแล้ว ยังไม่มีหลักฐานการ deploy)** หน้า Guest อ่าน snapshot จาก CloudFront/S3 ได้ระหว่าง EC2 ล่ม พร้อมแสดงอายุข้อมูล EC2 รัน `api` และ `db` ในการออกแบบ MVP หนึ่งฐานข้อมูลแทนหนึ่งแล็บ ใช้ `pg_dump` On-Demand/Daily/Weekly และ DLM Daily EBS Snapshot จุดกู้คืนขึ้นกับสำเนาที่กู้ได้จริง [แผน Backup](../TechStack/Infrastructure.md#backup-recovery-point)
 
 ---
 
@@ -29,16 +29,16 @@
 
 ![สถาปัตยกรรมระบบและโครงสร้าง AWS แบบ 2 Containers ของ AgriScan Pro รุ่น Rewrite](./system-architecture.svg)
 
-> **STALE/TARGET:** `system-architecture.svg` และ `AgriScan-System-Architecture.drawio` แสดงสถาปัตยกรรม AWS เป้าหมาย (Snapshot CloudFront/S3, Backup S3, SSM) ซึ่งเป็น PLANNED ทั้งหมด ไม่ได้ regenerate ไฟล์เหล่านี้ ใช้ Mermaid ด้านล่างเป็นภาพของสิ่งที่มีจริง
+> **TARGET:** `system-architecture.svg` และ `AgriScan-System-Architecture.drawio` แสดงสถาปัตยกรรม AWS ตามเทมเพลตใน [`infra/aws`](../../infra/aws/README.md) ซึ่งยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
 
-1. **เส้นทางสาธารณะ (`Guest` — Zero Load บน EC2) PLANNED ฝั่งผู้ผลิต snapshot และ AWS:** หน้าแรกผ่าน **Main CloudFront → Frontend S3 (OAC)** และ Public Dashboard อ่าน `manifest.json` + `versions/<id>.json` (`schema_version: 2`, ตรวจ Zod + SHA-256) จาก **Snapshot CloudFront → Private Snapshot S3 (OAC)** โดยตรง
-2. **เส้นทางงานแล็บภายใน (`Researcher` / `Administrator`):** `/api/v1/*` ผ่าน **Main CloudFront (`CachingDisabled` + `X-Origin-Verify`) → Go API (`cmd/agriscan`) → PostgreSQL 16 (8 ตาราง)** โดย Go middleware ตรวจ `X-Origin-Verify`, จำกัดไฟล์อัปโหลด `20 MB` และเผื่อ multipart metadata ที่ชั้น HTTP, บังคับ RBAC (`own`/`lab`), สตรีม Export และยิง NASA POWER พร้อม Stale Cache Fallback
-3. **เส้นทาง Backup, Snapshot และ Recovery (PLANNED ทั้งหมด ยังไม่มีโค้ด/ยังไม่ deploy):**
-   - **On-Demand Backup (+5m):** หลัง Import สำเร็จ Go ใช้ `time.AfterFunc(5m)` + `sync.Mutex` + `pg_advisory_lock` รัน `pg_dump -Fc` (ตรวจด้วย `pg_restore --list`) อัปโหลดขึ้น Private Backup S3
-   - **Scheduled Snapshot & Deploy:** GitHub Actions (OIDC) build/push image ขึ้น ECR/GHCR → SSM deploy (`docker pull` + pre-migration `pg_dump` + `goose up`) และ SSM hourly cron เรียก `agriscan snapshot publish`
+1. **เส้นทางสาธารณะ (`Guest` — Zero Load บน EC2):** หน้าแรกผ่าน **Main CloudFront → Frontend S3 (OAC)** และ Public Dashboard อ่าน `manifest.json` + `versions/<id>.json` (`schema_version: 2`, ตรวจ Zod + SHA-256) จาก **Snapshot CloudFront → Private Snapshot S3 (OAC)** โดยตรง
+2. **เส้นทางงานแล็บภายใน (`Researcher` / `Administrator`):** `/api/v1/*` ผ่าน **Main CloudFront (`CachingDisabled` + `X-Origin-Verify`) → Go API (`cmd/agriscan`) → PostgreSQL 16 (9 ตาราง)** โดย Go middleware ตรวจ `X-Origin-Verify`, จำกัดไฟล์อัปโหลด `20 MB` และเผื่อ multipart metadata ที่ชั้น HTTP, บังคับ RBAC (`own`/`lab`), สตรีม Export และยิง NASA POWER พร้อม Stale Cache Fallback
+3. **เส้นทาง Backup, Snapshot และ Recovery (ยังไม่มีหลักฐานการ deploy):**
+   - **On-Demand Backup (+5m):** หลัง Import ที่เขียนแถวสำเร็จ Go debounce ด้วย `time.AfterFunc` + `sync.Mutex` แล้วเขียน marker; systemd path unit บน host เรียก [`backup-db`](../../infra/aws/backup-db) ซึ่งถือ `pg_advisory_lock` รัน `pg_dump -Fc` ตรวจด้วย `pg_restore --list` และอัปโหลดขึ้น Private Backup S3 (timer รายวันและรายสัปดาห์ใช้สคริปต์เดียวกัน)
+   - **Scheduled Snapshot & Deploy:** GitHub Actions (OIDC) push image ขึ้น ECR → SSM deploy (`docker pull` + pre-migration `pg_dump` + `goose up`) และ schedule รายชั่วโมง (เมื่อ `SNAPSHOT_ENABLED == true`) สั่ง SSM ให้ [`publish-snapshot`](../../infra/aws/publish-snapshot) รัน `agriscan snapshot publish --stdout` แล้วอัปโหลดขึ้น S3
    - **Host Resilience:** `restart: unless-stopped`, `mem_limit`, log rotation, `systemd` auto-up, AWS DLM Daily EBS Snapshot และ CloudWatch Auto-Recovery / Auto-Reboot + Budgets Alert
 
-### 2.1 C4 Level 1: System Context (IMPLEMENTED เฉพาะเส้นทางสด; เส้นประ = PLANNED)
+### 2.1 C4 Level 1: System Context (เส้นประ = ยังไม่มีหลักฐานการ deploy)
 
 ```mermaid
 flowchart LR
@@ -54,13 +54,13 @@ flowchart LR
   admin --> sys
   sys -->|"invite-only sign-in"| google
   sys -->|"weather cache refill"| nasa
-  sys -.->|"PLANNED snapshot and backup"| aws
+  sys -.->|"snapshot and backup, deployment not confirmed"| aws
 ```
 
-- Guest เปิดหน้าแรกและ Public Dashboard ผ่าน [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) ซึ่งอ่านจาก `VITE_SNAPSHOT_URL` (ฝั่ง frontend มีแล้ว แต่ **ฝั่งผู้ผลิต snapshot ยังไม่มี**)
+- Guest เปิดหน้าแรกและ Public Dashboard ผ่าน [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) ซึ่งอ่านจาก `VITE_SNAPSHOT_URL` (ผู้ผลิตคือ [`internal/snapshot`](../../backend/internal/snapshot/README.md) ส่วนการเผยแพร่จริงขึ้น S3 ยังไม่มีหลักฐาน)
 - ปลายทาง Google ใช้ `code` → token endpoint → userinfo endpoint (timeout 8s) [`google.go`](../../backend/internal/auth/google.go); NASA POWER timeout 8s จำกัด response 4 MiB [`client.go`](../../backend/internal/weather/client.go)
 
-### 2.2 C4 Level 2: Container (Local Compose = IMPLEMENTED, AWS = PLANNED)
+### 2.2 C4 Level 2: Container (Local Compose = IMPLEMENTED, AWS = ยังไม่ยืนยันการ deploy)
 
 ```mermaid
 flowchart TB
@@ -75,7 +75,7 @@ flowchart TB
   api -->|"pgx pool"| db
   api -->|"HTTPS"| nasa["NASA POWER"]
   api -->|"HTTPS"| google["Google OAuth"]
-  subgraph aws["AWS target PLANNED not deployed"]
+  subgraph aws["AWS target, deployment not confirmed"]
     cf1["Main CloudFront"]
     s3f["Frontend S3 OAC"]
     cf2["Snapshot CloudFront"]
@@ -94,21 +94,22 @@ flowchart TB
 | `db` | `postgres:16-alpine`, bind `127.0.0.1:${DB_PORT}`, `mem_limit: 512m`; migration รันนอก container ด้วย `goose` CLI (ไม่ใช่ Go dependency) | [`README.md` L54-L58](../../README.md) · [`ci.yml` L44-L46](../../.github/workflows/ci.yml) |
 | Host ports | `DB_PORT=5436`, `API_PORT=8082`, `FRONTEND_PORT=5173` (Compose bind `127.0.0.1` ทั้งหมด) | [`.env.example`](../../.env.example) |
 
-> Runtime image ของ `api` ติดตั้ง `postgresql-client-16` ไว้แล้ว (สำหรับ `pg_dump` ที่ยังไม่มีโค้ดเรียก) ดู [`backend/Dockerfile`](../../backend/Dockerfile)
+> Runtime image ของ `api` ติดตั้ง `postgresql-client-16` ให้ `deploy` และ `backup-db` ใช้รัน `pg_dump`/`pg_restore` ใน container ชั่วคราว ดู [`backend/Dockerfile`](../../backend/Dockerfile) · [`backup-lib.sh`](../../infra/aws/backup-lib.sh)
 
 ### 2.3 Cross-cutting config (ทั้งหมดอ่านใน `runServe`)
 
 | ตัวแปร | ค่า/กติกา | ที่มา |
 |---|---|---|
-| `DATABASE_URL` | จำเป็น ไม่มีค่าเริ่มต้น | `main.go` L87-L90 |
+| `DATABASE_URL` | จำเป็น ไม่มีค่าเริ่มต้น | `main.go` `runServe` |
 | `PORT` | ค่าเริ่มต้น `8080`, ช่วง 1..65535 | `resolvePort` |
 | `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น start ไม่ขึ้น (`init token signer`) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) |
-| `COOKIE_SECURE` | `true` เท่านั้นจึงตั้ง `Secure` บน cookie | `main.go` L104 |
-| `ORIGIN_VERIFY_SECRET` | ว่าง = ปิดตรวจ; มีค่า = ตรวจทุก request และเชื่อ `X-Forwarded-For` 1 hop สำหรับ rate limit | `newHandler` L178-L181 |
-| `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ผิด = start ไม่ขึ้น | `main.go` L95 |
-| `SAMPLES_MAX_FILTER_VALUES` | ค่าเริ่มต้น 20, ช่วง 1..1000, ใช้ร่วม samples/export/dashboard/weather | `main.go` L99 |
-| `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = Google ตอบ 503 ที่ `/google/start` (NASA ใช้ endpoint เริ่มต้น) | `main.go` L121-L128 |
-| HTTP server | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB`, graceful shutdown 25s | `main.go` L134-L141, L158-L160 |
+| `COOKIE_SECURE` | `true` เท่านั้นจึงตั้ง `Secure` บน cookie | `main.go` `runServe` |
+| `ORIGIN_VERIFY_SECRET` | ว่าง = ปิดตรวจ; มีค่า = ตรวจทุก request และเชื่อ `X-Forwarded-For` 1 hop สำหรับ rate limit | `newMux`, `newHandler` |
+| `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ผิด = start ไม่ขึ้น | `main.go` `runServe` |
+| `SAMPLES_MAX_FILTER_VALUES` | ค่าเริ่มต้น 20, ช่วง 1..1000, ใช้ร่วม samples/export/dashboard/weather | `main.go` `runServe` |
+| `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = Google ตอบ 503 ที่ `/google/start` (NASA ใช้ endpoint เริ่มต้น) | `main.go` `runServe` |
+| `BACKUP_REQUEST_FILE`, `BACKUP_DEBOUNCE`, `BACKUP_MAX_WAIT` | ไฟล์ marker ว่าง = ปิด backup request; ระยะเวลาว่าง = 5 และ 15 นาที | [`backup.go`](../../backend/cmd/agriscan/backup.go) |
+| HTTP server | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB`, graceful shutdown 25s | `main.go` `runServe` |
 
 ---
 
@@ -116,91 +117,121 @@ flowchart TB
 
 ![โครงสร้างภายในของ Go Single Binary แบบ Stdlib-first](./backend-architecture.svg)
 
-> **STALE:** `backend-architecture.svg` แสดงโมดูล `snapshot`/`backup` และ `aws-sdk-go-v2/s3` ที่ยังไม่มีในโค้ด (ไม่มี dependency นี้ใน [`go.mod`](../../backend/go.mod)) ใช้ Mermaid 3.1 เป็นภาพจริง
+> `backend-architecture.svg` จัดกลุ่มแพ็กเกจเพื่อให้อ่านง่าย (ไม่แสดง `platform`) การอัปโหลดขึ้น S3 ทำโดยสคริปต์บน host ไม่ใช่ Go (ไม่มี AWS SDK ใน [`go.mod`](../../backend/go.mod)) เส้นพึ่งพาจริงอยู่ใน Mermaid 3.1
 
 ### 3.1 Module dependency (จาก `import` จริงในไฟล์ non-test)
 
 ```mermaid
 flowchart TD
-  main["cmd/agriscan main.go"]
+  main["cmd/agriscan"]
+  apidoc["apidoc"]
+  audit["audit"]
   auth["auth"]
-  samples["samples"]
-  ingestion["ingestion"]
-  export["export"]
+  backup["backup"]
   dashboard["dashboard"]
-  weather["weather"]
-  rbac["rbac"]
+  export["export"]
+  ingestion["ingestion"]
+  locations["locations"]
   platform["platform"]
-  snapshot["snapshot PLANNED"]
-  backup["backup PLANNED"]
+  rbac["rbac"]
+  samples["samples"]
+  snapshot["snapshot"]
+  users["users"]
+  weather["weather"]
+  main --> apidoc
+  main --> audit
   main --> auth
-  main --> samples
-  main --> ingestion
-  main --> export
+  main --> backup
   main --> dashboard
-  main --> weather
+  main --> export
+  main --> ingestion
   main --> platform
-  auth --> rbac
+  main --> rbac
+  main --> samples
+  main --> snapshot
+  main --> users
+  main --> weather
+  apidoc --> platform
+  apidoc --> rbac
+  audit --> platform
+  audit --> rbac
+  auth --> audit
   auth --> platform
-  samples --> rbac
-  samples --> platform
-  ingestion --> samples
-  ingestion --> rbac
-  ingestion --> platform
-  export --> samples
-  export --> rbac
-  export --> platform
-  dashboard --> samples
-  dashboard --> rbac
+  auth --> rbac
   dashboard --> platform
-  weather --> samples
-  weather --> rbac
-  weather --> platform
+  dashboard --> rbac
+  dashboard --> samples
+  export --> audit
+  export --> platform
+  export --> rbac
+  export --> samples
+  ingestion --> audit
+  ingestion --> locations
+  ingestion --> platform
+  ingestion --> rbac
+  ingestion --> samples
   rbac --> platform
-  main -.-> snapshot
-  main -.-> backup
+  samples --> audit
+  samples --> locations
+  samples --> platform
+  samples --> rbac
+  snapshot --> dashboard
+  snapshot --> platform
+  snapshot --> rbac
+  snapshot --> samples
+  users --> audit
+  users --> auth
+  users --> platform
+  users --> rbac
+  weather --> locations
+  weather --> platform
+  weather --> rbac
+  weather --> samples
 ```
 
-- ทิศทาง dependency เป็น DAG: `platform` เป็นใบล่างสุด, `rbac` พึ่ง `platform`, `samples` เป็นแกนที่ `ingestion`/`export`/`dashboard`/`weather` ใช้ร่วม (ตัวกรอง `QueryFilter`, toxin catalog `toxins.go`) และ `auth` ไม่พึ่ง `samples` ตรวจด้วย `grep` บรรทัด `agriscan/backend/internal` ในแต่ละโมดูล
-- `main.go` เป็นจุดเดียวที่ประกอบ `Store` (`NewPGStore(pool)`) → `Service` → `Handler`; handler ไม่ถือ pool ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1
-- `snapshot`/`backup` ไม่มีไฟล์ `.go` จึงไม่มี edge จริง (เส้นประ = แผน)
+- ทิศทาง dependency เป็น DAG: `platform` และ `locations` เป็นใบล่างสุด, `rbac` พึ่ง `platform`, `audit` เป็นจุดเดียวที่เขียน `audit_logs`, `samples` เป็นแกนของ `ingestion`/`export`/`dashboard`/`weather`/`snapshot` และ `backup` ไม่พึ่งแพ็กเกจภายใน (`ingestion` เรียกผ่าน interface `BackupRequester`)
+- `cmd/agriscan` เป็นจุดเดียวที่ประกอบ `Store` (`NewPGStore(pool)`) → `Service` → `Handler`; handler ไม่ถือ pool ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1
 
 ### 3.2 HTTP edge (ลำดับ middleware จริง)
 
-ห่อจากนอกเข้าใน: `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `auth.Middleware` (แกะ Bearer + ตรวจ `token_version` กับ DB) → `ServeMux` ([`main.go` L190-L195](../../backend/cmd/agriscan/main.go)) ระดับ route: `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
+ห่อจากนอกเข้าใน: `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route: `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
 
 | Route group | Rate limit (rps / burst, ต่อ IP) | RBAC Action |
 |---|---|---|
 | `POST /auth/login` | 1 / 5 | public |
-| `POST /auth/refresh`, `/logout`, `GET /auth/google/*` | 10 / 20 | public (logout อ่าน Bearer ถ้ามี) |
-| `GET /auth/me` | ไม่มี limiter | ต้องมี identity |
+| `POST /auth/refresh`, `/logout`, `/logout-all`, `GET /auth/google/*` | 10 / 20 | public (logout อ่าน Bearer ถ้ามี, logout-all ต้องมี identity) |
+| `GET /auth/me`, `GET`/`PATCH /auth/account` | ไม่มี limiter | ต้องมี identity |
+| `POST /auth/password` | 1 / 5 (โควตาเดียวกับ login) | ต้องมี identity |
 | `/import-templates` (POST), `/imports/preview`, `/imports` (POST) | 2 / 5 + ทีละ 1 upload พร้อมกัน ที่ชั้น service | `sample:import_create` / `sample:import_results` ตามโหมด |
 | `GET /samples/export` | 2 / 5 + export พร้อมกันสูงสุด 2 | `sample:export_records` |
 | `GET /dashboard`, `/dashboard/weather` | 5 / 10 | `dashboard:view_internal` |
 | `GET /samples`, `/samples/{id}`, `/sample-details`, `/sample-filter-options` | **ไม่มี limiter** | `sample:view_list_detail` |
+| `POST /samples` · `PATCH`/`DELETE /samples/{id}` · `POST /samples/{id}/process-steps` | ไม่มี limiter | `sample:create` · `sample:edit` · `sample:delete` · `sample:advance_process` |
+| `/users` (6 routes) | ไม่มี limiter | `user:manage` |
+| `GET /audit-logs` | ไม่มี limiter | `audit:view` |
+| `GET /openapi.json` | ไม่มี limiter | ต้องมี identity |
 | `GET /health` | ไม่มี | public (`Ping` timeout 2s) |
 
-รวม 18 route (method+path) ที่ลงทะเบียนใน `mux` ได้แก่ auth 6 + samples 4 + ingestion 4 + export 1 + dashboard 1 + weather 1 + health 1 (นับจาก `Register` ทุกโมดูล) ตรงกับรายการใน [APIContract](../APIContract/README.md) (เอกสารเก่าเคยระบุ "15 Operations")
+รวม 33 route (method+path) ที่ลงทะเบียนใน `mux`: auth 9, samples 8, users 6, ingestion 4, audit 1, export 1, dashboard 1, weather 1, apidoc 1, health 1 (นับจาก `Register` ทุกโมดูล) รายละเอียดอยู่ใน [APIContract](../APIContract/README.md)
 
 ### 3.3 สถานะโมดูลและ Data adapters
 
-- *IMPLEMENTED:* [`platform`](../../backend/internal/platform/README.md), [`rbac`](../../backend/internal/rbac/README.md), [`auth`](../../backend/internal/auth/README.md), [`samples`](../../backend/internal/samples/README.md) (41 toxins ใน `toxins.go`), [`ingestion`](../../backend/internal/ingestion/README.md), [`export`](../../backend/internal/export/README.md) (stream CSV/XLSX `"<LOD"` + `audit_logs`), [`dashboard`](../../backend/internal/dashboard/README.md), [`weather`](../../backend/internal/weather/README.md) (NASA POWER + `external_weather_cache`, fresh/stale/unavailable)
-- *PLANNED:* [`snapshot`](../../backend/internal/snapshot/README.md) (suppression `< 5`, S3 publish) และ [`backup`](../../backend/internal/backup/README.md) (debounce `+5m`, `pg_dump`) รวมถึง `aws-sdk-go-v2` (ไม่อยู่ใน `go.mod`)
-- *Data:* `pgx/v5` `pgxpool` ต่อ PostgreSQL 16 (8 ตาราง: `users`, `user_auth_providers`, `samples`, `mycotoxin_results`, `sample_process_logs`, `external_weather_cache`, `audit_logs`, `import_jobs` ตาม [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) [`00003`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00007`](../../backend/db/migrations/00007_import_jobs.sql)); migration ด้วย `goose` CLI ภายนอก
-- *Frontend (`app → features → shared`):* `src/app` (shell, routes) → `src/features/{auth,homepage,dashboard,samples,dev-accounts}` → `src/shared/{api,i18n,ui,assets}` ตาม [`frontend/AGENTS.md`](../../frontend/AGENTS.md) §1; access token อยู่ใน React state ของ `AuthProvider` ส่วน refresh ผ่าน cookie ([`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`client.ts`](../../frontend/src/shared/api/client.ts) `credentials: same-origin`) ไม่เจอการเก็บ token ใน `localStorage` (พบเฉพาะ column preferences ใน `SamplesPage.tsx`)
+- *IMPLEMENTED:* [`platform`](../../backend/internal/platform/README.md), [`rbac`](../../backend/internal/rbac/README.md), [`auth`](../../backend/internal/auth/README.md), [`users`](../../backend/internal/users/README.md), [`audit`](../../backend/internal/audit/README.md), [`apidoc`](../../backend/internal/apidoc/README.md), [`locations`](../../backend/internal/locations/README.md), [`samples`](../../backend/internal/samples/README.md) (41 toxins ใน `toxins.go`), [`ingestion`](../../backend/internal/ingestion/README.md), [`export`](../../backend/internal/export/README.md) (stream CSV/XLSX `"<LOD"` + `audit_logs`), [`dashboard`](../../backend/internal/dashboard/README.md), [`weather`](../../backend/internal/weather/README.md) (NASA POWER + `external_weather_cache`, fresh/stale/unavailable), [`snapshot`](../../backend/internal/snapshot/README.md) (suppression `< 5`), [`backup`](../../backend/internal/backup/README.md) (debounce + marker)
+- *Data:* `pgx/v5` `pgxpool` ต่อ PostgreSQL 16 (9 ตาราง: `users`, `user_auth_providers`, `user_sessions`, `samples`, `mycotoxin_results`, `sample_process_logs`, `external_weather_cache`, `audit_logs`, `import_jobs` ตาม [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) [`00003`](../../backend/db/migrations/00003_sample_process_logs.sql) [`00007`](../../backend/db/migrations/00007_import_jobs.sql) และ [`00008`](../../backend/db/migrations/00008_user_sessions.sql)); migration ด้วย `goose` CLI ภายนอก
+- *Frontend (`app → features → shared`):* `src/app` (shell, routes) → `src/features/{auth,account,users,audit,guide,homepage,dashboard,samples,dev-accounts}` → `src/shared/{api,i18n,ui,assets}` ตาม [`frontend/AGENTS.md`](../../frontend/AGENTS.md) §1; access token อยู่ใน React state ของ `AuthProvider` ส่วน refresh ผ่าน cookie ([`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`client.ts`](../../frontend/src/shared/api/client.ts) `credentials: same-origin`) ไม่เจอการเก็บ token ใน `localStorage` (พบเฉพาะ column preferences ใน `SamplesPage.tsx`)
 
 ---
 
 ## 4. บันทึกการตัดสินใจสถาปัตยกรรมสำคัญ (ADRs)
 
-ผลตรวจเทียบโค้ด: ADR-001, 003, 005 **ยังเป็นจริง**; ADR-002 และ ADR-004 ยังเป็น **PLANNED** (ไม่มีโค้ด snapshot/backup)
+ผลตรวจเทียบโค้ด: ADR-001 ถึง ADR-005 ตรงกับโค้ด ยกเว้นส่วน AWS ของ ADR-002 และ ADR-004 ที่ยังไม่มีหลักฐานการ deploy
 
 | รหัส | การตัดสินใจ | ผลได้และข้อแลกเปลี่ยน |
 |---|---|---|
-| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย (~18 routes ในโค้ดปัจจุบัน) |
-| **ADR-002** (PLANNED) | **Static Public Snapshot v2 (Private S3 + CloudFront OAC)** สำหรับ `Guest` | Guest เปิด snapshot ที่เผยแพร่แล้วระหว่าง EC2 ล่มได้ ข้อมูลสาธารณะอัปเดตรายชั่วโมงและแสดงเวลาของชุดที่เปิด [การสลับ v1/v2](../TechStack/Infrastructure.md#snapshot-cutover) |
-| **ADR-003** (IMPLEMENTED, แก้ 25 ธันวาคม 2026) | **Stateless Preview และบันทึกรายแถวเบื้องหลัง** | Browser ส่งไฟล์เดิมพร้อมการยืนยันชุดรหัสซ้ำ Backend ตรวจ token ก่อนเขียนและใช้ unique constraint จัดการการชนที่เกิดพร้อมกัน แต่ละแถวบันทึก Sample ผลตรวจ และประวัติพร้อมกัน · **เหตุที่เปลี่ยนจาก Sync Commit:** ไฟล์ 5,000 แถวใช้ราว 70 วินาที เกิน `WriteTimeout 60s` ข้อมูลถูกบันทึกแต่ผู้ใช้ไม่ได้คำตอบ จึงตอบ `202` แล้วให้ goroutine เดียวใน API ทำต่อจากตาราง `import_jobs` · **แลก:** ทำได้ครั้งละหนึ่งไฟล์ทั้งระบบ และแบ่ง CPU กับ API [สัญญา Import](../APIContract/README.md#import-confirmation) |
-| **ADR-004** (PLANNED) | **2 Containers บน EC2 และ timer สำรองใน process** | ตั้งเวลา 5 นาทีหลัง commit ล่าสุด ครบกำหนดภายใน 15 นาทีจาก commit แรกของชุด หาก timer สูญหายหรือ dump ยังส่งไม่สำเร็จให้กู้จากสำเนาที่ใช้ได้ล่าสุด |
-| **ADR-005** (IMPLEMENTED) | **8-Table Lean Schema** (`users.role` + Go Policy Map, `token_version`, embedded `toxins.go`) | **ได้:** ลดจาก 26 ตารางเดิมเหลือ 8 ตาราง ดูแลง่ายและไม่มี join ซับซ้อน · **แลก:** เมื่อสร้างหน้าจอ Custom Role UI ในอนาคตค่อยย้าย Policy Map ขึ้นตาราง DB |
+| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย (36 routes ในโค้ดปัจจุบัน) |
+| **ADR-002** (โค้ด IMPLEMENTED) | **Static Public Snapshot v2 (Private S3 + CloudFront OAC)** สำหรับ `Guest` | Guest เปิด snapshot ที่เผยแพร่แล้วระหว่าง EC2 ล่มได้ ข้อมูลสาธารณะอัปเดตรายชั่วโมงและแสดงเวลาของชุดที่เปิด [การสลับ v1/v2](../TechStack/Infrastructure.md#snapshot-cutover) |
+| **ADR-003** (IMPLEMENTED, แก้ 25 ธันวาคม 2026) | **Stateless Preview และบันทึกเบื้องหลัง** | Browser ส่งไฟล์เดิมพร้อมการยืนยันชุดรหัสซ้ำ Backend ตรวจ token ก่อนเขียนและใช้ unique constraint จัดการการชนที่เกิดพร้อมกัน แต่ละแถวบันทึก Sample ผลตรวจ และประวัติพร้อมกัน ครั้งละ 50 แถวต่อ transaction · **เหตุที่เปลี่ยนจาก Sync Commit:** ไฟล์ 5,000 แถวใช้ราว 70 วินาที เกิน `WriteTimeout 60s` ข้อมูลถูกบันทึกแต่ผู้ใช้ไม่ได้คำตอบ จึงตอบ `202` แล้วให้ goroutine เดียวใน API ทำต่อจากตาราง `import_jobs` · **แลก:** ทำได้ครั้งละหนึ่งไฟล์ทั้งระบบ และแบ่ง CPU กับ API [สัญญา Import](../APIContract/README.md#import-confirmation) |
+| **ADR-004** (โค้ด IMPLEMENTED) | **2 Containers บน EC2 และ timer สำรองใน process** | ตั้งเวลา 5 นาทีหลัง commit ล่าสุด ครบกำหนดภายใน 15 นาทีจาก commit แรกของชุด แล้วเขียน marker ให้ host รัน `pg_dump` หาก timer สูญหายหรือ dump ยังส่งไม่สำเร็จให้กู้จากสำเนาที่ใช้ได้ล่าสุด |
+| **ADR-005** (IMPLEMENTED) | **9-Table Lean Schema** (`users.role` + Go Policy Map, `user_sessions` + `token_version`, embedded `toxins.go`) | **ได้:** ลดจาก 26 ตารางเดิมเหลือ 9 ตาราง ดูแลง่ายและไม่มี join ซับซ้อน · **แลก:** เมื่อสร้างหน้าจอ Custom Role UI ในอนาคตค่อยย้าย Policy Map ขึ้นตาราง DB |
 
 `lab_all_samples` ใน ADR-005 อ้างอิงแล็บเดียวในฐานนั้น หากหลายแล็บจะใช้ฐานเดียวกันต้องเพิ่มความสัมพันธ์ของบัญชีและ Sample กับแล็บ และกรองแล็บในทุก Action ที่เกี่ยวข้อง การเพิ่ม Role ในแล็บเดิมทำผ่าน Action + DataScope ตาม Permission Matrix

@@ -19,9 +19,12 @@
 | **UI Primitive** | [`ui/LanguageSwitch.tsx`](./ui/LanguageSwitch.tsx) | [`ui/LanguageSwitch.test.tsx`](./ui/LanguageSwitch.test.tsx) | สวิตช์สลับภาษา TH/EN ใน `<fieldset>` + `<legend className="sr-only">` และ `aria-pressed` โดย hoist `LOCALE_OPTIONS` ขึ้นระดับ module |
 | **UI Primitive** | [`ui/PageHeading.tsx`](./ui/PageHeading.tsx) | [`ui/PageHeading.test.tsx`](./ui/PageHeading.test.tsx) | หัวหน้า workspace: h1 + `meta` (ขอบเขตข้อมูล), คำอธิบาย และ actions ชิดขวา |
 | **UI Primitive** | [`ui/StatStrip.tsx`](./ui/StatStrip.tsx) | [`ui/StatStrip.test.tsx`](./ui/StatStrip.test.tsx) | แถว KPI (`dl`) พร้อม footnote ที่ผูกด้วย `aria-describedby` แสดง `—` ระหว่างรอค่า |
+| **UI Primitive** | [`ui/KpiRow.tsx`](./ui/KpiRow.tsx) | [`ui/KpiRow.test.tsx`](./ui/KpiRow.test.tsx) | แถวการ์ด KPI (ไอคอน, ตัวเลข, คำอธิบาย, ป้าย, ย้อมพื้นด้วย `highlight`) ค่า `null` แสดง `—` (ใช้ใน samples, users) |
 | **UI Primitive** | [`ui/Disclosure.tsx`](./ui/Disclosure.tsx) | [`ui/Disclosure.test.tsx`](./ui/Disclosure.test.tsx) | ปุ่มเปิดแผง/เมนู (`details`) ปิดด้วย Escape หรือคลิกด้านนอกแล้วคืน focus ปรับทรง trigger ได้ด้วย `triggerClassName` (เช่น `ws-pill`) |
 | **UI Primitive** | [`ui/FormField.tsx`](./ui/FormField.tsx) | [`ui/FormField.test.tsx`](./ui/FormField.test.tsx) | label + control + hint + error ผูก `aria-describedby` / `aria-invalid` / `aria-required` ให้ (ใช้ใน samples, account, users) |
 | **UI Primitive** | [`ui/GateState.tsx`](./ui/GateState.tsx) | [`ui/GateState.test.tsx`](./ui/GateState.test.tsx) | หน้า loading เต็มจอและข้อความกั้นสิทธิ์ (`GateLoading`, `GateMessage`) |
+| **UI Primitive** | [`ui/ModalDialog.tsx`](./ui/ModalDialog.tsx) | [`ui/ModalDialog.test.tsx`](./ui/ModalDialog.test.tsx) | งานใน pop-up ทับหน้าเดิม: หัวอยู่กับที่ เนื้อหาเลื่อนข้างใน เริ่ม focus ที่หัวข้อ |
+| **UI Hook** | [`ui/useModalDialog.ts`](./ui/useModalDialog.ts) | [`ui/useModalDialog.test.tsx`](./ui/useModalDialog.test.tsx) | เปิด `<dialog>` ตอน mount คืน focus ตอน unmount และให้เจ้าของตัดสินการกด Escape (ใช้ใน samples, users) |
 | **Design System** | [`ui/workspace.css`](./ui/workspace.css) | — | palette `.ws-shell` และ class `ws-*` ที่ทุกหน้าใช้ร่วม ([กติกา](../../../.agents/rules/frontend-design-system.md)) |
 | **Shared Asset** | [`assets/thammasat-emblem.webp`](./assets/thammasat-emblem.webp) | — | ตราธรรมศาสตร์ `500×500` แบบ lossless WebP RGBA (`46.9 kB`, ลดจาก PNG `126.2 kB` ลง `62.8%`) ใช้ใน `AppHeader` |
 

@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **8 ตารางหลัก** (25 ธันวาคม 2026; ตรวจกับ migration `00001`–`00007` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **9 ตารางหลัก** (25 ธันวาคม 2026; ตรวจกับ migration `00001`–`00008` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,19 +11,20 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00007` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งเจ็ดไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00008` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งแปดไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
 
-## 2. กลุ่มตารางหลักของ MVP (7 Domain Tables)
+## 2. กลุ่มตารางหลักของ MVP (9 ตาราง)
 
-อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 8 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md); คำอธิบายรายคอลัมน์ ผู้เขียน/ผู้อ่านอยู่ใน [DataDictionary.md](../DatabaseERD/DataDictionary.md)):
+อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 9 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md); คำอธิบายรายคอลัมน์ ผู้เขียน/ผู้อ่านอยู่ใน [DataDictionary.md](../DatabaseERD/DataDictionary.md)):
 
 | ตาราง | คอลัมน์สำคัญ / Constraint | บทบาทและสิ่งที่ปรับปรุงจากระบบเดิม |
 |---|---|---|
 | `users` | `id`, `email` (`LOWER(email)` unique), `name`, `password_hash`, `role`, `token_version`, `is_active`, timestamps | ล็อกอินด้วย email ระบบใหม่ใช้ Greenfield **Argon2id** และ Google-only ใช้ `NULL` (ไม่มี migration จาก Django PBKDF2) กำหนดสิทธิ์ด้วย `role` คู่กับ Go Policy Map |
 | `user_auth_providers` | `id`, `user_id FK`, `provider` (`google`), `provider_user_id`, `email`, `last_used_at`, `UNIQUE (provider, provider_user_id)` | ผูกบัญชี Google OIDC แบบ invite-only |
+| `user_sessions` | `id`, `user_id FK`, `created_at`, `expires_at` | หนึ่งแถวต่อหนึ่งอุปกรณ์ที่เข้าสู่ระบบ ลบแถว = ออกจากระบบเฉพาะเครื่องนั้น แทนตาราง blacklist สองตารางของ SimpleJWT |
 | `samples` | `id BIGSERIAL PK`, `sample_id VARCHAR(64) UNIQUE CHECK (sample_id !~* '^TEST-')`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date DATE NULL`, `purpose`, `sample_type`, `processing_type`, `status`, `screening_result`, `collected_by`, `additional_info`, `recorded_by_id FK`, `updated_by_id FK`, `received_at`, timestamps | ยุบ `vegetation_variety` รวมเข้า `sub_type` เดียว, ตัด `sequence_number`, คง `collection_date NULL` ไม่สร้างวันที่ปลอม |
 | `mycotoxin_results` | `sample_id FK`, `toxin_code`, `value NUMERIC NOT NULL`, `is_below_lod`, `unit`, `notes`, `updated_at`, `UNIQUE (sample_id, toxin_code)` | รับค่า finite ที่ไม่ติดลบโดยไม่บังคับ scale รักษา `0.00001` ตลอด Import → Export และใช้ flag บอก `<LOD` ซึ่งมีค่าเป็นศูนย์ [ข้อจำกัด SQL](../DatabaseERD/schema.sql) |
 | `sample_process_logs` | `id`, `sample_id FK`, `state` (CHECK 6 ขั้น), `test_id`, `notes`, `conducted_by_id FK`, `performed_by`, `created_at` | ประวัติขั้นตอนแบบเพิ่มอย่างเดียว ขั้นล่าสุดกำหนด `samples.status` เซิร์ฟเวอร์บังคับลำดับและบันทึกบัญชีจริงใน `conducted_by_id` ส่วน `performed_by` เก็บชื่อผู้ลงมือทำที่อาจไม่มีบัญชี (ระบบเดิมมีเฉพาะชื่อที่พิมพ์เอง) |

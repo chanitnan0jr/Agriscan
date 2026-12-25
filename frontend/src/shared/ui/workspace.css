@@ -117,6 +117,16 @@
 .ws-stats dt { color: var(--color-muted); font-size: 0.8125rem; }
 .ws-stats dd { margin-top: 0.2rem; font-size: 1.75rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 1.12; }
 .ws-stats p { color: var(--color-muted); font-size: 0.75rem; padding: 0.375rem clamp(0.75rem, 2.4vw, 2rem); border-top: 1px solid var(--ws-border); }
+/* Headline count cards (shared/ui/KpiRow). */
+.ws-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 1rem; overflow: hidden; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--ws-border); }
+.ws-kpi { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: space-between; gap: 0.75rem 0.5rem; min-width: 0; padding: 1rem; background: var(--color-surface); }
+.ws-kpi[data-highlight] { background: color-mix(in srgb, var(--tone) 4%, var(--color-surface)); }
+.ws-kpi dt { display: flex; align-items: center; gap: 0.625rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.ws-kpi-icon { display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); }
+.ws-kpi-value { font-size: 2rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; text-align: end; }
+.ws-kpi-meta { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; min-height: 1.5rem; color: var(--color-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+@media (width < 1024px) { .ws-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (width < 420px) { .ws-kpis { grid-template-columns: minmax(0, 1fr); } }
 .ws-page .ws-field { min-width: 0; min-height: 2.75rem; border-color: var(--ws-border); border-radius: 6px; background: var(--color-surface); padding: 0.35rem 0.65rem; font-size: 0.875rem; }
 .ws-page .ws-field-search { padding-inline-start: 2.15rem; }
 .ws-page .ws-field:focus { border-color: var(--color-brand); }
@@ -236,6 +246,13 @@
 .ws-option-title { font-weight: 600; color: var(--color-body); overflow-wrap: anywhere; }
 .ws-option-note { font-size: 0.8125rem; color: var(--color-muted); }
 
+/* Segmented choice: equal-width tabs over native radios, which stay focusable but unseen. Put it in a fieldset with a legend. */
+.ws-segment { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-canvas); }
+.ws-segment label { position: relative; display: flex; min-height: 2.75rem; align-items: center; justify-content: center; padding: 0.25rem 0.5rem; border: 1px solid transparent; border-radius: 6px; color: var(--color-muted); font-weight: 600; text-align: center; cursor: pointer; }
+.ws-segment label:has(input:checked) { border-color: var(--color-brand); background: var(--color-surface); color: var(--color-body); }
+.ws-segment label:has(input:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.ws-segment input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
 /* Loading / empty / access states: one quiet bordered panel, no shadow. */
 .ws-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; padding: 3rem 1.5rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); color: var(--color-muted); text-align: center; }
 .ws-state-inline { flex-direction: row; }
@@ -292,3 +309,18 @@
 @media (width < 640px) {
   .ws-page .ws-form-field .ws-field { font-size: 1rem; }
 }
+
+/* A task in a pop-up (shared/ui/ModalDialog): the head stays put and the body scrolls. */
+.ws-modal { margin: auto; width: min(34rem, calc(100vw - 1.5rem)); max-width: none; max-height: min(52rem, calc(100dvh - 1.5rem)); padding: 0; overflow: hidden; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); color: var(--color-body); }
+.ws-modal[open] { display: flex; flex-direction: column; }
+.ws-modal-wide { width: min(46rem, calc(100vw - 1.5rem)); }
+.ws-modal::backdrop { background: rgb(0 0 0 / 55%); }
+.ws-modal-head { display: grid; flex: none; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.625rem; padding: 0.75rem 0.75rem 0.75rem 1.25rem; border-block-end: 1px solid var(--ws-border); }
+.ws-modal-head > svg { width: 1.25rem; height: 1.25rem; color: var(--color-brand); }
+.ws-modal-head h2 { font-size: 1.125rem; font-weight: 650; overflow-wrap: anywhere; }
+.ws-modal-head h2:focus { outline: none; }
+.ws-modal-head p { grid-column: 1 / -1; padding-inline-end: 0.5rem; }
+.ws-modal-close { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 6px; color: var(--color-muted); cursor: pointer; }
+.ws-modal-close:hover { background: var(--color-canvas); color: var(--color-body); }
+.ws-modal-close svg { width: 1.25rem; height: 1.25rem; }
+.ws-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem; }

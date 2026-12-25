@@ -56,17 +56,17 @@ describe('AppLayout', () => {
 
   it('renders the grouped labeled sidebar from the catalog filtered by permissions and persists collapse state', async () => {
     const user = userEvent.setup()
-    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:export_records' || action === 'sample:view_list_detail' })
+    renderLayout({ path: '/samples/export', can: (action) => action === 'sample:view_list_detail' })
     const rail = screen.getByRole('navigation', { name: 'Workspace' })
     expect(rail).toHaveAttribute('data-collapsed', 'false')
     expect(within(rail).getByText('Surveillance')).toBeVisible()
     expect(within(rail).getByText('Laboratory')).toBeVisible()
 
     const links = within(rail).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Dashboard', 'Samples', 'Export', 'Public Home'])
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/dashboard', '/samples', '/samples/export', '/'])
-    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('aria-current', 'page')
-    expect(within(rail).getByRole('link', { name: 'Export' })).toHaveAttribute('title', 'Export')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Dashboard', 'Samples', 'Guide', 'Public Home'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/dashboard', '/samples', '/guide', '/'])
+    expect(within(rail).getByRole('link', { name: 'Samples' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Samples' })).toHaveAttribute('title', 'Samples')
     expect(within(rail).getByRole('link', { name: 'Public Home' })).not.toHaveAttribute('aria-current')
 
     const toggle = within(rail).getByRole('button', { name: 'Collapse rail' })
@@ -124,7 +124,7 @@ describe('AppLayout', () => {
     expect(screen.getByRole('contentinfo').parentElement).not.toHaveClass('md:ml-[14.25rem]')
     expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
     expect(screen.getByRole('banner')).toHaveClass('backdrop-blur-md')
-    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard'])
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((el) => el.textContent)).toEqual(['Home', 'Dashboard', 'Guide'])
   })
 })
 

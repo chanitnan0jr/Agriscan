@@ -1,8 +1,8 @@
 # API Contract & CSV/XLSX File Specification (AgriScan Pro รุ่น Rewrite MVP)
 
-เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — ตัด OpenAPI YAML แบบเขียนมือออกเพื่อไม่ให้เอกสารเพี้ยนจากโค้ด และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
+เอกสารสัญญา API ฉบับกระชับระหว่าง **Frontend (React/Bun)** และ **Backend (Go `net/http`)** — รายละเอียดระดับฟิลด์ (พารามิเตอร์, request/response, error code ของแต่ละเส้นทาง) อยู่ใน [`openapi.json`](../../backend/internal/apidoc/openapi.json) ซึ่งเทสใน backend บังคับให้ตรงกับ route และ DTO ส่วนหน้านี้เก็บกติกาการทำงาน และรวมสเปก Endpoints, JSON DTOs, Error Catalog, Public Snapshot v2 และคอลัมน์ CSV/XLSX ไว้ในหน้าเดียว [Sequence Diagrams](../SequenceDiagram/README.md) · [Database ERD](../DatabaseERD/README.md) · [บันทึกส่งต่อ](../agent.md)
 
-**สถานะเอกสาร:** ตรวจเทียบกับโค้ดที่ `backend/cmd/agriscan/main.go` และ `backend/internal/*/handler.go` ณ commit `8929e77` สถานะที่ใช้: **IMPLEMENTED** (มี route และทดสอบในโค้ด) · **PLANNED** (ยังไม่มีโค้ด/route) ไม่มี OpenAPI YAML เขียนมือโดยตั้งใจ ให้ถือโค้ดและ DTO struct ใน `internal/*` เป็นแหล่งจริง
+**สถานะเอกสาร:** ตรวจเทียบกับโค้ดที่ `backend/cmd/agriscan/main.go` และ `backend/internal/*/handler.go` ณ commit `8929e77` สถานะที่ใช้: **IMPLEMENTED** (มี route และทดสอบในโค้ด) · **PLANNED** (ยังไม่มีโค้ด/route) ถ้าตารางด้านล่างกับ `openapi.json` ต่างกันในชื่อหรือชนิดของฟิลด์ ให้ถือ `openapi.json` และโค้ดเป็นหลัก
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Versioning & URIs:** ใช้ prefix **`/api/v1/`** + คำนามพหูพจน์/kebab-case ยกเว้น `GET /health`
 - **Naming:** **`snake_case` 100%** ทุก JSON field และ query parameter (ไม่มี `camelCase` ปนเหมือนระบบเดิม)
-- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`, ตรวจ `users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store`
+- **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`) ทั้งสองผูกกับ session ของอุปกรณ์หนึ่งเครื่อง (`user_sessions`) และรุ่นของบัญชี (`users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store` ยกเว้นคำตอบสำเร็จของ `GET /api/v1/openapi.json` (`private, no-cache` + `ETag`)
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
 - **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
 - **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
@@ -20,17 +20,19 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (34 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (35 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 10 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
 | **Health** | `GET /health` | Public (ต้องมี `X-Origin-Verify` เมื่อตั้ง secret) | `pgxpool.Ping()` timeout 2 วินาที → `200 { status: "ok" }` หรือ `503 SERVICE_UNAVAILABLE` (problem+json) ไม่มี rate limit |
+| **Reference** | `GET /api/v1/openapi.json` | ผู้ใช้ที่เข้าสู่ระบบ (ทุกบทบาท) ไม่มี rate limit | OpenAPI 3.1 พร้อม `ETag` · `If-None-Match` ตรงได้ `304` · Guest `401 MISSING_TOKEN` · รหัสผ่านชั่วคราว `403 PASSWORD_CHANGE_REQUIRED` ([`internal/apidoc`](../../backend/internal/apidoc/README.md)) |
 | **Auth** | `POST /api/v1/auth/login` | Public (rate limit) | JSON `{ email, password }` (body ≤ 16 KiB, `DisallowUnknownFields`, ขาดฟิลด์/JSON ผิด → `400 VALIDATION_ERROR`) → `200 { access_token, expires_in, user: { id, email, name, role, must_change_password }, permissions[] }` + `Set-Cookie: ag_refresh` · ผิดพลาด `401 INVALID_CREDENTIALS` · รหัสผ่านชั่วคราวที่ถูกต้องแต่หมดอายุ `401 TEMPORARY_PASSWORD_EXPIRED` (รหัสผิดได้ `INVALID_CREDENTIALS` เสมอ) |
 | **Auth** | `GET /api/v1/auth/google/start` · `/google/callback` | Public (Invite-Only, rate limit) | `start?redirect_to=` → `302` ไป Google + cookie state (10 นาที) · `callback?state&code` → ตรวจ state/บัญชีใน `users` → ตั้ง cookie `ag_refresh` → `302` กลับ `redirect_to` ที่ผ่าน `SanitizeRedirectTo` · ข้อผิดพลาดตอบ problem+json: `503` (ไม่ได้ตั้งค่า Google), `400 VALIDATION_ERROR` (state ผิด/หมดอายุ), `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_INVITED`, `500 INTERNAL_ERROR` |
-| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
-| **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | เพิ่ม `users.token_version` เมื่อ version ตรงกัน แล้วล้าง cookie → `204 No Content` ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` |
+| **Auth** | `POST /api/v1/auth/refresh` | Cookie `ag_refresh` | ตรวจลายเซ็น + session ยังเปิดอยู่ + `users.token_version` + `is_active` → `200 { access_token, expires_in, user, permissions[] }` + ต่อ cookie และ session อีก 7 วัน · ไม่มี cookie `401 MISSING_TOKEN` · ใช้ไม่ได้ `401 INVALID_TOKEN` พร้อมล้าง cookie |
+| **Auth** | `POST /api/v1/auth/logout` | Cookie `ag_refresh` หรือ Bearer | จบเฉพาะ session ของอุปกรณ์นี้ (อุปกรณ์อื่นยังใช้งานต่อได้) แล้วล้าง cookie → `204 No Content` ส่งซ้ำได้ ถ้าเพิกถอนในฐานข้อมูลไม่ได้ให้คืน `503` และไม่ล้าง cookie |
+| **Auth** | `POST /api/v1/auth/logout-all` | Bearer | จบทุก session ของบัญชี รวมอุปกรณ์นี้ แล้วล้าง cookie → `204 No Content` · Guest `401 MISSING_TOKEN` · `503` เหมือน `logout` |
 | **Auth** | `GET /api/v1/auth/me` | Authenticated (ไม่ผ่าน `rbac.Require` ตรวจ identity ใน handler, ไม่มี rate limit) | `200 { user, permissions: [{ action, data_scope }] }` (ไม่มี `access_token`) สำหรับ FE `can(action)` · Guest `401 MISSING_TOKEN` |
 | **Account** | `GET /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ (บัญชีของตนเท่านั้น) ดูหัวข้อ [2.3](#accounts) | `200 { email, name, role, has_password, must_change_password, google_email: string\|null, created_at }` |
 | **Account** | `PATCH /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ | `{ name }` → body เดียวกับ `GET` · ชื่อไม่ผ่าน `422 ACCOUNT_INVALID` |
@@ -50,15 +52,15 @@
 | **Samples** | `POST /api/v1/samples/{sample_id}/process-steps` | `sample:advance_process` (`lab`, เฉพาะ Administrator) ดูหัวข้อ [2.2](#sample-writes) | อนุมัติขั้นตอนถัดไปของกระบวนการ → `200 SampleDetail` · `404` · `403 INSUFFICIENT_PERMISSION` · `409 PROCESS_STEP_OUT_OF_ORDER` / `PROCESS_COMPLETE` / `VERSION_CONFLICT` · `422 SAMPLE_INVALID` |
 | **Samples** | `DELETE /api/v1/samples/{sample_id}` | `sample:delete` (`lab`, เฉพาะ Administrator) | ลบ Sample และผลสารพิษทั้งหมด (`ON DELETE CASCADE`) → `204` · `404 RESOURCE_NOT_FOUND` · Researcher `403 INSUFFICIENT_PERMISSION` |
 | **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) + rate limit | Query: `format=csv\|xlsx` (ผิด/ขาด → `400`), `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม (คั่น `,`, ไม่ซ้ำ ≤ 1000 รหัส) และ filter params เดียวกับ `GET /samples` (รวม `sort`) → Stream `text/csv; charset=utf-8` (UTF-8 BOM) หรือ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` พร้อม `Content-Disposition: attachment; filename="samples_export_<UTC yyyymmddThhmmssZ>.<csv\|xlsx>"` แสดง `"<LOD"` + เขียน `audit_logs` · `404 NO_RECORDS_TO_EXPORT` เมื่อได้ 0 แถว · `403 SCOPE_FORBIDDEN` เมื่อขอรหัสนอก `own_samples` · XLSX เกิน 10,000 แถว → `400 VALIDATION_ERROR` (ให้ใช้ CSV หรือกรองเพิ่ม) · export พร้อมกันเกิน 2 งาน → `429 RATE_LIMIT_EXCEEDED` + `Retry-After: 1` |
-| **Import** | `GET /api/v1/import-templates` | ต้องเข้าสู่ระบบ (Guest `401 MISSING_TOKEN`) + `sample:import_create` หรือ `sample:import_results` ตามโหมด (ตรวจใน service ไม่ใช้ `rbac.Require`, ไม่มี rate limit) | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ ชื่อไฟล์ `agriscan-<mode>-template.<ext>` (หัวคอลัมน์เท่านั้น ไม่มีแถวข้อมูล) · mode/format ผิด `400` |
+| **Import** | `GET /api/v1/import-templates` | ต้องเข้าสู่ระบบ (Guest `401 MISSING_TOKEN`) + `sample:import_create` หรือ `sample:import_results` ตามโหมด (ตรวจใน service ไม่ใช้ `rbac.Require`, ไม่มี rate limit) | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ ชื่อไฟล์ `agriscan-<mode>-template.<ext>` (หัวคอลัมน์เท่านั้น ไม่มีแถวข้อมูล) · แม่แบบ `create` มี 13 คอลัมน์รายละเอียดตัวอย่างเท่านั้น เพิ่มคอลัมน์สารพิษด้วยรหัสเองเมื่อมีผลตรวจ · แม่แบบ `update` มี `sample_id`, `screening_result` + 40 คอลัมน์สารพิษ · mode/format ผิด `400` |
 | **Import** | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | คืน `{ columns: string[] }` จาก catalog สำหรับแม่แบบ Update ที่เลือกคอลัมน์เอง |
 | **Import** | `POST /api/v1/import-templates` | ต้องเข้าสู่ระบบ + `sample:view_list_detail` และ `sample:import_results` สำหรับ Sample ทุกตัวที่ขอ (rate limit) | JSON `{ sample_ids: string[], columns: string[] }` (body ≤ 64 KiB, `DisallowUnknownFields`) รับรหัสไม่ซ้ำสูงสุด 100 รายการและคอลัมน์ผลตรวจที่เลือก → XLSX `agriscan-update-samples.xlsx` โหมด Update ที่เติม `sample_id` เป็นข้อความ พร้อมคอลัมน์ที่ขอ · รหัสไม่พบหรือนอกขอบเขตรหัสใดรหัสหนึ่ง → `403 INSUFFICIENT_PERMISSION` ทั้งคำขอ |
-| **Import** | `POST /api/v1/imports/preview` | Action ของโหมด (ตรวจใน service) + rate limit | `multipart/form-data` รับ `mode`, `file` (`.csv`/`.xlsx`) ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[], preview_token? }` (`preview_token` มีเฉพาะ `create`, อายุ 15 นาที) |
-| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | รับ `mode`, `file` และฟิลด์การยืนยันด้านล่าง ตรวจทั้งไฟล์แล้วตอบ `202 ImportJob` + `Location: /api/v1/imports/{id}` ก่อนบันทึกแถวแรก ตัวทำงานเบื้องหลังบันทึกต่อทีละแถว ดูหัวข้อ [งานนำเข้าเบื้องหลัง](#import-jobs) · ผู้ใช้มีงานที่ยังไม่จบอยู่แล้ว → `409 IMPORT_IN_PROGRESS` |
+| **Import** | `POST /api/v1/imports/preview` | Action ของโหมด (ตรวจใน service) + rate limit | `multipart/form-data` รับ `mode`, `file` (`.csv`/`.xlsx`) ≤ 20 MB คืน `200 { total_rows, valid_rows, blank_toxin_cells, duplicate_sample_ids[], unmatched_sample_ids[], ignored_columns[], failed_rows[], preview_token? }` (`preview_token` มีเฉพาะ `create`, อายุ 15 นาที) โดย `blank_toxin_cells` นับช่องสารพิษว่างในแถวที่ผ่านการตรวจ และ `ignored_columns` คืนหัวคอลัมน์ที่มีค่าไม่ถูกนำเข้าตามลำดับในไฟล์ |
+| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | รับ `mode`, `file` และฟิลด์การยืนยันด้านล่าง ตรวจทั้งไฟล์แล้วตอบ `202 ImportJob` + `Location: /api/v1/imports/{id}` ก่อนบันทึกแถวแรก ตัวทำงานเบื้องหลังบันทึกต่อครั้งละชุด ดูหัวข้อ [งานนำเข้าเบื้องหลัง](#import-jobs) · ผู้ใช้มีงานที่ยังไม่จบอยู่แล้ว → `409 IMPORT_IN_PROGRESS` |
 | **Import** | `GET /api/v1/imports` | `sample:import_results` (`own` = งานของตน, `lab` = ทุกงาน) | ประวัติ ใหม่ไปเก่า `?before=<id>&limit=` (ค่าเริ่มต้น 20 สูงสุด 100) → `200 { items: ImportJob[], next_before }` (`next_before` เป็น `null` ที่หน้าสุดท้าย) |
 | **Import** | `GET /api/v1/imports/{id}` | เหมือนประวัติ | ความคืบหน้าและผล → `200 ImportJob` พร้อม `unmatched_sample_ids[]` และ `failed_rows[]` (ว่างจนกว่างานจะจบ) · ไม่มีหรืออยู่นอกขอบเขต → `404 RESOURCE_NOT_FOUND` |
 | **Dashboard** | `GET /api/v1/dashboard` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` (เซิร์ฟเวอร์รับ `search`, `food_feed_type`, `status`, `sort` ตาม `QueryFilter` เดียวกันด้วย แต่ UI ไม่ใช้) → ยอดสรุป `Positive > 0` (ไม่มีเกณฑ์ EU), Map, Toxins, Co-contamination และ `filter_options` เสมอแม้ได้ 0 แถว |
-| **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` หรือวันเก็บล่าสุดในชุดที่กรอง หรือวันนี้ UTC) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
+| **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` ถ้าส่งมา; ถ้าไม่ส่ง = วันเก็บล่าสุดในชุดที่กรอง; ถ้าไม่มีวันเก็บเลย = วันนี้ตามเวลาไทย) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
 
 ขีดจำกัดอัปโหลด 20 MB (`DefaultMaxFileBytes`) ใช้กับเนื้อหาของ multipart field `file` ส่วนเพดานคำขอรวมคือ `MaxFileBytes + 2 MiB` (`MaxBytesReader` ใน `ingestion/handler.go`) เกินแล้วได้ `413 FILE_TOO_LARGE` ส่วน multipart ที่อ่านไม่ได้หรือไม่มี field `file` ได้ `400 VALIDATION_ERROR` นามสกุลที่ไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง หรือขาดหัวคอลัมน์บังคับได้ `422 INVALID_FILE_FORMAT`
 
@@ -73,7 +75,7 @@
 - `refresh` ของรหัสชั่วคราวที่หมดอายุแล้วได้ `401 INVALID_TOKEN`
 - การเข้าสู่ระบบด้วย Google ล้างรหัสชั่วคราวที่ค้างอยู่ (hash และวันหมดอายุเป็น `NULL`) จบ session ที่เปิดด้วยรหัสนั้น และเขียน audit `account.temporary_password_cleared`
 
-**เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` ทำให้ session อื่นทั้งหมดจบ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
+**เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` และลบ session เดิมทั้งหมด แล้วเปิด session ใหม่ให้อุปกรณ์นี้ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
 
 `422 PASSWORD_INVALID` มี `errors[]`: `current_password` → `MISSING_REQUIRED_FIELD` / `INCORRECT_PASSWORD`; `new_password` → `MISSING_REQUIRED_FIELD` / `PASSWORD_TOO_SHORT` (น้อยกว่า 12 ตัวอักษร) / `PASSWORD_TOO_LONG` (เกิน 128) / `PASSWORD_TOO_SIMILAR` (มีส่วนหน้า `@` ของอีเมลหรือชื่อที่ยาว 4 ตัวอักษรขึ้นไป หรือเท่ากับรหัสเดิม) ไม่มีกติกาบังคับชนิดอักขระ
 
@@ -81,8 +83,8 @@
 
 **กติกาการจัดการ**
 - `422 USER_INVALID`: `MISSING_REQUIRED_FIELD`, `INVALID_EMAIL`, `DUPLICATE_EMAIL` (ไม่สนตัวพิมพ์), `INVALID_ENUM` (`role` ต้องเป็น `administrator`/`researcher`), `VALIDATION_ERROR` (ชื่อเกิน 255 หรือมีอักขระควบคุม), `NO_UPDATABLE_FIELDS`
-- `PATCH` ที่ไม่มี `updated_at` ได้ `400 VALIDATION_ERROR` ค่าเก่าได้ `409 VERSION_CONFLICT` ค่าที่เท่าเดิมทุกฟิลด์ไม่เขียนอะไร
-- เปลี่ยนอีเมลเป็นที่อยู่อื่นจะลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน `role`/`email`/`is_active` หรือ reset จะเพิ่ม `token_version`
+- `PATCH` ที่ไม่มี `updated_at` ได้ `400 VALIDATION_ERROR` ค่าเก่าได้ `409 VERSION_CONFLICT` ค่าที่เท่าเดิมทุกฟิลด์ไม่เขียนอะไร · `updated_at` เป็นรุ่นของบัญชีที่ใช้ส่งกลับใน `PATCH`; การเปลี่ยนรหัสผ่านขยับค่านี้ การออกจากระบบไม่ขยับ
+- เปลี่ยนอีเมลเป็นที่อยู่อื่นจะลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน `role`/`email`/`is_active` หรือ reset จะเพิ่ม `token_version` ทำให้ทุก session ของบัญชีนั้นจบ
 - แถวของตนเอง: แก้ชื่อได้ แต่เปลี่ยน role, email, สถานะ, reset และลบได้ `409 SELF_CHANGE_FORBIDDEN`
 - การเขียนทุกแบบ (สร้าง แก้ไข reset ลบ) ตรวจซ้ำภายใต้ lock ว่าผู้ทำยังเป็น Administrator ที่ใช้งานอยู่ ถ้าถูกลดสิทธิ์หรือปิดบัญชีระหว่างรอได้ `401 INVALID_TOKEN`
 - จึงมี Administrator ที่ใช้งานอยู่เหลืออย่างน้อยหนึ่งคนเสมอ สองคนที่ลดสิทธิ์กันพร้อมกันสำเร็จคนเดียว อีกคนได้ `401 INVALID_TOKEN`
@@ -96,9 +98,9 @@
 
 | `action` | เมื่อใด | `metadata` |
 |---|---|---|
-| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนก่อนคืน token ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
+| `auth.sign_in` | เข้าสู่ระบบสำเร็จ เขียนใน transaction เดียวกับการเปิด session ถ้าเขียนไม่ได้การเข้าสู่ระบบล้มเหลว (`503 SERVICE_UNAVAILABLE`, Google `500`) · refresh ไม่นับ | `{ method: "password" \| "google" }` |
 | `auth.sign_in_failed` | บัญชีมีจริงแต่ถูกปฏิเสธ (`actor_id` ว่าง) อย่างมากหนึ่งแถวต่อบัญชีต่อนาทีปฏิทิน | `{ method, reason: "wrong_password" \| "inactive" \| "temporary_password_expired" \| "no_password" }` |
-| `auth.sign_out` | เฉพาะเมื่อคำขอนั้นเพิกถอน session จริง เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` |
+| `auth.sign_out` | เฉพาะเมื่อคำขอนั้นจบ session จริง (`logout-all` เขียนทุกครั้ง) เขียนหลังการเพิกถอน commit แล้ว ถ้าเขียนไม่ได้จะบันทึก log และ logout ยังสำเร็จ (`204`) | `{}` หรือ `{ everywhere: true }` จาก `logout-all` |
 | `account.google_linked` | ผูก Google ครั้งแรก ใน transaction เดียวกับการผูก | `{}` |
 
 - คำตอบ สถานะ และงาน Argon2 ของการเข้าสู่ระบบไม่สำเร็จเหมือนเดิมทุกกรณี อีเมลที่ไม่มีในระบบไม่ถูกเก็บหรือเขียนลง log (มีเพียงข้อความ `sign-in failed for an unknown email` กับ `request_id`) เพราะผู้ใช้อาจพิมพ์รหัสผ่านลงช่องอีเมล
@@ -222,11 +224,11 @@
 | กลุ่ม route | rps | burst | แหล่ง |
 |---|---|---|---|
 | `POST /auth/login`, `POST /auth/password` (bucket เดียวกัน) | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
-| `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
+| `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
 | `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
-| ไม่มี rate limit | — | — | `GET /health`, `GET /auth/me`, `GET /import-templates`, `GET /samples*`, `GET /sample-*` |
+| ไม่มี rate limit | — | — | เส้นทางที่เหลือ: `GET /health`, `GET /auth/me`, `GET`/`PATCH /auth/account`, `/users*`, `GET /audit-logs`, `GET /import-templates`, `/samples*` (ยกเว้น `/samples/export`), `GET /sample-*`, `GET /openapi.json` |
 
 เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 1 งาน (`MaxConcurrentUploads` ค่าเริ่มต้น) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
 
@@ -335,13 +337,12 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 |---|---|---|
 | `400` | `VALIDATION_ERROR` | พารามิเตอร์/JSON/multipart ผิดรูปแบบ, enum/`sort`/วันที่ผิด, ค่า filter เกิน `SAMPLES_MAX_FILTER_VALUES`, XLSX Export เกิน 10,000 แถว, OAuth state ผิด · ใช้เป็น `code` ระดับแถวใน `failed_rows` ด้วย (เช่น ความยาวเกิน) |
 | `401` | `MISSING_TOKEN` | Guest เรียก route ที่ต้องมีสิทธิ์ (`rbac.Require`/service) หรือ refresh ไม่มี cookie |
-| `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุหรือ `token_version` ไม่ตรง |
+| `401` | `INVALID_TOKEN` | header `Authorization` ผิดรูปแบบ, access/refresh token หมดอายุ, session จบแล้ว หรือ `token_version` ไม่ตรง |
 | `401` | `INVALID_CREDENTIALS` | อีเมล/รหัสผ่านผิด หรือยืนยันตัวตน Google ไม่ผ่าน |
 | `401` | `TEMPORARY_PASSWORD_EXPIRED` | รหัสผ่านชั่วคราวถูกต้องแต่เกิน 72 ชั่วโมง ให้ Administrator reset |
 | `403` | `PASSWORD_CHANGE_REQUIRED` | session ที่ยังใช้รหัสชั่วคราวเรียก route นอก `/api/v1/auth/` |
 | `403` | `INSUFFICIENT_PERMISSION` | เข้าสู่ระบบแล้วแต่ไม่มี Action (`rbac.Require` หรือโหมด Import ที่ไม่มีสิทธิ์) รวม `POST /import-templates` ที่มีรหัสนอกขอบเขตหรือไม่พบ |
-| `403` | `SCOPE_FORBIDDEN` | Sample detail/Export/filter-options นอกขอบเขต `own_samples` (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
-| `403` | `FORBIDDEN` | **ใช้เฉพาะ `GET /dashboard` และ `/dashboard/weather`** เมื่อ scope ใช้ไม่ได้ (ชื่อ code ต่างจาก `SCOPE_FORBIDDEN` ในโมดูลอื่น — ความไม่สอดคล้องในโค้ด `dashboard/handler.go`, `weather/handler.go`) |
+| `403` | `SCOPE_FORBIDDEN` | Sample detail/`PATCH`/Export นอกขอบเขต `own_samples` รวมถึง `GET /dashboard` และ `/dashboard/weather` เมื่อ scope ใช้ไม่ได้ (ใน `failed_rows` ใช้กับแถว Import ที่เป็นของคนอื่น) |
 | `403` | `ACCOUNT_NOT_INVITED`, `ORIGIN_VERIFY_FAILED` | บัญชี Google ไม่ได้รับเชิญ/ถูกปิด · ไม่ผ่าน `X-Origin-Verify` |
 | `409` | `DUPLICATE_SAMPLE_ID`, `VERSION_CONFLICT`, `PROCESS_STEP_OUT_OF_ORDER`, `PROCESS_COMPLETE` | `POST /samples` ใช้ `sample_id` ที่มีอยู่แล้ว · `PATCH /samples/{sample_id}` หรือ `POST …/process-steps` ส่ง `updated_at` ที่ไม่ตรงกับปัจจุบัน · `POST …/process-steps` ขอขั้นที่ไม่ใช่ขั้นถัดไป หรือครบทุกขั้นแล้ว |
 | `422` | `SAMPLE_INVALID` | ค่าใน `POST`/`PATCH /samples` ไม่ผ่านการตรวจ มี `errors[]` ระดับฟิลด์ เช่น `INVALID_ENUM` (จังหวัดไม่รู้จัก), `REGION_MISMATCH` (ภูมิภาคไม่ตรงจังหวัด หรือส่ง `region` อย่างเดียวใน `PATCH`) (ดู 2.2) |
@@ -365,9 +366,9 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 
 ## 4. CSV / XLSX File Contract (Template ↔ Import ↔ Export)
 
-ทั้ง Template, ตัวอ่าน Import และไฟล์ Export ใช้ **Canonical Columns ชุดเดียวกัน**:
+ทั้ง Template, ตัวอ่าน Import และไฟล์ Export ใช้ **Canonical Columns ชุดเดียวกัน** โดยแม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่าง (ไม่มีคอลัมน์สารพิษ ผู้ใช้เพิ่มคอลัมน์สารพิษด้วยรหัสเองเมื่อมีผลตรวจ) และแม่แบบ `update` มี `sample_id`, `screening_result` + 40 คอลัมน์สารพิษ ส่วนไฟล์ `create` ที่มีคอลัมน์สารพิษยังรับได้ตามปกติ
 
-ตัวอย่างไฟล์ลงทะเบียนของนักวิจัย A ด้านล่างยกมา 3 คอลัมน์สารพิษ ช่อง `OTA` มีอยู่ในไฟล์และเว้นว่าง จึงบันทึกเป็น `<LOD`
+ตัวอย่างไฟล์ลงทะเบียนของนักวิจัย A ด้านล่างยกมาด้วยคอลัมน์ `AFB1`, `DON` และ `OTA` ที่เพิ่มเอง ช่อง `OTA` มีอยู่ในไฟล์และเว้นว่าง จึงบันทึกเป็น `<LOD`
 
 ```csv
 sample_id,food_feed_type,sub_type,region,province,district,collection_date,purpose,sample_type,AFB1,DON,OTA
@@ -399,6 +400,7 @@ LAB-2026-001,8
 ตัวอ่านแปลงค่าจากข้อความทศนิยมที่ไฟล์เก็บโดยตรง รายงานค่าที่เกินช่วงที่เก็บได้ใน `failed_rows` CSV ส่งเลขทศนิยมเต็ม ส่วน XLSX ใช้ cell ตัวเลขเมื่ออ่านกลับได้ค่าเดิมภายในความละเอียดของ Excel หากเกินให้ใช้ cell ข้อความทศนิยม เช่น `0.00001` ต้องกลับมาเป็นค่าเดียวกันและยังนับ Positive เมื่อไฟล์ `update` ไม่มีหัวคอลัมน์ `DON` ให้คงผล `DON` เดิม
 
 - **2-Row LC-MS/MS Header (`US-IMP-02`):** รองรับทั้งหัวตารางแถวเดียวและ 2 แถวจากเครื่องแล็บ (`Final Conc.`) โดยเทียบกับ aliases ใน `toxins.go`
+- **Preview ของช่องว่างและคอลัมน์ที่ถูกละเว้น:** `blank_toxin_cells` นับช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่อยู่ใน `valid_rows` (ไม่นับแถวผิด รหัสไม่พบ หรือนอกขอบเขต; เครื่องหมาย `LOD`/`<LOD`/`ND`/`BDL`/`<x` และ `0` ไม่ถือว่าว่าง; คอลัมน์สารพิษซ้ำนับเฉพาะคอลัมน์ที่ใช้ค่า) `ignored_columns` คืนหัวคอลัมน์ตามที่เขียนในไฟล์ซึ่งมีค่าไม่ถูกนำเข้า (ชื่อไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด คอลัมน์ที่ซ้ำกันของสารพิษหรือรหัสตัวอย่าง) ไม่รวมหัวว่าง ไฟล์หัวสองแถวนับทั้งกลุ่ม จึงไม่รายงาน `RT` ที่อยู่ข้าง `Final Conc.` ที่นำเข้า · ไคลเอนต์ควรแสดงทั้งสองค่าและให้ผู้ใช้ยืนยัน `blank_toxin_cells` ก่อนส่ง `POST /imports` เซิร์ฟเวอร์ไม่บังคับ
 - **CSV Encoding:** UTF-8 พร้อม BOM (`\xEF\xBB\xBF`) เพื่อให้เปิดภาษาไทยใน Microsoft Excel ไม่เพี้ยน ตัวอ่าน Import ตัด BOM ก่อนอ่าน
 - **คอลัมน์ Export (ตามลำดับ):** `sample_id, food_feed_type, sub_type, region, province, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result, status, recorded_by, received_at` แล้วตามด้วยคอลัมน์สารพิษ (`export/writer.go` `metadataColumns`) XLSX ใช้ชีต `Sheet1` และเขียนแบบ stream
 - **หัวคอลัมน์ Import:** จับคู่แบบไม่สนตัวพิมพ์/ช่องว่าง/ขีด มี alias เช่น `sample`/`sample_code`, `commodity`→`sub_type`, `date_of_collection`→`collection_date`, `result`→`screening_result` คอลัมน์ที่ไม่รู้จักถูกละเว้น แถวว่างทั้งแถวถูกข้าม Import อ่านชีตแรกของ XLSX เท่านั้น จำกัดขนาด unzip 50 MiB (XML 32 MiB)

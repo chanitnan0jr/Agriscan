@@ -27,8 +27,8 @@
 | `/` | `HomePage` | public | `IMPLEMENTED` |
 | `/dashboard` | `DashboardPage` (มี `dashboard:view_internal`) หรือ `PublicDashboardPage` | public / internal | `IMPLEMENTED` (Public: ฝั่งอ่าน; ตัวเผยแพร่ Snapshot ฝั่ง backend เป็น IMPLEMENTED ใน `internal/snapshot` + CLI `snapshot publish` — ยังไม่ได้ยืนยันข้อมูลบน production) |
 | `/samples`, `/samples/detail` | `SamplesPage`, `SampleDetailPage` | `sample:view_list_detail` | `IMPLEMENTED` |
-| `/samples/import` | `ImportPage` | `import` (`sample:import_create` หรือ `sample:import_results`) | `IMPLEMENTED` |
-| `/samples/export` | `SampleExportPage` | `sample:export_records` | `IMPLEMENTED` |
+| `/samples/import` | `SamplesPage` + pop-up `ImportDialog` | `sample:view_list_detail` ที่ route; pop-up ต้องมี `sample:import_create` หรือ `sample:import_results` | `IMPLEMENTED` |
+| `/samples/export` | `SamplesPage` + pop-up `SampleExportDialog` | `sample:view_list_detail` ที่ route; pop-up ต้องมี `sample:export_records` | `IMPLEMENTED` |
 | `*` | `NotFoundPage` | — | `IMPLEMENTED` |
 
 ตัวสลับบัญชี dev (`features/dev-accounts`) แสดงเมื่อ `import.meta.env.DEV` และ `VITE_DEV_ACCOUNTS=true` เท่านั้น ไม่อยู่ใน production bundle [Workflow งานหลัก](../BusinessWorkflow/README.md)

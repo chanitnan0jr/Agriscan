@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../shared/api/zod'
 import { weatherSchema } from './dashboardApi'
 
 const SNAPSHOT_CACHE_NAME = 'agriscan-public-snapshot-v2'

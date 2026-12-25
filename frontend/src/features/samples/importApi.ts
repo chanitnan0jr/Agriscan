@@ -17,6 +17,8 @@ export type ImportPreview = Diagnostics & {
   total_rows: number
   valid_rows: number
   duplicate_sample_ids: string[]
+  blank_toxin_cells: number
+  ignored_columns: string[]
   preview_token?: string
 }
 export type ImportJobStatus = 'queued' | 'processing' | 'completed' | 'failed'
@@ -50,7 +52,7 @@ type ImportCommit =
 
 const templatePath = '/api/v1/import-templates'
 const importsPath = '/api/v1/imports'
-export const maxImportBytes = 20 * 1024 * 1024
+
 export const importTimeout = 90_000
 const historyPageSize = '10'
 /** Query key of every cached page of the import history. */
@@ -78,9 +80,9 @@ function isDiagnostics(value: unknown): value is Diagnostics & Record<string, un
 
 function isPreview(value: unknown, mode: ImportMode): value is ImportPreview {
   if (!isDiagnostics(value)) return false
-  const { total_rows, valid_rows, preview_token, duplicate_sample_ids } = value
+  const { total_rows, valid_rows, preview_token, duplicate_sample_ids, blank_toxin_cells, ignored_columns } = value
   return isCount(total_rows) && isCount(valid_rows) && valid_rows <= total_rows
-    && isStringList(duplicate_sample_ids)
+    && isStringList(duplicate_sample_ids) && isCount(blank_toxin_cells) && isStringList(ignored_columns)
     && (mode === 'create'
       ? typeof preview_token === 'string' && preview_token.length > 0
       : preview_token === undefined)

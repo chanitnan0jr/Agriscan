@@ -1,7 +1,8 @@
 import { History } from 'lucide-react'
 import { Link } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
-import { roleLabel, useLocale } from '../../shared/i18n/locale'
+import { fillTemplate, roleLabel, useLocale } from '../../shared/i18n/locale'
+import { initials } from './initials'
 import type { ManagedUser } from './usersApi'
 import { usersCopy, type UsersText } from './usersCopy'
 import { userPageSizes, userPageUrl } from './usersCriteria'
@@ -21,49 +22,80 @@ function SignInBadge({ user, t }: { user: ManagedUser; t: UsersText }) {
   )
 }
 
-function RowActions({ user, self, onAction }: { user: ManagedUser; self: boolean; onAction: (action: RowAction, user: ManagedUser) => void }) {
+type OnAction = (action: RowAction, user: ManagedUser) => void
+
+function RowActions({ user, self, onAction }: { user: ManagedUser; self: boolean; onAction: OnAction }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
   const act = (action: RowAction, label: string, className = 'ws-control') => (
     <button type="button" className={className} aria-label={`${label} · ${user.name}`} onClick={() => onAction(action, user)}>{label}</button>
   )
-  if (self) {
-    return (
-      <div className="users-actions">
-        {act('edit', t.edit)}
-        <Link to="/account" className="ws-control">{t.myAccount}</Link>
-      </div>
-    )
-  }
   return (
     <div className="users-actions">
       {act('edit', t.edit)}
-      {act('reset', t.resetPassword)}
-      {user.is_active ? act('deactivate', t.deactivate) : act('reactivate', t.reactivate)}
-      {user.deletable && act('delete', t.delete, 'ws-control text-danger')}
+      {self && <Link to="/account" className="ws-control">{t.myAccount}</Link>}
+      {!self && act('reset', t.resetPassword)}
+      {!self && user.deletable && act('delete', t.delete, 'ws-control text-danger')}
+      <Link to={`/audit?user_id=${user.id}`} className="users-activity" aria-label={`${t.viewActivity} · ${user.name}`} title={t.viewActivity}>
+        <History aria-hidden="true" className="size-4" />
+      </Link>
     </div>
   )
 }
 
-function UserRow({ user, self, onAction }: { user: ManagedUser; self: boolean; onAction: (action: RowAction, user: ManagedUser) => void }) {
+const switchChoices = [
+  { status: 'active', active: true, tone: 'completed', action: 'reactivate' },
+  { status: 'inactive', active: false, tone: 'flagged', action: 'deactivate' },
+] as const
+
+/** The account's status. Pressing the other side only asks: nothing changes until the confirmation. */
+function StatusSwitch({ user, onAction }: { user: ManagedUser; onAction: OnAction }) {
+  const { locale } = useLocale()
+  const t = usersCopy[locale]
+  return (
+    <fieldset className="users-switch">
+      <legend className="sr-only">{fillTemplate(t.statusGroup, { name: user.name })}</legend>
+      {switchChoices.map(({ status, active, tone, action }) => (
+        <button key={status} type="button" data-tone={tone} aria-pressed={user.is_active === active}
+          aria-label={`${t.statusLabels[status]} · ${user.name}`} onClick={() => { if (user.is_active !== active) onAction(action, user) }}>
+          <i aria-hidden="true" />{t.statusLabels[status]}
+        </button>
+      ))}
+    </fieldset>
+  )
+}
+
+/** You cannot change your own status, so it is only shown. */
+function OwnStatus({ active }: { active: boolean }) {
+  const { locale } = useLocale()
+  const t = usersCopy[locale]
+  return <span className="ws-status" data-tone={active ? 'completed' : 'flagged'}><i aria-hidden="true" />{t.statusLabels[active ? 'active' : 'inactive']}</span>
+}
+
+function Identity({ user, self }: { user: ManagedUser; self: boolean }) {
+  const { locale } = useLocale()
+  const t = usersCopy[locale]
+  return (
+    <div className="users-identity">
+      <span className="users-avatar" data-active={user.is_active} aria-hidden="true">{initials(user.name)}</span>
+      <div>
+        <span className="users-name">{user.name}{self && <span className="ws-badge" data-tone="neutral">{t.yourAccount}</span>}</span>
+        <span className="users-email">{user.email}</span>
+      </div>
+    </div>
+  )
+}
+
+const roleTones: Readonly<Record<string, string>> = { administrator: 'in_progress', researcher: 'tested' }
+
+function UserRow({ user, self, onAction }: { user: ManagedUser; self: boolean; onAction: OnAction }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
   return (
     <tr>
-      <th scope="row">
-        <div className="users-identity">
-          <div>
-            <span className="users-name">{user.name}{self && <span className="ws-badge" data-tone="neutral">{t.yourAccount}</span>}</span>
-            <span className="users-email">{user.email}</span>
-          </div>
-          {/* In the name cell, where it adds no height: the actions already fill their line. */}
-          <Link to={`/audit?user_id=${user.id}`} className="users-activity" aria-label={`${t.viewActivity} · ${user.name}`} title={t.viewActivity}>
-            <History aria-hidden="true" className="size-4" />
-          </Link>
-        </div>
-      </th>
-      <td>{roleLabel(user.role, locale)}</td>
-      <td><span className="ws-status" data-tone={user.is_active ? 'completed' : 'pending'}><i aria-hidden="true" />{t.statusLabels[user.is_active ? 'active' : 'inactive']}</span></td>
+      <th scope="row"><Identity user={user} self={self} /></th>
+      <td><span className="ws-badge" data-tone={roleTones[user.role] ?? 'neutral'}>{roleLabel(user.role, locale)}</span></td>
+      <td>{self ? <OwnStatus active={user.is_active} /> : <StatusSwitch user={user} onAction={onAction} />}</td>
       <td><SignInBadge user={user} t={t} /></td>
       <td className="users-number">{user.sample_count}</td>
       <td><time dateTime={user.created_at}>{formatDate(user.created_at)}</time></td>
@@ -72,16 +104,14 @@ function UserRow({ user, self, onAction }: { user: ManagedUser; self: boolean; o
   )
 }
 
-function UsersPagination({ criteria, page, pages, pageSize, total, shown, updating, onSize }: {
-  criteria: URLSearchParams; page: number; pages: number; pageSize: number; total: number; shown: number; updating: boolean; onSize: (size: string) => void
+function UsersPagination({ criteria, page, pages, pageSize, updating, onSize }: {
+  criteria: URLSearchParams; page: number; pages: number; pageSize: number; updating: boolean; onSize: (size: string) => void
 }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
-  const offset = (page - 1) * pageSize
   return (
     <nav aria-label={t.page} className="ws-pagination">
-      <output>{updating ? t.updating : `${offset + 1}–${offset + shown} ${t.rangeOf} ${total} ${t.count.toLocaleLowerCase(locale)}`}</output>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="ms-auto flex flex-wrap items-center gap-2">
         {!updating && page > 1 && <Link className="ws-control" to={userPageUrl(criteria, page - 1)}>{t.previous}</Link>}
         <span className="ws-current-page" aria-current="page">{t.page} {page} / {pages}</span>
         {!updating && page < pages && <Link className="ws-control" to={userPageUrl(criteria, page + 1)}>{t.next}</Link>}
@@ -96,9 +126,9 @@ function UsersPagination({ criteria, page, pages, pageSize, total, shown, updati
   )
 }
 
-export function UsersTable({ rows, criteria, total, page, pages, pageSize, updating, selfId, onAction, onSize }: {
-  rows: readonly ManagedUser[]; criteria: URLSearchParams; total: number; page: number; pages: number; pageSize: number
-  updating: boolean; selfId: number; onAction: (action: RowAction, user: ManagedUser) => void; onSize: (size: string) => void
+export function UsersTable({ rows, criteria, page, pages, pageSize, updating, selfId, onAction, onSize }: {
+  rows: readonly ManagedUser[]; criteria: URLSearchParams; page: number; pages: number; pageSize: number
+  updating: boolean; selfId: number; onAction: OnAction; onSize: (size: string) => void
 }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
@@ -110,12 +140,12 @@ export function UsersTable({ rows, criteria, total, page, pages, pageSize, updat
           <caption className="sr-only">{t.listLabel}</caption>
           <thead>
             <tr>
-              <th scope="col">{t.nameAndEmail}</th>
+              <th scope="col">{t.user}</th>
               <th scope="col">{t.role}</th>
               <th scope="col">{t.status}</th>
               <th scope="col">{t.signInState}</th>
               <th scope="col">{t.samples}</th>
-              <th scope="col">{t.created}</th>
+              <th scope="col">{t.memberSince}</th>
               <th scope="col">{t.actions}</th>
             </tr>
           </thead>
@@ -124,7 +154,7 @@ export function UsersTable({ rows, criteria, total, page, pages, pageSize, updat
           </tbody>
         </table>
       </section>
-      <UsersPagination criteria={criteria} page={page} pages={pages} pageSize={pageSize} total={total} shown={rows.length} updating={updating} onSize={onSize} />
+      <UsersPagination criteria={criteria} page={page} pages={pages} pageSize={pageSize} updating={updating} onSize={onSize} />
     </div>
   )
 }

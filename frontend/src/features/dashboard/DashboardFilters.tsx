@@ -5,6 +5,7 @@ import { useLocale } from '../../shared/i18n/locale'
 import { formatDate } from '../../shared/i18n/date'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
+import { MultiChoice } from '../../shared/ui/MultiChoice'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
 import { criteriaParams, hasCriteria, parseDashboardCriteria, type DashboardCriteria } from './dashboardCriteria'
@@ -54,8 +55,9 @@ export function DashboardFilters({ criteria, options, onApply }: {
       </div>
       <div className="db-filters-pills">
         <DateFilter draft={draft} applied={criteria} onChange={changeDates} />
-        {multiSelects.map(([field, list]) => <MultiChoiceFilter key={field} name={field} label={t[field]} value={criteria[field]}
-          options={options?.[list] ?? emptyOptions} onChange={(value) => apply({ [field]: value })} />)}
+        {multiSelects.map(([field, list]) => <MultiChoice key={field} name={field} label={t[field]} triggerLabel={`${t.filterBy} ${t[field]}`}
+          allLabel={t.all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} triggerClassName={pill} value={criteria[field]} options={options?.[list] ?? emptyOptions}
+          onChange={(update) => apply({ [field]: update(criteria[field]) })} />)}
         <QuarterFilter range={options?.date_range} draft={draft} onChange={changeDates} />
         {hasCriteria(criteria) && (
           <Link to="/dashboard" className={`ws-control ${pill}`}><X aria-hidden="true" className="size-4" />{t.clear}</Link>
@@ -97,41 +99,6 @@ function DateFilter({ draft, applied, onChange }: { draft: Dates; applied: Dashb
   )
 }
 
-/** Checkboxes plus an All action; every tick applies at once and the popover stays open. */
-function MultiChoiceFilter({ name, label, value, options, onChange }: {
-  name: string
-  label: string
-  value: readonly string[]
-  options: readonly string[]
-  onChange: (value: string[]) => void
-}) {
-  const { locale } = useLocale()
-  const t = dashboardCopy[locale]
-  const choices = [...value.filter((item) => !options.includes(item)), ...options]
-  const toggle = (item: string, on: boolean) => onChange(on ? [...value, item] : value.filter((current) => current !== item))
-  return (
-    <Disclosure label={`${t.filterBy} ${label}`} triggerClassName={pill} icon={<>
-      {value.length === 1 ? value[0] : label}
-      {value.length > 1 && <span className="db-count">{value.length}</span>}
-      <span aria-hidden="true" className="ws-chevron" />
-    </>}>
-      <fieldset className="db-options">
-        <legend className="sr-only">{label}</legend>
-        <label>
-          <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
-          {t.all}
-        </label>
-        {choices.map((item) => (
-          <label key={item}>
-            <input type="checkbox" name={name} value={item} checked={value.includes(item)} onChange={(event) => toggle(item, event.currentTarget.checked)} />
-            {item}
-          </label>
-        ))}
-      </fieldset>
-    </Disclosure>
-  )
-}
-
 /** A single radio choice that closes the popover on pick. */
 function ChoiceFilter({ name, label, value, options, onChange }: {
   name: string
@@ -145,7 +112,7 @@ function ChoiceFilter({ name, label, value, options, onChange }: {
   return (
     <Disclosure label={`${t.filterBy} ${label}`} triggerClassName={pill}
       icon={<>{value || label}<span aria-hidden="true" className="ws-chevron" /></>}>
-      <fieldset className="db-options">
+      <fieldset className="ws-choice-list">
         <legend className="sr-only">{label}</legend>
         {[['', t.all], ...options.map((item) => [item, item])].map(([item, text]) => (
           <label key={item}>

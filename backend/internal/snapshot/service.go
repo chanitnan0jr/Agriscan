@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
@@ -129,7 +130,7 @@ func dataThrough(r *DateRange, now time.Time) *string {
 		return nil
 	}
 	end, _ := time.Parse(time.DateOnly, r.To)
-	if today := now.Truncate(24 * time.Hour); end.After(today) {
+	if today := platform.Today(now); end.After(today) {
 		end = today
 	}
 	v := end.Format(time.DateOnly) + "T00:00:00Z"

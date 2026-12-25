@@ -9,12 +9,14 @@
 | ไฟล์ | หน้าที่ |
 |---|---|
 | [`UsersPage.tsx`](./UsersPage.tsx) | ด่านสิทธิ์และ `QueryClient` ของฟีเจอร์ |
-| [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | ลิสต์และตัวกรองใน URL, วาง dialog |
+| [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | การ์ดสรุป, แผงตัวกรอง + บรรทัดจำนวนบัญชี + ตาราง, ตัวกรองใน URL, วาง dialog |
+| [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดนับทั้งระบบ (ทั้งหมด, ใช้งานอยู่, ปิดการใช้งาน, ผู้ดูแลระบบ) ผ่าน `shared/ui/KpiRow` |
+| [`initials.ts`](./initials.ts) | อักษรย่อของ avatar (รองรับชื่อไทย) |
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
-| [`useModalDialog.ts`](./useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
-| [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง ปุ่มต่อแถว และแบ่งหน้า |
+| [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
+| [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง, สวิตช์สถานะ, ปุ่มต่อแถว และแบ่งหน้า |
 | [`UserFilters.tsx`](./UserFilters.tsx) | ค้นหา (debounce), บทบาท, สถานะ เก็บใน URL |
-| [`UserFormDialog.tsx`](./UserFormDialog.tsx) | สร้าง/แก้ไข; แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |
+| [`UserFormDialog.tsx`](./UserFormDialog.tsx) | pop-up (`shared/ui/ModalDialog`) สร้าง/แก้ไข; แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |
 | [`UserConfirmDialog.tsx`](./UserConfirmDialog.tsx) | ยืนยันรีเซ็ต ปิด/เปิดใช้งาน ลบ |
 | [`TemporaryPasswordDialog.tsx`](./TemporaryPasswordDialog.tsx) | แสดงรหัสผ่านชั่วคราวครั้งเดียว คัดลอกได้ |
 | [`usersApi.ts`](./usersApi.ts), [`usersCriteria.ts`](./usersCriteria.ts), [`usersWrite.ts`](./usersWrite.ts), [`usersCopy.ts`](./usersCopy.ts) | API, URL filter, ตรวจฟอร์มและจัดประเภท error, ข้อความ TH/EN |
@@ -22,9 +24,11 @@
 ## กติกา
 
 - รหัสผ่านชั่วคราวอยู่ใน state ของหน้าเท่านั้น ห้ามเข้า URL, web storage, log หรือ cache ของ react-query (การเขียนเรียก API ตรง ไม่ใช้ `useMutation`) ปิด dialog แล้วทิ้ง
-- แถวของตัวเองมีเฉพาะ "แก้ไข" (เปลี่ยนได้แค่ชื่อ) และลิงก์ไป `/account`
+- แถวของตัวเองมีเฉพาะ "แก้ไข" (เปลี่ยนได้แค่ชื่อ) ลิงก์ไป `/account` และแสดงสถานะอย่างเดียว
+- ปิด/เปิดใช้งานด้วยสวิตช์ในคอลัมน์สถานะ กดแล้วต้องยืนยันก่อนจึงส่งคำขอ
+- การ์ดสรุปนับทุกบัญชีโดยไม่ขึ้นกับตัวกรอง API ไม่มี summary จึงอ่าน `total` จาก `GET /api/v1/users?…&page_size=1` สามครั้ง (query key ขึ้นต้น `users` จึงรีเฟรชหลังการเปลี่ยนแปลง) ถ้านับไม่สำเร็จแสดง `—`
 - ปุ่มลบมีเฉพาะบัญชีที่ `deletable`
-- ไอคอน "ดูประวัติการใช้งาน" อยู่ในช่องชื่อ (ไม่เพิ่มความสูงแถว) เปิด `/audit?user_id=`
+- ไอคอน "ดูประวัติการใช้งาน" อยู่ในช่องการดำเนินการ เปิด `/audit?user_id=`
 - `VERSION_CONFLICT`: ข้อมูลที่พิมพ์ยังอยู่จนกว่าจะกด "โหลดเวอร์ชันล่าสุด" ซึ่งอ่าน `GET /api/v1/users/{id}` (ผู้ใช้ที่หลุดตัวกรองไม่ถือว่าหายไป); `404` ปิดฟอร์มและแจ้งว่าไม่มีผู้ใช้นี้แล้ว
 - คอลัมน์การเข้าสู่ระบบ: รอเปลี่ยนรหัสผ่านชั่วคราว, Google, รหัสผ่าน, ทั้งสองอย่าง หรือ "ไม่มีวิธีเข้าสู่ระบบ" พร้อมคำแนะนำให้รีเซ็ต
 - Escape ไม่ทิ้งรหัสผ่านชั่วคราวที่ยังไม่ได้คัดลอก ต้องกด "ปิด"
