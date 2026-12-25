@@ -69,7 +69,7 @@ CI รายคอมมิตและ release gate **ไม่รัน** `--f
 
 | ชื่อ | ไฟล์ |
 |---|---|
-| `FuzzParseToxinCell` | [`ingestion/decimal_test.go`](../../backend/internal/ingestion/decimal_test.go) |
+| `FuzzParseToxinCell` | [`samples/decimal_test.go`](../../backend/internal/samples/decimal_test.go) |
 | `FuzzCSVImportParser` | [`ingestion/parser_test.go`](../../backend/internal/ingestion/parser_test.go) |
 | `FuzzExcelNumericOrText`, `BenchmarkExportCSV`, `BenchmarkExportXLSX` | [`export/writer_test.go`](../../backend/internal/export/writer_test.go) |
 | `BenchmarkPreviewCSV20MB` | [`ingestion/service_test.go`](../../backend/internal/ingestion/service_test.go) |

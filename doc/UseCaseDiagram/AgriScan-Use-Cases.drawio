@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<mxfile host="app.diagrams.net" pages="3">
+<mxfile host="app.diagrams.net" pages="5">
   <diagram id="samples" name="นำเข้าและส่งออก Sample">
     <mxGraphModel dx="1200" dy="750" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1140" pageHeight="550" background="#ffffff" math="0" shadow="0">
       <root>
@@ -134,6 +134,112 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edge-editor-UC-HOME-03" value="" edge="1" source="editor" target="UC-HOME-03" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#8a96a3;strokeWidth=1.65;dashed=1;dashPattern=6 5;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.02000;entryY=0.36001;entryPerimeter=0;fontFamily=Noto Sans Thai;fontSize=14;fontColor=#667381;labelBackgroundColor=#f9fcfd;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="records" name="ทะเบียน Sample">
+    <mxGraphModel dx="1200" dy="750" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="805" pageHeight="714" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="system" value="AgriScan Pro  /  ทะเบียน Sample" vertex="1" parent="1" style="rounded=0;container=1;collapsible=0;html=1;align=left;verticalAlign=top;spacingLeft=15;spacingTop=9;fontStyle=1;fontSize=19;fontFamily=Noto Sans Thai;fontColor=#17343d;fillColor=#f9fcfd;strokeColor=#71909b;strokeWidth=1.5;">
+          <mxGeometry x="238" y="15" width="551" height="682" as="geometry" />
+        </mxCell>
+        <mxCell id="lab" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:15px;color:#17343d;font-weight:bold;&quot;&gt;ผู้ใช้แล็บตามสิทธิ์&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;Researcher · Administrator&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;Custom Role (Future)&lt;/div&gt;" vertex="1" parent="1" style="shape=umlActor;html=1;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;spacingTop=4;strokeColor=#17343d;fillColor=#ffffff;strokeWidth=2;labelWidth=232;align=center;">
+          <mxGeometry x="99" y="218" width="48" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:15px;color:#17343d;font-weight:bold;&quot;&gt;Administrator&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;ขอบเขตแล็บ&lt;/div&gt;" vertex="1" parent="1" style="shape=umlActor;html=1;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;spacingTop=4;strokeColor=#17343d;fillColor=#ffffff;strokeWidth=2;labelWidth=232;align=center;">
+          <mxGeometry x="99" y="538" width="48" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-SMP-01" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-SMP-01&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;ดูรายการและรายละเอียด Sample&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;sample:view_list_detail · ตน / แล็บ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="56" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-SMP-02" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-SMP-02&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;ลงทะเบียน Sample ทีละตัว&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;sample:create&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="184" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-SMP-03" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-SMP-03&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;แก้ไข Sample และผลตรวจ&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;sample:edit · ตน / แล็บ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="312" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-SMP-04" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-SMP-04&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;ลบ Sample&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;sample:delete · แล็บ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="440" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-SMP-05" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-SMP-05&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;อนุมัติขั้นตอนถัดไปของ Sample&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;sample:advance_process · แล็บ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="568" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-SMP-01" value="" edge="1" source="lab" target="UC-SMP-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.14185;entryY=0.84889;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-SMP-02" value="" edge="1" source="lab" target="UC-SMP-02" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.00278;entryY=0.44730;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-SMP-03" value="" edge="1" source="lab" target="UC-SMP-03" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.17771;entryY=0.11773;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-admin-UC-SMP-04" value="" edge="1" source="admin" target="UC-SMP-04" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.04135;entryY=0.69909;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-admin-UC-SMP-05" value="" edge="1" source="admin" target="UC-SMP-05" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.08002;entryY=0.22867;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="accounts" name="บัญชีและความช่วยเหลือ">
+    <mxGraphModel dx="1200" dy="750" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="805" pageHeight="842" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="system" value="AgriScan Pro  /  บัญชีและความช่วยเหลือ" vertex="1" parent="1" style="rounded=0;container=1;collapsible=0;html=1;align=left;verticalAlign=top;spacingLeft=15;spacingTop=9;fontStyle=1;fontSize=19;fontFamily=Noto Sans Thai;fontColor=#17343d;fillColor=#f9fcfd;strokeColor=#71909b;strokeWidth=1.5;">
+          <mxGeometry x="238" y="15" width="551" height="810" as="geometry" />
+        </mxCell>
+        <mxCell id="guest" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:15px;color:#17343d;font-weight:bold;&quot;&gt;Guest&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;ผู้เยี่ยมชมภายนอก&lt;/div&gt;" vertex="1" parent="1" style="shape=umlActor;html=1;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;spacingTop=4;strokeColor=#17343d;fillColor=#ffffff;strokeWidth=2;labelWidth=232;align=center;">
+          <mxGeometry x="99" y="59" width="48" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="lab" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:15px;color:#17343d;font-weight:bold;&quot;&gt;ผู้ใช้ที่เข้าสู่ระบบ&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;Researcher · Administrator&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;Custom Role (Future)&lt;/div&gt;" vertex="1" parent="1" style="shape=umlActor;html=1;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;spacingTop=4;strokeColor=#17343d;fillColor=#ffffff;strokeWidth=2;labelWidth=232;align=center;">
+          <mxGeometry x="99" y="310" width="48" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:15px;color:#17343d;font-weight:bold;&quot;&gt;Administrator&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;ขอบเขตทุกบัญชี&lt;/div&gt;" vertex="1" parent="1" style="shape=umlActor;html=1;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;spacingTop=4;strokeColor=#17343d;fillColor=#ffffff;strokeWidth=2;labelWidth=232;align=center;">
+          <mxGeometry x="99" y="666" width="48" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-HELP-01" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-HELP-01&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;อ่านคู่มือการใช้งาน&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;/guide · ไม่ต้องเข้าสู่ระบบ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="56" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-HELP-02" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-HELP-02&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;อ่าน API reference&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;/guide/api · ต้องเข้าสู่ระบบ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="184" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-ACC-01" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-ACC-01&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;ดูและแก้บัญชีของตน&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;ชื่อที่แสดง · ต้องเข้าสู่ระบบ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="312" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-ACC-02" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-ACC-02&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;เปลี่ยนรหัสผ่าน&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;บังคับเมื่อเป็นรหัสชั่วคราว&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="440" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-USR-01" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-USR-01&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;จัดการบัญชีผู้ใช้&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;user:manage · สร้าง แก้ ปิด รีเซ็ต ลบ&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="568" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="UC-AUD-01" value="&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#267180;font-weight:bold;&quot;&gt;UC-AUD-01&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:17px;color:#17343d;font-weight:bold;&quot;&gt;ดู activity log&lt;/div&gt;&lt;div style=&quot;font-family:Noto Sans Thai,Tahoma,sans-serif;font-size:13px;color:#48616b;&quot;&gt;audit:view&lt;/div&gt;" vertex="1" parent="system" style="ellipse;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#eaf5f6;strokeColor=#267180;strokeWidth=1.7;spacing=0;">
+          <mxGeometry x="127" y="696" width="365" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-guest-UC-HELP-01" value="" edge="1" source="guest" target="UC-HELP-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.03070;entryY=0.32749;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-HELP-01" value="" edge="1" source="lab" target="UC-HELP-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.25198;entryY=0.93415;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-HELP-02" value="" edge="1" source="lab" target="UC-HELP-02" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.08468;entryY=0.77841;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-ACC-01" value="" edge="1" source="lab" target="UC-ACC-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.03734;entryY=0.31041;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-lab-UC-ACC-02" value="" edge="1" source="lab" target="UC-ACC-02" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.22135;entryY=0.08484;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-admin-UC-USR-01" value="" edge="1" source="admin" target="UC-USR-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.04135;entryY=0.69909;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-admin-UC-AUD-01" value="" edge="1" source="admin" target="UC-AUD-01" parent="1" style="edgeStyle=none;rounded=0;html=1;strokeColor=#48616b;strokeWidth=1.65;startArrow=none;endArrow=none;exitX=1.00000;exitY=0.34000;exitPerimeter=0;entryX=0.08002;entryY=0.22867;entryPerimeter=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>

@@ -16,7 +16,7 @@
   <rect x="838" y="54" width="322" height="712" rx="8" fill="#faf8ff" stroke="#6b4ca8" stroke-width="1.4" stroke-dasharray="7 5" />
   <text x="850" y="76" font-size="12.5" fill="#6b4ca8" font-weight="700">Audit &amp; Weather Cache (2 Tables)</text>
   <g id="tbl-users">
-    <rect x="36" y="90" width="298" height="184" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
+    <rect x="36" y="90" width="298" height="202" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
     <path d="M 36 118 L 36 96 Q 36 90 42 90 L 328 90 Q 334 90 334 96 L 334 118 Z" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.2" />
     <text x="46" y="109" font-size="13" fill="#0f3a54" font-weight="700">users</text>
     <text x="44" y="134" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
@@ -37,6 +37,8 @@
     <text x="326" y="242" font-size="10" fill="#64748b" text-anchor="end">BOOLEAN DEFAULT TRUE</text>
     <text x="80" y="260" font-size="11" fill="#0f172a" font-weight="600">created_at / updated_at</text>
     <text x="326" y="260" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+    <text x="80" y="278" font-size="11" fill="#0f172a" font-weight="600">temporary_password_expires_at</text>
+    <text x="326" y="278" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
   </g>
   <g id="tbl-user_auth_providers">
     <rect x="36" y="336" width="298" height="130" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
@@ -116,24 +118,26 @@
     <text x="778" y="532" font-size="10" fill="#64748b" text-anchor="end">ug_kg / TEXT / TIMESTAMPTZ</text>
   </g>
   <g id="tbl-sample_process_logs">
-    <rect x="402" y="598" width="384" height="148" rx="6" fill="#ffffff" stroke="#1d7a5f" stroke-width="1.6" />
-    <path d="M 402 626 L 402 604 Q 402 598 408 598 L 780 598 Q 786 598 786 604 L 786 626 Z" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.2" />
-    <text x="412" y="617" font-size="13" fill="#103e30" font-weight="700">sample_process_logs</text>
-    <text x="410" y="642" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
-    <text x="446" y="642" font-size="11" fill="#0f172a" font-weight="600">id</text>
-    <text x="778" y="642" font-size="10" fill="#64748b" text-anchor="end">BIGSERIAL</text>
-    <text x="410" y="660" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
-    <text x="446" y="660" font-size="11" fill="#0f172a" font-weight="600">sample_id</text>
-    <text x="778" y="660" font-size="10" fill="#64748b" text-anchor="end">BIGINT -&gt; samples(id) CASCADE</text>
-    <text x="446" y="678" font-size="11" fill="#0f172a" font-weight="600">state</text>
-    <text x="778" y="678" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(20) -- 6 ขั้นตอน</text>
-    <text x="446" y="696" font-size="11" fill="#0f172a" font-weight="600">test_id / notes</text>
-    <text x="778" y="696" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(100) / TEXT</text>
-    <text x="410" y="714" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
-    <text x="446" y="714" font-size="11" fill="#0f172a" font-weight="600">conducted_by_id</text>
-    <text x="778" y="714" font-size="10" fill="#64748b" text-anchor="end">BIGINT NULL -&gt; users(id)</text>
-    <text x="446" y="732" font-size="11" fill="#0f172a" font-weight="600">created_at</text>
-    <text x="778" y="732" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+    <rect x="402" y="588" width="384" height="166" rx="6" fill="#ffffff" stroke="#1d7a5f" stroke-width="1.6" />
+    <path d="M 402 616 L 402 594 Q 402 588 408 588 L 780 588 Q 786 588 786 594 L 786 616 Z" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.2" />
+    <text x="412" y="607" font-size="13" fill="#103e30" font-weight="700">sample_process_logs</text>
+    <text x="410" y="632" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
+    <text x="446" y="632" font-size="11" fill="#0f172a" font-weight="600">id</text>
+    <text x="778" y="632" font-size="10" fill="#64748b" text-anchor="end">BIGSERIAL</text>
+    <text x="410" y="650" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
+    <text x="446" y="650" font-size="11" fill="#0f172a" font-weight="600">sample_id</text>
+    <text x="778" y="650" font-size="10" fill="#64748b" text-anchor="end">BIGINT -&gt; samples(id) CASCADE</text>
+    <text x="446" y="668" font-size="11" fill="#0f172a" font-weight="600">state</text>
+    <text x="778" y="668" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(20) -- 6 ขั้นตอน</text>
+    <text x="446" y="686" font-size="11" fill="#0f172a" font-weight="600">test_id / notes</text>
+    <text x="778" y="686" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(100) / TEXT</text>
+    <text x="410" y="704" font-size="9.5" fill="#1e6f9f" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">FK</text>
+    <text x="446" y="704" font-size="11" fill="#0f172a" font-weight="600">conducted_by_id</text>
+    <text x="778" y="704" font-size="10" fill="#64748b" text-anchor="end">BIGINT NULL -&gt; users(id)</text>
+    <text x="446" y="722" font-size="11" fill="#0f172a" font-weight="600">performed_by</text>
+    <text x="778" y="722" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(255)</text>
+    <text x="446" y="740" font-size="11" fill="#0f172a" font-weight="600">created_at</text>
+    <text x="778" y="740" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
   </g>
   <g id="tbl-audit_logs">
     <rect x="854" y="90" width="290" height="148" rx="6" fill="#ffffff" stroke="#6b4ca8" stroke-width="1.6" />
@@ -147,7 +151,8 @@
     <text x="1136" y="152" font-size="10" fill="#64748b" text-anchor="end">BIGINT NULL -&gt; users(id)</text>
     <text x="862" y="170" font-size="9.5" fill="#6b4ca8" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">IDX</text>
     <text x="898" y="170" font-size="11" fill="#0f172a" font-weight="600">action</text>
-    <text x="1136" y="170" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(64) -- import/export</text>
+    <text x="1136" y="170" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(64) -- audit catalog</text>
+    <text x="862" y="188" font-size="9.5" fill="#6b4ca8" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">IDX</text>
     <text x="898" y="188" font-size="11" fill="#0f172a" font-weight="600">resource_type / resource_id</text>
     <text x="1136" y="188" font-size="10" fill="#64748b" text-anchor="end">VARCHAR</text>
     <text x="898" y="206" font-size="11" fill="#0f172a" font-weight="600">metadata</text>
@@ -170,22 +175,22 @@
     <text x="1136" y="416" font-size="10" fill="#64748b" text-anchor="end">JSONB -- T2M/RH2M/RAIN/TS</text>
     <text x="862" y="434" font-size="9.5" fill="#6b4ca8" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">IDX</text>
     <text x="898" y="434" font-size="11" fill="#0f172a" font-weight="600">fetched_at / expires_at</text>
-    <text x="1136" y="434" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ (Stale OK)</text>
+    <text x="1136" y="434" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
   </g>
   <g id="r-u-p">
-    <path d="M 185 274 L 185 336" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-b)" />
-    <rect x="187.0" y="297" width="58.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
-    <text x="216" y="308" font-size="10.5" fill="#1e6f9f" font-weight="700" text-anchor="middle">1 : 0..N</text>
+    <path d="M 185 292 L 185 336" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-b)" />
+    <rect x="187.0" y="306" width="58.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="216" y="317" font-size="10.5" fill="#1e6f9f" font-weight="700" text-anchor="middle">1 : 0..N</text>
   </g>
   <g id="r-u-s">
     <path d="M 334 180 L 402 180" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
-    <rect x="324.0" y="159" width="88.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
-    <text x="368" y="170" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (owner)</text>
+    <rect x="337.0" y="159" width="62.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="368" y="170" font-size="9" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (owner)</text>
   </g>
   <g id="r-s-r">
     <path d="M 594 346 L 594 398" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
-    <rect x="599.0" y="365" width="58.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
-    <text x="628" y="376" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : 0..N</text>
+    <rect x="599.0" y="349" width="58.0" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="628" y="360" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : 0..N</text>
   </g>
   <g id="r-u-a">
     <path d="M 334 240 L 366 240 L 366 372 L 820 372 L 820 150 L 854 150" fill="none" stroke="#6b4ca8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-p)" />
@@ -193,12 +198,12 @@
     <text x="820" y="260" font-size="10.5" fill="#6b4ca8" font-weight="700" text-anchor="middle">1 : N</text>
   </g>
   <g id="r-s-l">
-    <path d="M 786 300 L 797 300 L 797 640 L 786 640" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
+    <path d="M 786 300 L 797 300 L 797 630 L 786 630" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
     <rect x="731.0" y="566" width="58" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
     <text x="760" y="577" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : 0..N</text>
   </g>
   <g id="r-u-l">
-    <path d="M 334 260 L 358 260 L 358 712 L 402 712" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
+    <path d="M 334 260 L 358 260 L 358 702 L 402 702" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
     <rect x="312.0" y="549" width="92" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
     <text x="358" y="560" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (actor)</text>
   </g>

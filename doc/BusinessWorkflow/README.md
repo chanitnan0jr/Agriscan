@@ -8,7 +8,7 @@
 | [1. เข้าสู่ระบบ](#sign-in) | flowchart | `SignInDialog` บนทุกหน้า | `IMPLEMENTED` |
 | [2. นำเข้า Sample](#import) | flowchart | `/samples/import` | `IMPLEMENTED` |
 | [3. ส่งออก Sample](#export) | flowchart | `/samples/export` | `IMPLEMENTED` |
-| [4. กรอง Dashboard และกลุ่มเล็ก n<5](#dashboard) | flowchart | `/dashboard` | `IMPLEMENTED` (ภายใน) · `IN_PROGRESS` (Public) |
+| [4. กรอง Dashboard และกลุ่มเล็ก n<5](#dashboard) | flowchart | `/dashboard` | `IMPLEMENTED` (โค้ดภายในและ Public) · การ deploy Public Snapshot ยังไม่ยืนยัน |
 | [5. สถานะ cache สภาพอากาศ](#weather) | stateDiagram | ส่วน Environmental ของ `/dashboard` | `IMPLEMENTED` |
 
 ---
@@ -23,6 +23,7 @@ flowchart TD
     M -->|"อีเมลและรหัสผ่าน"| L["POST /api/v1/auth/login"]
     L --> V{"ตรวจ Argon2id และ is_active"}
     V -->|"ไม่ผ่าน"| E1["401 INVALID_CREDENTIALS"]
+    V -->|"รหัสชั่วคราวหมดอายุ"| EXP["401 TEMPORARY_PASSWORD_EXPIRED"]
     V -->|"ผ่าน"| OK["200 Session และ cookie ag_refresh"]
     M -->|"Continue with Google"| G1["GET /api/v1/auth/google/start พร้อม redirect_to"]
     G1 --> G2["ตั้ง cookie ag_oauth_state แล้ว 302 ไป Google"]
@@ -37,6 +38,10 @@ flowchart TD
     RT --> BOOT["หน้าเว็บเรียก POST /api/v1/auth/refresh"]
     OK --> HAS["เก็บ access token ในหน่วยความจำ แล้ว can ตรวจสิทธิ์"]
     BOOT --> HAS
+    HAS --> PW{"ยังใช้รหัสผ่านชั่วคราว"}
+    PW -->|"ใช่"| FORCE["ForcedPasswordPage แล้ว POST /api/v1/auth/password"]
+    PW -->|"ไม่"| APP["ใช้งานตามสิทธิ์"]
+    FORCE --> APP
 ```
 
 - ผู้ใช้ Google ต้องถูกเชิญไว้ก่อน (ไม่มีการสมัครเอง) การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันแล้ว
@@ -86,7 +91,7 @@ flowchart TD
 
 โหมด `update` ไม่มี token: จับคู่ด้วย `sample_id` ไม่พบ → `unmatched_sample_ids` นอกขอบเขต → `SCOPE_FORBIDDEN` เขียนเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ ช่องว่าง/`LOD`/`ND`/`BDL`/`<x` → `<LOD` (`0`, `is_below_lod = true`) แต่ `0` ตรง ๆ → `is_below_lod = false` ค่าติดลบ → `INVALID_TOXIN_VALUE`
 
-- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`, `Commit`, `commitCreate`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/ingestion/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
+- ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`, `Commit`, `commitCreate`, `updateRow`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportPage.tsx`](../../frontend/src/features/samples/ImportPage.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
 - ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5
 - Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้านำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้
@@ -150,7 +155,8 @@ flowchart TD
 |---|---|---|
 | Dashboard ภายใน (กรองหลายค่า, n<5 แบบจาง, KPI, แผนที่) | `IMPLEMENTED` | [`dashboardCriteria.ts`](../../frontend/src/features/dashboard/dashboardCriteria.ts), [`DashboardPage.tsx`](../../frontend/src/features/dashboard/DashboardPage.tsx), [`dashboard/service.go`](../../backend/internal/dashboard/service.go) |
 | Public Dashboard ฝั่งอ่าน (ตรวจ Zod และ SHA-256, cache, แจ้ง stale) | `IMPLEMENTED` | [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts), [`PublicDashboardPage.tsx`](../../frontend/src/features/dashboard/PublicDashboardPage.tsx) |
-| ตัวสร้างและเผยแพร่ Snapshot v2 พร้อมปกปิด n<5 และ complementary suppression | `PLANNED` | [`internal/snapshot`](../../backend/internal/snapshot/README.md) มีเพียง README; ไม่มี Go ที่คำนวณหรือเผยแพร่ ฝั่ง frontend ไม่คำนวณการปกปิดเอง (**UNVERIFIED** ว่ากติกาปกปิดทำงานจริงจนกว่า publisher จะเสร็จ) |
+| ตัวสร้าง Snapshot v2 พร้อมปกปิด n<5 และ complementary suppression | `IMPLEMENTED` | [`internal/snapshot`](../../backend/internal/snapshot/README.md) · คำสั่ง `agriscan snapshot publish` ([`snapshot.go`](../../backend/cmd/agriscan/snapshot.go)) ฝั่ง frontend ไม่คำนวณการปกปิดเอง |
+| การเผยแพร่ขึ้น S3/CloudFront รายชั่วโมง | ยังไม่ยืนยันการ deploy | [`publish-snapshot`](../../infra/aws/publish-snapshot) · [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) (ทำงานเมื่อ `SNAPSHOT_ENABLED == true`) |
 
 - ต้นทางเพิ่มเติม: [`samples/query.go`](../../backend/internal/samples/query.go) (`ParseQueryFilter`, `ValidateFilterLimits`), [`dashboard/README.md`](../../backend/internal/dashboard/README.md)
 - **API only**: `GET /api/v1/dashboard` เรียกตรงได้ด้วย Bearer; ไม่มี API ของ Go สำหรับ Public Snapshot (อ่านไฟล์ JSON ตรงจาก URL ใน `VITE_SNAPSHOT_URL`)
