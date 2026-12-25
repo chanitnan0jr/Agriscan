@@ -1,12 +1,10 @@
 package samples
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 type auditRow struct {
@@ -24,30 +23,11 @@ type auditRow struct {
 }
 
 func TestPGStoreWrites(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	pool, dsn := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-
 	ns := fmt.Sprintf("IT-SMW-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		bg := context.Background()
-		for _, on := range []string{"trg_smw_audit ON audit_logs", "trg_smw_commit ON audit_logs", "trg_smw_reload ON audit_logs", "trg_smw_delete ON samples"} {
-			_, _ = pool.Exec(bg, "DROP TRIGGER IF EXISTS "+on)
-		}
-		_, _ = pool.Exec(bg, `DROP FUNCTION IF EXISTS smw_audit_fn(), smw_commit_fn(), smw_reload_fn(), smw_delete_fn()`)
-		_, _ = pool.Exec(bg, `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(bg, `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(bg, `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns)+"%")
-	})
 
 	mustID := func(q string, args ...any) int64 {
 		var id int64
@@ -97,16 +77,15 @@ func TestPGStoreWrites(t *testing.T) {
 
 	// Failure injection keyed by sample_id prefix: -AF audit insert fails, -CF commit fails, -RL row vanishes before reload, -DF delete fails.
 	mustExec(fmt.Sprintf(`
-		CREATE OR REPLACE FUNCTION smw_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION smw_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-AF%%' THEN RAISE EXCEPTION 'simulated audit failure'; END IF; RETURN NEW; END $$;
-		CREATE OR REPLACE FUNCTION smw_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION smw_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-CF%%' THEN RAISE EXCEPTION 'simulated commit failure'; END IF; RETURN NULL; END $$;
-		CREATE OR REPLACE FUNCTION smw_reload_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION smw_reload_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_id LIKE '%[1]s-RL%%' THEN DELETE FROM samples WHERE sample_id = NEW.resource_id; END IF; RETURN NULL; END $$;
-		CREATE OR REPLACE FUNCTION smw_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION smw_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF OLD.sample_id LIKE '%[1]s-DF%%' THEN RAISE EXCEPTION 'simulated delete failure'; END IF; RETURN OLD; END $$;
 	`, ns))
-	// One statement per call: a transaction that locks two tables here can deadlock with packages testing in parallel.
 	for _, q := range []string{
 		`CREATE TRIGGER trg_smw_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smw_audit_fn()`,
 		`CREATE CONSTRAINT TRIGGER trg_smw_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smw_commit_fn()`,

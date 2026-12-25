@@ -1,12 +1,10 @@
 package ingestion
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,22 +17,12 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func openIngestionTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close) // LIFO: runs after DB cleanup
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
+	pool, _ := testdb.New(t)
 	return pool
 }
 
@@ -63,13 +51,6 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	pool := openIngestionTestPool(t)
 	ctx := t.Context()
 	ns := fmt.Sprintf("IT-ING-%d", time.Now().UnixNano())
-
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs; DROP FUNCTION IF EXISTS fail_ing_audit_fn(), fail_ing_commit_fn();`)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
 
 	var resAID, adminID int64
 	if err := pool.QueryRow(ctx,
@@ -337,7 +318,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 
 	// Trigger covering insertAuditLog failure & deferred tx.Commit failure in withSampleTx.
 	if _, err := pool.Exec(ctx, `
-		CREATE OR REPLACE FUNCTION fail_ing_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION fail_ing_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.resource_id = '`+ns+`-TRIG-BEFORE' THEN
 				RAISE EXCEPTION 'simulated audit error';
@@ -345,7 +326,6 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 			RETURN NEW;
 		END;
 		$$;
-		DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs;
 		CREATE TRIGGER trg_fail_ing_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fail_ing_audit_fn();
 	`); err != nil {
 		t.Fatalf("create audit trigger: %v", err)
@@ -357,7 +337,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 
 	if _, err := pool.Exec(ctx, `
-		CREATE OR REPLACE FUNCTION fail_ing_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION fail_ing_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.resource_id = '`+ns+`-COMMIT-CREATE' THEN
 				RAISE EXCEPTION 'simulated deferred commit failure';
@@ -365,7 +345,7 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 			RETURN NEW;
 		END;
 		$$;
-		DROP TRIGGER IF EXISTS trg_fail_ing_audit ON audit_logs;
+		DROP TRIGGER trg_fail_ing_audit ON audit_logs;
 		CREATE CONSTRAINT TRIGGER trg_fail_ing_audit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_ing_commit_fn();
 	`); err != nil {
 		t.Fatalf("create deferred commit trigger: %v", err)
@@ -382,13 +362,6 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	pool := openIngestionTestPool(t)
 	ctx := t.Context()
 	ns := fmt.Sprintf("IT-INA-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_ina_audit ON audit_logs`)
-		_, _ = pool.Exec(context.Background(), `DROP FUNCTION IF EXISTS fail_ina_audit_fn()`)
-		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
 	var actor int64
 	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role) VALUES ($1, 'Importer', 'administrator') RETURNING id`, strings.ToLower(ns+"@lab.th")).Scan(&actor); err != nil {
 		t.Fatalf("insert actor: %v", err)
@@ -475,7 +448,7 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	t.Run("the change does not happen without its audit row", func(t *testing.T) {
 		id := ns + "-AF"
 		create(id)
-		if _, err := pool.Exec(ctx, `CREATE OR REPLACE FUNCTION fail_ina_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		if _, err := pool.Exec(ctx, `CREATE FUNCTION fail_ina_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN IF NEW.resource_id = '`+id+`' THEN RAISE EXCEPTION 'simulated audit error'; END IF; RETURN NEW; END $$`); err != nil {
 			t.Fatalf("create audit function: %v", err)
 		}
@@ -513,7 +486,7 @@ func assertJSON(t *testing.T, got, want string) {
 // Rows are saved many at a time: a refused one must not take the others with it, and an error must leave nothing.
 func TestPGStoreSavesRowsTogether(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ctx := t.Context()
 	ann, bee := addUser(t, pool, "Ann", rbac.RoleResearcher), addUser(t, pool, "Bee", rbac.RoleResearcher)

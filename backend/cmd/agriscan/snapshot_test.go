@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 	"github.com/agriscan-pro/agriscan/backend/internal/snapshot"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
 
@@ -126,17 +124,7 @@ func TestRunSnapshotValidation(t *testing.T) {
 
 func requireSnapshotDB(t *testing.T) {
 	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), testSyntheticDSN)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	defer pool.Close()
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
+	_, dsn := testdb.New(t)
 	t.Setenv("DATABASE_URL", dsn)
 }
 

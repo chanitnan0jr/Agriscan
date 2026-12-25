@@ -1,59 +1,19 @@
 package ingestion
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
-
-// newJobDB returns a pool on a schema of its own holding every migration, so that no other test or server sees the jobs.
-func newJobDB(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	admin := openIngestionTestPool(t)
-	ns := fmt.Sprintf("it_import_jobs_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(t.Context(), `CREATE SCHEMA `+ns); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA `+ns+` CASCADE`) })
-
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatalf("parse dsn: %v", err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = ns
-	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
-	if err != nil {
-		t.Fatalf("schema pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	files, err := filepath.Glob("../../db/migrations/*.sql") // sorted, so in migration order
-	if err != nil || len(files) == 0 {
-		t.Fatalf("migrations: %v %v", files, err)
-	}
-	for _, name := range files {
-		raw, err := os.ReadFile(name) // #nosec G304 -- the project's own migration files
-		if err != nil {
-			t.Fatalf("read migration: %v", err)
-		}
-		up, _, _ := strings.Cut(string(raw), "-- +goose Down")
-		jobExec(t, pool, up)
-	}
-	return pool
-}
 
 func jobExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
@@ -99,7 +59,7 @@ func mustClaim(t *testing.T, store *PGStore) ClaimedJob {
 
 func TestPGStoreJobRunsFromQueuedToCompleted(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ctx := t.Context()
 	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
@@ -149,7 +109,7 @@ func TestPGStoreJobRunsFromQueuedToCompleted(t *testing.T) {
 
 func TestPGStoreJobFailsWithItsReason(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ann := addUser(t, pool, "Ann", rbac.RoleAdministrator)
 	in := newJob(ann, "results.xlsx")
@@ -172,7 +132,7 @@ func TestPGStoreJobFailsWithItsReason(t *testing.T) {
 
 func TestPGStoreOneUnfinishedJobPerAccount(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ctx := t.Context()
 	ann, bob := addUser(t, pool, "Ann", rbac.RoleResearcher), addUser(t, pool, "Bob", rbac.RoleResearcher)
@@ -204,7 +164,7 @@ func TestPGStoreOneUnfinishedJobPerAccount(t *testing.T) {
 
 func TestPGStoreJobSeesTheAccountAsItIsNow(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ann := addUser(t, pool, "Ann", rbac.RoleAdministrator)
 	job := mustCreateJob(t, store, newJob(ann, "one.csv"))
@@ -228,7 +188,7 @@ func TestPGStoreJobSeesTheAccountAsItIsNow(t *testing.T) {
 
 func TestPGStoreJobHistoryFollowsTheScope(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ctx := t.Context()
 	ann, bob := addUser(t, pool, "Ann", rbac.RoleResearcher), addUser(t, pool, "Bob", rbac.RoleAdministrator)
@@ -283,7 +243,7 @@ func TestPGStoreJobHistoryFollowsTheScope(t *testing.T) {
 // The audit row of a sample is what tells a restarted worker that the row is saved: they commit together.
 func TestPGStoreWrittenRowsComeFromTheAuditLog(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ctx := t.Context()
 	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
@@ -318,7 +278,7 @@ func TestPGStoreWrittenRowsComeFromTheAuditLog(t *testing.T) {
 
 func TestPGStoreJobLockLetsOneWorkerIn(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store, other := NewPGStore(pool), NewPGStore(pool)
 	failure := errors.New("work failed")
 	ran, second := 0, 0
@@ -345,7 +305,7 @@ func TestPGStoreJobLockLetsOneWorkerIn(t *testing.T) {
 
 func TestPGStoreJobErrorsAreReported(t *testing.T) {
 	t.Parallel()
-	pool := newJobDB(t)
+	pool, _ := testdb.New(t)
 	store := NewPGStore(pool)
 	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
 	job := mustCreateJob(t, store, newJob(ann, "one.csv"))

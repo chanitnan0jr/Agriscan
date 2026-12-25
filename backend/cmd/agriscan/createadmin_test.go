@@ -2,11 +2,8 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,54 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/auth"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
-
-// newTestSchema applies the real migrations to a throwaway schema, so that the test depends on no account of
-// the shared database. It returns a pool and a DSN that both see only that schema.
-func newTestSchema(t *testing.T) (*pgxpool.Pool, string) {
-	t.Helper()
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), testSyntheticDSN)
-	ctx := t.Context()
-	admin, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(admin.Close)
-	if err := admin.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-	ns := fmt.Sprintf("it_cmd_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(ctx, `CREATE SCHEMA `+ns); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA `+ns+` CASCADE`) })
-
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	scoped := dsn + sep + "search_path=" + ns
-	pool, err := pgxpool.New(ctx, scoped)
-	if err != nil {
-		t.Fatalf("schema pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	files, err := filepath.Glob("../../db/migrations/*.sql") // sorted, so in migration order
-	if err != nil || len(files) == 0 {
-		t.Fatalf("migrations: %v %v", files, err)
-	}
-	for _, name := range files {
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatalf("read migration: %v", err)
-		}
-		up, _, _ := strings.Cut(string(raw), "-- +goose Down")
-		if _, err := pool.Exec(ctx, up); err != nil {
-			t.Fatalf("apply %s: %v", name, err)
-		}
-	}
-	return pool, scoped
-}
 
 // waitForLockWaiters returns once n connections named app are blocked on a lock.
 func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, app string, n int) {
@@ -80,7 +31,7 @@ func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, app string, n int) {
 }
 
 func TestRunCreateAdmin(t *testing.T) {
-	pool, dsn := newTestSchema(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 
 	runCmd := func(args ...string) (stdout, stderr string, err error) {
@@ -161,7 +112,7 @@ func TestRunCreateAdmin(t *testing.T) {
 }
 
 func TestRunCreateAdminParallelRunsLeaveOne(t *testing.T) {
-	pool, dsn := newTestSchema(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 	app := fmt.Sprintf("it-create-admin-%d", time.Now().UnixNano())
 	t.Setenv("DATABASE_URL", dsn+"&application_name="+app)

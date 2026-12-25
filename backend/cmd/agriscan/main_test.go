@@ -33,6 +33,7 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 	"github.com/agriscan-pro/agriscan/backend/internal/users"
 	"github.com/agriscan-pro/agriscan/backend/internal/weather"
 )
@@ -419,7 +420,7 @@ func TestResolveBoundedInt(t *testing.T) {
 // TestAccountFlowThroughRealMux drives account management through the handler chain that serves production,
 // on a throwaway schema, and checks that no response, log line or audit row carries a password or a hash.
 func TestAccountFlowThroughRealMux(t *testing.T) {
-	pool, _ := newTestSchema(t)
+	pool, _ := testdb.New(t)
 	ctx := t.Context()
 	signer, err := platform.NewHMACSigner("test-secret-for-account-flow-32-chars")
 	if err != nil {
@@ -691,7 +692,7 @@ func TestOpenAPIRateLimits(t *testing.T) {
 
 // The server itself must do the queued imports, and stop the worker before the last backup request goes out.
 func TestServeWorksThroughImportJobs(t *testing.T) {
-	pool, dsn := newTestSchema(t)
+	pool, dsn := testdb.New(t)
 	ctx := t.Context()
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO users (id, email, name, role) VALUES (7, 'ann@lab.th', 'Ann', 'researcher');

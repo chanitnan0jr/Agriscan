@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -16,27 +15,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
 )
 
 func TestPGStoreIntegration(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	pool, _ := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
-	}
-	t.Cleanup(pool.Close) // registered first so LIFO executes after DELETE cleanup
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
-
 	ns := fmt.Sprintf("IT-SMP-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, ns+"%")
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, strings.ToLower(ns+"%"))
-	})
 
 	mustID := func(q string, args ...any) int64 {
 		var id int64
@@ -190,9 +177,6 @@ func TestPGStoreIntegration(t *testing.T) {
 
 	// 4b. Column sorts (region/province/district/food_feed_type/status) with ties, NULLs and id tie-break.
 	nsCol := fmt.Sprintf("IT-SMC-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM samples WHERE sample_id LIKE $1`, nsCol+"%")
-	})
 	colRows := []struct{ region, province, district, fft, status string }{
 		{"R2", "P1", "D2", "food", "pending"},
 		{"R1", "P2", "D1", "", "flagged"},
@@ -444,24 +428,21 @@ func (r *queryRecorder) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQuery
 // A text search costs much per row, so the list query must run it once. Without one the CTE stays inline, so that
 // the count and the page can each use their own index of samples.
 func TestPGStoreListRunsATextSearchOnce(t *testing.T) {
-	dsn := cmp.Or(strings.TrimSpace(os.Getenv("DATABASE_URL")), "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?sslmode=disable")
+	_, dsn := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		t.Skipf("skipping PG integration test (dsn): %v", err)
+		t.Fatalf("parse dsn: %v", err)
 	}
 	recorder := &queryRecorder{}
 	cfg.ConnConfig.Tracer = recorder
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		t.Skipf("skipping PG integration test (pool create): %v", err)
+		t.Fatalf("pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("skipping PG integration test (db unreachable): %v", err)
-	}
 
 	for _, tc := range []struct{ search, want string }{
 		{"", "matched AS NOT MATERIALIZED"},
