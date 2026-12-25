@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, u
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
-import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, sampleStatusUrl, samplesUrl, type SampleSortColumn } from './sampleCriteria'
+import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, sampleStatusUrl, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { formCopy } from './formCopy'
 import { SampleError } from './SampleError'
@@ -223,7 +223,7 @@ function RowOverflowMenu({ sampleId, criteria, canEdit, canExport }: {
           </Link>
         )}
         {canExport && (
-          <Link to={`/samples/export?sample_id=${encodeURIComponent(sampleId)}`} className="samples-menu-item">
+          <Link to={sampleExportUrl(sampleId, criteria)} className="samples-menu-item">
             <Download aria-hidden="true" className="size-3.5" />
             <span>{t.exportThisSample}</span>
           </Link>
@@ -430,7 +430,12 @@ function useSamplePopup() {
   const { pathname, search, state } = useLocation()
   const navigate = useNavigate()
   // Replaces the pop-up's entry, so Back does not open it again.
-  const close = () => { void navigate({ pathname: '/samples', search }, { replace: true }) }
+  // The list address keeps its filters but not the one record a row's export pop-up was about.
+  const close = () => {
+    const rest = new URLSearchParams(search)
+    rest.delete('sample_id')
+    void navigate({ pathname: '/samples', search: rest.toString() }, { replace: true })
+  }
   const viewing = typeof state === 'object' && state !== null && 'viewImport' in state
   return { exporting, importing, viewing, pathname, search, close }
 }

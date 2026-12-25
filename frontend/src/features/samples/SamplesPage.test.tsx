@@ -533,7 +533,7 @@ it('shows Edit and Export in the row overflow menu only when permitted', async (
   const both = open('/samples?province=Bangkok', 'own_samples', true, false, 'en', false, 'own_samples')
   await user.click(await screen.findByLabelText('More actions · A+B'))
   expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok')
-  expect(screen.getByRole('link', { name: 'Export this sample' })).toHaveAttribute('href', '/samples/export?sample_id=A%2BB')
+  expect(screen.getByRole('link', { name: 'Export this sample' })).toHaveAttribute('href', '/samples/export?sample_id=A%2BB&province=Bangkok')
   both.unmount()
 
   const none = open('/samples', 'own_samples', false, false, 'en', false, null)
@@ -764,4 +764,16 @@ it('keeps every status on the cards and tabs while the table shows one status', 
   const tabs = within(screen.getByRole('navigation', { name: 'Status' }))
   expect(tabs.getByRole('link', { name: /All samples/ })).toHaveTextContent('All samples10')
   expect(screen.getByRole('status')).toHaveTextContent('of 3 matching samples')
+})
+
+it('returns to the same filtered list after exporting one row', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  list.mockImplementation(async () => Response.json(listBody))
+  open('/samples?province=Bangkok&status=completed', 'own_samples', true)
+  await user.click(await screen.findByLabelText('More actions · A+B'))
+  await user.click(screen.getByRole('link', { name: 'Export this sample' }))
+  await user.click(within(screen.getByRole('dialog', { name: 'Export this sample' })).getByRole('button', { name: 'Close' }))
+  expect(address().textContent).toBe('/samples?province=Bangkok&status=completed')
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=completed', expect.any(Object))
 })
