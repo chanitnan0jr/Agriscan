@@ -181,7 +181,7 @@ Index `idx_sample_process_logs_sample (sample_id, id)` และ `idx_sample_pro
 
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย |
 |---|---|---|---|---|---|
-| `id` | BIGSERIAL | NO | sequence | PK | เลขที่การนำเข้า ใช้เป็น `import_id` ใน `audit_logs.metadata` |
+| `id` | BIGSERIAL | NO | sequence | PK | เลขที่การนำเข้า ใช้เป็น `import_id` ใน `audit_logs.metadata` เลขข้ามได้เมื่อคำขอถูกปฏิเสธด้วย `409` |
 | `user_id` | BIGINT | YES | — | FK users SET NULL | ผู้นำเข้า |
 | `filename` | VARCHAR(255) | NO | — | — | ชื่อไฟล์ที่อัปโหลด ชื่อที่ยาวกว่านี้เก็บส่วนท้ายซึ่งมีนามสกุล |
 | `file_sha256` | CHAR(64) | NO | — | — | SHA-256 ของไฟล์ |
