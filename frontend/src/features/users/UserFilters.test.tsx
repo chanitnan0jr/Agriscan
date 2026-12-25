@@ -80,12 +80,18 @@ it('follows the URL and drops a pending search when the filters change from outs
   expect(search()).toHaveValue('')
 })
 
-it('labels each field, and speaks Thai', () => {
-  render(<Host locale="th" />)
+it('labels each field, shows clear link when supplied, and speaks Thai', () => {
+  render(
+    <MemoryRouter>
+      <LocaleContext value={{ locale: 'th', setLocale: () => undefined }}>
+        <UserFilters criteria={new URLSearchParams('role=researcher')} clearTo="/users" onChange={changes} />
+      </LocaleContext>
+    </MemoryRouter>,
+  )
   expect(screen.getByRole('region', { name: 'ตัวกรอง' })).toBeVisible()
-  expect(screen.getByText('ค้นหา')).toBeVisible()
   expect(screen.getByRole('searchbox', { name: 'ค้นหา' })).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'บทบาท' })).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'สถานะ' })).toBeVisible()
   expect(screen.getByRole('option', { name: 'ผู้ดูแลระบบ' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'ล้างตัวกรอง' })).toHaveAttribute('href', '/users')
 })

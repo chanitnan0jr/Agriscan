@@ -1,7 +1,7 @@
 import { isPositiveInt } from '../../shared/api/client'
 import { userRoles, userStatuses } from './usersApi'
 
-export const userPageSizes = ['25', '50', '100'] as const
+export const userPageSizes = ['10', '25', '50', '100'] as const
 export const userFilterFields = ['search', 'role', 'status'] as const
 const allFields = [...userFilterFields, 'page'] as const
 
@@ -23,7 +23,7 @@ export function parseUserCriteria(input: URLSearchParams): URLSearchParams | nul
   if (page && Number(page) === 1) result.delete('page')
   const sizes = input.getAll('page_size')
   const [size] = sizes
-  if (sizes.length === 1 && (size === '50' || size === '100')) result.set('page_size', size)
+  if (sizes.length === 1 && (size === '10' || size === '50' || size === '100')) result.set('page_size', size)
   return result
 }
 
@@ -43,5 +43,15 @@ export function userPageUrl(criteria: URLSearchParams, page: number): string {
   const next = new URLSearchParams(criteria)
   if (page === 1) next.delete('page')
   else next.set('page', String(page))
+  return usersUrl(next)
+}
+
+export type UserKpiKey = 'total' | 'active' | 'inactive' | 'researchers'
+
+/** Link target for a clickable KPI card: clears search/role/status/page and preserves page_size. */
+export function userKpiUrl(criteria: URLSearchParams, metric: UserKpiKey): string {
+  const next = clearedUserFilters(criteria)
+  if (metric === 'active' || metric === 'inactive') next.set('status', metric)
+  if (metric === 'researchers') next.set('role', 'researcher')
   return usersUrl(next)
 }

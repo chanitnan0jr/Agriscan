@@ -1,20 +1,20 @@
 import type { Locale } from '../../shared/i18n/locale'
 
 const en = {
-  title: 'User management', subtitle: 'Create accounts, hand over temporary passwords, and deactivate people who leave.',
-  addUser: 'Add user', search: 'Search', searchPlaceholder: 'Search by name or email', role: 'Role', allRoles: 'All roles',
+  title: 'User Management', subtitle: 'Create and manage user accounts, roles, and access to the system.',
+  addUser: 'Add user', search: 'Search', searchPlaceholder: 'Search by name or email...', role: 'Role', allRoles: 'All roles',
   status: 'Status', allStatuses: 'All statuses', clear: 'Clear filters', filtersHeading: 'Filters',
   statusLabels: { active: 'Active', inactive: 'Inactive' },
-  name: 'Name', email: 'Email address', user: 'User', signInState: 'Sign-in', samples: 'Samples', memberSince: 'Member since', actions: 'Actions',
+  name: 'Name', email: 'Email address', user: 'User', signInState: 'Sign-in method', samples: 'Samples', memberSince: 'Member since', actions: 'Actions',
   statusGroup: 'Account status of {name}',
   kpiSummary: 'Account summary',
   kpis: {
-    total: { label: 'Total users', caption: 'All registered accounts', badge: 'Total' },
-    active: { label: 'Active', caption: '{p}% of all accounts', badge: 'Active' },
-    inactive: { label: 'Inactive', caption: '{p}% cannot sign in', badge: 'Inactive' },
-    administrators: { label: 'Administrators', caption: '{p}% of all accounts', badge: 'Admin' },
+    total: 'Total User',
+    active: 'Active User',
+    inactive: 'Inactive User',
+    researchers: 'Researcher',
   },
-  signInPending: 'Temporary password', signInPassword: 'Password set', signInGoogle: 'Google linked', signInBoth: 'Password and Google', signInNone: 'No sign-in method', signInNoneHint: 'Reset the password so they can sign in.',
+  signInPending: 'Temporary password', signInPassword: 'Password', signInGoogle: 'Google', signInNone: 'No sign-in method', signInNoneHint: 'Reset the password so they can sign in.',
   edit: 'Edit', resetPassword: 'Reset password', delete: 'Delete',
   myAccount: 'My account', viewActivity: 'View activity', yourAccount: 'You',
   loading: 'Loading users…', empty: 'There are no users yet.', noMatches: 'No users match these filters.', emptyHint: 'Add the first account to get started.', noMatchesHint: 'Try another search, role or status.', resetFilters: 'Reset filters',
@@ -22,7 +22,7 @@ const en = {
 
   signIn: 'Sign in', missing: 'This user no longer exists. The list has been refreshed.',
 
-  showing: 'Showing {shown} of {total} accounts', page: 'Page', previous: 'Previous', next: 'Next', perPage: 'per page', updating: 'Updating…',
+  showingRange: 'Showing {start}–{end} of {total} users', page: 'Page', previous: 'Previous', next: 'Next', rowsPerPage: 'Rows per page', updating: 'Updating…',
   listLabel: 'Users list',
   createTitle: 'Add user', editTitle: 'Edit user', required: 'required', create: 'Create user', saveChanges: 'Save changes', saving: 'Saving…',
   cancel: 'Cancel', nothingChanged: 'Nothing has changed yet.', summaryTitle: 'Check these fields before saving',
@@ -62,20 +62,20 @@ type UsersCopy = { [Key in keyof typeof en]: (typeof en)[Key] extends string ? s
 export const usersCopy = {
   en,
   th: {
-    title: 'จัดการผู้ใช้', subtitle: 'สร้างบัญชี ส่งมอบรหัสผ่านชั่วคราว และปิดการใช้งานของผู้ที่ออกจากทีม',
-    addUser: 'เพิ่มผู้ใช้', search: 'ค้นหา', searchPlaceholder: 'ค้นหาด้วยชื่อหรืออีเมล', role: 'บทบาท', allRoles: 'ทุกบทบาท',
+    title: 'จัดการผู้ใช้', subtitle: 'สร้างและจัดการบัญชีผู้ใช้ บทบาท และสิทธิ์การเข้าถึงระบบ',
+    addUser: 'เพิ่มผู้ใช้', search: 'ค้นหา', searchPlaceholder: 'ค้นหาด้วยชื่อหรืออีเมล...', role: 'บทบาท', allRoles: 'ทุกบทบาท',
     status: 'สถานะ', allStatuses: 'ทุกสถานะ', clear: 'ล้างตัวกรอง', filtersHeading: 'ตัวกรอง',
     statusLabels: { active: 'ใช้งานอยู่', inactive: 'ปิดการใช้งาน' },
-    name: 'ชื่อ', email: 'อีเมล', user: 'ผู้ใช้', signInState: 'การเข้าสู่ระบบ', samples: 'ตัวอย่าง', memberSince: 'เป็นสมาชิกตั้งแต่', actions: 'การดำเนินการ',
+    name: 'ชื่อ', email: 'อีเมล', user: 'ผู้ใช้', signInState: 'วิธีเข้าสู่ระบบ', samples: 'ตัวอย่าง', memberSince: 'เป็นสมาชิกตั้งแต่', actions: 'การดำเนินการ',
     statusGroup: 'สถานะบัญชีของ {name}',
     kpiSummary: 'สรุปบัญชีผู้ใช้',
     kpis: {
-      total: { label: 'ผู้ใช้ทั้งหมด', caption: 'บัญชีที่ลงทะเบียนทั้งหมด', badge: 'ทั้งหมด' },
-      active: { label: 'ใช้งานอยู่', caption: '{p}% ของบัญชีทั้งหมด', badge: 'ใช้งาน' },
-      inactive: { label: 'ปิดการใช้งาน', caption: '{p}% เข้าสู่ระบบไม่ได้', badge: 'ปิดอยู่' },
-      administrators: { label: 'ผู้ดูแลระบบ', caption: '{p}% ของบัญชีทั้งหมด', badge: 'ผู้ดูแล' },
+      total: 'ผู้ใช้ทั้งหมด',
+      active: 'ผู้ใช้ที่ใช้งานอยู่',
+      inactive: 'ผู้ใช้ที่ปิดการใช้งาน',
+      researchers: 'นักวิจัย',
     },
-    signInPending: 'รอตั้งรหัสผ่านใหม่', signInPassword: 'ตั้งรหัสผ่านแล้ว', signInGoogle: 'เชื่อม Google แล้ว', signInBoth: 'รหัสผ่านและ Google', signInNone: 'ไม่มีวิธีเข้าสู่ระบบ', signInNoneHint: 'รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้',
+    signInPending: 'รอตั้งรหัสผ่านใหม่', signInPassword: 'รหัสผ่าน', signInGoogle: 'Google', signInNone: 'ไม่มีวิธีเข้าสู่ระบบ', signInNoneHint: 'รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้',
     edit: 'แก้ไข', resetPassword: 'รีเซ็ตรหัสผ่าน', delete: 'ลบ',
     myAccount: 'บัญชีของฉัน', viewActivity: 'ดูประวัติการใช้งาน', yourAccount: 'คุณ',
     loading: 'กำลังโหลดผู้ใช้…', empty: 'ยังไม่มีผู้ใช้', noMatches: 'ไม่พบผู้ใช้ที่ตรงกับตัวกรอง', emptyHint: 'เพิ่มบัญชีแรกเพื่อเริ่มใช้งาน', noMatchesHint: 'ลองเปลี่ยนคำค้นหา บทบาท หรือสถานะ', resetFilters: 'ล้างตัวกรอง',
@@ -83,7 +83,7 @@ export const usersCopy = {
 
     signIn: 'เข้าสู่ระบบ', missing: 'ไม่มีผู้ใช้นี้แล้ว รีเฟรชรายการให้แล้ว',
 
-    showing: 'แสดง {shown} จาก {total} บัญชี', page: 'หน้า', previous: 'ก่อนหน้า', next: 'ถัดไป', perPage: 'ต่อหน้า', updating: 'กำลังอัปเดต…',
+    showingRange: 'แสดง {start}–{end} จาก {total} ผู้ใช้', page: 'หน้า', previous: 'ก่อนหน้า', next: 'ถัดไป', rowsPerPage: 'แถวต่อหน้า', updating: 'กำลังอัปเดต…',
     listLabel: 'รายการผู้ใช้',
     createTitle: 'เพิ่มผู้ใช้', editTitle: 'แก้ไขผู้ใช้', required: 'จำเป็น', create: 'สร้างผู้ใช้', saveChanges: 'บันทึกการเปลี่ยนแปลง', saving: 'กำลังบันทึก…',
     cancel: 'ยกเลิก', nothingChanged: 'ยังไม่มีการเปลี่ยนแปลง', summaryTitle: 'ตรวจสอบช่องเหล่านี้ก่อนบันทึก',

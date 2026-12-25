@@ -7,7 +7,7 @@ import { useUserCounts } from './useUserCounts'
 const totals: Readonly<Record<string, number>> = {
   '/api/v1/users?status=active&page_size=1': 5,
   '/api/v1/users?status=inactive&page_size=1': 2,
-  '/api/v1/users?role=administrator&page_size=1': 3,
+  '/api/v1/users?role=researcher&page_size=1': 3,
 }
 
 function server(failing: () => boolean = () => false) {
@@ -29,7 +29,7 @@ it('counts the whole directory from three one-row lists', async () => {
   const request = server()
   const { result } = open()
   expect(result.current).toEqual({ counts: null, loading: true })
-  await waitFor(() => expect(result.current).toEqual({ counts: { total: 7, active: 5, inactive: 2, administrators: 3 }, loading: false }))
+  await waitFor(() => expect(result.current).toEqual({ counts: { total: 7, active: 5, inactive: 2, researchers: 3 }, loading: false }))
   expect(request.mock.calls.map(([url]) => url)).toEqual(Object.keys(totals))
 })
 

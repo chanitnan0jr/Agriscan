@@ -1,4 +1,6 @@
+import { Search } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Link } from 'react-router'
 import { roleLabel, useLocale } from '../../shared/i18n/locale'
 import { usersCopy } from './usersCopy'
 import { userFilterFields } from './usersCriteria'
@@ -65,7 +67,9 @@ function FilterSelect({ name, label, value, all, options, onChange }: {
 }
 
 /** Search (debounced), role and status. Every change resets to page 1 and goes to the URL through `onChange`. */
-export function UserFilters({ criteria, onChange }: { criteria: URLSearchParams; onChange: (next: URLSearchParams, replace: boolean) => void }) {
+export function UserFilters({ criteria, clearTo = null, onChange }: {
+  criteria: URLSearchParams; clearTo?: string | null; onChange: (next: URLSearchParams, replace: boolean) => void
+}) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
   const headingId = useId()
@@ -74,17 +78,20 @@ export function UserFilters({ criteria, onChange }: { criteria: URLSearchParams;
     <section aria-labelledby={headingId} className="users-filters">
       <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
       <label className="users-filter-search">
-        <span className="users-filter-label">{t.search}</span>
+        <span className="sr-only">{t.search}</span>
         <span className="users-search-box">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-3.5-3.5" /></svg>
+          <Search aria-hidden="true" className="size-4" />
           <input type="search" name="search" className="ws-field ws-field-search" placeholder={t.searchPlaceholder} value={draft} autoComplete="off"
             onChange={(event) => typing(event.currentTarget.value)} onKeyDown={enter} />
         </span>
       </label>
-      <FilterSelect name="role" label={t.role} value={criteria.get('role') ?? ''} all={t.allRoles}
-        options={userRoles.map((role) => [role, roleLabel(role, locale)] as const)} onChange={(role) => commit({ search: draft, role }, false)} />
-      <FilterSelect name="status" label={t.status} value={criteria.get('status') ?? ''} all={t.allStatuses}
-        options={userStatuses.map((status) => [status, t.statusLabels[status]] as const)} onChange={(status) => commit({ search: draft, status }, false)} />
+      <div className="users-filter-controls">
+        <FilterSelect name="role" label={t.role} value={criteria.get('role') ?? ''} all={t.allRoles}
+          options={userRoles.map((role) => [role, roleLabel(role, locale)] as const)} onChange={(role) => commit({ search: draft, role }, false)} />
+        <FilterSelect name="status" label={t.status} value={criteria.get('status') ?? ''} all={t.allStatuses}
+          options={userStatuses.map((status) => [status, t.statusLabels[status]] as const)} onChange={(status) => commit({ search: draft, status }, false)} />
+        {clearTo && <Link to={clearTo} className="users-clear">{t.clear}</Link>}
+      </div>
     </section>
   )
 }

@@ -9,8 +9,8 @@
 | ไฟล์ | หน้าที่ |
 |---|---|
 | [`UsersPage.tsx`](./UsersPage.tsx) | ด่านสิทธิ์และ `QueryClient` ของฟีเจอร์ |
-| [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | การ์ดสรุป, แผงตัวกรอง + บรรทัดจำนวนบัญชี + ตาราง, ตัวกรองใน URL, วาง dialog |
-| [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดนับทั้งระบบ (ทั้งหมด, ใช้งานอยู่, ปิดการใช้งาน, ผู้ดูแลระบบ) ผ่าน `shared/ui/KpiRow` |
+| [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | หัวหน้า (left accent bar), แถบสรุป 4 ตัวเลข, แถบตัวกรอง, ตาราง, ตัวกรองใน URL, วาง dialog |
+| [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดสรุป 4 ใบคลิกกรองตารางได้ (`Total User`, `Active User`, `Inactive User`, `Researcher`) พร้อมไอคอนและสัดส่วนทศนิยม 1 ตำแหน่ง |
 | [`initials.ts`](./initials.ts) | อักษรย่อของ avatar (รองรับชื่อไทย) |
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
 | [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
@@ -30,5 +30,6 @@
 - ปุ่มลบมีเฉพาะบัญชีที่ `deletable`
 - ไอคอน "ดูประวัติการใช้งาน" อยู่ในช่องการดำเนินการ เปิด `/audit?user_id=`
 - `VERSION_CONFLICT`: ข้อมูลที่พิมพ์ยังอยู่จนกว่าจะกด "โหลดเวอร์ชันล่าสุด" ซึ่งอ่าน `GET /api/v1/users/{id}` (ผู้ใช้ที่หลุดตัวกรองไม่ถือว่าหายไป); `404` ปิดฟอร์มและแจ้งว่าไม่มีผู้ใช้นี้แล้ว
-- คอลัมน์การเข้าสู่ระบบ: รอเปลี่ยนรหัสผ่านชั่วคราว, Google, รหัสผ่าน, ทั้งสองอย่าง หรือ "ไม่มีวิธีเข้าสู่ระบบ" พร้อมคำแนะนำให้รีเซ็ต
+- คอลัมน์วิธีเข้าสู่ระบบ: รอเปลี่ยนรหัสผ่านชั่วคราว, Google, รหัสผ่าน, Google + รหัสผ่าน หรือ "ไม่มีวิธีเข้าสู่ระบบ" พร้อมลิงก์กดรีเซ็ตทันที (บัญชีอื่น)
+- ปุ่มจัดการต่อแถวเป็นไอคอน (`Edit`, `Reset password`, `View activity`, `Delete`) พร้อมปุ่ม `My account` บนแถวตัวเอง และ pagination แสดงช่วง `Showing X–Y of Z users`, `Rows per page` (`10`, `25`, `50`, `100`) และเลขหน้า
 - Escape ไม่ทิ้งรหัสผ่านชั่วคราวที่ยังไม่ได้คัดลอก ต้องกด "ปิด"

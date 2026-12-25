@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { listUsers } from './usersApi'
 
-export type UserCounts = { readonly total: number; readonly active: number; readonly inactive: number; readonly administrators: number }
+export type UserCounts = { readonly total: number; readonly active: number; readonly inactive: number; readonly researchers: number }
 
 /** The API has no summary: each count is the `total` of a one-row list request. */
 async function countUsers(token: string, signal: AbortSignal): Promise<UserCounts> {
   const count = async (filter: string) => (await listUsers(filter + '&page_size=1', token, signal)).total
-  const [active, inactive, administrators] = await Promise.all([count('status=active'), count('status=inactive'), count('role=administrator')])
-  return { total: active + inactive, active, inactive, administrators }
+  const [active, inactive, researchers] = await Promise.all([count('status=active'), count('status=inactive'), count('role=researcher')])
+  return { total: active + inactive, active, inactive, researchers }
 }
 
 /** Counts of the whole directory, whatever the list is filtered to. The key starts with 'users', so a change refreshes them too. */

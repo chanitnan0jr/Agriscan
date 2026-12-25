@@ -1,10 +1,11 @@
+import { AlertTriangle, Check, CheckCircle2, CircleMinus, Clock, Download, Eye, Flag, MoreHorizontal, PawPrint, Pencil, Plus, RefreshCw, Settings, Utensils, type LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
-import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, sampleStatusUrl, samplesUrl, type SampleSortColumn } from './sampleCriteria'
+import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, sampleStatusUrl, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { formCopy } from './formCopy'
 import { SampleError } from './SampleError'
@@ -37,9 +38,20 @@ const tableColumns = [
   { label: 'positive', sortable: false },
 ] as const
 
-const defaultHiddenColumns: readonly string[] = ['region', 'district', 'received', 'risk', 'tested', 'positive']
+const defaultHiddenColumns: readonly string[] = ['region', 'district', 'received', 'tested', 'positive']
 
 const riskLabels = { positive: 'riskPositive', zero: 'riskNotDetected', pending: 'riskNoResults' } as const
+const riskIcons: Record<keyof typeof riskLabels, LucideIcon> = {
+  positive: AlertTriangle,
+  zero: CheckCircle2,
+  pending: CircleMinus,
+}
+const statusIcons: Record<SampleSummary['status'], LucideIcon> = {
+  completed: Check,
+  pending: Clock,
+  in_progress: RefreshCw,
+  flagged: Flag,
+}
 
 function riskTone(row: SampleSummary): keyof typeof riskLabels {
   if (row.positive_toxin_count > 0) return 'positive'
@@ -124,7 +136,12 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
   }
 
   return (
-    <Disclosure label={t.customize} className="samples-customize">
+    <Disclosure
+      label={t.customize}
+      className="samples-customize"
+      triggerClassName="samples-customize-btn"
+      icon={<><Settings aria-hidden="true" className="size-4" /><span>{t.customize}</span><span aria-hidden="true" className="ws-chevron" /></>}
+    >
       <input type="search" aria-label={t.columnSearch} placeholder={t.columnSearch} className="ws-field mb-3" value={search}
         onChange={(event) => setSearch(event.currentTarget.value)} />
       <fieldset className="grid gap-1">
@@ -151,8 +168,74 @@ function ToxinsRatio({ row }: { row: SampleSummary }) {
   return <span className="samples-toxins text-muted">0 / {row.tested_toxin_count}</span>
 }
 
-function SampleRow({ row, criteria, updating, columns, regionHidden }: {
+function FoodFeedCell({ foodFeedType, subType }: { foodFeedType: SampleSummary['food_feed_type']; subType: string }) {
+  const { locale } = useLocale()
+  if (!foodFeedType) return <span className="samples-food-feed">{subType}</span>
+  const FoodIcon = foodFeedType === 'feed' ? PawPrint : Utensils
+  return (
+    <span className="samples-food-feed">
+      <span className="samples-food-pill" data-kind={foodFeedType}>
+        <FoodIcon aria-hidden="true" className="size-3.5" />
+        <span>{foodCopy[locale][foodFeedType]}</span>
+      </span>
+      <span>{subType}</span>
+    </span>
+  )
+}
+
+function SampleStatusPill({ status, label }: { status: SampleSummary['status']; label: string }) {
+  const StatusIcon = statusIcons[status]
+  return (
+    <span className="samples-status-pill" data-tone={status}>
+      <StatusIcon aria-hidden="true" className="size-3.5" />
+      <span>{label}</span>
+    </span>
+  )
+}
+
+function RiskPill({ tone, label }: { tone: keyof typeof riskLabels; label: string }) {
+  const RiskIcon = riskIcons[tone]
+  return (
+    <span className="samples-risk-pill" data-tone={tone}>
+      <RiskIcon aria-hidden="true" className="size-3.5" />
+      <span>{label}</span>
+    </span>
+  )
+}
+
+function RowOverflowMenu({ sampleId, criteria, canEdit, canExport }: {
+  sampleId: string; criteria: URLSearchParams; canEdit: boolean; canExport: boolean
+}) {
+  const { locale } = useLocale()
+  const t = sampleCopy[locale]
+  return (
+    <Disclosure
+      label={`${t.moreActions} · ${sampleId}`}
+      className="samples-row-menu"
+      triggerClassName="samples-more-btn"
+      icon={<MoreHorizontal aria-hidden="true" className="size-4" />}
+    >
+      <div className="samples-menu-list">
+        {canEdit && (
+          <Link to={sampleEditUrl(sampleId, criteria)} className="samples-menu-item">
+            <Pencil aria-hidden="true" className="size-3.5" />
+            <span>{t.editRow}</span>
+          </Link>
+        )}
+        {canExport && (
+          <Link to={`/samples/export?sample_id=${encodeURIComponent(sampleId)}`} className="samples-menu-item">
+            <Download aria-hidden="true" className="size-3.5" />
+            <span>{t.exportThisSample}</span>
+          </Link>
+        )}
+      </div>
+    </Disclosure>
+  )
+}
+
+function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, canExport }: {
   row: SampleSummary; criteria: URLSearchParams; updating: boolean; columns: readonly Column[]; regionHidden: boolean
+  canEdit: boolean; canExport: boolean
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -168,38 +251,36 @@ function SampleRow({ row, criteria, updating, columns, regionHidden }: {
       </span>
     ) : row.province,
     district: row.district.trim() === '' ? t.unspecified : row.district,
-    foodFeed: (
-      <span className="samples-food-feed">
-        {row.food_feed_type && <span className="ws-badge" data-tone="neutral">{foodCopy[locale][row.food_feed_type]}</span>}
-        {row.sub_type}
-      </span>
-    ),
+    foodFeed: <FoodFeedCell foodFeedType={row.food_feed_type} subType={row.sub_type} />,
     collected: row.collection_date === null ? t.unspecified : <time dateTime={row.collection_date}>{formatDate(row.collection_date)}</time>,
     received: <time dateTime={row.received_at}>{formatDate(row.received_at)}</time>,
     toxins: <ToxinsRatio row={row} />,
-    risk: <span className="ws-badge" data-tone={tone}>{t[riskLabels[tone]]}</span>,
-    status: <span className="ws-status" data-tone={row.status}><i aria-hidden="true" />{statusCopy[locale][row.status]}</span>,
+    risk: <RiskPill tone={tone} label={t[riskLabels[tone]]} />,
+    status: <SampleStatusPill status={row.status} label={statusCopy[locale][row.status]} />,
     tested: row.tested_toxin_count,
-    positive: <span className={row.positive_toxin_count > 0 ? 'font-semibold text-danger' : undefined}>{row.positive_toxin_count}</span>,
+    positive: <span className={row.positive_toxin_count > 0 ? 'samples-positive-count' : undefined}>{row.positive_toxin_count}</span>,
   }
 
   return (
-    <tr>
+    <tr data-risk={tone === 'positive' ? 'positive' : undefined}>
       {columns.map(({ label }) => label === 'id'
         ? (
           <th key={label} scope="row">
-            <span className="samples-id">
-              <i className="ws-dot" data-tone={tone} aria-hidden="true" />
-              {updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}
-            </span>
+            {updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}
           </th>
         )
-        : <td key={label}>{values[label]}</td>)}
+        : <td key={label} className={label === 'tested' || label === 'positive' ? 'samples-num-col' : undefined}>{values[label]}</td>)}
       <td className="samples-actions-cell">
         {!updating && (
-          <Link to={detail} className="ws-control samples-view-details" aria-label={`${t.viewDetails} · ${row.sample_id}`} title={t.viewDetails}>
-            {t.viewRow} →
-          </Link>
+          <div className="samples-row-actions">
+            <Link to={detail} className="ws-control samples-view-details" aria-label={`${t.viewDetails} · ${row.sample_id}`} title={t.viewDetails}>
+              <Eye aria-hidden="true" className="size-3.5" />
+              <span>{t.viewRow}</span>
+            </Link>
+            {(canEdit || canExport) && (
+              <RowOverflowMenu sampleId={row.sample_id} criteria={criteria} canEdit={canEdit} canExport={canExport} />
+            )}
+          </div>
         )}
       </td>
     </tr>
@@ -261,9 +342,9 @@ function SamplesPagination({ criteria, page, pages, pageSize, total, shown, upda
   )
 }
 
-function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, onSize }: {
+function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, canEdit, canExport, onSize }: {
   rows: SampleSummary[]; criteria: URLSearchParams; total: number; page: number; pages: number; pageSize: number
-  updating: boolean; columns: readonly Column[]; regionHidden: boolean; onSize: (size: string) => void
+  updating: boolean; columns: readonly Column[]; regionHidden: boolean; canEdit: boolean; canExport: boolean; onSize: (size: string) => void
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -277,12 +358,12 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
             <tr>
               {columns.map(({ label, sortable }) => sortable
                 ? <SortHeader key={label} column={label} criteria={criteria} />
-                : <th key={label} scope="col">{t[label]}</th>)}
-              <th scope="col">{t.actions}</th>
+                : <th key={label} scope="col" className={label === 'tested' || label === 'positive' ? 'samples-num-col' : undefined}>{t[label]}</th>)}
+              <th scope="col" className="samples-actions-head">{t.actions}</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden} />)}
+            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} />)}
           </tbody>
         </table>
       </section>
@@ -312,7 +393,12 @@ function HeadingActions({ criteria, canExport, canImport, canAdd }: {
           {t.importData}
         </Link>
       )}
-      {canAdd && <Link to="/samples/new" className="ws-control ws-primary">{formCopy[locale].addSample}</Link>}
+      {canAdd && (
+        <Link to="/samples/new" className="ws-control ws-primary">
+          <Plus aria-hidden="true" className="size-4" />
+          <span>{formCopy[locale].addSample}</span>
+        </Link>
+      )}
     </>
   )
 }
@@ -359,7 +445,8 @@ function ExportPopup({ search, criteria, onClose }: { search: URLSearchParams; c
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample } = useOutletContext<SamplesOutletContext>()
+  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample, editScope } = useOutletContext<SamplesOutletContext>()
+  const canEdit = Boolean(editScope)
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
   const columns = tableColumns.filter(({ label }) => label === 'id' || !hiddenColumns.has(label))
@@ -432,7 +519,7 @@ export default function SamplesPage() {
     body = total === 0
       ? <EmptyState filtered={filtered} criteria={criteria} />
       : <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
-        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} onSize={changePageSize} />
+        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} onSize={changePageSize} />
   }
 
   return (

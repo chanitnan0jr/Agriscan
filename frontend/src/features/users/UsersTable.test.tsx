@@ -16,23 +16,25 @@ const rows: ManagedUser[] = [
   { ...base, id: 3, name: 'Cee', email: 'cee@lab.example', role: 'auditor', is_active: false, google_linked: true, has_password: false },
 ]
 
-function renderRows(list: ManagedUser[], locale: Locale) {
-  return render(
+function renderRows(list: ManagedUser[], locale: Locale, selfId = 1) {
+  const onAction = vi.fn()
+  render(
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
-        <UsersTable rows={list} criteria={new URLSearchParams()} page={1} pages={1} pageSize={25} updating={false} selfId={1}
-          onAction={vi.fn()} onSize={vi.fn()} />
+        <UsersTable rows={list} criteria={new URLSearchParams()} total={list.length} page={1} pages={1} pageSize={25} updating={false} selfId={selfId}
+          onAction={onAction} onSize={vi.fn()} />
       </LocaleContext>
     </MemoryRouter>,
   )
+  return { onAction }
 }
 
-function open({ page = 1, pages = 1, updating = false, locale = 'en' as Locale, pageSize = 25 } = {}) {
+function open({ page = 1, pages = 1, total = 3, updating = false, locale = 'en' as Locale, pageSize = 25 } = {}) {
   const spies = { onAction: vi.fn(), onSize: vi.fn() }
   render(
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
-        <UsersTable rows={rows} criteria={new URLSearchParams('role=researcher')} page={page} pages={pages} pageSize={pageSize} updating={updating} selfId={1} {...spies} />
+        <UsersTable rows={rows} criteria={new URLSearchParams('role=researcher')} total={total} page={page} pages={pages} pageSize={pageSize} updating={updating} selfId={1} {...spies} />
       </LocaleContext>
     </MemoryRouter>,
   )
@@ -41,44 +43,41 @@ function open({ page = 1, pages = 1, updating = false, locale = 'en' as Locale, 
 
 const row = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) }))
 
-it('shows every column for each account', () => {
+it('shows every column and redesigned badges for each account', () => {
   open()
   expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
-    .toEqual(['User', 'Role', 'Status', 'Sign-in', 'Samples', 'Member since', 'Actions'])
-  expect(row('Admin').getAllByRole('cell').slice(0, 5).map((cell) => cell.textContent))
-    .toEqual(['Administrator', 'Active', 'Password set', '4', '02/01/2026'])
-  expect(row('Admin').getByText('Administrator')).toHaveAttribute('data-tone', 'in_progress')
-  expect(row('Bee').getByText('Researcher')).toHaveAttribute('data-tone', 'tested')
-  expect(row('Cee').getByText('auditor')).toHaveAttribute('data-tone', 'neutral')
+    .toEqual(['User', 'Role', 'Status', 'Sign-in method', 'Samples', 'Member since', 'Actions'])
+  expect(row('Admin').getByText('Administrator')).toHaveAttribute('data-role', 'administrator')
+  expect(row('Bee').getByText('Researcher')).toHaveAttribute('data-role', 'default')
+  expect(row('Cee').getByText('auditor')).toHaveAttribute('data-role', 'default')
   expect(row('Bee').getByText('Temporary password')).toBeVisible()
-  expect(row('Cee').getByText('Google linked')).toBeVisible()
+  expect(row('Cee').getByText('Google')).toBeVisible()
+  expect(row('Admin').getByText('Password')).toBeVisible()
+  expect(row('Admin').getByText('4')).toBeVisible()
+  expect(row('Admin').getByText('02/01/2026')).toBeVisible()
   const own = screen.getByRole('rowheader', { name: /Admin/ })
   expect(own).toHaveTextContent('You')
   expect(own).toHaveTextContent('me@lab.example')
   expect(screen.getByRole('region', { name: 'Users list' })).toHaveAttribute('tabindex', '0')
+  expect(screen.getByText('Showing 1–3 of 3 users')).toBeVisible()
 })
 
-const pressed = (name: string) => within(row(name).getByRole('group', { name: `Account status of ${name}` }))
-  .getAllByRole('button').map((button) => [button.textContent, button.getAttribute('aria-pressed')])
-
-it('hides on your own row what the API forbids, shows only the status and links to the account page', () => {
+it('locks your own status switch and links to My account', () => {
   open()
   expect(row('Admin').getByRole('link', { name: 'My account' })).toHaveAttribute('href', '/account')
-  expect(row('Admin').getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit'])
-  expect(row('Admin').queryByRole('group')).not.toBeInTheDocument()
-  expect(row('Admin').getByText('Active')).toHaveAttribute('data-tone', 'completed')
+  const ownToggle = row('Admin').getByRole('switch', { name: 'Account status of Admin' })
+  expect(ownToggle).toBeDisabled()
+  expect(ownToggle).toHaveAttribute('aria-checked', 'true')
+  expect(row('Admin').getAllByRole('button', { name: /Edit/ })).toHaveLength(1)
+  expect(row('Admin').queryByRole('button', { name: /Reset password|Delete/ })).not.toBeInTheDocument()
 })
 
-it('shows your own inactive status too', () => {
-  renderRows([{ ...base, is_active: false }], 'en')
-  expect(screen.getByText('Inactive')).toHaveAttribute('data-tone', 'flagged')
-})
-
-it('offers each action with the user named, delete only when deletable', async () => {
+it('offers icon actions with accessible names, delete only when deletable', async () => {
   const spies = open()
-  const buttons = (name: string) => row(name).getAllByRole('button').map((button) => button.textContent)
-  expect(buttons('Bee')).toEqual(['Active', 'Inactive', 'Edit', 'Reset password', 'Delete'])
-  expect(buttons('Cee')).toEqual(['Active', 'Inactive', 'Edit', 'Reset password'])
+  expect(row('Bee').getByRole('button', { name: 'Edit · Bee' })).toBeVisible()
+  expect(row('Bee').getByRole('button', { name: 'Reset password · Bee' })).toBeVisible()
+  expect(row('Bee').getByRole('button', { name: 'Delete · Bee' })).toBeVisible()
+  expect(row('Cee').queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
   const user = userEvent.setup()
   await user.click(row('Bee').getByRole('button', { name: 'Edit · Bee' }))
   await user.click(row('Bee').getByRole('button', { name: 'Reset password · Bee' }))
@@ -86,16 +85,15 @@ it('offers each action with the user named, delete only when deletable', async (
   expect(spies.onAction.mock.calls.map(([action, target]) => [action, target.id])).toEqual([['edit', 2], ['reset', 2], ['delete', 2]])
 })
 
-it('presses the current status and asks only for the other one', async () => {
+it('toggles status switch for other users', async () => {
   const spies = open()
-  expect(pressed('Bee')).toEqual([['Active', 'true'], ['Inactive', 'false']])
-  expect(pressed('Cee')).toEqual([['Active', 'false'], ['Inactive', 'true']])
+  const beeToggle = row('Bee').getByRole('switch', { name: 'Account status of Bee' })
+  const ceeToggle = row('Cee').getByRole('switch', { name: 'Account status of Cee' })
+  expect(beeToggle).toHaveAttribute('aria-checked', 'true')
+  expect(ceeToggle).toHaveAttribute('aria-checked', 'false')
   const user = userEvent.setup()
-  await user.click(row('Bee').getByRole('button', { name: 'Active · Bee' }))
-  await user.click(row('Cee').getByRole('button', { name: 'Inactive · Cee' }))
-  expect(spies.onAction).not.toHaveBeenCalled()
-  await user.click(row('Bee').getByRole('button', { name: 'Inactive · Bee' }))
-  await user.click(row('Cee').getByRole('button', { name: 'Active · Cee' }))
+  await user.click(beeToggle)
+  await user.click(ceeToggle)
   expect(spies.onAction.mock.calls.map(([action, target]) => [action, target.id])).toEqual([['deactivate', 2], ['reactivate', 3]])
 })
 
@@ -106,41 +104,59 @@ it('puts decorative initials before the name, marked when the account is inactiv
   expect(screen.getByText('CE')).toHaveAttribute('data-active', 'false')
 })
 
-it('pages through the URL and changes the page size', async () => {
-  const spies = open({ page: 2, pages: 3 })
+it('pages through numbered links, arrows, and page size select', async () => {
+  const spies = open({ page: 2, pages: 3, total: 24, pageSize: 10 })
+  expect(screen.getByText('Showing 11–13 of 24 users')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/users?role=researcher')
   expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/users?role=researcher&page=3')
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'per page' }), '50')
+  expect(screen.getByRole('link', { name: 'Page 1' })).toHaveAttribute('href', '/users?role=researcher')
+  expect(screen.getByText('2', { selector: '[aria-current="page"]' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Page 3' })).toHaveAttribute('href', '/users?role=researcher&page=3')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '50')
   expect(spies.onSize).toHaveBeenCalledWith('50')
 })
 
-it('has no paging links at the ends or while the next page loads', () => {
-  open({ page: 2, pages: 3, updating: true, locale: 'th' })
+it.each([
+  [1, 8, ['Page 2', 'Page 3', 'Page 8']],
+  [4, 8, ['Page 1', 'Page 8']],
+  [7, 8, ['Page 1', 'Page 6', 'Page 8']],
+])('truncates page numbers cleanly for page %i of %i', (page, pages, links) => {
+  open({ page, pages, total: pages * 10, pageSize: 10 })
+  for (const label of links) expect(screen.getByRole('link', { name: label })).toBeInTheDocument()
+  expect(screen.getByText(String(page), { selector: '[aria-current="page"]' })).toBeVisible()
+})
+
+it('disables paging links while updating and hides arrows on single page', () => {
+  open({ page: 2, pages: 3, total: 30, updating: true, locale: 'th', pageSize: 10 })
   expect(screen.getByRole('region', { name: 'รายการผู้ใช้' })).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByText('กำลังอัปเดต…')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'ถัดไป' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'ก่อนหน้า' })).not.toBeInTheDocument()
 })
 
-it('shows no previous or next on a single page', () => {
+it('shows no previous or next links on a single page', () => {
   open()
   expect(screen.queryByRole('link', { name: 'Previous' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Next' })).not.toBeInTheDocument()
 })
 
 it.each([
-  [{ has_password: true, google_linked: false }, 'Password set', 'neutral'],
-  [{ has_password: false, google_linked: true }, 'Google linked', 'tested'],
-  [{ has_password: true, google_linked: true }, 'Password and Google', 'tested'],
-  [{ has_password: false, google_linked: false }, 'No sign-in method', 'flagged'],
-  [{ has_password: false, google_linked: false, must_change_password: true }, 'Temporary password', 'in_progress'],
-])('says how %o signs in', (state, label, tone) => {
+  [{ has_password: true, google_linked: false }, 'Password'],
+  [{ has_password: false, google_linked: true }, 'Google'],
+  [{ has_password: true, google_linked: true }, 'Password'],
+  [{ has_password: false, google_linked: false, must_change_password: true }, 'Temporary password'],
+])('shows the sign-in method for %o', (state, label) => {
   renderRows([{ ...base, ...state }], 'en')
-  expect(screen.getByText(label)).toHaveAttribute('data-tone', tone)
-  expect(screen.queryByText('Reset the password so they can sign in.') !== null).toBe(label === 'No sign-in method')
+  expect(screen.getByText(label)).toBeVisible()
 })
 
-it('tells the administrator in Thai to reset when there is no way to sign in', () => {
-  renderRows([{ ...base, has_password: false }], 'th')
+it('offers inline reset when another user has no sign-in method, and a hint on your own row', async () => {
+  const { onAction } = renderRows([{ ...base, id: 2, name: 'NoAuth', has_password: false, google_linked: false }], 'en', 1)
+  expect(screen.getByText('No sign-in method')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+  expect(onAction).toHaveBeenCalledWith('reset', expect.objectContaining({ id: 2 }))
+
+  renderRows([{ ...base, has_password: false, google_linked: false }], 'th', 1)
   expect(screen.getByText('ไม่มีวิธีเข้าสู่ระบบ')).toBeVisible()
   expect(screen.getByText('รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้')).toBeVisible()
 })

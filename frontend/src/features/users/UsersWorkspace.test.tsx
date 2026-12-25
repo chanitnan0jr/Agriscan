@@ -65,6 +65,7 @@ function open(path = '/users') {
 
 const location = () => screen.getByRole('status', { name: 'location' })
 const rowButton = (label: string, name = 'Bee') => screen.findByRole('button', { name: `${label} · ${name}` })
+const rowSwitch = (name = 'Bee') => screen.findByRole('switch', { name: `Account status of ${name}` })
 const dialog = () => within(screen.getByRole('dialog'))
 const notice = (text: string) => screen.findByText(text, { selector: 'output' })
 
@@ -144,10 +145,12 @@ it('moves to the last page when the URL is past it', async () => {
 it('keeps the page size in the URL', async () => {
   server(() => [bee])
   open('/users?page=1')
-  const size = await screen.findByRole('combobox', { name: 'per page' })
-  await userEvent.selectOptions(size, '100')
+  const size = await screen.findByRole('combobox', { name: 'Rows per page' })
+  await userEvent.selectOptions(size, '10')
+  expect(location()).toHaveTextContent('/users?page_size=10')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '100')
   expect(location()).toHaveTextContent('/users?page_size=100')
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'per page' }), '25')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '25')
   expect(location()).toHaveTextContent(/^\/users$/)
 })
 
@@ -188,12 +191,12 @@ it('resets a password only after confirmation and shows the new one', async () =
 })
 
 it.each([
-  ['Inactive', 'Deactivate', true, '{"updated_at":"stamp-2","is_active":false}', 'Bee was deactivated.'],
-  ['Active', 'Reactivate', false, '{"updated_at":"stamp-2","is_active":true}', 'Bee was reactivated.'],
-])('the %s switch asks to %s, sends only is_active with updated_at, announces it and focuses the notice', async (side, label, active, body, message) => {
+  ['Deactivate', true, '{"updated_at":"stamp-2","is_active":false}', 'Bee was deactivated.'],
+  ['Reactivate', false, '{"updated_at":"stamp-2","is_active":true}', 'Bee was reactivated.'],
+])('the status switch asks to %s, sends only is_active with updated_at, announces it and focuses the notice', async (label, active, body, message) => {
   const request = server(() => [{ ...bee, is_active: active }], (method) => (method === 'PATCH' ? Response.json({ user: bee }) : undefined))
   open()
-  await userEvent.click(await rowButton(side))
+  await userEvent.click(await rowSwitch())
   expect(sent(request)).toHaveLength(1)
   await userEvent.click(dialog().getByRole('button', { name: label }))
   const announced = await notice(message)
@@ -206,15 +209,15 @@ it.each([
 it('leaves the status as it was when the switch is cancelled', async () => {
   const request = server(() => [bee])
   open()
-  const other = await rowButton('Inactive')
-  await userEvent.click(other)
+  const toggle = await rowSwitch()
+  await userEvent.click(toggle)
   await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(other).toHaveAttribute('aria-pressed', 'false')
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
   expect(sent(request)).toHaveLength(1)
 })
 
-const kpi = (label: string) => within(screen.getByRole('region', { name: 'Account summary' })).getByText(label, { selector: 'dt' }).parentElement
+const kpi = (label: string) => within(screen.getByRole('navigation', { name: 'Account summary' })).getByRole('link', { name: new RegExp('^' + label) })
 
 it('counts the whole directory, whatever the filters, and again after a deactivation', async () => {
   let rows = [me, bee]
@@ -224,14 +227,27 @@ it('counts the whole directory, whatever the filters, and again after a deactiva
     return Response.json({ user: bee })
   })
   open('/users?search=bee')
-  await waitFor(() => expect(kpi('Active')).toHaveTextContent('2100% of all accounts'))
-  expect(kpi('Inactive')).toHaveTextContent('00% cannot sign in')
+  await waitFor(() => expect(kpi('Active User')).toHaveTextContent('Active User2100.0%'))
+  expect(kpi('Inactive User')).toHaveTextContent('Inactive User00.0%')
+  expect(kpi('Researcher')).toHaveTextContent('Researcher150.0%')
   expect(request).toHaveBeenCalledWith('/api/v1/users?status=active&page_size=1', expect.anything())
-  await userEvent.click(await rowButton('Inactive'))
+  await userEvent.click(await rowSwitch())
   await userEvent.click(dialog().getByRole('button', { name: 'Deactivate' }))
-  await waitFor(() => expect(kpi('Inactive')).toHaveTextContent('150% cannot sign in'))
-  expect(kpi('Active')).toHaveTextContent('150% of all accounts')
-  expect(kpi('Total users')).toHaveTextContent('2All registered accounts')
+  await waitFor(() => expect(kpi('Inactive User')).toHaveTextContent('Inactive User150.0%'))
+  expect(kpi('Active User')).toHaveTextContent('Active User150.0%')
+  expect(kpi('Total User')).toHaveTextContent('Total User2')
+})
+
+it('filters the list when clicking KPI cards and clears on Total User', async () => {
+  server(() => [me, bee])
+  open('/users')
+  await waitFor(() => expect(kpi('Total User')).toHaveAttribute('aria-current', 'page'))
+  await userEvent.click(kpi('Researcher'))
+  expect(location()).toHaveTextContent(/^\/users\?role=researcher$/)
+  expect(kpi('Researcher')).toHaveAttribute('aria-current', 'page')
+  await userEvent.click(kpi('Total User'))
+  expect(location()).toHaveTextContent(/^\/users$/)
+  expect(kpi('Total User')).toHaveAttribute('aria-current', 'page')
 })
 
 it('still lists users, with dashes and no second alert, when counting fails', async () => {
@@ -239,25 +255,25 @@ it('still lists users, with dashes and no second alert, when counting fails', as
     isCount(String(input)) ? Response.json({}, { status: 500 }) : Response.json(page([bee]))))
   open()
   expect(await screen.findByRole('table')).toBeVisible()
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Account summary' })).toHaveAttribute('aria-busy', 'false'))
-  expect(within(screen.getByRole('region', { name: 'Account summary' })).getAllByText('—')).toHaveLength(4)
+  await waitFor(() => expect(screen.getByRole('navigation', { name: 'Account summary' })).toHaveAttribute('aria-busy', 'false'))
+  expect(within(screen.getByRole('navigation', { name: 'Account summary' })).getAllByText('—')).toHaveLength(4)
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('says how many of the matching accounts are shown, and clears the filters from there', async () => {
   server(() => [bee], (_, path) => (path.includes('role=') ? Response.json(page([bee], { total: 30 })) : undefined))
   open('/users?role=researcher')
-  expect(await screen.findByText('Showing 1 of 30 accounts')).toBeVisible()
+  expect(await screen.findByText('Showing 1–1 of 30 users')).toBeVisible()
   await userEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
   expect(location()).toHaveTextContent(/^\/users$/)
-  expect(await screen.findByText('Showing 1 of 1 accounts')).toBeVisible()
+  expect(await screen.findByText('Showing 1–1 of 1 users')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
 
 it('says it is updating while the next filters load', async () => {
   server(() => [bee], (_, path) => (path.includes('status=') ? new Promise<Response>(() => undefined) : undefined))
   open()
-  await screen.findByText('Showing 1 of 1 accounts')
+  await screen.findByText('Showing 1–1 of 1 users')
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
   expect(screen.getByText('Updating…')).toBeVisible()
 })
@@ -307,7 +323,7 @@ it.each([
 it('closes a conflicting confirmation on reload', async () => {
   const request = server(() => [bee], (method) => (method === 'PATCH' ? Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }) : undefined))
   open()
-  await userEvent.click(await rowButton('Inactive'))
+  await userEvent.click(await rowSwitch())
   await userEvent.click(dialog().getByRole('button', { name: 'Deactivate' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Reload latest' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
