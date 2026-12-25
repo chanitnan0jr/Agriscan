@@ -145,6 +145,7 @@ export function describeMetadata(entry: AuditEntry, locale: Locale): { changes: 
 const saidInSentence: Readonly<Record<string, readonly string[]>> = {
   'auth.sign_in': ['method'],
   'auth.sign_in_failed': ['method', 'reason'],
+  'auth.sign_out': ['everywhere'],
   'account.temporary_password_cleared': ['by'],
 }
 
@@ -167,11 +168,14 @@ function changedFields(entry: AuditEntry, locale: Locale): string {
   return `: ${names.slice(0, NAMED_FIELDS).join(', ')}${more}`
 }
 
+/** Metadata that is only ever `true` and ends the sentence. */
+const sentenceEndings = ['aborted', 'everywhere'] as const
+
 /** One plain sentence; an action this build does not know shows its code. */
 export function summary(entry: AuditEntry, locale: Locale): string {
   const template = (auditActionCopy[locale] as Readonly<Record<string, string>>)[entry.action]
   if (!template) return entry.action
-  const { method, reason, process, format, row_count, aborted } = entry.metadata
+  const { method, reason, process, format, row_count } = entry.metadata
   const values: Readonly<Record<string, string>> = {
     method: formatValue('method', method, locale),
     reason: formatValue('reason', reason, locale),
@@ -181,5 +185,6 @@ export function summary(entry: AuditEntry, locale: Locale): string {
   }
   const text = template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]))
   if (namesFields.has(entry.action)) return text + changedFields(entry, locale)
-  return aborted === true ? `${text} · ${auditFieldCopy[locale].aborted}` : text
+  const ending = sentenceEndings.find((key) => entry.metadata[key] === true)
+  return ending ? `${text} · ${auditFieldCopy[locale][ending]}` : text
 }

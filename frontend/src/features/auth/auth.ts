@@ -31,7 +31,8 @@ export type AuthContextValue = {
   readonly replaceSession: (next: AuthSession) => void
   /** Changes only the display name, on whatever session that user has now. */
   readonly renameUser: (userId: number, name: string) => void
-  readonly logout: () => Promise<void>
+  /** Ends the session of this device, or with `everywhere` every session of the account. */
+  readonly logout: (everywhere?: boolean) => Promise<void>
   readonly can: (action: string) => boolean
 }
 

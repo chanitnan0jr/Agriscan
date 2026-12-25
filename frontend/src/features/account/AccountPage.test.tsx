@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ApiError } from '../../shared/api/client'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuthContext, useAuth, type AuthSession } from '../auth/auth'
 import { AuthProvider } from '../auth/AuthProvider'
@@ -18,7 +19,7 @@ const session: AuthSession = {
 }
 const fresh = { access_token: 'fresh', expires_in: 900, permissions: [], user: session.user }
 
-const spies = { forgetSession: vi.fn(), onOpenSignIn: vi.fn() }
+const spies = { forgetSession: vi.fn(), onOpenSignIn: vi.fn(), logout: vi.fn() }
 
 function Host({ locale, signedIn }: { locale: Locale; signedIn: boolean }) {
   const [current, setCurrent] = useState<AuthSession | null>(signedIn ? session : null)
@@ -26,7 +27,7 @@ function Host({ locale, signedIn }: { locale: Locale; signedIn: boolean }) {
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <AuthContext value={{
-          session: current, initializing: false, login: vi.fn(), logout: vi.fn(), can: () => false,
+          session: current, initializing: false, login: vi.fn(), logout: spies.logout, can: () => false,
           forgetSession: spies.forgetSession, replaceSession: setCurrent,
           renameUser: (userId, name) => setCurrent((prev) => (prev?.user.id === userId ? { ...prev, user: { ...prev.user, name } } : prev)),
         }}>
@@ -57,14 +58,14 @@ it('asks a guest to sign in and requests nothing', async () => {
 it.each([
   ['en', null, 'My account', 'Google sign-in', 'Not connected.'],
   ['th', 'a@gmail.example', 'บัญชีของฉัน', 'การเข้าสู่ระบบด้วย Google', 'เชื่อมต่อกับ a@gmail.example'],
-] as const)('shows the four sections with the Google status (%s)', async (locale, google, title, section, status) => {
+] as const)('shows the five sections with the Google status (%s)', async (locale, google, title, section, status) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...account, google_email: google }))
   open(locale)
   expect(screen.getByRole('heading', { level: 1, name: title })).toBeVisible()
   expect(screen.getByRole('status')).toBeVisible()
   const region = await screen.findByRole('region', { name: section })
   expect(within(region).getByText(status)).toBeVisible()
-  expect(screen.getAllByRole('region')).toHaveLength(4)
+  expect(screen.getAllByRole('region')).toHaveLength(5)
 })
 
 it('offers a retry when loading fails', async () => {
@@ -93,6 +94,35 @@ it('updates the name in the session after saving it', async () => {
   await userEvent.click(within(profile).getByRole('button', { name: 'Save name' }))
   expect(await screen.findByText('header: Nida K old')).toBeVisible()
   expect(within(profile).getByRole('status')).toHaveTextContent('Your name was saved.')
+})
+
+it('signs out of every device and then asks to sign in', async () => {
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') return Response.json(fresh)
+    return path === '/api/v1/auth/logout-all' ? new Response(null, { status: 204 }) : Response.json(account)
+  })
+  render(
+    <MemoryRouter>
+      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+        <AuthProvider><AccountPage onOpenSignIn={spies.onOpenSignIn} theme={{ dark: false, toggle: () => undefined }} /></AuthProvider>
+      </LocaleContext>
+    </MemoryRouter>,
+  )
+  const devices = await screen.findByRole('region', { name: 'Signed-in devices' })
+  await userEvent.click(within(devices).getByRole('button', { name: 'Sign out of all devices' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in to manage your account' })).toBeVisible()
+  expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout-all', expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer fresh' } }))
+})
+
+it('leads back to sign-in when the session ended before signing out everywhere', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(account))
+  open()
+  const devices = await screen.findByRole('region', { name: 'Signed-in devices' })
+  spies.logout.mockRejectedValueOnce(new ApiError(401, 'INVALID_TOKEN', ''))
+  await userEvent.click(within(devices).getByRole('button', { name: 'Sign out of all devices' }))
+  await userEvent.click(await within(devices).findByRole('button', { name: 'Sign in' }))
+  expect(spies.forgetSession).toHaveBeenCalledOnce()
+  expect(spies.onOpenSignIn).toHaveBeenCalledOnce()
 })
 
 async function submitPassword(formName: string, current: string | null) {

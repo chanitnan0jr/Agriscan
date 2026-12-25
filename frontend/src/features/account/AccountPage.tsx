@@ -10,6 +10,7 @@ import { GeneralAlert } from './GeneralAlert'
 import { PasswordForm } from './PasswordForm'
 import { Preferences, type ThemeControl } from './Preferences'
 import { ProfileForm } from './ProfileForm'
+import { SignOutEverywhere } from './SignOutEverywhere'
 import { useAccount } from './useAccount'
 import './Account.css'
 
@@ -76,12 +77,16 @@ function AccountContent({ session, theme, onSignIn }: { session: AuthSession; th
           onChanged={passwordChanged} onSignIn={onSignIn} />
       </Section>
       <Section title={t.google}><GoogleStatus account={account} /></Section>
+      <Section title={t.devices}>
+        <p className="ws-section-note">{t.devicesNote}</p>
+        <SignOutEverywhere onSignIn={onSignIn} />
+      </Section>
       <Section title={t.preferences}><Preferences theme={theme} /></Section>
     </div>
   )
 }
 
-/** /account: profile, password, Google status and display preferences for any signed-in user. */
+/** /account: profile, password, Google status, signed-in devices and display preferences for any signed-in user. */
 export default function AccountPage({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: ThemeControl }) {
   const { locale } = useLocale()
   const t = accountCopy[locale]

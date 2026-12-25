@@ -30,6 +30,8 @@ it.each([
   ['sample.process_step', {}, 'Moved a sample to "—"', 'เลื่อนตัวอย่างไปขั้น "—"'],
   ['sample.export_records', { format: 'csv', row_count: 12 }, 'Exported records as CSV (12 rows)', 'ส่งออกข้อมูลเป็น CSV (12 แถว)'],
   ['sample.export_records', { format: 'xlsx', row_count: 0, aborted: true }, 'Exported records as XLSX (0 rows) · Stopped early', 'ส่งออกข้อมูลเป็น XLSX (0 แถว) · หยุดก่อนเสร็จ'],
+  ['auth.sign_out', {}, 'Signed out', 'ออกจากระบบ'],
+  ['auth.sign_out', { everywhere: true }, 'Signed out · All devices', 'ออกจากระบบ · ทุกอุปกรณ์'],
   ['sample.merge', {}, 'sample.merge', 'sample.merge'],
 ])('says what happened for %s', (action, metadata, en, th) => {
   expect(summary(entry(action, metadata), 'en')).toBe(en)
@@ -134,6 +136,7 @@ it('knows which actions have one side only', () => {
 
 it('offers details only for what the sentence does not say', () => {
   expect(hasDetails(entry('auth.sign_in', { method: 'google' }), 'en')).toBe(false)
+  expect(hasDetails(entry('auth.sign_out', { everywhere: true }), 'en')).toBe(false)
   expect(hasDetails(entry('account.password_change', { was_temporary: true }), 'en')).toBe(true)
   expect(hasDetails(entry('sample.export_records', { format: 'csv', row_count: 1, data_scope: 'own_samples' }), 'en')).toBe(true)
 })
