@@ -12,6 +12,7 @@
 |---|---|---|
 | [`platform.go`](./platform.go) | [`platform_test.go`](./platform_test.go) | RFC 9457 `WriteProblem`, `WriteJSON`, `JSONStream`, middleware และ `IPRateLimiter` |
 | [`signer.go`](./signer.go) | [`signer_test.go`](./signer_test.go) | `HMACSigner` สำหรับ sign/verify JSON payload ด้วย `HMAC-SHA256` |
+| [`spreadsheet.go`](./spreadsheet.go) | [`spreadsheet_test.go`](./spreadsheet_test.go) | `EscapeFormula` / `UnescapeFormula` กันข้อความในไฟล์ CSV ถูกรันเป็นสูตร โดยอ่านกลับได้ค่าเดิม |
 
 ---
 

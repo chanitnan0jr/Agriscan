@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
 // Format selects the file format produced by GET /api/v1/samples/export.
@@ -89,7 +91,9 @@ func newCSVRowWriter(w io.Writer, toxins []string) (*csvRowWriter, error) {
 }
 
 func (w *csvRowWriter) WriteRow(r Row) error {
-	copy(w.buf, r.Meta[:])
+	for i, v := range r.Meta {
+		w.buf[i] = platform.EscapeFormula(v)
+	}
 	for i, code := range w.toxins {
 		if cell := r.Results[code]; cell.IsBelowLOD {
 			w.buf[len(r.Meta)+i] = BelowLODText
