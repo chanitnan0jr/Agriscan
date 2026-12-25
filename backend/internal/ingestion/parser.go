@@ -82,6 +82,7 @@ type ParsedToxin struct {
 
 // ParsedRow contains validated fields and toxin results extracted from one spreadsheet/CSV row.
 type ParsedRow struct {
+	ImportID        int64 // the import job the row belongs to, set by the worker
 	RowNumber       int
 	SampleID        string
 	FoodFeedType    *string

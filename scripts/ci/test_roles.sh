@@ -23,9 +23,16 @@ WITH relaxed AS (SELECT set_config('synchronous_commit', 'off', true))
 INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, metadata)
 SELECT NULL, 'auth.sign_in_failed', 'user', u.id::text, '{}'::jsonb FROM relaxed, users u
 WHERE u.email = 'ci-perms2@example.test' ON CONFLICT DO NOTHING;
+-- The import worker locks, claims, advances and ends a job.
+INSERT INTO import_jobs (user_id, filename, file_sha256, mode, file_data, total_rows)
+SELECT id, 'ci.csv', repeat('0', 64), 'update', 'x', 1 FROM users WHERE email = 'ci-perms2@example.test';
+SELECT pg_try_advisory_lock('import_jobs'::regclass::oid::bigint), pg_advisory_unlock('import_jobs'::regclass::oid::bigint);
+UPDATE import_jobs SET status = 'processing', started_at = NOW() WHERE status = 'queued' RETURNING file_data;
+UPDATE import_jobs SET status = 'completed', processed_rows = 1, report = 'x', finished_at = NOW(), file_data = NULL WHERE status = 'processing';
 -- The "never used" check of the user list and of user deletion reads who acted in the audit log.
 SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM import_jobs j WHERE j.user_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM sample_process_logs l WHERE l.conducted_by_id = u.id);
 DELETE FROM users WHERE email = 'ci-perms2@example.test';
 INSERT INTO samples (sample_id, sub_type, region, province) VALUES ('CI-PERMS', 'rice', 'Central', 'Bangkok');
@@ -49,6 +56,7 @@ BEGIN
      OR has_table_privilege('agriscan_app','audit_logs','UPDATE')
      OR has_table_privilege('agriscan_app','audit_logs','DELETE')
      OR has_table_privilege('agriscan_app','audit_logs','TRUNCATE')
+     OR has_table_privilege('agriscan_app','import_jobs','DELETE')
      OR has_table_privilege('agriscan_backup','samples','INSERT')
      OR NOT has_table_privilege('agriscan_backup','samples','SELECT') THEN
     RAISE EXCEPTION 'Unexpected role privileges';

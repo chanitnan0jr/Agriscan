@@ -164,6 +164,7 @@ func TestPGStoreListAndGet(t *testing.T) {
 	for name, sql := range map[string]string{
 		"updated a sample": `UPDATE samples SET updated_by_id = $1 WHERE sample_id = 'S1'`,
 		"approved a step":  `INSERT INTO sample_process_logs (sample_id, state, conducted_by_id) SELECT id, 'registered', $1 FROM samples LIMIT 1`,
+		"imported a file":  `INSERT INTO import_jobs (user_id, filename, file_sha256, mode, file_data, total_rows) VALUES ($1, 'a.csv', '', 'update', '', 0)`,
 		"acted in audit":   `INSERT INTO audit_logs (actor_id, action, resource_type) VALUES ($1, 'x', 'user')`,
 		"signed in":        `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) VALUES ($1, 'auth.sign_in', 'user', $1::bigint::text)`,
 	} {
