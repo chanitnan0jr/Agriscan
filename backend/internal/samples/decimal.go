@@ -99,7 +99,8 @@ func stripThousandsCommas(intPart string) (string, bool) {
 		return intPart, true
 	}
 	groups := strings.Split(intPart, ",")
-	if len(groups[0]) < 1 || len(groups[0]) > 3 {
+	// A first group starting with 0 means the comma stands for a decimal point: "0,005" must not be read as 5.
+	if len(groups[0]) < 1 || len(groups[0]) > 3 || groups[0][0] == '0' {
 		return "", false
 	}
 	for _, g := range groups[1:] {
