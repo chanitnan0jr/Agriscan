@@ -20,6 +20,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/locations"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
@@ -318,6 +319,9 @@ func forEachCSVRecord(data []byte, emit func(int, []string, *workbookRow) error)
 			return err
 		}
 		line, _ := cr.FieldPos(0)
+		for i, field := range rec {
+			rec[i] = platform.UnescapeFormula(field)
+		}
 		if err := emit(line, rec, nil); err != nil {
 			return err
 		}

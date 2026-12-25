@@ -616,3 +616,18 @@ func parseFile(filename string, r io.Reader, mode Mode, maxBytes int64) (parseRe
 	}
 	return res, nil
 }
+
+// An exported CSV quotes formula-like text; reading it back must give the stored text again.
+func TestCSVImportRemovesTheExportQuote(t *testing.T) {
+	t.Parallel()
+	const csv = "sample_id,sub_type,region,province,collected_by,additional_info,AFB1\n" +
+		"'-LAB-1,Rice,Central,Bangkok,'rice farmer,'=1+1,1\n"
+	res, err := parseFile("export.csv", strings.NewReader(csv), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 {
+		t.Fatalf("parse: %+v err=%v", res, err)
+	}
+	row := res.ValidRows[0]
+	if row.SampleID != "-LAB-1" || row.CollectedBy == nil || *row.CollectedBy != "'rice farmer" || row.AdditionalInfo == nil || *row.AdditionalInfo != "=1+1" {
+		t.Fatalf("row = %+v", row)
+	}
+}

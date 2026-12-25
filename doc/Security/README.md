@@ -113,7 +113,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 - SQL: parameterized ผ่าน `pgx` ทุก store (ไม่พบ string concat จากข้อมูลผู้ใช้ในไฟล์ที่ตรวจ: `auth`, `ingestion`, `export` store; ไม่ได้ audit ทุกบรรทัดของ `samples`/`dashboard`/`weather` store: `NEEDS CONFIRMATION` ด้วย `gosec` ใน CI)
 - Import: ตรวจ `sample_id` ห้าม `TEST-` ทั้งชั้นแอปและ DB `CHECK` ([`00001_initial_schema.sql` L43](../../backend/db/migrations/00001_initial_schema.sql)); parser ตรวจรูปแบบไฟล์/zip limit
-- **CSV/XLSX formula injection: GAP (ไม่มีการ escape)** [`export/writer.go`](../../backend/internal/export/writer.go) เขียนคอลัมน์ metadata (`sample_id`, `collected_by`, `additional_info`, `region` ฯลฯ) ลง CSV (`encoding/csv`) และ XLSX เป็นข้อความตามที่เก็บ ไม่มีการเติม `'` หน้า `= + - @ TAB CR` ผู้ใช้ที่นำเข้าได้จึงฝังสูตรที่ทำงานเมื่อผู้อื่นเปิดไฟล์ใน Excel ได้ (ค่าสารพิษผ่าน `excelNumericOrText` แยกเป็นตัวเลข/ข้อความ แต่ไม่ใช่ข้อกำหนดด้านความปลอดภัย) ข้อเสนอ: escape เซลล์ข้อความที่ขึ้นต้นด้วยอักขระข้างต้นใน writer ทั้งสอง (ไม่ได้แก้โค้ดตามขอบเขตงาน)
+- **CSV/XLSX formula injection: ป้องกันแล้ว** [`export/writer.go`](../../backend/internal/export/writer.go) เติม `'` หน้าเซลล์ metadata ใน CSV ที่ขึ้นต้นด้วย `= + - @ TAB CR LF` ([`platform.EscapeFormula`](../../backend/internal/platform/spreadsheet.go)) และ CSV importer ถอดเฉพาะ `'` ตัวนั้นออก (`UnescapeFormula`) export → import จึงได้ค่าเดิม · XLSX เก็บข้อความเป็น `inlineStr` จึงไม่ถูกประเมินเป็นสูตร
 - Export ตั้ง `Content-Disposition` จากชื่อไฟล์ที่เซิร์ฟเวอร์สร้างเอง (`samples_export_<UTC time>.<format>`) ไม่รับชื่อจากผู้ใช้
 
 ---
@@ -175,7 +175,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | 5 | **T** แก้ข้อมูลข้ามเจ้าของ | `own_samples` ใน SQL + `CanAccessOwner`, ตรวจใน transaction ของแถว (`rbac/policy.go`, `ingestion/service.go`) | IMPLEMENTED | Administrator ยก scope ทั้งแล็บโดยออกแบบ |
 | 6 | **T** แก้ไฟล์หลัง Preview / สลับรายการซ้ำ | `preview_token` ผูก uid, mode, sha256 ไฟล์, ชุดรหัสซ้ำ, exp 15m (`ingestion/token.go`) | IMPLEMENTED | token ไม่ one-time (ใช้ซ้ำได้ภายใน 15 นาที กับไฟล์เดิม) |
 | 7 | **T** SQL injection | parameterized pgx; DB CHECK/constraints (`00001_initial_schema.sql`) | IMPLEMENTED | ยังไม่ audit ทุก store ด้วยมือ |
-| 8 | **T** CSV/XLSX formula injection ในไฟล์ export | ไม่มี | **GAP** | ดูข้อ 6.3 |
+| 8 | **T** CSV/XLSX formula injection ในไฟล์ export | escape เซลล์ CSV ด้วย `'` (`platform/spreadsheet.go`); XLSX เป็นข้อความ | IMPLEMENTED | ดูข้อ 6.3 |
 | 9 | **R** ปฏิเสธการกระทำ | `audit_logs` ของ import/export/sample/บัญชี/การเข้าสู่ระบบ พร้อม actor (`internal/audit`); role ของแอปแก้หรือลบแถวไม่ได้ | IMPLEMENTED (บางส่วน) | ไม่มี audit ของการปฏิเสธสิทธิ์; เจ้าของฐานข้อมูลยังแก้ได้; ไม่เก็บ IP |
 | 10 | **I** อ่านข้อมูลเกินสิทธิ์ | `rbac.Require` + DataScope ทุก route ข้อมูล; export preflight `SCOPE_FORBIDDEN` | IMPLEMENTED | ไม่ได้ทดสอบ penetration |
 | 11 | **I** เปิดเผยข้อมูลผ่าน error/log | RFC 9457 `WriteProblem` ข้อความทั่วไป, `Recover` ไม่ส่ง panic; ข้อผิดพลาด DB ถูก log ไม่ส่ง client | IMPLEMENTED | `ErrValidation` ส่ง `err.Error()` ให้ client |
@@ -210,9 +210,8 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 
 ## 12. รายการที่ควรทำต่อ (เรียงตามความเสี่ยง)
 
-1. **P1** escape formula injection (`= + - @ TAB CR`) ใน CSV/XLSX export
-2. **P1** เปิด `COOKIE_SECURE=true` และ HSTS ที่ edge ก่อนใช้งานจริง; ทำ TLS ที่ origin
-3. **P1** ใส่ rate limiter ให้ `GET /samples*`, `/auth/me`; ตรวจการนับ IP หลัง proxy เมื่อ `ORIGIN_VERIFY_SECRET` ว่าง
-4. **P2** หมุน refresh token / ตรวจ reuse; ตรวจ ID token + nonce ของ Google
-5. **P2** audit event ของการปฏิเสธสิทธิ์ และนโยบายเก็บรักษา log
-6. **P3** pin เวอร์ชันเครื่องมือและ digest ของ image ใน CI/Compose
+1. **P1** เปิด `COOKIE_SECURE=true` และ HSTS ที่ edge ก่อนใช้งานจริง; ทำ TLS ที่ origin
+2. **P1** ใส่ rate limiter ให้ `GET /samples*`, `/auth/me`; ตรวจการนับ IP หลัง proxy เมื่อ `ORIGIN_VERIFY_SECRET` ว่าง
+3. **P2** หมุน refresh token / ตรวจ reuse; ตรวจ ID token + nonce ของ Google
+4. **P2** audit event ของการปฏิเสธสิทธิ์ และนโยบายเก็บรักษา log
+5. **P3** pin เวอร์ชันเครื่องมือและ digest ของ image ใน CI/Compose

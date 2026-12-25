@@ -314,3 +314,31 @@ func BenchmarkExportXLSX(b *testing.B) {
 		_ = w.Close()
 	}
 }
+
+func TestCSVRowWriterEscapesFormulas(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	w, err := newCSVRowWriter(&buf, []string{"AFB1"})
+	if err != nil {
+		t.Fatalf("newCSVRowWriter: %v", err)
+	}
+	row := Row{Results: map[string]Cell{"AFB1": {Value: "1.5"}}}
+	row.Meta[0] = "=HYPERLINK(\"http://evil.example\")"
+	row.Meta[10] = "@cmd"
+	row.Meta[11] = "plain note"
+	if err := w.WriteRow(row); err != nil {
+		t.Fatalf("WriteRow: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	records, err := csv.NewReader(bytes.NewReader(buf.Bytes()[len(utf8BOM):])).ReadAll()
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	got := records[1]
+	if got[0] != "'=HYPERLINK(\"http://evil.example\")" || got[10] != "'@cmd" || got[11] != "plain note" || got[len(metadataColumns)] != "1.5" {
+		t.Fatalf("cells = %q", got)
+	}
+}
