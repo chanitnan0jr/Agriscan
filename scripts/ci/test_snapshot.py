@@ -60,6 +60,13 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_province_of_a_hidden_region(self):
+        self.payload["sections"]["regional"]["provinces"] = [
+            dict(province="Chiang Mai", region="Northern", sample_count=12, positive_count=None, positive_pct=None,
+                 dominant_toxin=None, dominant_commodity=None)]
+        with self.assertRaisesRegex(ValueError, "hidden region"):
+            self.check()
+
     def test_hidden_positive_inferred_from_total(self):
         self.payload["sections"]["kpis"] = dict(total_samples=20, positive_samples=10, positive_pct=50,
                                                 provinces_covered=2, active_toxins_detected=0)

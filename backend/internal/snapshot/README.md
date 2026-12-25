@@ -17,6 +17,7 @@
 
 - ไม่เผยแพร่กลุ่มที่มี `sample_count < 5` (`MinGroupSize`) ใช้กับจังหวัด ภูมิภาค สินค้า สารพิษ (`tested_count`) heatmap cell, intersection, node และ link
 - `positive_count`/`positive_pct` เป็น `null` เมื่อฝั่งบวกหรือฝั่งลบของกลุ่มมี `1..4` Sample หรือเมื่อร้อยละที่ปัดแล้วบอกจำนวนเล็กได้ (กติกาเดียวกับ [`scripts/ci/snapshot.py`](../../../scripts/ci/snapshot.py)) ศูนย์จริงเผยแพร่ได้
+- จังหวัดเผยแพร่เฉพาะเมื่อภูมิภาคของจังหวัดนั้นถูกเผยแพร่ (ไม่เช่นนั้น ยอดรวม − ภูมิภาคที่เห็น − จังหวัดนั้น ใช้คำนวณย้อนภูมิภาคที่ซ่อนได้) release gate `scripts/ci/snapshot.py` ตรวจกติกานี้ด้วย
 - **Complementary suppression** `shrink` ซ่อนกลุ่มที่เล็กที่สุดเพิ่มทีละกลุ่มจนส่วนที่เหลือเมื่อเทียบกับยอดแม่ (KPI, ภูมิภาคของจังหวัด, ภูมิภาค/สินค้าของ heatmap cell, จำนวน positive sample ของ intersection) เป็น `0` หรือ `>= 5` และผลบวก/ลบที่ซ่อนรวมกันไม่เล็ก ทำซ้ำข้ามความสัมพันธ์จนนิ่ง
 - **Network** node/link ถูกซ่อนเมื่อจำนวนที่ไม่อยู่ใน intersection ที่เผยแพร่เหลือ `1..4`
 - **Co-contamination** `toxins_per_sample` เผยแพร่เมื่อยอด positive เผยแพร่ได้ และ bucket ที่ถูกซ่อนต้องมีอย่างน้อย 2 bucket รวมกัน `>= 5` ไม่เช่นนั้นซ่อน bucket เพิ่ม; `avg_toxins_per_sample`, `pct_two_plus`, `pct_three_plus` เป็น `null` เมื่อมี bucket ถูกซ่อนหรือไม่ได้เผยแพร่ bucket; ร้อยละที่เป็นสัดส่วนของ positive sample คิดฐานเป็น positive sample (ไม่ใช่ยอดรวม); intersection ถูกตรวจส่วนที่เหลือเทียบกับยอด positive, bucket ขนาดเดียวกัน และ `tested_count` ของสารพิษที่ `positive_count` ถูกซ่อน
