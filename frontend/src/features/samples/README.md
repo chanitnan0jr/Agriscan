@@ -21,8 +21,8 @@
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
 | [`SamplesBoundary.tsx`](./SamplesBoundary.tsx) | [`SamplesBoundary.test.tsx`](./SamplesBoundary.test.tsx) | Route gate 4 สถานะ (`loading`, `signInRequired`, `accessDenied`, authorized) ในสไตล์ CoE-GFS card, อ่าน `data_scope` จาก `session.permissions` โดยตรง (ไม่ยิง `/auth/me` ซ้ำ), ครอบ `QueryClientProvider` ต่อ `session.user.id` และส่ง `SamplesOutletContext` |
-| [`SamplesPage.tsx`](./SamplesPage.tsx) | [`SamplesPage.test.tsx`](./SamplesPage.test.tsx) | พื้นที่ทำงาน Samples พร้อมปุ่มส่งออก/นำเข้า/เพิ่มที่หัวหน้า, แถบ KPI, แท็บสถานะ, ตารางที่เลือกคอลัมน์ได้, แบ่งหน้าฝั่งเซิร์ฟเวอร์ และเปิด pop-up ส่งออก/นำเข้าตามที่อยู่ |
-| [`SampleKpis.tsx`](./SampleKpis.tsx) | [`SampleKpis.test.tsx`](./SampleKpis.test.tsx) | แถบนับ 4 ช่อง (ทั้งหมด, เสร็จแล้ว, กำลังวิเคราะห์, ติดธง) พร้อมร้อยละ แต่ละช่องเป็นลิงก์กรองตามสถานะ |
+| [`SamplesPage.tsx`](./SamplesPage.tsx) | [`SamplesPage.test.tsx`](./SamplesPage.test.tsx) | พื้นที่ทำงาน Samples พร้อมปุ่มส่งออก/นำเข้า/เพิ่มที่หัวหน้า, การ์ด KPI กลาง (`KpiCards`), แท็บสถานะ, ตารางการ์ดแยกกรอบ (pill ไอคอน `Food`/`Animal feed`, `Status`, `Risk` แสดงเป็นค่าเริ่มต้น, แถวผลบวกไฮไลต์สีชมพูจาง, ปุ่ม `View` และเมนู `•••` Edit/Export ตามสิทธิ์), แบ่งหน้าฝั่งเซิร์ฟเวอร์ และเปิด pop-up ส่งออก/นำเข้าตามที่อยู่ |
+| [`SampleKpis.tsx`](./SampleKpis.tsx) | [`SampleKpis.test.tsx`](./SampleKpis.test.tsx) | การ์ดนับ 4 ใบ (`Total samples`, `Completed`, `In analysis`, `Flagged`) reuse [`KpiCards`](../../shared/ui/KpiCards.tsx) พร้อมไอคอนเฉพาะ Samples และร้อยละ |
 | [`SampleExportDialog.tsx`](./SampleExportDialog.tsx) | [`SampleExportDialog.test.tsx`](./SampleExportDialog.test.tsx) | pop-up เลือกขอบเขตและรูปแบบไฟล์ แสดงตัวกรองที่จะส่งไปยัง Go และจำนวนรายการ |
 | [`SampleExportButton.tsx`](./SampleExportButton.tsx) | [`SampleExportButton.test.tsx`](./SampleExportButton.test.tsx) | ปุ่มดาวน์โหลดใน pop-up ส่งออก ยกเลิกคำขอเมื่อปิด กันกดซ้ำ บอกชื่อไฟล์ที่บันทึก และแสดงข้อผิดพลาด |
 | [`ImportStatus.tsx`](./ImportStatus.tsx) | [`ImportStatus.test.tsx`](./ImportStatus.test.tsx) | บรรทัดสถานะงานนำเข้าบนหน้ารายการ |

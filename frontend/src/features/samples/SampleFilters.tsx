@@ -280,7 +280,7 @@ export function SampleFilters({ criteria, options, onChange }: {
   return (
     <section aria-labelledby={headingId} className="samples-filters">
       <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
-      <div className="ws-surface samples-filter-bar">
+      <div className="samples-filter-bar">
         <label className="samples-search">
           <span className="sr-only">{t.search}</span>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />

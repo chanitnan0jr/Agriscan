@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
@@ -75,25 +76,6 @@ function useUserList(token: string) {
   return { criteria, result, setCurrent, changePageSize }
 }
 
-/** How many accounts are on screen out of those that match, and the way back to all of them. */
-function ListSummary({ list }: { list: ReturnType<typeof useUserList> }) {
-  const { locale } = useLocale()
-  const t = usersCopy[locale]
-  const { criteria, result } = list
-  const found = criteria && !result.isError ? result.data : undefined
-  // With no match at all, the empty state says so and offers the reset itself.
-  const none = found?.total === 0
-  const clearTo = criteria && !none && isFiltered(criteria) ? usersUrl(clearedUserFilters(criteria)) : null
-  let text = ''
-  if (found && !none) text = result.isPlaceholderData ? t.updating : fillTemplate(t.showing, { shown: String(found.data.length), total: String(found.total) })
-  return (
-    <div className={text || clearTo ? 'users-summary' : 'sr-only'}>
-      <output>{text}</output>
-      {clearTo && <Link to={clearTo} className="users-clear">{t.clear}</Link>}
-    </div>
-  )
-}
-
 function ListBody({ list, selfId, onAction, onSignIn }: {
   list: ReturnType<typeof useUserList>; selfId: number; onAction: (action: RowAction, user: ManagedUser) => void; onSignIn: () => void
 }) {
@@ -124,7 +106,7 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
   if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={userPageUrl(criteria, pages)} replace />
   if (total === 0) return <EmptyState criteria={criteria} />
   return (
-    <UsersTable rows={data} criteria={criteria} page={page} pages={pages} pageSize={page_size} updating={result.isPlaceholderData}
+    <UsersTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size} updating={result.isPlaceholderData}
       selfId={selfId} onAction={onAction} onSize={changePageSize} />
   )
 }
@@ -136,19 +118,27 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
   const list = useUserList(token)
   const { form, confirm, choose, notice, noticeRef, secret, dropSecret } = useUserActions(session, onSignIn)
   const editing = form.form?.user ?? null
+  const found = list.criteria && !list.result.isError ? list.result.data : undefined
+  const clearTo = list.criteria && found?.total !== 0 && isFiltered(list.criteria)
+    ? usersUrl(clearedUserFilters(list.criteria))
+    : null
 
   return (
     <section className="ws-page">
       <PageHeading
         title={t.title}
         description={t.subtitle}
-        actions={<button type="button" className="ws-control ws-primary" onClick={() => form.open(null)}>{t.addUser}</button>}
+        actions={(
+          <button type="button" className="ws-control ws-primary" onClick={() => form.open(null)}>
+            <Plus aria-hidden="true" className="size-4" />
+            <span>{t.addUser}</span>
+          </button>
+        )}
       />
-      <output ref={noticeRef} tabIndex={-1} className={notice ? 'ws-notice' : 'sr-only'}>{notice && fillTemplate(t[notice.key], { name: notice.name })}</output>
-      <UsersKpis token={token} />
-      <div className="ws-surface users-panel">
-        <UserFilters criteria={list.criteria ?? emptyCriteria} onChange={(next, replace) => list.setCurrent(next, { replace })} />
-        <ListSummary list={list} />
+      <output ref={noticeRef} tabIndex={-1} className={notice ? 'ws-notice mb-4' : 'sr-only'}>{notice && fillTemplate(t[notice.key], { name: notice.name })}</output>
+      <UsersKpis token={token} criteria={list.criteria ?? emptyCriteria} />
+      <UserFilters criteria={list.criteria ?? emptyCriteria} clearTo={clearTo} onChange={(next, replace) => list.setCurrent(next, { replace })} />
+      <div className="users-results">
         <ListBody list={list} selfId={session.user.id} onAction={choose} onSignIn={onSignIn} />
       </div>
       {form.form && (

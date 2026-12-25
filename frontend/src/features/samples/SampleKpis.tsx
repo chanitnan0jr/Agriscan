@@ -1,26 +1,30 @@
-import { Link } from 'react-router'
+import { AlertTriangle, CheckCircle2, Clock, FlaskConical, type LucideIcon } from 'lucide-react'
 import { useLocale } from '../../shared/i18n/locale'
+import { KpiCards, type KpiCardTone } from '../../shared/ui/KpiCards'
 import { sampleCopy, statusCopy } from './copy'
 import { sampleStatusUrl } from './sampleCriteria'
 import type { SampleStatusCounts } from './samplesApi'
 
 export type SampleKpiStats = { readonly total: number; readonly counts: SampleStatusCounts }
 
-type Tone = 'neutral' | 'completed' | 'in_progress' | 'flagged'
-type Segment = { readonly status: '' | 'completed' | 'in_analysis' | 'flagged'; readonly tone: Tone }
+type Segment = {
+  readonly status: '' | 'completed' | 'in_analysis' | 'flagged'
+  readonly tone: KpiCardTone
+  readonly Icon: LucideIcon
+}
 
 const segments: readonly Segment[] = [
-  { status: '', tone: 'neutral' },
-  { status: 'completed', tone: 'completed' },
-  { status: 'in_analysis', tone: 'in_progress' },
-  { status: 'flagged', tone: 'flagged' },
+  { status: '', tone: 'brand', Icon: FlaskConical },
+  { status: 'completed', tone: 'completed', Icon: CheckCircle2 },
+  { status: 'in_analysis', tone: 'in_progress', Icon: Clock },
+  { status: 'flagged', tone: 'flagged', Icon: AlertTriangle },
 ]
 
 function share(count: number, total: number) {
   return total === 0 ? 0 : Math.round(count * 100 / total)
 }
 
-/** Four clickable status KPIs in one compact bordered strip. */
+/** Four clickable status KPI cards reusing the shared workspace card component. */
 export function SampleKpis({ stats, criteria }: { stats: SampleKpiStats | null; criteria: URLSearchParams }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -37,25 +41,22 @@ export function SampleKpis({ stats, criteria }: { stats: SampleKpiStats | null; 
   } as const
 
   return (
-    <nav aria-label={t.kpiSummary} aria-busy={stats === null} className="sample-kpis">
-      {segments.map(({ status, tone }) => {
+    <KpiCards
+      label={t.kpiSummary}
+      busy={stats === null}
+      items={segments.map(({ status, tone, Icon }) => {
         const view = views[status]
-        return (
-          <Link
-            key={status || 'all'}
-            to={sampleStatusUrl(criteria, status)}
-            data-tone={tone}
-            aria-current={selected === status ? 'page' : undefined}
-            className="sample-kpi"
-          >
-            <span className="sample-kpi-label">{view.label}</span>
-            <span className="sample-kpi-row">
-              <span className="sample-kpi-value">{stats ? view.value : '—'}</span>
-              {stats && <span className="sample-kpi-share">{view.pct}%</span>}
-            </span>
-          </Link>
-        )
+        return {
+          key: status || 'all',
+          label: view.label,
+          value: stats ? view.value : null,
+          share: stats ? `${view.pct}%` : null,
+          to: sampleStatusUrl(criteria, status),
+          tone,
+          active: selected === status,
+          Icon,
+        }
       })}
-    </nav>
+    />
   )
 }
