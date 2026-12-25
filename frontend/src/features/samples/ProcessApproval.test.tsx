@@ -9,7 +9,7 @@ import type { ProcessLog, SampleDetail } from './samplesApi'
 
 const states = ['registered', 'preparing', 'prepared', 'analyzing', 'recorded', 'completed']
 const logsUpTo = (last: string): ProcessLog[] => states.slice(0, states.indexOf(last) + 1)
-  .map((state) => ({ state, test_id: '', notes: '', conducted_by: 'Admin', created_at: '2026-05-01T00:00:00Z' }))
+  .map((state) => ({ state, test_id: '', notes: '', conducted_by: 'Admin', performed_by: '', created_at: '2026-05-01T00:00:00Z' }))
 const base: SampleDetail = {
   sample_id: 'A/B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food', collection_date: null,
   received_at: '2026-05-01T00:00:00Z', status: 'in_progress', tested_toxin_count: 0, positive_toxin_count: 0, screening_result: null,
@@ -50,7 +50,7 @@ const dialog = () => screen.getByRole('dialog', { name: 'Approve this step?' })
 
 afterEach(() => vi.restoreAllMocks())
 
-it('shows the current and next step with the next step description and optional fields, but no name field', () => {
+it('shows the current and next step with the next step description and optional fields, but no field for the account that records it', () => {
   setup()
   expect(screen.getByRole('heading', { level: 2, name: 'Approve next step' })).toBeVisible()
   expect(screen.getByText(/Current:/)).toHaveTextContent('Current: Preparing')
@@ -58,7 +58,10 @@ it('shows the current and next step with the next step description and optional 
   expect(screen.getByText('Preparing process finished')).toBeVisible()
   expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('')
   expect(screen.getByLabelText('Notes (optional)')).toHaveValue('')
-  expect(screen.queryByLabelText(/name|conducted/i)).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Performed by (optional)')).toHaveValue('')
+  expect(screen.getByLabelText('Performed by (optional)')).toHaveAttribute('maxlength', '255')
+  expect(screen.getByLabelText('Performed by (optional)')).toHaveAccessibleDescription('Leave blank if you did this step yourself.')
+  expect(screen.queryByLabelText(/name|conducted|account/i)).not.toBeInTheDocument()
   expect(screen.getByText(/Your account is recorded/)).toBeVisible()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
@@ -69,10 +72,11 @@ it('starts a sample without any step at registered', () => {
   expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Registered')
 })
 
-it('confirms first, then posts exactly the next step with the version, test id and notes, and reports it', async () => {
+it('confirms first, then posts exactly the next step with the version, test id, performer and notes, and reports it', async () => {
   const user = userEvent.setup()
   const { request, onSaved } = setup()
   await user.type(screen.getByLabelText('Test ID (optional)'), ' T-7 ')
+  await user.type(screen.getByLabelText('Performed by (optional)'), 'Khun Nok')
   await user.type(screen.getByLabelText('Notes (optional)'), 'ran twice')
   await user.click(approveButton())
   expect(request).not.toHaveBeenCalled()
@@ -84,10 +88,9 @@ it('confirms first, then posts exactly the next step with the version, test id a
   const [url, init] = request.mock.calls[0] ?? []
   expect(url).toBe(path)
   expect(init).toMatchObject({ method: 'POST' })
-  expect(JSON.parse(String(init?.body))).toEqual({ state: 'prepared', updated_at: 'v1', test_id: 'T-7', notes: 'ran twice' })
+  expect(JSON.parse(String(init?.body))).toEqual({ state: 'prepared', updated_at: 'v1', test_id: 'T-7', performed_by: 'Khun Nok', notes: 'ran twice' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('')
-  expect(screen.getByLabelText('Notes (optional)')).toHaveValue('')
+  for (const label of ['Test ID (optional)', 'Performed by (optional)', 'Notes (optional)']) expect(screen.getByLabelText(label)).toHaveValue('')
 })
 
 it('announces the approval in a polite status region and moves focus to it', async () => {

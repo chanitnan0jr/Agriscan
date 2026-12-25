@@ -11,7 +11,7 @@ const detail = {
   collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   received_at: '2026-05-01T00:00:00Z', additional_info: null, screening_result: 'positive',
   purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
-  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' }],
+  process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 
@@ -203,8 +203,8 @@ it('hides Delete without the permission', async () => {
 })
 
 const twoSteps = [
-  { state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', created_at: '2026-05-01T03:00:00Z' },
-  { state: 'preparing', test_id: 'T-1', notes: 'milled', conducted_by: null, created_at: '2026-05-02T03:00:00Z' },
+  { state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' },
+  { state: 'preparing', test_id: 'T-1', notes: 'milled', conducted_by: null, performed_by: '', created_at: '2026-05-02T03:00:00Z' },
 ]
 
 it('shows the process timeline to everyone who can see the sample, but no approval card', async () => {
@@ -228,7 +228,7 @@ it('says once that a flagged sample stays flagged while its steps advance, also 
 it('lets an administrator approve the next step and refreshes the timeline without another request for the detail', async () => {
   const user = userEvent.setup()
   const after = { ...detail, status: 'in_progress', mycotoxin_results: [], updated_at: '2026-05-03T00:00:00Z', process_logs: [
-    ...twoSteps, { state: 'prepared', test_id: '', notes: '', conducted_by: 'Admin', created_at: '2026-05-03T00:00:00Z' },
+    ...twoSteps, { state: 'prepared', test_id: '', notes: '', conducted_by: 'Admin', performed_by: '', created_at: '2026-05-03T00:00:00Z' },
   ] }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
     String(url).endsWith('/process-steps') ? Response.json(after) : Response.json({ ...detail, status: 'in_progress', mycotoxin_results: [], process_logs: twoSteps })

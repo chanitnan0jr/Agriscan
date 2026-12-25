@@ -5,10 +5,10 @@ export { noteText, processStateCopy, stateLabel }
 
 const en = {
   timelineTitle: 'Process timeline', timelineEmpty: 'No process steps have been recorded yet.', timelineLabel: 'Process steps',
-  by: 'by', testId: 'Test ID', notes: 'Notes', unknownActor: 'a removed account', current: 'Current step',
+  by: 'recorded by', performedBy: 'Performed by', testId: 'Test ID', notes: 'Notes', unknownActor: 'a removed account', current: 'Current step',
   approveTitle: 'Approve next step', approveIntro: 'Each step is approved by an administrator, one at a time and in order. Your account is recorded.',
   from: 'Current', to: 'Next', allDone: 'All process steps completed',
-  testIdLabel: 'Test ID (optional)', notesLabel: 'Notes (optional)', approve: 'Approve step',
+  testIdLabel: 'Test ID (optional)', performedByLabel: 'Performed by (optional)', performedByHint: 'Leave blank if you did this step yourself.', notesLabel: 'Notes (optional)', approve: 'Approve step',
   confirmTitle: 'Approve this step?', confirmBody: 'Move sample {id} to "{state}"? The step is recorded under your name and cannot be undone.',
   confirm: 'Approve', approving: 'Approving…', cancel: 'Cancel',
   approved: 'Step approved: {state}.',
@@ -27,10 +27,10 @@ export const processCopy = {
   en,
   th: {
     timelineTitle: 'ขั้นตอนการดำเนินงาน', timelineEmpty: 'ยังไม่มีการบันทึกขั้นตอน', timelineLabel: 'ขั้นตอนการดำเนินงาน',
-    by: 'โดย', testId: 'รหัสการทดสอบ', notes: 'หมายเหตุ', unknownActor: 'บัญชีที่ถูกลบแล้ว', current: 'ขั้นตอนปัจจุบัน',
+    by: 'บันทึกโดย', performedBy: 'ผู้ดำเนินการ', testId: 'รหัสการทดสอบ', notes: 'หมายเหตุ', unknownActor: 'บัญชีที่ถูกลบแล้ว', current: 'ขั้นตอนปัจจุบัน',
     approveTitle: 'อนุมัติขั้นตอนถัดไป', approveIntro: 'ผู้ดูแลระบบอนุมัติทีละขั้นตามลำดับ ระบบจะบันทึกบัญชีของคุณไว้',
     from: 'ปัจจุบัน', to: 'ถัดไป', allDone: 'ดำเนินการครบทุกขั้นตอนแล้ว',
-    testIdLabel: 'รหัสการทดสอบ (ไม่บังคับ)', notesLabel: 'หมายเหตุ (ไม่บังคับ)', approve: 'อนุมัติขั้นตอน',
+    testIdLabel: 'รหัสการทดสอบ (ไม่บังคับ)', performedByLabel: 'ผู้ดำเนินการ (ไม่บังคับ)', performedByHint: 'เว้นว่างหากคุณทำขั้นตอนนี้เอง', notesLabel: 'หมายเหตุ (ไม่บังคับ)', approve: 'อนุมัติขั้นตอน',
     confirmTitle: 'อนุมัติขั้นตอนนี้หรือไม่', confirmBody: 'เลื่อนตัวอย่าง {id} ไปที่ "{state}" ใช่หรือไม่ ขั้นตอนจะถูกบันทึกในชื่อของคุณและย้อนกลับไม่ได้',
     confirm: 'อนุมัติ', approving: 'กำลังอนุมัติ…', cancel: 'ยกเลิก',
     approved: 'อนุมัติขั้นตอนแล้ว: {state}',

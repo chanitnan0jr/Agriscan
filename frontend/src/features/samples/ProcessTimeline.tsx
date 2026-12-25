@@ -13,6 +13,7 @@ function LogMeta({ log }: { log: ProcessLog }) {
         {' · '}
         {t.by} {log.conducted_by ?? t.unknownActor}
       </p>
+      {log.performed_by !== '' && <p className="process-step-extra"><span>{t.performedBy}:</span> {log.performed_by}</p>}
       {log.test_id !== '' && <p className="process-step-extra"><span>{t.testId}:</span> <span className="font-mono">{log.test_id}</span></p>}
       {log.notes !== '' && <p className="process-step-extra"><span>{t.notes}:</span> {noteText(locale, log.notes)}</p>}
     </>

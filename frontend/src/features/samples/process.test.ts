@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../shared/api/client'
-import { advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, nextProcessState, processStates } from './process'
+import { advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, emptyApprovalInputs, nextProcessState, processStates } from './process'
 import type { ProcessLog } from './samplesApi'
 
-const log = (state: string): ProcessLog => ({ state, test_id: '', notes: '', conducted_by: null, created_at: '2026-05-01T00:00:00Z' })
+const log = (state: string): ProcessLog => ({ state, test_id: '', notes: '', conducted_by: null, performed_by: '', created_at: '2026-05-01T00:00:00Z' })
 const problem = (status: number, code: string, fieldErrors: ApiError['fieldErrors'] = []) => new ApiError(status, code, 'detail', 'req', fieldErrors)
 
 describe('process states', () => {
@@ -45,12 +45,12 @@ describe('classifyAdvanceError', () => {
 })
 
 describe('advanceFieldErrors', () => {
-  it('keys only the two inputs of the card by name', () => {
+  it('keys only the inputs of the card by name', () => {
     const errors = [
       { field: 'test_id', code: 'INVALID_TEXT', message: 'a' }, { field: 'notes', code: 'VALIDATION_ERROR', message: 'b' },
-      { field: 'state', code: 'INVALID_ENUM', message: 'c' },
+      { field: 'performed_by', code: 'VALIDATION_ERROR', message: 'd' }, { field: 'state', code: 'INVALID_ENUM', message: 'c' },
     ]
-    expect(advanceFieldErrors({ kind: 'invalid', errors })).toEqual({ test_id: errors[0], notes: errors[1] })
+    expect(advanceFieldErrors({ kind: 'invalid', errors })).toEqual({ test_id: errors[0], notes: errors[1], performed_by: errors[2] })
   })
 
   it('is empty for no failure and for every other kind', () => {
@@ -61,9 +61,10 @@ describe('advanceFieldErrors', () => {
 })
 
 describe('advanceBody', () => {
-  it('sends the state and version, plus test_id and notes only when filled, trimmed', () => {
-    expect(advanceBody('preparing', '', '', 'v1')).toEqual({ state: 'preparing', updated_at: 'v1' })
-    expect(advanceBody('preparing', '  ', '\n', 'v1')).toEqual({ state: 'preparing', updated_at: 'v1' })
-    expect(advanceBody('analyzing', ' T-9 ', ' ok ', 'v2')).toEqual({ state: 'analyzing', updated_at: 'v2', test_id: 'T-9', notes: 'ok' })
+  it('sends the state and version, plus each input only when filled, trimmed', () => {
+    expect(advanceBody('preparing', emptyApprovalInputs, 'v1')).toEqual({ state: 'preparing', updated_at: 'v1' })
+    expect(advanceBody('preparing', { test_id: '  ', notes: '\n', performed_by: '\t' }, 'v1')).toEqual({ state: 'preparing', updated_at: 'v1' })
+    expect(advanceBody('analyzing', { test_id: ' T-9 ', notes: ' ok ', performed_by: ' Nok ' }, 'v2'))
+      .toEqual({ state: 'analyzing', updated_at: 'v2', test_id: 'T-9', notes: 'ok', performed_by: 'Nok' })
   })
 })

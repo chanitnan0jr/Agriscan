@@ -1,14 +1,14 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 7 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00005)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 7 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00006)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
 ## 1. Entity-Relationship Diagram (7 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งห้าตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งหกตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจให้ตรงกับ `00001`–`00003` เมื่อ 22 ธันวาคม 2026 ยังไม่มีคอลัมน์ `users.temporary_password_expires_at` จาก `00004` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจให้ตรงกับ `00001`–`00003` เมื่อ 22 ธันวาคม 2026 ยังไม่มีคอลัมน์ `users.temporary_password_expires_at` จาก `00004` และ `sample_process_logs.performed_by` จาก `00006` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
@@ -79,7 +79,8 @@ erDiagram
         varchar state "6 process states"
         varchar test_id
         text notes
-        bigint conducted_by_id FK
+        bigint conducted_by_id FK "account that recorded the step"
+        varchar performed_by "who did the work, empty when the same person"
         timestamptz created_at
     }
     external_weather_cache {
@@ -162,4 +163,5 @@ erDiagram
 
 1. รวมชนิดสินค้าด้วย `COALESCE(NULLIF(sub_type, ''), vegetation_variety)` ข้าม `TEST-*` และรักษาเจ้าของกับ `received_at` เดิม แถวที่ยังไม่มีเจ้าของอยู่ในรายการให้แล็บตรวจ [ประเด็นย่อย](../UserStory/USER_STORIES.md#follow-ups)
 2. ย้ายค่าตัวเลขเดิมโดยไม่ปัดสี่ตำแหน่ง หาก `is_below_lod` ยืนยันว่าต่ำกว่า LOD และค่าเดิมเป็นศูนย์หรือ `NULL` ให้เก็บ `0, true` หาก `value IS NULL` และไม่มี flag ให้แยกตรวจเทียบกับแหล่งเดิม รวมถึงแถวค่าติดลบ ค่าที่ไม่จำกัด หรือ flag ที่ขัดกับค่าจริง ก่อนรับเข้าตารางผลตรวจ
-3. เทียบจำนวน Sample ที่อยู่ในขอบเขตและจำนวน Sample ที่มีผล `> 0` ระหว่างต้นทางกับปลายทาง พร้อมตรวจแถวผลตรวจที่แยกไว้และตัวอย่าง `0`, `<LOD`, `0.00001` ในไฟล์ส่งออก
+3. ย้ายชื่อผู้ดำเนินการที่ระบบเดิมเก็บเป็นข้อความไปที่ `sample_process_logs.performed_by` และปล่อย `conducted_by_id` เป็น `NULL` เว้นแต่ยืนยันได้ว่าเป็นบัญชีใด
+4. เทียบจำนวน Sample ที่อยู่ในขอบเขตและจำนวน Sample ที่มีผล `> 0` ระหว่างต้นทางกับปลายทาง พร้อมตรวจแถวผลตรวจที่แยกไว้และตัวอย่าง `0`, `<LOD`, `0.00001` ในไฟล์ส่งออก

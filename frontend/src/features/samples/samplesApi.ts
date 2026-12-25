@@ -56,19 +56,23 @@ type ToxinResult = {
   updated_at: string
 }
 
-/** One entry of the process timeline, oldest first. conducted_by is null when the actor's account was deleted. */
+/**
+ * One entry of the process timeline, oldest first. conducted_by is the account that recorded the step, null once it is deleted;
+ * performed_by names who did the work when that was someone else, and is empty otherwise.
+ */
 export type ProcessLog = {
   state: string
   test_id: string
   notes: string
   conducted_by: string | null
+  performed_by: string
   created_at: string
 }
 
 function isProcessLog(value: unknown): value is ProcessLog {
   if (!isRecord(value)) return false
   return typeof value['state'] === 'string' && typeof value['test_id'] === 'string' && typeof value['notes'] === 'string'
-    && isNullableText(value['conducted_by']) && typeof value['created_at'] === 'string'
+    && isNullableText(value['conducted_by']) && typeof value['performed_by'] === 'string' && typeof value['created_at'] === 'string'
 }
 
 export type SampleDetail = SampleSummary & {

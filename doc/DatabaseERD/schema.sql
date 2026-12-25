@@ -1,7 +1,7 @@
 -- =============================================================================
 -- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
 -- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql + 00003_sample_process_logs.sql
---   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql
+--   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql + 00006_process_log_performed_by.sql
 -- This file is the byte-for-byte concatenation of all goose files (each with its own
 -- "+goose Up/Down" markers), in order. Run migrations with:
 --   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
@@ -210,3 +210,13 @@ DROP INDEX uq_audit_logs_sign_in_failed_minute;
 DROP INDEX idx_audit_logs_action_id;
 DROP INDEX idx_audit_logs_actor_id;
 DROP INDEX idx_audit_logs_resource;
+
+-- ##### 00006_process_log_performed_by.sql #####
+-- +goose Up
+-- conducted_by_id is the account that recorded the step; performed_by names who did the lab work when that is
+-- someone else, who may have no account. Empty means the same person. Existing steps stay empty.
+ALTER TABLE sample_process_logs ADD COLUMN performed_by VARCHAR(255) NOT NULL DEFAULT '';
+
+-- +goose Down
+-- Going down loses the recorded names.
+ALTER TABLE sample_process_logs DROP COLUMN performed_by;

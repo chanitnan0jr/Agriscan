@@ -61,11 +61,11 @@ func TestProcessStepRequestNormalize(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	in, err := ProcessStepRequest{State: " Analyzing ", TestID: " T-1 ", Notes: " ok ", UpdatedAt: stamp}.Normalize()
-	if err != nil || in.State != "analyzing" || in.TestID != "T-1" || in.Notes != "ok" || !in.ExpectedUpdatedAt.Equal(stamp) {
+	in, err := ProcessStepRequest{State: " Analyzing ", TestID: " T-1 ", Notes: " ok ", PerformedBy: " Nok ", UpdatedAt: stamp}.Normalize()
+	if err != nil || in.State != "analyzing" || in.TestID != "T-1" || in.Notes != "ok" || in.PerformedBy != "Nok" || !in.ExpectedUpdatedAt.Equal(stamp) {
 		t.Fatalf("Normalize = %+v, %v", in, err)
 	}
-	if in, err = (ProcessStepRequest{State: "completed", UpdatedAt: stamp}).Normalize(); err != nil || in.TestID != "" || in.Notes != "" {
+	if in, err = (ProcessStepRequest{State: "completed", UpdatedAt: stamp}).Normalize(); err != nil || in.TestID != "" || in.Notes != "" || in.PerformedBy != "" {
 		t.Fatalf("optional fields: %+v, %v", in, err)
 	}
 
@@ -76,6 +76,14 @@ func TestProcessStepRequestNormalize(t *testing.T) {
 	_, err = ProcessStepRequest{State: "done"}.Normalize()
 	if got := issueFields(t, err); got["state"] != "INVALID_ENUM" {
 		t.Errorf("unknown state issues = %v", got)
+	}
+	name := strings.Repeat("ก", 255)
+	if in, err = (ProcessStepRequest{State: "preparing", PerformedBy: name, UpdatedAt: stamp}).Normalize(); err != nil || in.PerformedBy != name {
+		t.Fatalf("255-character performed_by = %q err=%v", in.PerformedBy, err)
+	}
+	_, err = ProcessStepRequest{State: "preparing", PerformedBy: name + "ก"}.Normalize()
+	if got := issueFields(t, err); len(got) != 1 || got["performed_by"] != "VALIDATION_ERROR" {
+		t.Fatalf("256-character performed_by issues = %v", got)
 	}
 	_, err = ProcessStepRequest{State: "preparing", TestID: strings.Repeat("t", 101), Notes: strings.Repeat("n", 4097)}.Normalize()
 	if got := issueFields(t, err); got["test_id"] != "VALIDATION_ERROR" || got["notes"] != "VALIDATION_ERROR" {

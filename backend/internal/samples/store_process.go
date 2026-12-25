@@ -35,7 +35,7 @@ func (s *PGStore) AdvanceProcess(ctx context.Context, sampleID string, scope rba
 		if _, err := tx.Exec(ctx, updateQ, cur.ID, next.Status, scope.ActorID); err != nil {
 			return "", fmt.Errorf("update sample status: %w", err)
 		}
-		if err := insertProcessLog(ctx, tx, cur.ID, in.State, in.TestID, in.Notes, scope.ActorID); err != nil {
+		if err := insertProcessLog(ctx, tx, cur.ID, in, scope.ActorID); err != nil {
 			return "", err
 		}
 		var from any
@@ -43,10 +43,11 @@ func (s *PGStore) AdvanceProcess(ctx context.Context, sampleID string, scope rba
 			from = cur.LatestState
 		}
 		changes := map[string]any{
-			"process": map[string]any{"from": from, "to": in.State},
-			"test_id": truncateAudit(in.TestID),
-			"notes":   truncateAudit(in.Notes),
-			"fields":  diffMaps(fieldMap(cur.Fields), fieldMap(next)),
+			"process":      map[string]any{"from": from, "to": in.State},
+			"test_id":      truncateAudit(in.TestID),
+			"notes":        truncateAudit(in.Notes),
+			"performed_by": truncateAudit(in.PerformedBy),
+			"fields":       diffMaps(fieldMap(cur.Fields), fieldMap(next)),
 		}
 		return sampleID, writeAudit(ctx, tx, scope.ActorID, auditProcessStep, sampleID, changes)
 	})
@@ -54,7 +55,7 @@ func (s *PGStore) AdvanceProcess(ctx context.Context, sampleID string, scope rba
 
 // RegisterProcess writes the `registered` step of a new sample and, when it was created already completed, the completed step too.
 func RegisterProcess(ctx context.Context, tx pgx.Tx, sampleDBID, actorID int64, status string) error {
-	if err := insertProcessLog(ctx, tx, sampleDBID, registeredState, "", "", actorID); err != nil {
+	if err := insertProcessLog(ctx, tx, sampleDBID, ProcessStepInput{State: registeredState}, actorID); err != nil {
 		return err
 	}
 	return SyncProcessLog(ctx, tx, sampleDBID, actorID, status == statusCompleted)
@@ -78,12 +79,12 @@ func SyncProcessLog(ctx context.Context, tx pgx.Tx, sampleDBID, actorID int64, h
 	return nil
 }
 
-func insertProcessLog(ctx context.Context, tx pgx.Tx, sampleDBID int64, state, testID, notes string, actorID int64) error {
+func insertProcessLog(ctx context.Context, tx pgx.Tx, sampleDBID int64, in ProcessStepInput, actorID int64) error {
 	const q = `
-		INSERT INTO sample_process_logs (sample_id, state, test_id, notes, conducted_by_id)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO sample_process_logs (sample_id, state, test_id, notes, performed_by, conducted_by_id)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`
-	if _, err := tx.Exec(ctx, q, sampleDBID, state, testID, notes, actorID); err != nil {
+	if _, err := tx.Exec(ctx, q, sampleDBID, in.State, in.TestID, in.Notes, in.PerformedBy, actorID); err != nil {
 		return fmt.Errorf("insert process log: %w", err)
 	}
 	return nil

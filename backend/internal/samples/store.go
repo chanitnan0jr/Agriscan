@@ -321,6 +321,7 @@ func getDetail(ctx context.Context, q rowQuerier, sampleID string) (SampleDetail
 						'test_id', pl.test_id,
 						'notes', pl.notes,
 						'conducted_by', COALESCE(NULLIF(cu.name, ''), cu.email),
+						'performed_by', pl.performed_by,
 						'created_at', TO_CHAR(pl.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 					) ORDER BY pl.id ASC
 				),

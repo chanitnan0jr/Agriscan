@@ -157,7 +157,7 @@ func deleteWithCopy(ctx context.Context, tx pgx.Tx, cur LockedSample) (map[strin
 			FROM mycotoxin_results WHERE sample_id = $1
 		), steps AS (
 			SELECT jsonb_agg(jsonb_build_object('state', state, 'test_id', test_id, 'notes', notes,
-			                                    'conducted_by_id', conducted_by_id, 'created_at', created_at) ORDER BY id) AS logs
+			                                    'performed_by', performed_by, 'conducted_by_id', conducted_by_id, 'created_at', created_at) ORDER BY id) AS logs
 			FROM sample_process_logs WHERE sample_id = $1
 		), del AS (DELETE FROM samples WHERE id = $1)
 		SELECT jsonb_strip_nulls(jsonb_build_object('results_deleted', vals, 'result_units', units, 'result_notes', notes, 'process_logs', logs))

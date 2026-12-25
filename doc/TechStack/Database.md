@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00005` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00006` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00005` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งสี่ไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00006` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งหกไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
@@ -26,7 +26,7 @@
 | `user_auth_providers` | `id`, `user_id FK`, `provider` (`google`), `provider_user_id`, `email`, `last_used_at`, `UNIQUE (provider, provider_user_id)` | ผูกบัญชี Google OIDC แบบ invite-only |
 | `samples` | `id BIGSERIAL PK`, `sample_id VARCHAR(64) UNIQUE CHECK (sample_id !~* '^TEST-')`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date DATE NULL`, `purpose`, `sample_type`, `processing_type`, `status`, `screening_result`, `collected_by`, `additional_info`, `recorded_by_id FK`, `updated_by_id FK`, `received_at`, timestamps | ยุบ `vegetation_variety` รวมเข้า `sub_type` เดียว, ตัด `sequence_number`, คง `collection_date NULL` ไม่สร้างวันที่ปลอม |
 | `mycotoxin_results` | `sample_id FK`, `toxin_code`, `value NUMERIC NOT NULL`, `is_below_lod`, `unit`, `notes`, `updated_at`, `UNIQUE (sample_id, toxin_code)` | รับค่า finite ที่ไม่ติดลบโดยไม่บังคับ scale รักษา `0.00001` ตลอด Import → Export และใช้ flag บอก `<LOD` ซึ่งมีค่าเป็นศูนย์ [ข้อจำกัด SQL](../DatabaseERD/schema.sql) |
-| `sample_process_logs` | `id`, `sample_id FK`, `state` (CHECK 6 ขั้น), `test_id`, `notes`, `conducted_by_id FK`, `created_at` | ประวัติขั้นตอนแบบเพิ่มอย่างเดียว ขั้นล่าสุดกำหนด `samples.status` เซิร์ฟเวอร์บังคับลำดับและบันทึกผู้ทำจากบัญชีจริง (ระบบเดิมรับชื่อที่พิมพ์เอง) |
+| `sample_process_logs` | `id`, `sample_id FK`, `state` (CHECK 6 ขั้น), `test_id`, `notes`, `conducted_by_id FK`, `performed_by`, `created_at` | ประวัติขั้นตอนแบบเพิ่มอย่างเดียว ขั้นล่าสุดกำหนด `samples.status` เซิร์ฟเวอร์บังคับลำดับและบันทึกบัญชีจริงใน `conducted_by_id` ส่วน `performed_by` เก็บชื่อผู้ลงมือทำที่อาจไม่มีบัญชี (ระบบเดิมมีเฉพาะชื่อที่พิมพ์เอง) |
 | `external_weather_cache` | `id`, `source`, `cache_key`, `payload JSONB`, `fetched_at`, `expires_at`, `UNIQUE (source, cache_key)` | แคชข้อมูล NASA POWER (`T2M`, `RH2M`, `PRECTOTCORR`, `TS`) คงแถวหมดอายุไว้ทำ stale fallback (`ON CONFLICT DO UPDATE`) |
 | `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite, Update Results และ Export (`US-EXP-02`) — บันทึกการเข้าสู่ระบบและการจัดการบัญชีด้วย อ่านผ่าน `GET /api/v1/audit-logs` (`audit:view`) |
 

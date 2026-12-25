@@ -370,7 +370,7 @@ func TestPGStoreWrites(t *testing.T) {
 			t.Fatalf("seed: %v", err)
 		}
 		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ng_g', notes = 'second run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, created.ID))
-		mustExec(fmt.Sprintf(`INSERT INTO sample_process_logs (sample_id, state, test_id, notes) VALUES (%d, 'completed', 'T-9', 'no account')`, created.ID))
+		mustExec(fmt.Sprintf(`INSERT INTO sample_process_logs (sample_id, state, test_id, notes, performed_by) VALUES (%d, 'completed', 'T-9', 'no account', 'Nok')`, created.ID))
 		if err := store.DeleteSample(ctx, id, scopeAdmin); err != nil {
 			t.Fatalf("DeleteSample: %v", err)
 		}
@@ -400,7 +400,7 @@ func TestPGStoreWrites(t *testing.T) {
 		if err != nil || !at.Equal(created.ProcessLogs[0].CreatedAt) || first["state"] != "registered" || first["conducted_by_id"] != float64(ownerA) {
 			t.Fatalf("first step = %s err=%v", mustJSON(first), err)
 		}
-		if _, set := last["conducted_by_id"]; set || last["test_id"] != "T-9" || last["notes"] != "no account" {
+		if _, set := last["conducted_by_id"]; set || last["test_id"] != "T-9" || last["notes"] != "no account" || last["performed_by"] != "Nok" {
 			t.Fatalf("last step = %s", mustJSON(last))
 		}
 	})

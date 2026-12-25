@@ -96,8 +96,8 @@ function nestedChanges(key: string, value: Record<string, unknown>, locale: Loca
 }
 
 /** What a deleted process step says, in order; the labelled parts would not explain themselves. */
-const stepParts = ['created_at', 'conducted_by_id', 'test_id', 'notes'] as const
-const labelledStepParts: ReadonlySet<string> = new Set(['test_id'])
+const stepParts = ['created_at', 'conducted_by_id', 'performed_by', 'test_id', 'notes'] as const
+const labelledStepParts: ReadonlySet<string> = new Set(['performed_by', 'test_id'])
 
 function stepChanges(steps: readonly unknown[], locale: Locale): Change[] {
   const labels: Readonly<Record<string, string>> = auditFieldCopy[locale]

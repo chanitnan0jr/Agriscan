@@ -330,12 +330,12 @@ func TestHandlerWrites(t *testing.T) {
 	})
 
 	t.Run("process step is admin-only, maps the body and every domain error", func(t *testing.T) {
-		stepBody := `{"state":"preparing","test_id":"T-9","notes":"ok","updated_at":"2026-01-02T03:04:05Z"}`
+		stepBody := `{"state":"preparing","test_id":"T-9","notes":"ok","performed_by":"Nok","updated_at":"2026-01-02T03:04:05Z"}`
 		rec := do("POST", "/api/v1/samples/OK-1/process-steps", stepBody, admin)
 		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || !strings.Contains(rec.Body.String(), `"process_logs":[]`) {
 			t.Fatalf("advance: %d %s", rec.Code, rec.Body.String())
 		}
-		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || gotStep.State != "preparing" || gotStep.TestID != "T-9" || gotStep.Notes != "ok" || !gotStep.ExpectedUpdatedAt.Equal(stamp) {
+		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || gotStep.State != "preparing" || gotStep.TestID != "T-9" || gotStep.Notes != "ok" || gotStep.PerformedBy != "Nok" || !gotStep.ExpectedUpdatedAt.Equal(stamp) {
 			t.Fatalf("store got scope=%+v in=%+v", gotScope, gotStep)
 		}
 		for id, want := range map[string][2]any{

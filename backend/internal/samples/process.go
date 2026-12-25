@@ -39,6 +39,7 @@ const (
 	autoCompletedNote = "Completed automatically: test results were recorded"
 	maxTestIDLen      = 100
 	maxNotesLen       = 4096
+	maxPerformedByLen = 255
 )
 
 var (
@@ -48,21 +49,24 @@ var (
 	ErrProcessComplete = errors.New("process is already completed")
 )
 
-// ProcessLog is one entry of a sample's process timeline.
+// ProcessLog is one entry of a sample's process timeline. ConductedBy is the account that recorded the step;
+// PerformedBy names who did the work when that was someone else, and is empty otherwise.
 type ProcessLog struct {
 	State       string    `json:"state"`
 	TestID      string    `json:"test_id"`
 	Notes       string    `json:"notes"`
 	ConductedBy *string   `json:"conducted_by"`
+	PerformedBy string    `json:"performed_by"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
 // ProcessStepRequest is the body of POST /api/v1/samples/{sample_id}/process-steps.
 type ProcessStepRequest struct {
-	State     string    `json:"state"`
-	TestID    string    `json:"test_id"`
-	Notes     string    `json:"notes"`
-	UpdatedAt time.Time `json:"updated_at"`
+	State       string    `json:"state"`
+	TestID      string    `json:"test_id"`
+	Notes       string    `json:"notes"`
+	PerformedBy string    `json:"performed_by"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // ProcessStepInput is a validated advance command.
@@ -70,6 +74,7 @@ type ProcessStepInput struct {
 	State             string
 	TestID            string
 	Notes             string
+	PerformedBy       string
 	ExpectedUpdatedAt time.Time
 }
 
@@ -116,6 +121,7 @@ func (r ProcessStepRequest) Normalize() (ProcessStepInput, error) {
 		State:             state,
 		TestID:            v.text("test_id", r.TestID, maxTestIDLen),
 		Notes:             v.text("notes", r.Notes, maxNotesLen),
+		PerformedBy:       v.text("performed_by", r.PerformedBy, maxPerformedByLen),
 		ExpectedUpdatedAt: r.UpdatedAt,
 	}
 	if err := v.err(); err != nil {

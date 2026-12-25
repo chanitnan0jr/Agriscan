@@ -5,7 +5,10 @@ import type { FieldError } from '../../shared/api/client'
 import { useLocale, type Locale } from '../../shared/i18n/locale'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { errorCodeKeys, formCopy } from './formCopy'
-import { advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, nextProcessState, type AdvanceFailure, type ProcessState } from './process'
+import {
+  advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, emptyApprovalInputs, nextProcessState,
+  type AdvanceFailure, type ApprovalInputs, type ProcessState,
+} from './process'
 import { fillCopy, processCopy, stateDescription, stateLabel } from './processCopy'
 import { Field } from './SampleForm'
 import type { SamplesOutletContext } from './SamplesBoundary'
@@ -42,16 +45,14 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
   const { locale } = useLocale()
   const t = processCopy[locale]
   const { token, signInAgain } = useOutletContext<SamplesOutletContext>()
-  const [testId, setTestId] = useState('')
-  const [notes, setNotes] = useState('')
+  const [inputs, setInputs] = useState(emptyApprovalInputs)
   const [open, setOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const approve = useMutation({
-    mutationFn: () => advanceProcess(detail.sample_id, advanceBody(next, testId, notes, detail.updated_at), token),
+    mutationFn: () => advanceProcess(detail.sample_id, advanceBody(next, inputs, detail.updated_at), token),
     onSuccess: (saved) => {
       setOpen(false)
-      setTestId('')
-      setNotes('')
+      setInputs(emptyApprovalInputs)
       onApproved(saved)
     },
     onError: (error) => {
@@ -64,11 +65,14 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
   const errors = advanceFieldErrors(failure)
   const onFields = Object.keys(errors).length > 0
 
-  // A 422 about the two inputs closes the dialog; the first field it names gets the focus.
+  // A 422 about the inputs closes the dialog; the first field it names gets the focus.
   useEffect(() => {
     if (onFields) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }, [onFields])
 
+  function change(field: keyof ApprovalInputs, text: string) {
+    setInputs((previous) => ({ ...previous, [field]: text }))
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     approve.reset()
@@ -83,12 +87,16 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
   return (
     <form ref={formRef} className="process-approve-form" noValidate onSubmit={submit}>
       <Field label={t.testIdLabel} error={fieldErrorText(errors['test_id'], locale)}>
-        {(props) => <input {...props} className="ws-field font-mono" name="test_id" value={testId} maxLength={100} autoComplete="off"
-          onChange={(event) => setTestId(event.currentTarget.value)} />}
+        {(props) => <input {...props} className="ws-field font-mono" name="test_id" value={inputs.test_id} maxLength={100} autoComplete="off"
+          onChange={(event) => change('test_id', event.currentTarget.value)} />}
+      </Field>
+      <Field label={t.performedByLabel} hint={t.performedByHint} error={fieldErrorText(errors['performed_by'], locale)}>
+        {(props) => <input {...props} className="ws-field" name="performed_by" value={inputs.performed_by} maxLength={255} autoComplete="off"
+          onChange={(event) => change('performed_by', event.currentTarget.value)} />}
       </Field>
       <Field label={t.notesLabel} error={fieldErrorText(errors['notes'], locale)}>
-        {(props) => <textarea {...props} className="ws-field" name="notes" rows={3} maxLength={4096} value={notes}
-          onChange={(event) => setNotes(event.currentTarget.value)} />}
+        {(props) => <textarea {...props} className="ws-field" name="notes" rows={3} maxLength={4096} value={inputs.notes}
+          onChange={(event) => change('notes', event.currentTarget.value)} />}
       </Field>
       <div className="sample-form-actions">
         <button type="submit" className="ws-control ws-primary">{t.approve}</button>

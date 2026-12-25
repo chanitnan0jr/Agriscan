@@ -67,18 +67,18 @@ it('reads the full copy of a deleted sample, one line per process step', () => {
     results_deleted: { AFB1: '0.00001' }, result_units: { AFB1: 'ng_g' }, result_notes: { AFB1: 'second run' },
     process_logs: [
       { state: 'registered', test_id: '', notes: '', conducted_by_id: 7, created_at: '2026-01-05T03:05:00Z' },
-      { state: 'completed', test_id: 'T-9', notes: 'Completed automatically: test results were recorded', created_at: '2026-01-06T03:05:00+00:00' },
+      { state: 'completed', test_id: 'T-9', performed_by: 'Nok', notes: 'Completed automatically: test results were recorded', created_at: '2026-01-06T03:05:00+00:00' },
     ],
   }
   const deleted = describeMetadata(entry('sample.delete', metadata), 'en')
   expect(deleted.changes.map((row) => `${row.label}: ${row.from}`)).toEqual([
     'Registered by: Account #7', 'Received: 05/01/2026 10:04', 'Created: 05/01/2026 10:05', 'AFB1: 0.00001',
     'Process step · Registered: 05/01/2026 10:05 · Account #7',
-    'Process step · Completed: 06/01/2026 10:05 · Test ID: T-9 · Completed automatically: test results were recorded',
+    'Process step · Completed: 06/01/2026 10:05 · Performed by: Nok · Test ID: T-9 · Completed automatically: test results were recorded',
   ])
   expect(deleted.facts.map((fact) => `${fact.label}: ${fact.value}`)).toEqual(['Result units: AFB1: ng_g', 'Result notes: AFB1: second run'])
   expect(describeMetadata(entry('sample.delete', metadata), 'th').changes.at(-1)).toMatchObject({
-    label: 'ขั้นตอน · เสร็จสิ้น', from: '06/01/2026 10:05 · รหัสการทดสอบ: T-9 · เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว',
+    label: 'ขั้นตอน · เสร็จสิ้น', from: '06/01/2026 10:05 · ผู้ดำเนินการ: Nok · รหัสการทดสอบ: T-9 · เสร็จสิ้นอัตโนมัติ: บันทึกผลการทดสอบแล้ว',
   })
 })
 
@@ -139,7 +139,7 @@ it('offers details only for what the sentence does not say', () => {
 
 /** Every metadata key the backend writes (samples, ingestion, export with its filters, users, auth). */
 const written = [
-  'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'toxins_count', 'row_number',
+  'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'performed_by', 'toxins_count', 'row_number',
   'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort',
   'sample_ids_count', 'from', 'to', 'email', 'name', 'role', 'source', 'is_active', 'google_unlinked', 'expires_at', 'method', 'reason', 'by', 'was_temporary',
   // the fields of a sample

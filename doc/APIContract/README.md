@@ -189,6 +189,7 @@
 {
   "state": "preparing",             // บังคับ: ต้องเป็นขั้นถัดจากขั้นล่าสุดเท่านั้น
   "test_id": "LCMS-0042",           // optional ≤ 100 ตัวอักษร
+  "performed_by": "คุณนก",           // optional ≤ 255 ตัวอักษร: ผู้ลงมือทำจริง เมื่อไม่ใช่บัญชีที่เรียก
   "notes": "…",                     // optional ≤ 4096 ตัวอักษร
   "updated_at": "2026-03-04T10:15:30.123456Z" // บังคับ: ค่าล่าสุดจาก SampleDetail
 }
@@ -202,13 +203,13 @@
 
 - `flagged` ทับสถานะจากขั้นตอนเสมอ: อนุมัติขั้นต่อได้แต่ `status` ยังเป็น `flagged` จนกว่าจะปลดธงด้วย `PATCH`
 - เพิ่มขั้น เปลี่ยน `status` และเขียน audit ใน transaction เดียว ภายใต้ `SELECT … FOR UPDATE` · ตรวจตามลำดับ: `updated_at` ไม่ตรง → `409 VERSION_CONFLICT`, ครบทุกขั้นแล้ว → `409 PROCESS_COMPLETE`, ไม่ใช่ขั้นถัดไป → `409 PROCESS_STEP_OUT_OF_ORDER` · `state` นอกรายการ → `422 SAMPLE_INVALID`
-- ผู้ดำเนินการคือบัญชีที่เรียก ไม่รับชื่อจาก body
+- ผู้บันทึก (`conducted_by`) คือบัญชีที่เรียกเสมอ แก้จาก body ไม่ได้ ส่วน `performed_by` เป็นชื่อที่พิมพ์เองสำหรับผู้ลงมือทำจริงซึ่งอาจไม่มีบัญชี เว้นว่าง = คนเดียวกัน ระบบไม่ตรวจว่าชื่อตรงกับบัญชีใด
 - การสร้าง Sample (`POST /samples` และ Import โหมด create) เพิ่มขั้น `registered` ให้เอง และถ้ามีผลตรวจมาด้วยจะเพิ่ม `completed` ต่อทันที
-- **`process_logs[]`** ใน `SampleDetail` เรียงจากขั้นแรกไปล่าสุด: `{ state, test_id, notes, conducted_by, created_at }` · `test_id`/`notes` เป็น `""` เมื่อไม่ระบุ · `conducted_by` เป็นชื่อบัญชี (หรือ email ถ้าไม่มีชื่อ) และเป็น `null` เมื่อบัญชีถูกลบ
+- **`process_logs[]`** ใน `SampleDetail` เรียงจากขั้นแรกไปล่าสุด: `{ state, test_id, notes, conducted_by, performed_by, created_at }` · `test_id`/`notes`/`performed_by` เป็น `""` เมื่อไม่ระบุ · `conducted_by` เป็นชื่อบัญชี (หรือ email ถ้าไม่มีชื่อ) และเป็น `null` เมื่อบัญชีถูกลบ
 
 **`DELETE /api/v1/samples/{sample_id}`** (สิทธิ์ `sample:delete`) ไม่มี body → `204` เฉพาะ Administrator (`lab_all_samples`) ตาม legacy `SampleViewSet.destroy` ที่ใช้ `IsAdmin` ผลสารพิษและประวัติขั้นตอนถูกลบตาม FK (`mycotoxin_results`, `sample_process_logs` `ON DELETE CASCADE`) ไม่พบ → `404`
 
-**Audit** ทุกครั้งที่สำเร็จ เขียน `audit_logs` ใน transaction เดียวกับการเขียน: `action` = `sample.create` | `sample.update` | `sample.process_step` | `sample.delete`, `resource_type='sample'`, `resource_id` = `sample_id`, `actor_id` = ผู้เรียก, `metadata` = `{ fields: { <ฟิลด์>: { from, to } }, results: { <toxin>: { from, to } } }` (process_step: `{ process: { from, to }, test_id, notes, fields }`; delete เป็นสำเนาเต็มของสิ่งที่ถูกลบ อ่านใน transaction เดียวกัน: `{ fields: {<ฟิลด์>: { from, to: null }}, results_deleted: { <toxin>: "<ค่า>" | "<LOD" }, result_units?, result_notes?, process_logs?: [{ state, test_id, notes, conducted_by_id, created_at }] }` โดย `fields` รวม `recorded_by_id`, `received_at`, `created_at` และ `result_units`/`result_notes` มีเฉพาะสารพิษที่หน่วยไม่ใช่ `ug_kg` หรือมีหมายเหตุ) · `from` เก็บข้อความเต็มเพราะเป็นสำเนาสุดท้ายของค่าเดิม ส่วน `to`, `test_id`, `notes` ที่ยาวกว่า 200 ตัวอักษรถูกตัดเพราะค่าเต็มอยู่ในตาราง · ไม่มี secret · ค่าผลสารพิษที่ต่ำกว่า LOD บันทึกเป็น `"<LOD"`
+**Audit** ทุกครั้งที่สำเร็จ เขียน `audit_logs` ใน transaction เดียวกับการเขียน: `action` = `sample.create` | `sample.update` | `sample.process_step` | `sample.delete`, `resource_type='sample'`, `resource_id` = `sample_id`, `actor_id` = ผู้เรียก, `metadata` = `{ fields: { <ฟิลด์>: { from, to } }, results: { <toxin>: { from, to } } }` (process_step: `{ process: { from, to }, test_id, notes, performed_by, fields }`; delete เป็นสำเนาเต็มของสิ่งที่ถูกลบ อ่านใน transaction เดียวกัน: `{ fields: {<ฟิลด์>: { from, to: null }}, results_deleted: { <toxin>: "<ค่า>" | "<LOD" }, result_units?, result_notes?, process_logs?: [{ state, test_id, notes, performed_by, conducted_by_id, created_at }] }` โดย `fields` รวม `recorded_by_id`, `received_at`, `created_at` และ `result_units`/`result_notes` มีเฉพาะสารพิษที่หน่วยไม่ใช่ `ug_kg` หรือมีหมายเหตุ) · `from` เก็บข้อความเต็มเพราะเป็นสำเนาสุดท้ายของค่าเดิม ส่วน `to`, `test_id`, `notes`, `performed_by` ที่ยาวกว่า 200 ตัวอักษรถูกตัดเพราะค่าเต็มอยู่ในตาราง · ไม่มี secret · ค่าผลสารพิษที่ต่ำกว่า LOD บันทึกเป็น `"<LOD"`
 
 <a id="rate-limits"></a>
 

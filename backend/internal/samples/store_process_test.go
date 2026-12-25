@@ -142,7 +142,7 @@ func TestPGStoreProcess(t *testing.T) {
 	t.Run("create registers the sample by the actor and a completed create also gets a completed step", func(t *testing.T) {
 		pending := create(ns+"-C1", "pending")
 		if got := states(pending); len(got) != 1 || got[0] != "registered" || pending.ProcessLogs[0].ConductedBy == nil || *pending.ProcessLogs[0].ConductedBy != "Owner A" ||
-			pending.ProcessLogs[0].Notes != "" || pending.ProcessLogs[0].CreatedAt.IsZero() {
+			pending.ProcessLogs[0].Notes != "" || pending.ProcessLogs[0].PerformedBy != "" || pending.ProcessLogs[0].CreatedAt.IsZero() {
 			t.Fatalf("pending logs = %+v", pending.ProcessLogs)
 		}
 		done := create(ns+"-C2", "completed")
@@ -208,7 +208,7 @@ func TestPGStoreProcess(t *testing.T) {
 		wantStatus := map[string]string{"preparing": "in_progress", "prepared": "in_progress", "analyzing": "in_progress", "recorded": "in_progress", "completed": "completed"}
 		for _, state := range []string{"preparing", "prepared", "analyzing", "recorded", "completed"} {
 			in := step(d, state)
-			in.TestID, in.Notes = "T-"+state, "note "+state
+			in.TestID, in.Notes, in.PerformedBy = "T-"+state, "note "+state, "Tech "+state
 			next, err := store.AdvanceProcess(ctx, id, scopeAdmin, in)
 			if err != nil {
 				t.Fatalf("advance %s: %v", state, err)
@@ -217,7 +217,7 @@ func TestPGStoreProcess(t *testing.T) {
 				t.Fatalf("after %s: %+v", state, next.SampleSummary)
 			}
 			last := next.ProcessLogs[len(next.ProcessLogs)-1]
-			if last.State != state || last.TestID != "T-"+state || last.Notes != "note "+state || *last.ConductedBy != "Admin P" {
+			if last.State != state || last.TestID != "T-"+state || last.Notes != "note "+state || last.PerformedBy != "Tech "+state || *last.ConductedBy != "Admin P" {
 				t.Fatalf("last log after %s = %+v", state, last)
 			}
 			d = next
@@ -229,7 +229,7 @@ func TestPGStoreProcess(t *testing.T) {
 		var meta map[string]any
 		err := pool.QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE action = 'sample.process_step'), (array_agg(metadata ORDER BY id DESC))[1] FROM audit_logs WHERE resource_id = $1`, id).Scan(&n, &meta)
 		process := meta["process"].(map[string]any)
-		if err != nil || n != 5 || process["from"] != "recorded" || process["to"] != "completed" || meta["test_id"] != "T-completed" ||
+		if err != nil || n != 5 || process["from"] != "recorded" || process["to"] != "completed" || meta["test_id"] != "T-completed" || meta["performed_by"] != "Tech completed" ||
 			meta["fields"].(map[string]any)["status"].(map[string]any)["to"] != "completed" {
 			t.Fatalf("audit n=%d meta=%v err=%v", n, meta, err)
 		}

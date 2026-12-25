@@ -6,7 +6,7 @@ const row = {
   collection_date: null, received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1,
 }
 const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-01T00:00:00Z' }
-const processLog = { state: 'registered', test_id: '', notes: '', conducted_by: null, created_at: '2026-05-01T03:00:00Z' }
+const processLog = { state: 'registered', test_id: '', notes: '', conducted_by: null, performed_by: '', created_at: '2026-05-01T03:00:00Z' }
 const detail = {
   ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null,
   purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [toxin],

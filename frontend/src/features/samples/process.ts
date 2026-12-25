@@ -33,20 +33,21 @@ export function classifyAdvanceError(error: unknown): AdvanceFailure {
   return classifyWriteError(error)
 }
 
-const approvalInputs: ReadonlySet<string> = new Set(['test_id', 'notes'])
+/** The optional inputs of the approval card, by API name. */
+export type ApprovalInputs = { readonly test_id: string; readonly performed_by: string; readonly notes: string }
+export const emptyApprovalInputs: ApprovalInputs = { test_id: '', performed_by: '', notes: '' }
 
-/** Field errors of a 422 for the only inputs the card has (test_id and notes), keyed by input name. */
+/** Field errors of a 422 for the inputs the card has, keyed by input name. */
 export function advanceFieldErrors(failure: AdvanceFailure | null): Readonly<Record<string, FieldError>> {
   const byField: Record<string, FieldError> = {}
   if (failure?.kind !== 'invalid') return byField
-  for (const error of failure.errors) if (approvalInputs.has(error.field)) byField[error.field] = error
+  for (const error of failure.errors) if (error.field in emptyApprovalInputs) byField[error.field] = error
   return byField
 }
 
 /** POST body: the next state plus the optional inputs, only when filled. */
-export function advanceBody(state: ProcessState, testId: string, notes: string, updatedAt: string): SampleWriteBody {
+export function advanceBody(state: ProcessState, inputs: ApprovalInputs, updatedAt: string): SampleWriteBody {
   const body: Record<string, string> = { state, updated_at: updatedAt }
-  if (testId.trim() !== '') body['test_id'] = testId.trim()
-  if (notes.trim() !== '') body['notes'] = notes.trim()
+  for (const [field, text] of Object.entries(inputs)) if (text.trim() !== '') body[field] = text.trim()
   return body
 }
