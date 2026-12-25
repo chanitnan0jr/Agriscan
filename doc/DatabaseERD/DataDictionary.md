@@ -1,6 +1,6 @@
 # Data Dictionary (AgriScan Pro รุ่น Rewrite MVP)
 
-พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 7 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00004_users_temporary_password.sql`](../../backend/db/migrations/00004_users_temporary_password.sql) และ [`00005_audit_log_indexes.sql`](../../backend/db/migrations/00005_audit_log_indexes.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
+พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 8 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00004_users_temporary_password.sql`](../../backend/db/migrations/00004_users_temporary_password.sql) และ [`00005_audit_log_indexes.sql`](../../backend/db/migrations/00005_audit_log_indexes.sql) และ [`00006_process_log_performed_by.sql`](../../backend/db/migrations/00006_process_log_performed_by.sql) และ [`00007_import_jobs.sql`](../../backend/db/migrations/00007_import_jobs.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
 
 คำย่อ: **W** = ผู้เขียน (module ที่ INSERT/UPDATE) · **R** = ผู้อ่าน · ความหมายที่ยืนยันจากโค้ดไม่ได้ระบุ `NEEDS CONFIRMATION`
 
@@ -145,10 +145,10 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 | `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) , `sample.export_records` (export), `user.create`, `user.update`, `user.reset_password`, `user.delete` (users) และ `account.update`, `account.password_change`, `account.temporary_password_cleared` (auth) | ingestion, export | — |
 | `resource_type` | VARCHAR(64) | NO | — | — | `'sample'` (ingestion, export, samples) หรือ `'user'` (users รวม `create-admin`, และ auth) | ingestion, export, samples, auth, users | — |
 | `resource_id` | VARCHAR(128) | NO | `''` | — | ingestion และ samples = `sample_id`; export = `''`; auth และ users = `users.id` เป็นข้อความ | ingestion, export, samples, auth, users | — |
-| `metadata` | JSONB | NO | `'{}'` | — | `sample.import_create`: `{toxins_count, row_number}`; `sample.import_overwrite`/`sample.import_results`: `{toxins_count, row_number, fields, results}` แบบ `{from, to}` เฉพาะค่าที่เปลี่ยน; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}` (`to: null` ใน `results` = ผลถูกลบ พร้อม `result_units?`/`result_notes?` ของผลที่ลบ); `sample.delete`: สำเนาเต็มของสิ่งที่ถูกลบ `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}, result_units?, result_notes?, process_logs?}` (อ่านใน transaction เดียวกัน; `fields` รวม `recorded_by_id`, `received_at`, `created_at`); `from` ไม่ถูกตัด ส่วน `to` ตัดที่ 200 ตัวอักษร; `sample.process_step`: `{process: {from, to}, test_id, notes, performed_by, fields}`; บัญชี: `user.create` `{email, name, role, source}` (`source` = `api` หรือ `cli`), `user.update`/`account.update` ฟิลด์ที่เปลี่ยนแบบ `{from, to}` (`google_unlinked` เมื่อลบการผูก), `user.reset_password` `{expires_at}` (`create-admin` ที่แทนที่บัญชีค้างเพิ่ม `source: "cli"` ทั้งใน `user.update` และ `user.reset_password`), `user.delete` `{email, name, role}`, `account.password_change` `{was_temporary}`, `account.temporary_password_cleared` `{by}`; `auth.sign_in` `{method}`, `auth.sign_in_failed` `{method, reason}`, `auth.sign_out` และ `account.google_linked` `{}` ไม่มีรหัสผ่านหรือ hash | ingestion, export, samples, auth, users | — |
+| `metadata` | JSONB | NO | `'{}'` | — | `sample.import_create`: `{toxins_count, import_id, row_number}`; `sample.import_overwrite`/`sample.import_results`: `{toxins_count, import_id, row_number, fields, results}` แบบ `{from, to}` เฉพาะค่าที่เปลี่ยน; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}` (`to: null` ใน `results` = ผลถูกลบ พร้อม `result_units?`/`result_notes?` ของผลที่ลบ); `sample.delete`: สำเนาเต็มของสิ่งที่ถูกลบ `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}, result_units?, result_notes?, process_logs?}` (อ่านใน transaction เดียวกัน; `fields` รวม `recorded_by_id`, `received_at`, `created_at`); `from` ไม่ถูกตัด ส่วน `to` ตัดที่ 200 ตัวอักษร; `sample.process_step`: `{process: {from, to}, test_id, notes, performed_by, fields}`; บัญชี: `user.create` `{email, name, role, source}` (`source` = `api` หรือ `cli`), `user.update`/`account.update` ฟิลด์ที่เปลี่ยนแบบ `{from, to}` (`google_unlinked` เมื่อลบการผูก), `user.reset_password` `{expires_at}` (`create-admin` ที่แทนที่บัญชีค้างเพิ่ม `source: "cli"` ทั้งใน `user.update` และ `user.reset_password`), `user.delete` `{email, name, role}`, `account.password_change` `{was_temporary}`, `account.temporary_password_cleared` `{by}`; `auth.sign_in` `{method}`, `auth.sign_in_failed` `{method, reason}`, `auth.sign_out` และ `account.google_linked` `{}` ไม่มีรหัสผ่านหรือ hash | ingestion, export, samples, auth, users | — |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
 
-- import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน
+- import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน · `import_id` คือ `import_jobs.id` (ไม่มี FK) คู่กับ `row_number` บอกว่าแถวใดของไฟล์บันทึกแล้ว งานที่เริ่มใหม่หลังระบบหยุดจึงอ่านจากที่นี่เพื่อทำต่อ แถวที่นำเข้าก่อน `00007` ไม่มี `import_id`
 - export เขียนหลังสตรีมเสร็จด้วย context แยก timeout 3 วินาที (`defaultAuditTimeout`); ถ้าสตรีมถูกยกเลิกหลังส่งไบต์แล้วจะบันทึก `aborted: true`; ความล้มเหลวของ audit ตอนปกติคืน `ErrAuditLog`
 - Index: `idx_audit_logs_created (created_at DESC)` · `idx_audit_logs_actor_action (actor_id, action, created_at DESC)` · จาก `00005`: `idx_audit_logs_resource (resource_type, resource_id, id DESC)`, `idx_audit_logs_actor_id (actor_id, id DESC)`, `idx_audit_logs_action_id (action, id DESC)` และ `uq_audit_logs_sign_in_failed_minute` (partial unique: หนึ่งแถว `auth.sign_in_failed` ต่อบัญชีต่อนาที)
 - ทุกแถวเขียนผ่าน [`internal/audit/write.go`](../../backend/internal/audit/write.go)
@@ -175,7 +175,37 @@ Index `idx_sample_process_logs_sample (sample_id, id)` และ `idx_sample_pro
 
 ---
 
-## 9. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
+## 9. `import_jobs`
+
+หนึ่งแถวต่อหนึ่งไฟล์ที่นำเข้า: ใครส่ง ทำถึงไหน และได้ผลอย่างไร (มาจาก `00007`) · PK `id` · FK `user_id → users(id) ON DELETE SET NULL` · เขียนและอ่านโดย [`ingestion/job_store.go`](../../backend/internal/ingestion/job_store.go)
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย |
+|---|---|---|---|---|---|
+| `id` | BIGSERIAL | NO | sequence | PK | เลขที่การนำเข้า ใช้เป็น `import_id` ใน `audit_logs.metadata` |
+| `user_id` | BIGINT | YES | — | FK users SET NULL | ผู้นำเข้า |
+| `filename` | VARCHAR(255) | NO | — | — | ชื่อไฟล์ที่อัปโหลด ชื่อที่ยาวกว่านี้เก็บส่วนท้ายซึ่งมีนามสกุล |
+| `file_sha256` | CHAR(64) | NO | — | — | SHA-256 ของไฟล์ |
+| `mode` | VARCHAR(10) | NO | — | CHECK `create`/`update` | โหมดนำเข้า |
+| `duplicate_policy` | VARCHAR(10) | YES | — | CHECK `skip`/`overwrite` มีค่าเมื่อ `mode = create` เท่านั้น | วิธีจัดการรหัสซ้ำที่ผู้ใช้เลือก |
+| `confirmed_ids` | TEXT[] | YES | — | — | รหัสซ้ำที่ผู้ใช้ยืนยัน เรียงแล้ว ล้างเมื่องานจบ |
+| `file_data` | BYTEA | YES | — | CHECK มีค่าเฉพาะ `queued`/`processing` | ตัวไฟล์ระหว่างรอทำ ล้างเมื่องานจบ (Q1 ไม่เก็บไฟล์ดิบ) |
+| `status` | VARCHAR(12) | NO | `'queued'` | CHECK `queued`/`processing`/`completed`/`failed` | `completed` = ทำครบทุกแถวแล้ว แม้บางแถวผิด · `failed` = หยุดก่อนครบ แถวที่บันทึกแล้วยังอยู่ |
+| `error_code` | VARCHAR(40) | YES | — | CHECK มีค่าเฉพาะ `failed` | `INSUFFICIENT_PERMISSION`, `INVALID_FILE_FORMAT` หรือ `INTERNAL_ERROR` |
+| `total_rows` | INTEGER | NO | — | CHECK ≥ 0 | แถวข้อมูลในไฟล์ |
+| `processed_rows` | INTEGER | NO | `0` | CHECK ≥ 0 | แถวที่ทำแล้ว บันทึกราวทุก 1 วินาทีระหว่างทำ |
+| `created_count`, `overwritten_count`, `updated_count`, `skipped_count`, `unmatched_count`, `failed_count` | INTEGER | NO | `0` | — | ยอดของแต่ละผล |
+| `report` | BYTEA | YES | — | CHECK มีค่าเมื่อจบแล้ว | gzip ของ `{"unmatched_sample_ids": [...], "failed_rows": [...]}` รวมข้อมูลเดิมของแถวที่ผิด นโยบาย retention = `NEEDS CONFIRMATION` |
+| `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาที่รับไฟล์ |
+| `started_at` / `finished_at` | TIMESTAMPTZ | YES | — | `finished_at` มีค่าเมื่อจบแล้ว | เวลาเริ่มทำและเวลาจบ |
+
+- `uq_import_jobs_active_user (user_id) WHERE status IN ('queued','processing')` ให้บัญชีหนึ่งมีงานที่ยังไม่จบได้หนึ่งงาน กดยืนยันซ้ำจึงไม่บันทึกไฟล์ซ้ำ · `idx_import_jobs_user (user_id, id DESC)` ใช้กับประวัติของตนเอง
+- ตัวทำงานถือ session advisory lock ของตารางนี้ระหว่างทำ สอง process จึงไม่ทำงานพร้อมกัน
+- role ของแอปมีสิทธิ์ `SELECT`, `INSERT`, `UPDATE` ไม่มี `DELETE` ([`db-grants.sql`](../../infra/aws/db-grants.sql))
+- สำเนาสำรองฐานข้อมูลที่ทำระหว่างงานยังไม่จบจะมีตัวไฟล์ของงานนั้นติดไปด้วย
+
+---
+
+## 10. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
 
 - ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
 - ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) เป็น publisher ที่คำนวณและเผยแพร่ไฟล์ JSON (ไม่มีตาราง snapshot ใน DB)

@@ -20,9 +20,9 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (32 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (34 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 4 (`GET`/`POST /import-templates`, `/imports/preview`, `/imports`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 9 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
@@ -54,7 +54,9 @@
 | **Import** | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | คืน `{ columns: string[] }` จาก catalog สำหรับแม่แบบ Update ที่เลือกคอลัมน์เอง |
 | **Import** | `POST /api/v1/import-templates` | ต้องเข้าสู่ระบบ + `sample:view_list_detail` และ `sample:import_results` สำหรับ Sample ทุกตัวที่ขอ (rate limit) | JSON `{ sample_ids: string[], columns: string[] }` (body ≤ 64 KiB, `DisallowUnknownFields`) รับรหัสไม่ซ้ำสูงสุด 100 รายการและคอลัมน์ผลตรวจที่เลือก → XLSX `agriscan-update-samples.xlsx` โหมด Update ที่เติม `sample_id` เป็นข้อความ พร้อมคอลัมน์ที่ขอ · รหัสไม่พบหรือนอกขอบเขตรหัสใดรหัสหนึ่ง → `403 INSUFFICIENT_PERMISSION` ทั้งคำขอ |
 | **Import** | `POST /api/v1/imports/preview` | Action ของโหมด (ตรวจใน service) + rate limit | `multipart/form-data` รับ `mode`, `file` (`.csv`/`.xlsx`) ≤ 20 MB คืน `200 { total_rows, valid_rows, duplicate_sample_ids[], unmatched_sample_ids[], failed_rows[], preview_token? }` (`preview_token` มีเฉพาะ `create`, อายุ 15 นาที) |
-| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | บันทึกรายแถวจาก `mode`, `file` และฟิลด์การยืนยันด้านล่าง คืน `200 { created_count, overwritten_count, updated_count, skipped_count, unmatched_sample_ids[], failed_rows[] }` · เมื่อมีแถวที่เขียนสำเร็จ API ตั้งคำขอสำรองฐานข้อมูลแบบ debounce (ดู [`internal/backup`](../../backend/internal/backup/README.md)) |
+| **Import** | `POST /api/v1/imports` | Action ของโหมด และ `sample:import_results` ต่อแถวที่จะเขียนทับ | รับ `mode`, `file` และฟิลด์การยืนยันด้านล่าง ตรวจทั้งไฟล์แล้วตอบ `202 ImportJob` + `Location: /api/v1/imports/{id}` ก่อนบันทึกแถวแรก ตัวทำงานเบื้องหลังบันทึกต่อทีละแถว ดูหัวข้อ [งานนำเข้าเบื้องหลัง](#import-jobs) · ผู้ใช้มีงานที่ยังไม่จบอยู่แล้ว → `409 IMPORT_IN_PROGRESS` |
+| **Import** | `GET /api/v1/imports` | `sample:import_results` (`own` = งานของตน, `lab` = ทุกงาน) | ประวัติ ใหม่ไปเก่า `?before=<id>&limit=` (ค่าเริ่มต้น 20 สูงสุด 100) → `200 { items: ImportJob[], next_before }` (`next_before` เป็น `null` ที่หน้าสุดท้าย) |
+| **Import** | `GET /api/v1/imports/{id}` | เหมือนประวัติ | ความคืบหน้าและผล → `200 ImportJob` พร้อม `unmatched_sample_ids[]` และ `failed_rows[]` (ว่างจนกว่างานจะจบ) · ไม่มีหรืออยู่นอกขอบเขต → `404 RESOURCE_NOT_FOUND` |
 | **Dashboard** | `GET /api/v1/dashboard` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` (เซิร์ฟเวอร์รับ `search`, `food_feed_type`, `status`, `sort` ตาม `QueryFilter` เดียวกันด้วย แต่ UI ไม่ใช้) → ยอดสรุป `Positive > 0` (ไม่มีเกณฑ์ EU), Map, Toxins, Co-contamination และ `filter_options` เสมอแม้ได้ 0 แถว |
 | **Dashboard** | `GET /api/v1/dashboard/weather` | `dashboard:view_internal` (`own`/`lab`) + rate limit | Query: `region`, `province`, `sub_type` (ซ้ำได้), `from`, `to` → NASA POWER (`status: fresh\|stale\|unavailable`, `data: { location, summary, points, window: { start, end, max_days, capped } } \| null`) โดย `window.start`/`end` (`YYYY-MM-DD`) คือช่วงที่ใช้จริง, `max_days` มาจาก env `WEATHER_MAX_WINDOW_DAYS` (ค่าเริ่มต้น `30`, ช่วง `1`–`366`) และ `capped = true` เมื่อช่วงที่ขอยาวกว่า `max_days` แล้วถูกตัด (ปลายช่วง = `to` หรือวันเก็บล่าสุดในชุดที่กรอง หรือวันนี้ UTC) แคช NASA POWER 6 ชั่วโมง `status=stale` เมื่อ upstream ล้มเหลวแต่มีแคชหมดอายุ `unavailable` เมื่อไม่มีข้อมูลเลย (`data: null`) หากระบุ `province` เดียวจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ระบุจะใช้จังหวัดที่มีตัวอย่างมากที่สุดในชุดที่กรอง |
 
@@ -244,10 +246,36 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 
 ### การยืนยันรหัสซ้ำระหว่าง Preview และ Commit
 
+งานนำเข้าเริ่มด้วย Commit (`POST /imports`) ซึ่งตรวจการยืนยันก่อนรับงาน ส่วนการบันทึกจริงเกิดในตัวทำงานเบื้องหลัง
+
 - `create` ใช้ `sample:import_create` ทุกครั้ง Preview ส่งรายการรหัสซ้ำที่พบในไฟล์และ `preview_token` ที่เซิร์ฟเวอร์ลงลายเซ็นผูกกับผู้ใช้ โหมด SHA-256 ของไบต์ไฟล์ ชุดรหัสซ้ำ และเวลาหมดอายุ โดยไม่ต้องมีตาราง staging
 - ตอน Commit ส่งไฟล์เดิม, `preview_token`, `confirmed_duplicate_ids` (multipart field ที่เป็น JSON array ของรหัสทั้งหมดที่แสดงให้ผู้ใช้ เช่น `["LAB-2026-001"]`) และ `duplicate_policy=skip|overwrite` ซึ่งมีผลเฉพาะชุดนี้ ถ้า Preview ไม่พบรหัสซ้ำ ให้ส่ง `[]` กับ `skip` เซิร์ฟเวอร์ตรวจลายเซ็นและเปรียบเทียบชุดรหัสแบบไม่ขึ้นกับลำดับก่อนเริ่มเขียน ไฟล์ ชุดรหัส ผู้ใช้ หรือโหมดที่ไม่ตรงกัน รวมถึง token หมดอายุ ได้ `422 PREVIEW_INVALID` และผู้ใช้ Preview ใหม่
-- ตอนบันทึกแต่ละแถว ให้ใช้ `UNIQUE(sample_id)` ตัดสินการชนจริง ถ้ารหัสเพิ่งซ้ำหลัง Preview หรือรหัสเดิมที่ยืนยันหายไป ให้คืนแถวนั้นใน `failed_rows` ด้วย `DUPLICATE_REQUIRES_CONFIRMATION` เพื่อให้ Preview ใหม่ แถวอื่นทำต่อได้ สำหรับรหัสที่ยืนยันแล้ว `skip` คงข้อมูลเดิม และ `overwrite` ต้องล็อกแถว ตรวจ `sample:import_results` กับขอบเขตของเจ้าของเดิม แล้วค่อยเขียน Sample ผลตรวจ และ audit ใน transaction เดียวของแถวนั้น · audit ของ `sample.import_overwrite` และ `sample.import_results` เก็บ `{ toxins_count, row_number, fields, results }` โดย `fields`/`results` เป็น `{ from, to }` เฉพาะค่าที่เปลี่ยน เหมือน `sample.update` ส่วน `sample.import_create` เก็บ `{ toxins_count, row_number }`
+- ตอนบันทึกแต่ละแถว ให้ใช้ `UNIQUE(sample_id)` ตัดสินการชนจริง ถ้ารหัสเพิ่งซ้ำหลัง Preview หรือรหัสเดิมที่ยืนยันหายไป ให้คืนแถวนั้นใน `failed_rows` ด้วย `DUPLICATE_REQUIRES_CONFIRMATION` เพื่อให้ Preview ใหม่ แถวอื่นทำต่อได้ สำหรับรหัสที่ยืนยันแล้ว `skip` คงข้อมูลเดิม และ `overwrite` ต้องล็อกแถว ตรวจ `sample:import_results` กับขอบเขตของเจ้าของเดิม แล้วค่อยเขียน Sample ผลตรวจ และ audit ใน transaction เดียวของแถวนั้น · audit ของ `sample.import_overwrite` และ `sample.import_results` เก็บ `{ toxins_count, import_id, row_number, fields, results }` โดย `fields`/`results` เป็น `{ from, to }` เฉพาะค่าที่เปลี่ยน เหมือน `sample.update` ส่วน `sample.import_create` เก็บ `{ toxins_count, import_id, row_number }`
 - `update` ใช้ `sample:import_results` กับ Sample ที่มีอยู่ทีละรหัส รับ `mode` กับ `file` โดยตรง และอัปเดตเฉพาะคอลัมน์ที่ส่งมา รหัสที่หาไม่พบอยู่ใน `unmatched_sample_ids` รหัสนอกขอบเขตอยู่ใน `failed_rows` การแก้ผลหรือเขียนทับคง `recorded_by_id` และ `received_at` และบันทึกผู้แก้ใน `updated_by_id`
+
+<a id="import-jobs"></a>
+
+### งานนำเข้าเบื้องหลัง (`ImportJob`)
+
+```jsonc
+{
+  "id": 12, "user_id": 4, "user_name": "…",       // user_* เป็น null เมื่อไม่มีบัญชีนั้นแล้ว
+  "filename": "batch.csv", "file_sha256": "…",
+  "mode": "create", "duplicate_policy": "skip",   // duplicate_policy เป็น null ในโหมด update
+  "status": "processing",                         // queued | processing | completed | failed
+  "error_code": null,                             // มีค่าเมื่อ failed
+  "total_rows": 5000, "processed_rows": 1200,
+  "created_count": 1190, "overwritten_count": 0, "updated_count": 0, "skipped_count": 0, "unmatched_count": 0, "failed_count": 10,
+  "created_at": "…", "started_at": "…", "finished_at": null
+}
+```
+
+- API ตอบก่อนบันทึก จึงไม่ติดเพดาน `WriteTimeout 60s` และ timeout ของ CloudFront ผู้ใช้ปิดหน้าได้และเปิดผลจากประวัติภายหลัง
+- `completed` หมายถึงทำครบทุกแถวแล้ว แถวที่ผิดอยู่ใน `failed_rows` · `failed` หมายถึงหยุดก่อนครบ แถวที่บันทึกแล้วยังอยู่และถูกนับไว้
+  - `INSUFFICIENT_PERMISSION` บัญชีถูกปิดหรือหมดสิทธิ์ระหว่างรอหรือระหว่างทำ ตัวทำงานใช้ role ปัจจุบันของบัญชี ไม่ใช่ตอนส่งไฟล์
+  - `INVALID_FILE_FORMAT` อ่านไฟล์ไม่ได้ (เช่น ตัวอ่านไฟล์เปลี่ยนระหว่างรุ่น) · `INTERNAL_ERROR` ข้อผิดพลาดในโปรแกรม
+- เมื่อ process หยุดหรือฐานข้อมูลขัดข้องกลางงาน งานยังคงอยู่และทำต่อจากแถวแรกที่ยังไม่บันทึก แถวที่บันทึกแล้วรู้ได้จาก `import_id` กับ `row_number` ใน `audit_logs` ซึ่งเขียนใน transaction เดียวกับแถวนั้น แถวที่ผิดจะถูกตรวจซ้ำ
+- ทำครั้งละหนึ่งงานทั้งระบบ และแต่ละบัญชีมีงานที่ยังไม่จบได้หนึ่งงาน เมื่อมีแถวที่เขียนสำเร็จ ระบบตั้งคำขอสำรองฐานข้อมูลแบบ debounce ([`internal/backup`](../../backend/internal/backup/README.md))
 
 ---
 
@@ -323,6 +351,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · ตัวกรอง Export ได้ 0 แถว |
 | `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
 | `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `region`, `province`) |
+| `409` | `IMPORT_IN_PROGRESS` | `POST /imports` ขณะที่งานนำเข้าก่อนหน้าของบัญชีเดียวกันยังไม่จบ |
 | `422` | `PREVIEW_INVALID` | หลักฐานยืนยัน `create` ใช้กับคำขอนี้ไม่ได้ ให้ Preview ไฟล์เดิมหรือไฟล์ที่แก้แล้วอีกครั้ง |
 | `429` | `RATE_LIMIT_EXCEEDED` | เกิน rate limit ต่อ IP หรือจำนวนงาน Import/Export พร้อมกัน (แนบ `Retry-After`) |
 | `500` | `INTERNAL_ERROR` | panic recovery หรือ Google account resolution error (ใน `failed_rows` ใช้กับความล้มเหลวตอนบันทึกแถว) |

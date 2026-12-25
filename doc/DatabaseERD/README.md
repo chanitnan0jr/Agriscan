@@ -1,14 +1,14 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 7 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00006)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 8 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00007)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
-## 1. Entity-Relationship Diagram (7 Tables · PostgreSQL 16)
+## 1. Entity-Relationship Diagram (8 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งหกตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งเจ็ดตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจให้ตรงกับ `00001`–`00003` เมื่อ 22 ธันวาคม 2026 ยังไม่มีคอลัมน์ `users.temporary_password_expires_at` จาก `00004` และ `sample_process_logs.performed_by` จาก `00006` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจให้ตรงกับ `00001`–`00003` เมื่อ 22 ธันวาคม 2026 ยังไม่มีคอลัมน์ `users.temporary_password_expires_at` จาก `00004` `sample_process_logs.performed_by` จาก `00006` และตาราง `import_jobs` จาก `00007` หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
@@ -19,6 +19,7 @@ erDiagram
     samples ||--o{ mycotoxin_results : "CASCADE"
     samples ||--o{ sample_process_logs : "CASCADE"
     users |o--o{ sample_process_logs : "conducted_by_id SET NULL"
+    users |o--o{ import_jobs : "user_id SET NULL"
 
     users {
         bigint id PK
@@ -97,8 +98,32 @@ erDiagram
         varchar action
         varchar resource_type
         varchar resource_id
-        jsonb metadata
+        jsonb metadata "import_id and row_number for an imported row"
         timestamptz created_at
+    }
+    import_jobs {
+        bigint id PK
+        bigint user_id FK "UK while the job is unfinished"
+        varchar filename
+        char file_sha256
+        varchar mode
+        varchar duplicate_policy "create only"
+        text_array confirmed_ids
+        bytea file_data "emptied when the job ends"
+        varchar status "queued, processing, completed, failed"
+        varchar error_code "failed only"
+        integer total_rows
+        integer processed_rows
+        integer created_count
+        integer overwritten_count
+        integer updated_count
+        integer skipped_count
+        integer unmatched_count
+        integer failed_count
+        bytea report "gzip JSON of the rows not saved"
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
     }
 ```
 
@@ -106,11 +131,11 @@ erDiagram
 
 ภาพ SVG (แก้ด้วยมือ ตามหมายเหตุด้านบน):
 
-![แผนภาพ Database ERD รุ่น MVP จำนวน 7 ตารางหลัก](./erd.svg)
+![แผนภาพ Database ERD รุ่น MVP จำนวน 7 ตารางหลัก (ก่อนเพิ่ม import_jobs)](./erd.svg)
 
 ---
 
-## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 7 Tables)
+## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 8 Tables)
 
 ### 2.1 ตารางที่ตัดออก (19 ตารางจากระบบเดิม + ตัดตารางเก็งอนาคต)
 
@@ -118,7 +143,7 @@ erDiagram
 |---|---|
 | `samples_predictioncontext`, `samples_predictionestimate`, `notifications_notification`, `core_homepagecontent` | ฟีเจอร์นอกขอบเขต MVP (ML, Notifications, Homepage CMS ตาม Q6) |
 | `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
-| `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | ใช้ `POST /api/v1/imports/preview` (Stateless) + `POST /api/v1/imports` (Sync commit) แทน ไม่ต้องเก็บ staging JSONB และไม่ต้องมี cleanup job |
+| `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | แทนด้วย `import_jobs` ตารางเดียว หนึ่งแถวต่อหนึ่งไฟล์ เก็บว่าใครนำเข้าและได้ผลอย่างไร Preview ยังเป็นแบบ Stateless และไม่มีตาราง staging รายแถว ตัวไฟล์อยู่ในแถวเฉพาะระหว่างที่งานยังไม่จบ จึงไม่ต้องมี cleanup job |
 | `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วยคอลัมน์เดียว `users.token_version INT` + signed `httpOnly` cookie สำหรับเพิกถอน session ทันที |
 | 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
 
@@ -143,6 +168,7 @@ erDiagram
 | `samples` → `mycotoxin_results` | `1 : 0..N` | `CASCADE` |
 | `samples` → `sample_process_logs` | `1 : 0..N` | `CASCADE` |
 | `users` → `sample_process_logs` (`conducted_by_id`) | `1 : 0..N` | `SET NULL` |
+| `users` → `import_jobs` (`user_id`) | `1 : 0..N` | `SET NULL` · บัญชีหนึ่งมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน (partial unique index) |
 | `external_weather_cache` | Standalone | แคช NASA POWER (`UNIQUE (source, cache_key)`, `ON CONFLICT DO UPDATE`) |
 
 ---

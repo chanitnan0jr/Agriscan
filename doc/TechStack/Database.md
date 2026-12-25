@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **7 ตารางหลัก** (22 ธันวาคม 2026; ตรวจกับ migration `00001`–`00006` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **8 ตารางหลัก** (25 ธันวาคม 2026; ตรวจกับ migration `00001`–`00007` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,14 +11,14 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00006` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งหกไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00007` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งเจ็ดไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
 
 ## 2. กลุ่มตารางหลักของ MVP (7 Domain Tables)
 
-อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 7 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md); คำอธิบายรายคอลัมน์ ผู้เขียน/ผู้อ่านอยู่ใน [DataDictionary.md](../DatabaseERD/DataDictionary.md)):
+อ้างอิงจากโมเดลระบบเดิม (`backend/samples/models.py` และ `backend/accounts/models.py` ใน repository เดิม) แล้วตัดตารางที่เกินความจำเป็นใน MVP ออกทั้งหมด (ดูรายละเอียดการตัดทอน 26 → 8 ตารางใน [DatabaseERD/README.md](../DatabaseERD/README.md); คำอธิบายรายคอลัมน์ ผู้เขียน/ผู้อ่านอยู่ใน [DataDictionary.md](../DatabaseERD/DataDictionary.md)):
 
 | ตาราง | คอลัมน์สำคัญ / Constraint | บทบาทและสิ่งที่ปรับปรุงจากระบบเดิม |
 |---|---|---|
@@ -29,6 +29,7 @@
 | `sample_process_logs` | `id`, `sample_id FK`, `state` (CHECK 6 ขั้น), `test_id`, `notes`, `conducted_by_id FK`, `performed_by`, `created_at` | ประวัติขั้นตอนแบบเพิ่มอย่างเดียว ขั้นล่าสุดกำหนด `samples.status` เซิร์ฟเวอร์บังคับลำดับและบันทึกบัญชีจริงใน `conducted_by_id` ส่วน `performed_by` เก็บชื่อผู้ลงมือทำที่อาจไม่มีบัญชี (ระบบเดิมมีเฉพาะชื่อที่พิมพ์เอง) |
 | `external_weather_cache` | `id`, `source`, `cache_key`, `payload JSONB`, `fetched_at`, `expires_at`, `UNIQUE (source, cache_key)` | แคชข้อมูล NASA POWER (`T2M`, `RH2M`, `PRECTOTCORR`, `TS`) คงแถวหมดอายุไว้ทำ stale fallback (`ON CONFLICT DO UPDATE`) |
 | `audit_logs` | `id`, `actor_id FK`, `action`, `resource_type`, `resource_id`, `metadata JSONB`, `created_at` | บันทึกประวัติ Import, Overwrite, Update Results และ Export (`US-EXP-02`) — บันทึกการเข้าสู่ระบบและการจัดการบัญชีด้วย อ่านผ่าน `GET /api/v1/audit-logs` (`audit:view`) |
+| `import_jobs` | `id`, `user_id FK`, `filename`, `file_sha256`, `mode`, `status`, ยอดแต่ละผล, `file_data BYTEA` (เฉพาะระหว่างทำ), `report BYTEA`, unique `user_id` ของงานที่ยังไม่จบ | งานนำเข้าเบื้องหลังและประวัติว่าใครนำเข้าไฟล์ไหน แทน `samples_dashboardimport` ของระบบเดิม |
 
 ---
 
