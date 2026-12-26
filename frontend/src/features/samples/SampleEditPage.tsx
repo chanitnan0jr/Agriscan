@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate, useOutletContext, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { formCopy } from './formCopy'
@@ -32,6 +32,7 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   const t = formCopy[locale]
   const { token, scope, signInAgain, userId } = useOutletContext<SamplesOutletContext>()
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const client = useQueryClient()
   const [reloads, setReloads] = useState(0)
   // Never refetch behind the user's back: a silent refresh would replace what they are typing.
@@ -63,10 +64,12 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   let failure: WriteFailure | null = null
   if (detail.isRefetchError) failure = { kind: 'failed' }
   if (update.isError) failure = classifyWriteError(update.error)
+  // reloads only increments on a successful Reload latest, so #results focuses the first form and not its keyed remounts.
   return (
     <SampleForm
       key={`${sample.updated_at}:${reloads}`}
       mode="edit"
+      focusResults={hash === '#results' && reloads === 0}
       initial={valuesFromDetail(sample)}
       stored={storedResults(sample)}
       updatedAt={sample.updated_at}
@@ -92,7 +95,7 @@ export default function SampleEditPage() {
   return (
     <section className="ws-page">
       <PageHeading title={t.editTitle} description={id ?? t.editSubtitle} />
-      {id ? <EditContent id={id} criteria={criteria} /> : <p role="alert" className="ws-alert ws-alert-title">{sampleCopy[locale].invalidId}</p>}
+      {id ? <EditContent key={id} id={id} criteria={criteria} /> : <p role="alert" className="ws-alert ws-alert-title">{sampleCopy[locale].invalidId}</p>}
     </section>
   )
 }

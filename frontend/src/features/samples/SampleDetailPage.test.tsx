@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router'
+import { Suspense, type ReactNode } from 'react'
+import { createMemoryRouter, Link, MemoryRouter, Outlet, Route, RouterProvider, Routes, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleDetailPage from './SampleDetailPage'
@@ -10,7 +11,8 @@ const detail = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
   collection_date: null, status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   received_at: '2026-05-01T00:00:00Z', additional_info: null, screening_result: 'positive',
-  purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, recorded_by_name: 'Researcher A',
+  updated_at: '2026-05-02T00:00:00.123456Z',
   process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
@@ -19,7 +21,7 @@ type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editS
 
 function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false }: Access = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
@@ -83,10 +85,12 @@ it('preserves decimal strings, distinguishes true zero from below LOD, filters r
   expect(aflatoxin).toHaveTextContent('µg/kg')
   expect(within(aflatoxin).getByText('0.00001')).toHaveAttribute('data-tone', 'positive')
   expect(terms().slice(4)).toEqual([
-    'Commodity', 'Region', 'Province', 'District', 'Collection date', 'Received at', 'Notes',
+    'Commodity', 'Region', 'Province', 'District', 'Collection date', 'Received at',
+    'Purpose', 'Sample type', 'Processing type', 'Collected by', 'Recorded by', 'Notes',
   ])
   expect(definitions().slice(4)).toEqual([
-    'RiceFood', 'Central', 'Bangkok', 'Not specified', 'Not specified', '01/05/2026', 'Not specified',
+    'RiceFood', 'Central', 'Bangkok', 'Not specified', 'Not specified', '01/05/2026',
+    'Not specified', 'Not specified', 'Not specified', 'Not specified', 'Researcher A', 'Not specified',
   ])
 
   const pills = within(screen.getByRole('region', { name: 'Mycotoxin results' }))
@@ -204,10 +208,12 @@ it('renders the detail in Thai', async () => {
   expect(terms().slice(0, 4)).toEqual(['สารที่ตรวจ', 'สารที่ตรวจพบ', 'ค่าศูนย์ (0.0)', 'ต่ำกว่า LOD'])
   expect(definitions().slice(0, 4)).toEqual(['3', '1', '0', '0'])
   expect(terms().slice(4)).toEqual([
-    'ชนิดสินค้า', 'ภูมิภาค', 'จังหวัด', 'อำเภอหรือเขต', 'วันที่เก็บตัวอย่าง', 'เวลารับตัวอย่าง', 'หมายเหตุ',
+    'ชนิดสินค้า', 'ภูมิภาค', 'จังหวัด', 'อำเภอหรือเขต', 'วันที่เก็บตัวอย่าง', 'เวลารับตัวอย่าง',
+    'วัตถุประสงค์', 'ประเภทตัวอย่าง', 'ประเภทการแปรรูป', 'ผู้เก็บตัวอย่าง', 'ผู้บันทึก', 'หมายเหตุ',
   ])
   expect(definitions().slice(4)).toEqual([
-    'Riceอาหาร', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '01/05/2026', 'ไม่ระบุ',
+    'Riceอาหาร', 'Central', 'Bangkok', 'ไม่ระบุ', 'ไม่ระบุ', '01/05/2026',
+    'ไม่ระบุ', 'ไม่ระบุ', 'ไม่ระบุ', 'ไม่ระบุ', 'Researcher A', 'ไม่ระบุ',
   ])
   const table = within(screen.getByRole('table', { name: 'ผลตรวจสารพิษจากเชื้อรา' }))
   expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['สารพิษ', 'ความเข้มข้น', 'หน่วย', 'อัปเดตเมื่อ'])
@@ -227,6 +233,73 @@ it.each([
   const edit = screen.queryByRole('link', { name: 'Edit' })
   if (allowed) expect(edit).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok')
   else expect(edit).not.toBeInTheDocument()
+  const record = screen.queryByRole('link', { name: 'Record results' })
+  if (!allowed) expect(record).not.toBeInTheDocument()
+  else {
+    if (!record) throw new Error('Expected the Record results link')
+    expect(record).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok#results')
+    expect(record).not.toHaveClass('ws-primary')
+    const sentence = screen.getByText('No test results have been recorded.')
+    expect(sentence.compareDocumentPosition(record) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+})
+
+it.each([
+  ['en', 'Key information', ['Purpose', 'Sample type', 'Processing type', 'Collected by', 'Recorded by'], ['Customer', 'Market', 'Milled', 'Somchai', 'Dr Pranee']],
+  ['th', 'ข้อมูลสำคัญ', ['วัตถุประสงค์', 'ประเภทตัวอย่าง', 'ประเภทการแปรรูป', 'ผู้เก็บตัวอย่าง', 'ผู้บันทึก'], ['ลูกค้า', 'ตลาด', 'สี/บด', 'Somchai', 'Dr Pranee']],
+] as const)('shows purpose, sample type and processing type in form words and collector and recorder names in %s', async (locale, title, labels, values) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    ...detail, purpose: 'customer', sample_type: 'market', processing_type: 'milled', collected_by: 'Somchai',
+    recorded_by_name: 'Dr Pranee', mycotoxin_results: [],
+  }))
+  open('/samples/detail?sample_id=A%2BB', { locale })
+  const keyInfo = await screen.findByRole('region', { name: title })
+  const keyTerms = within(keyInfo).getAllByRole('term').map((term) => term.textContent)
+  const keyValues = within(keyInfo).getAllByRole('definition').map((value) => value.textContent)
+  expect(keyTerms.slice(6, 11)).toEqual(labels)
+  expect(keyValues.slice(6, 11)).toEqual(values)
+  for (const raw of ['customer', 'market', 'milled']) expect(keyValues).not.toContain(raw)
+})
+
+it('shows unknown choice values as sent and empty or missing ones as unspecified', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({
+      ...detail, purpose: 'legacy_survey', sample_type: '', processing_type: 'freeze_dried',
+      collected_by: '', recorded_by_name: null, mycotoxin_results: [],
+    }))
+    .mockResolvedValueOnce(Response.json({
+      ...detail, sample_id: 'TH-9', purpose: 'research', sample_type: 'export', processing_type: 'fermented',
+      collected_by: 'ผู้เก็บ', recorded_by_name: null, mycotoxin_results: [],
+    }))
+  const first = open('/samples/detail?sample_id=A%2BB')
+  const firstInfo = await screen.findByRole('region', { name: 'Key information' })
+  expect(within(firstInfo).getAllByRole('definition').map((value) => value.textContent).slice(6, 11)).toEqual([
+    'legacy_survey', 'Not specified', 'freeze_dried', 'Not specified', 'Not specified',
+  ])
+  first.unmount()
+  open('/samples/detail?sample_id=TH-9', { locale: 'th' })
+  const secondInfo = await screen.findByRole('region', { name: 'ข้อมูลสำคัญ' })
+  expect(within(secondInfo).getAllByRole('definition').map((value) => value.textContent).slice(6, 11)).toEqual([
+    'งานวิจัย', 'ส่งออก', 'หมัก', 'ผู้เก็บ', 'ไม่ระบุ',
+  ])
+})
+
+it('offers Record results in Thai when results are empty and editable, and never when results exist', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ...detail, sample_id: 'TH-EMPTY', mycotoxin_results: [] }))
+    .mockResolvedValueOnce(Response.json({
+      ...detail,
+      mycotoxin_results: [{ ...shared, label: 'Aflatoxin B1', toxin_code: 'AFB1', value: '0.00001', is_below_lod: false }],
+    }))
+  const first = open('/samples/detail?sample_id=TH-EMPTY&province=Bangkok', { locale: 'th', editScope: 'own_samples', userId: 7 })
+  expect(await screen.findByRole('link', { name: 'บันทึกผลตรวจ' })).toHaveAttribute('href', '/samples/edit?sample_id=TH-EMPTY&province=Bangkok#results')
+  expect(screen.queryByRole('link', { name: 'Record results' })).not.toBeInTheDocument()
+  first.unmount()
+
+  open('/samples/detail?sample_id=A%2BB', { editScope: 'lab_all_samples', userId: 1 })
+  await screen.findByText('0.00001')
+  expect(screen.getByRole('link', { name: 'Edit' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Record results' })).not.toBeInTheDocument()
 })
 
 it('hides Edit while the sample is loading or failed to load', async () => {
@@ -308,4 +381,110 @@ it('reloads the detail from the approval card after a conflict', async () => {
   await user.click(await screen.findByRole('button', { name: 'โหลดเวอร์ชันล่าสุด' }))
   await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(3))
   expect(request).toHaveBeenCalledTimes(3)
+})
+
+it('starts afresh on history jumps between cached samples, forgetting typed text, filters and pop-ups, also after suspense', async () => {
+  const user = userEvent.setup()
+  const toxins = [
+    { ...shared, label: 'Aflatoxin B1', toxin_code: 'AFB1', value: '0.00001', is_below_lod: false },
+    { ...shared, label: 'Ochratoxin A', toxin_code: 'OTA', value: '0', is_below_lod: true },
+  ]
+  const one = { ...detail, sample_id: 'ONE', mycotoxin_results: toxins }
+  const two = { ...detail, sample_id: 'TWO', sub_type: 'Maize', mycotoxin_results: toxins }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.startsWith('/api/v1/sample-details?sample_id=ONE')) return Response.json(one)
+    if (url.startsWith('/api/v1/sample-details?sample_id=TWO')) return Response.json(two)
+    return Response.json({ data: [], total: 0, page: 1, page_size: 25, status_counts: { pending: 0, in_progress: 0, completed: 0, flagged: 0 } })
+  })
+
+  let slow = false
+  let slowGate: Promise<void> = Promise.resolve()
+  let releaseSlow: (() => void) | undefined
+  function SlowPage({ children }: { children: ReactNode }) {
+    useLocation()
+    if (slow) throw slowGate
+    return children
+  }
+  function LocationSearch() {
+    return <code>{useLocation().search}</code>
+  }
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+  const router = createMemoryRouter([
+    {
+      element: (
+        <>
+          <LocationSearch />
+          <Outlet context={{
+            token: 'access', scope: 'lab_all_samples', signInAgain: vi.fn(), canExport: true, canDelete: false,
+            canAdvanceProcess: true, editScope: 'lab_all_samples', userId: 1,
+          }} />
+        </>
+      ),
+      children: [{
+        path: '/samples/detail',
+        element: (
+          <Suspense fallback={<p>Suspended detail</p>}>
+            <SlowPage><SampleDetailPage /></SlowPage>
+          </Suspense>
+        ),
+      }],
+    },
+  ], { initialEntries: ['/samples/detail?sample_id=ONE&province=Bangkok'] })
+
+  render(
+    <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </LocaleContext>,
+  )
+
+  // Load both samples once so both details sit in the query cache before history jumps between them.
+  expect(await screen.findByText('0.00001')).toBeVisible()
+  await act(async () => { await router.navigate('/samples/detail?sample_id=TWO&province=Bangkok') })
+  expect(await screen.findByText('Maize · Bangkok, Central')).toBeVisible()
+  expect(await screen.findByText('0.00001')).toBeVisible()
+  await act(async () => { await router.navigate('/samples/detail?sample_id=ONE&province=Bangkok') })
+  expect(await screen.findByText('0.00001')).toBeVisible()
+
+  // On cached TWO: type approval text, choose <LOD filter, open the export pop-up, then jump Back to cached ONE.
+  await act(async () => { await router.navigate('/samples/detail?sample_id=TWO&province=Bangkok') })
+  await screen.findByText('Maize · Bangkok, Central')
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'draft for two')
+  await user.click(within(screen.getByRole('region', { name: 'Mycotoxin results' })).getByRole('button', { name: '<LOD (1)' }))
+  expect(screen.queryByText('0.00001')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Export this sample' }))
+  expect(screen.getByRole('dialog', { name: 'Export this sample' })).toBeVisible()
+
+  await act(async () => { await router.navigate(-1) })
+  expect(await screen.findByRole('heading', { level: 1, name: 'ONE' })).toBeVisible()
+  await screen.findByText('0.00001')
+  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  const onePills = within(screen.getByRole('region', { name: 'Mycotoxin results' }))
+  expect(onePills.getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true')
+  expect(onePills.getByRole('button', { name: '<LOD (1)' })).toHaveAttribute('aria-pressed', 'false')
+
+  // Type new text on ONE and jump Forward to cached TWO while the destination suspends: navigation lands a moment later.
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'draft for one again')
+  await user.click(onePills.getByRole('button', { name: '<LOD (1)' }))
+  slowGate = new Promise<void>((resolve) => { releaseSlow = resolve })
+  slow = true
+  act(() => { void router.navigate(1) })
+  expect(screen.getByText('?sample_id=ONE&province=Bangkok')).toBeInTheDocument()
+  expect(screen.queryByText('?sample_id=TWO&province=Bangkok')).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 1, name: 'TWO' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'ONE' })).toBeVisible()
+
+  slow = false
+  await act(async () => { releaseSlow?.() })
+  await waitFor(() => expect(screen.getByText('?sample_id=TWO&province=Bangkok')).toBeInTheDocument())
+  expect(await screen.findByRole('heading', { level: 1, name: 'TWO' })).toBeVisible()
+  await screen.findByText('0.00001')
+  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  const twoPills = within(screen.getByRole('region', { name: 'Mycotoxin results' }))
+  expect(twoPills.getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true')
 })

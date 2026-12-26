@@ -225,7 +225,7 @@ it('loads /samples directly from session scope without /auth/me, moves focus acr
   const sampleRow = {
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0,
-    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
+    received_at: '2026-05-01T00:00:00Z', screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
     if (path === '/api/v1/sample-filter-options') return Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })
@@ -388,7 +388,7 @@ it.each([
     sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
     collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0, received_at: '2026-05-01T00:00:00Z',
     screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
-    recorded_by_id: 10, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
+    recorded_by_id: 10, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
   }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
     url === '/api/v1/sample-details?sample_id=A%2BB' ? Response.json(sample) : Response.json({ locations: [], sub_types: [], toxins: [], provinces: [] })))
@@ -615,4 +615,131 @@ it('keeps the samples page and its state when the search part or a pop-up addres
   await userEvent.click(screen.getByRole('link', { name: 'Import Data' }))
   expect(await screen.findByRole('region', { name: 'Import pop-up' }, pageTimeout)).toBeVisible()
   expect(screen.getByRole('searchbox', { name: 'Search columns' })).toHaveValue('District')
+})
+
+const recordableSample = {
+  sample_id: 'A+B', sub_type: 'Rice', region: 'Central', province: 'Bangkok', district: 'Chatuchak', food_feed_type: null,
+  collection_date: null, status: 'completed', tested_toxin_count: 0, positive_toxin_count: 0, received_at: '2026-05-01T00:00:00Z',
+  screening_result: null, additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
+  recorded_by_id: 10, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
+}
+
+function mockRecordableApi() {
+  Element.prototype.scrollIntoView = () => undefined
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (url === '/api/v1/sample-filter-options') {
+      return Response.json({ locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }], provinces: [] })
+    }
+    return Response.json(recordableSample)
+  })
+}
+
+function openWithNav(initialPath: string, auth: AuthContextValue) {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <LocaleProvider>
+        <AuthContext value={auth}>
+          <nav aria-label="Test links">
+            <Link to="/samples/detail?sample_id=A%2BB&province=Bangkok">test-detail</Link>
+            <Link to="/samples/edit?sample_id=A%2BB&province=Bangkok">test-edit</Link>
+            <Link to="/samples/edit?sample_id=A%2BB&province=Bangkok#results">test-edit-results</Link>
+            <Link to="/samples/edit?sample_id=A%2BB&province=Bangkok#other">test-edit-other</Link>
+          </nav>
+          <AppRoutes />
+        </AuthContext>
+      </LocaleProvider>
+    </MemoryRouter>,
+  )
+}
+
+const editResultsRegion = () => screen.getByRole('region', { name: 'Mycotoxin results' })
+
+it('ends with the focus on the results, not on <main>, for an Edit #results navigation with the sample already in the cache', async () => {
+  const request = mockRecordableApi()
+  const auth = allowed('sample:view_list_detail', 'sample:edit')
+  openWithNav('/samples/detail?sample_id=A%2BB&province=Bangkok', auth)
+  expect(await screen.findByText('No test results have been recorded.', {}, pageTimeout)).toBeVisible()
+
+  // Warm the lazy edit page once, then come back to the detail page so the next form mounts in the navigation commit.
+  await userEvent.click(screen.getByRole('link', { name: 'test-edit' }))
+  await screen.findByLabelText('Aflatoxin B1 (AFB1)', {}, pageTimeout)
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  expect(editResultsRegion()).not.toHaveFocus()
+
+  await userEvent.click(screen.getByRole('link', { name: 'test-detail' }))
+  expect(await screen.findByText('No test results have been recorded.')).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+
+  await userEvent.click(screen.getByRole('link', { name: 'test-edit-results' }))
+  await screen.findByRole('heading', { level: 1, name: 'Edit sample' }, pageTimeout)
+  const results = editResultsRegion()
+  await waitFor(() => expect(results).toHaveFocus())
+  expect(results).toHaveAttribute('id', 'results')
+  expect(request.mock.calls.filter(([url]) => url === '/api/v1/sample-details?sample_id=A%2BB')).toHaveLength(1)
+})
+
+it('leaves the focus on <main> when the sample of an Edit #results address does not exist', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 }))
+  open('/samples/edit?sample_id=GONE#results', allowed('sample:view_list_detail', 'sample:edit'))
+  expect(await screen.findByRole('alert', {}, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
+it('follows the Record results link from detail to an edit form with the results section on focus', async () => {
+  mockRecordableApi()
+  const auth = allowed('sample:view_list_detail', 'sample:edit')
+  openWithNav('/samples/detail?sample_id=A%2BB&province=Bangkok', auth)
+  expect(await screen.findByText('No test results have been recorded.', {}, pageTimeout)).toBeVisible()
+
+  const link = within(screen.getByRole('region', { name: 'Mycotoxin results' })).getByRole('link', { name: 'Record results' })
+  expect(link).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok#results')
+  await userEvent.click(link)
+  await screen.findByRole('heading', { level: 1, name: 'Edit sample' }, pageTimeout)
+  const results = editResultsRegion()
+  await waitFor(() => expect(results).toHaveFocus())
+  expect(screen.getByRole('main')).not.toHaveFocus()
+})
+
+it('focuses the #results section after the sample loads when arriving uncached at /samples/edit#results', async () => {
+  mockRecordableApi()
+  open('/samples/edit?sample_id=A%2BB&province=Bangkok#results', allowed('sample:view_list_detail', 'sample:edit'))
+  await screen.findByRole('heading', { level: 1, name: 'Edit sample' }, pageTimeout)
+  const results = await screen.findByRole('region', { name: 'Mycotoxin results' }, pageTimeout)
+  await waitFor(() => expect(results).toHaveFocus())
+  expect(screen.getByRole('main')).not.toHaveFocus()
+})
+
+it.each([
+  ['/samples/edit?sample_id=A%2BB&province=Bangkok', 'plain edit'],
+  ['/samples/edit?sample_id=A%2BB&province=Bangkok#other', 'edit with an unrelated hash'],
+])('still focuses <main> and leaves results unfocused for %s (%s)', async (url) => {
+  mockRecordableApi()
+  open(url, allowed('sample:view_list_detail', 'sample:edit'))
+  await screen.findByRole('heading', { level: 1, name: 'Edit sample' }, pageTimeout)
+  await screen.findByLabelText('Aflatoxin B1 (AFB1)', {}, pageTimeout)
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  const results = editResultsRegion()
+  expect(results).toHaveAttribute('id', 'results')
+  expect(results).not.toHaveFocus()
+})
+
+it('focuses <main> on a detail address even when it carries #results', async () => {
+  mockRecordableApi()
+  open('/samples/detail?sample_id=A%2BB&province=Bangkok#results', allowed('sample:view_list_detail', 'sample:edit'))
+  await screen.findByRole('heading', { level: 1, name: 'A+B' }, pageTimeout)
+  await screen.findByText('No test results have been recorded.')
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  expect(editResultsRegion()).not.toHaveFocus()
+})
+
+it.each([
+  ['a guest', { ...signedIn, session: null, can: () => false }, 'Sign in to edit samples'],
+  ['an account that may not edit', allowed('sample:view_list_detail'), 'You do not have permission to edit samples.'],
+] as const)('focuses <main> when %s opens /samples/edit#results, without asking the API', async (_who, auth, message) => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  open('/samples/edit?sample_id=A%2BB#results', auth)
+  expect(await screen.findByText(message, {}, pageTimeout)).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  expect(screen.queryByRole('region', { name: 'Mycotoxin results' })).not.toBeInTheDocument()
+  expect(request).not.toHaveBeenCalled()
 })

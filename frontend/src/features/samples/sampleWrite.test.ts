@@ -11,7 +11,7 @@ const detail: SampleDetail = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
   screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
-  collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  collected_by: 'Somchai', recorded_by_id: 7, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z',
   process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },

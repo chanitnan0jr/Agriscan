@@ -19,6 +19,13 @@ it('localizes enum filters while keeping free-form text and dates as dd/mm/yyyy'
   expect(sampleFilterChips(new URLSearchParams(), 'en')).toEqual([])
 })
 
+it('labels the recorder field and the record-results action in both languages', () => {
+  expect(sampleCopy.en.recordedBy).toBe('Recorded by')
+  expect(sampleCopy.th.recordedBy).toBe('ผู้บันทึก')
+  expect(sampleCopy.en.recordResults).toBe('Record results')
+  expect(sampleCopy.th.recordResults).toBe('บันทึกผลตรวจ')
+})
+
 it('maps API unit codes to display labels and falls back to the raw code', () => {
   expect(unitLabel('ug_kg')).toBe('µg/kg')
   expect(unitLabel('mg_l')).toBe('mg_l')

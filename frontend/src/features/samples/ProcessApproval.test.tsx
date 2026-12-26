@@ -13,7 +13,7 @@ const logsUpTo = (last: string): ProcessLog[] => states.slice(0, states.indexOf(
 const base: SampleDetail = {
   sample_id: 'A/B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food', collection_date: null,
   received_at: '2026-05-01T00:00:00Z', status: 'in_progress', tested_toxin_count: 0, positive_toxin_count: 0, screening_result: null,
-  additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7,
+  additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, recorded_by_name: 'Researcher A',
   updated_at: 'v1', mycotoxin_results: [], process_logs: logsUpTo('preparing'),
 }
 const path = '/api/v1/samples/A%2FB/process-steps'

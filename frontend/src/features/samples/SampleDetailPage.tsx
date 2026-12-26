@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-q
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
+import { choiceCopy } from '../../shared/i18n/sampleLabels'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { foodCopy, sampleCopy, statusCopy, unitLabel } from './copy'
@@ -76,7 +77,9 @@ function countResultTones(results: readonly ToxinResult[]): ToneCounts {
   return { positive, zero, lod }
 }
 
-function ResultsTable({ detail, tones }: { detail: SampleDetail; tones: ToneCounts }) {
+function ResultsTable({ detail, tones, criteria, editable }: {
+  detail: SampleDetail; tones: ToneCounts; criteria: URLSearchParams; editable: boolean
+}) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
   const [filter, setFilter] = useState<ResultFilter>('all')
@@ -112,7 +115,12 @@ function ResultsTable({ detail, tones }: { detail: SampleDetail; tones: ToneCoun
       </div>
       {all.length === 0 ? (
         <div className="ws-surface-body">
-          <output className="ws-state">{t.noResults}</output>
+          <div className="ws-state">
+            <output>{t.noResults}</output>
+            {editable && (
+              <Link to={sampleEditUrl(detail.sample_id, criteria) + '#results'} className="ws-control">{t.recordResults}</Link>
+            )}
+          </div>
         </div>
       ) : visible.length === 0 ? (
         <div className="ws-surface-body">
@@ -142,9 +150,16 @@ function day(iso: string | null) {
   return iso ? <time dateTime={iso}>{formatDate(iso)}</time> : null
 }
 
+/** The form's word for a stored choice; a code the form does not know is shown as sent. */
+function choiceLabel(labels: Readonly<Record<string, string>>, value: string | null) {
+  return value && (labels[value] ?? value)
+}
+
 function KeyInfo({ detail }: { detail: SampleDetail }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
+  const f = formCopy[locale]
+  const choices = choiceCopy[locale]
   const commodity = detail.food_feed_type ? (
     <span className="samples-food-feed">
       <span>{detail.sub_type}</span>
@@ -154,6 +169,10 @@ function KeyInfo({ detail }: { detail: SampleDetail }) {
   const fields = [
     [t.commodity, commodity], [t.region, detail.region], [t.province, detail.province],
     [t.district, detail.district], [t.collected, day(detail.collection_date)], [t.received, day(detail.received_at)],
+    [f.purpose, choiceLabel(choices.purpose, detail.purpose)],
+    [f.sampleType, choiceLabel(choices.sample_type, detail.sample_type)],
+    [f.processingType, choiceLabel(choices.processing_type, detail.processing_type)],
+    [f.collectedBy, detail.collected_by], [t.recordedBy, detail.recorded_by_name],
   ] as const
 
   return (
@@ -191,10 +210,12 @@ function DetailStats({ detail, tones }: { detail: SampleDetail; tones: ToneCount
   )
 }
 
-function DetailContent({ query, onApproved }: { query: UseQueryResult<SampleDetail>; onApproved: (saved: SampleDetail) => void }) {
+function DetailContent({ query, criteria, onApproved }: {
+  query: UseQueryResult<SampleDetail>; criteria: URLSearchParams; onApproved: (saved: SampleDetail) => void
+}) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { signInAgain, canAdvanceProcess } = useOutletContext<SamplesOutletContext>()
+  const { signInAgain, canAdvanceProcess, editScope, userId } = useOutletContext<SamplesOutletContext>()
 
   if (query.isPending) {
     return (
@@ -216,7 +237,12 @@ function DetailContent({ query, onApproved }: { query: UseQueryResult<SampleDeta
       <div className="sample-detail-grid">
         <div className="sample-detail-main">
           <KeyInfo detail={query.data} />
-          <ResultsTable detail={query.data} tones={tones} />
+          <ResultsTable
+            detail={query.data}
+            tones={tones}
+            criteria={criteria}
+            editable={canEditSample(editScope, userId, query.data.recorded_by_id)}
+          />
         </div>
         <aside className="sample-detail-aside">
           {canAdvanceProcess && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
@@ -290,7 +316,7 @@ function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams 
         actions={<DetailActions id={id} criteria={criteria} detail={detail} />}
       />
       <SampleNotice />
-      <DetailContent query={query} onApproved={approved} />
+      <DetailContent query={query} criteria={criteria} onApproved={approved} />
     </>
   )
 }
@@ -304,7 +330,7 @@ export default function SampleDetailPage() {
 
   return (
     <section className="ws-page">
-      {id ? <LoadedDetail id={id} criteria={criteria} /> : (
+      {id ? <LoadedDetail key={id} id={id} criteria={criteria} /> : (
         <>
           <PageHeading title={t.detail} actions={<Link to={samplesUrl(criteria)} className="ws-control">{t.back}</Link>} />
           <p role="alert" className="ws-alert ws-alert-title">
