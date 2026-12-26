@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 	"github.com/agriscan-pro/agriscan/backend/internal/testdb"
@@ -60,6 +61,18 @@ func (f *fakeWeather) ProvinceWeather(_ context.Context, province string, throug
 }
 
 var fixedNow = time.Date(2026, 5, 4, 3, 2, 1, 987, time.FixedZone("ICT", 7*3600))
+
+// group returns total sample rows of one region/province/commodity, the first positive of them AFB1-positive.
+func group(region, province, subType string, total, positive int) []dashboard.SampleRow {
+	rows := make([]dashboard.SampleRow, total)
+	for i := range rows {
+		rows[i] = dashboard.SampleRow{Region: region, Province: province, SubType: subType, CollectionDate: "2026-03-10", TestedToxins: []string{"AFB1"}}
+		if i < positive {
+			rows[i].PositiveToxins = []string{"AFB1"}
+		}
+	}
+	return rows
+}
 
 func richSource() *fakeSource {
 	return &fakeSource{
@@ -164,7 +177,7 @@ func TestServiceWeatherDegradesWithoutBlockingPublish(t *testing.T) {
 
 	// No published province: no weather request and "weather": null.
 	weather := &fakeWeather{raw: json.RawMessage(`{}`)}
-	empty := &fakeSource{rows: group("North", "A", "Corn", 3, 0)}
+	empty := &fakeSource{rows: group("North", "", "Corn", 3, 0)}
 	rel, err = NewService(empty, weather, pub, Config{}).Publish(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -268,8 +281,7 @@ func TestServicePublishAgainstPostgres(t *testing.T) {
 			}
 		}
 	}
-	// North 12 (6 positive), East 3 and South 6: East is below 5 and hiding it alone would leave a remainder of 3,
-	// so South is hidden with it. Rice (3 + 6 = 9) is a publishable commodity of its own. Only North has toxin results.
+	// North has 12 samples with 6 positives. East and South have 3 and 6 samples without toxin results.
 	seed("North", "Chiang Mai", "Corn", 12, 6)
 	seed("East", "Rayong", "Rice", 3, 0)
 	seed("South", "Phuket", "Rice", 6, 0)
@@ -284,33 +296,114 @@ func TestServicePublishAgainstPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := payload.Sections
-	if sec.KPIs == nil || sec.KPIs.TotalSamples != 21 || *sec.KPIs.PositiveSamples != 6 || sec.KPIs.ProvincesCovered != 1 || sec.KPIs.ActiveToxinsDetected != 1 {
+	if sec.KPIs.TotalSamples != 21 || sec.KPIs.PositiveSamples != 6 || sec.KPIs.ProvincesCovered != 3 || sec.KPIs.ActiveToxinsDetected != 1 {
 		t.Fatalf("kpis = %s", mustJSON(t, sec.KPIs))
 	}
-	if got := mustJSON(t, sec.FilterOptions); got != `{"commodities":["Corn","Rice"],"regions":["North"],"provinces":["Chiang Mai"],"date_range":{"from":"2026-03-01","to":"2026-03-31"}}` {
+	if got := mustJSON(t, sec.FilterOptions); got != `{"commodities":["Corn","Rice"],"regions":["East","North","South"],"provinces":["Chiang Mai","Phuket","Rayong"],"date_range":{"from":"2026-03-10","to":"2026-03-10"}}` {
 		t.Fatalf("filter options = %s", got)
 	}
-	if *sec.Regional.SuppressedCount != 4 || len(sec.Regional.Regions) != 1 || sec.Regional.Regions[0].SampleCount != 12 {
+	if sec.Regional.SuppressedCount != 0 || len(sec.Regional.Regions) != 3 || sec.Regional.Regions[0].SampleCount != 12 {
 		t.Fatalf("regional = %s", mustJSON(t, sec.Regional))
 	}
-	if len(sec.Toxins.Distribution) != 1 || sec.Toxins.Distribution[0].TestedCount != 12 || *sec.Toxins.Distribution[0].PositiveCount != 6 {
+	if len(sec.Toxins.Distribution) != 1 || sec.Toxins.Distribution[0].TestedCount != 12 || sec.Toxins.Distribution[0].PositiveCount != 6 {
 		t.Fatalf("toxins = %s", mustJSON(t, sec.Toxins))
-	}
-	// Decoding turns the Buckets-or-[] field into a map; restore the typed value for the invariant check.
-	var buckets Buckets
-	if raw, _ := json.Marshal(sec.CoContamination.ToxinsPerSample); json.Unmarshal(raw, &buckets) != nil {
-		t.Fatalf("toxins_per_sample = %s", raw)
-	}
-	sec.CoContamination.ToxinsPerSample = buckets
-	if v := payloadViolation(sec); v != "" {
-		t.Fatal(v)
-	}
-	for _, leak := range []string{"East", "South", "Rayong", "Phuket"} {
-		if strings.Contains(string(rel.Payload), leak) {
-			t.Errorf("payload leaks %q", leak)
-		}
 	}
 	if payload.DataThrough.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
 		t.Fatalf("data_through = %s", *payload.DataThrough)
+	}
+}
+
+func TestServicePublishesEverySmallGroupWithoutSampleOrUserData(t *testing.T) {
+	pool, _ := testdb.New(t)
+	ctx := t.Context()
+	const name, email = "Private Snapshot Researcher", "private-snapshot@example.test"
+	var userID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users (name, email) VALUES ($1, $2) RETURNING id`, name, email).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	type groupFixture struct {
+		region, province, commodity string
+		toxins                      []string
+		count                       int
+	}
+	groups := []groupFixture{
+		{"Central", "Bangkok", "Rice", []string{"AFB1"}, 1},
+		{"East", "Rayong", "Corn", []string{"DON", "ZEN"}, 2},
+		{"North", "Chiang Mai", "Beans", []string{"OTA"}, 4},
+	}
+	private := []string{name, email, "0.123456789"}
+	for _, group := range groups {
+		for i := range group.count {
+			sampleID := fmt.Sprintf("Private-Snapshot-%s-%d", group.region, i)
+			private = append(private, sampleID)
+			var id int64
+			if err := pool.QueryRow(ctx, `INSERT INTO samples (sample_id, region, province, sub_type, recorded_by_id, collection_date)
+				VALUES ($1, $2, $3, $4, $5, '2026-03-10') RETURNING id`,
+				sampleID, group.region, group.province, group.commodity, userID).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			for _, toxin := range group.toxins {
+				if _, err := pool.Exec(ctx, `INSERT INTO mycotoxin_results (sample_id, toxin_code, value) VALUES ($1, $2, 0.123456789)`, id, toxin); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	pub := &fakePublisher{}
+	weather := &fakeWeather{raw: unavailableWeather}
+	store := dashboard.NewPGStore(pool)
+	if _, err := NewService(store, weather, pub, Config{Now: func() time.Time { return fixedNow }}).Publish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var published struct {
+		Sections json.RawMessage `json:"sections"`
+	}
+	if err := json.Unmarshal(pub.got.Payload, &published); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range private {
+		if strings.Contains(string(pub.got.Payload), value) {
+			t.Errorf("published private value %q", value)
+		}
+	}
+	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+	rows, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	options, err := store.LoadFilterOptions(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := dashboard.BuildSections(rows, options)
+	if len(rows) != 7 || want.KPIs.PositiveSamples != 7 || len(want.Regional.Provinces) != 3 ||
+		len(want.Regional.Regions) != 3 || len(want.Commodities.Distribution) != 3 ||
+		len(want.Heatmap.Cells) != 3 || len(want.Toxins.Distribution) != 4 || len(want.CoContamination.Intersections) != 3 {
+		t.Fatalf("unexpected seeded dashboard: %s", mustJSON(t, want))
+	}
+	if got := string(published.Sections); got != mustJSON(t, want) {
+		t.Fatalf("published sections = %s\nwant %s", got, mustJSON(t, want))
+	}
+	if len(weather.provinces) != 1 || weather.provinces[0] != "Chiang Mai" {
+		t.Fatalf("weather provinces = %v, want Chiang Mai", weather.provinces)
+	}
+}
+
+func TestDataThroughCapsAtToday(t *testing.T) {
+	r := &dashboard.DateRange{From: "2026-03-01", To: "2026-03-10"}
+	if got := dataThrough(r, time.Date(2026, 3, 15, 9, 0, 0, 0, time.UTC)); got.Format(time.RFC3339) != "2026-03-15T00:00:00Z" {
+		t.Fatalf("mid-month = %s", *got)
+	}
+	if got := dataThrough(r, time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC)); got.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
+		t.Fatalf("past month = %s", *got)
+	}
+	if got := dataThrough(r, time.Date(2026, 3, 31, 0, 30, 0, 0, platform.Bangkok)); got.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
+		t.Fatalf("early Bangkok morning = %s", *got)
+	}
+	if dataThrough(nil, time.Now()) != nil {
+		t.Fatal("no range means no data_through")
+	}
+	if got := dataThrough(&dashboard.DateRange{To: "invalid"}, time.Now()); got != nil {
+		t.Fatalf("malformed date range gave data_through %s", got)
 	}
 }

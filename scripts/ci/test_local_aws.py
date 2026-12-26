@@ -462,12 +462,17 @@ INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, true);
     def check_snapshot(self):
         payload = dict(
             schema_version=2, snapshot_id="local-snapshot", weather=None, data_through=None,
-            sections=dict(kpis=None, filter_options=dict(commodities=[], regions=[], provinces=[], date_range=None),
-                          regional=dict(provinces=[], regions=[], suppressed_count=None),
-                          commodities=dict(distribution=[], suppressed_count=None),
+            sections=dict(kpis=dict(total_samples=0, positive_samples=0, positive_pct=0,
+                                    provinces_covered=0, active_toxins_detected=0),
+                          filter_options=dict(commodities=[], regions=[], provinces=[], date_range=None),
+                          regional=dict(provinces=[], regions=[], suppressed_count=0),
+                          commodities=dict(distribution=[], suppressed_count=0),
                           toxins=dict(distribution=[]), heatmap=dict(cells=[], regions=[], commodities=[]),
-                          co_contamination=dict(summary=None, intersections=[], toxins_per_sample=[],
-                                                network=dict(nodes=[], links=[]))),
+                          co_contamination=dict(
+                              summary=dict(avg_toxins_per_sample=0, pct_two_plus=0, pct_three_plus=0, most_common_pair="None"),
+                              intersections=[], toxins_per_sample={"1": 0, "2": 0, "3": 0, "4+": 0},
+                              network=dict(nodes=[], links=[]),
+                          )),
         )
         fixture = self.root / "snapshot-input.json"
         fixture.write_text(json.dumps(payload))
@@ -482,7 +487,7 @@ INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, true);
         self.assertEqual(json.loads(manifest)["snapshot_url"], "/" + version_key)
         self.assertEqual(json.loads(manifest)["checksum_sha256"], hashlib.sha256(version).hexdigest())
         self.assertEqual(json.loads(version)["sections"], payload["sections"])
-        payload["data_through"] = "2026-01-01"
+        payload["data_through"] = "2026-01-01T00:00:00Z"
         fixture.write_text(json.dumps(payload))
         conflict = self.run_command("bash", "publish-snapshot", check=False)
         self.assertNotEqual(conflict.returncode, 0, "an existing snapshot version must reject overwrite")

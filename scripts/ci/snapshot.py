@@ -1,132 +1,106 @@
-"""Check the public v2 release through CloudFront, including selected privacy rules."""
+"""Check the public v2 release before publication and through CloudFront."""
 import hashlib
 import json
 import math
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 
 def count(n):
-    if type(n) is not int or n < 5:
-        raise ValueError("small or missing group count")
+    if type(n) is not int or n < 0:
+        raise ValueError("expected a nonnegative integer count")
     return n
 
 
 def fields(row, names):
     if not isinstance(row, dict) or set(row) != set(names.split()):
-        raise ValueError("invalid public fields")
+        raise ValueError(f"invalid public fields, expected {names}")
 
 
 def rows(section, name):
     items = section[name]
     if not isinstance(items, list):
-        raise ValueError("expected list of groups")
+        raise ValueError(f"expected a list for {name}")
     return items
 
 
-def small(positive, total):
-    return 0 < positive < 5 or 0 < total - positive < 5
+def check_names(section, name):
+    if any(not isinstance(value, str) for value in rows(section, name)):
+        raise ValueError(f"expected strings in {name}")
+
+
+def check_name(row, name, allow_empty=False):
+    if not isinstance(row[name], str) or (not allow_empty and not row[name]):
+        raise ValueError(f"invalid {name}")
+
+
+def timestamp(value):
+    if not isinstance(value, str) or "T" not in value:
+        raise ValueError("invalid snapshot timestamp")
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("invalid snapshot timestamp offset")
+    return parsed.timestamp()
+
+
+def check_pct(pct, positive, total):
+    # Match Go pct1, which rounds nonnegative percentages to one decimal place.
+    fraction, integer = math.modf(100.0 * positive / total * 10 if total else 0)
+    expected = (integer + (fraction >= 0.5)) / 10
+    if type(pct) not in (int, float) or pct != expected:
+        raise ValueError("percentage disagrees with counts")
 
 
 def check_group(row, denominator="sample_count", numerator="positive_count"):
     total = count(row[denominator])
-    pct = row["positive_pct"]
-    if numerator:
-        positive = row[numerator]
-        if positive is None and pct is None:
-            return
-        if type(positive) is not int or not 0 <= positive <= total:
-            raise ValueError("missing or invalid positive count")
-        if small(positive, total):
-            raise ValueError("small positive or complementary count")
-    if pct is None:
-        return
-    if type(pct) not in (int, float) or not 0 <= pct <= 100:
-        raise ValueError("invalid percentage")
-    # Go pct1 reports percentages rounded to one decimal place.
-    if numerator and abs(pct - 100 * positive / total) > 0.050000001:
-        raise ValueError("percentage disagrees with counts")
-    if 0 < pct < 100 and math.floor(min(pct, 100 - pct) * total / 100 + 0.5) < 5:
-        raise ValueError("percentage reveals a small group")
+    positive = count(row[numerator])
+    if positive > total:
+        raise ValueError("positive count exceeds sample count")
+    check_pct(row["positive_pct"], positive, total)
 
 
-def possible_positives(group):
-    """Every count that the publisher would show as this percentage: rounded like pct1 in Go, and never a small one."""
-    total, tenths = group["sample_count"], round(group["positive_pct"] * 10)
-    first = max(0, (tenths - 1) * total // 1000)
-    last = min(total, (tenths + 1) * total // 1000)
-    return [n for n in range(first, last + 1) if math.floor(n * 100 / total * 10 + 0.5) == tenths and not small(n, total)]
-
-
-def check_partition(parent, groups, shown="positive_count"):
-    """`shown` names what the file says of the positives of a group: their number, or only a rounded percentage."""
-    if parent is None:
-        return
-    total = parent.get("total_samples", parent.get("sample_count"))
-    remainder = total - sum(group["sample_count"] for group in groups)
-    if remainder:
-        count(remainder)
-    positive = parent.get("positive_samples", parent.get("positive_count"))
-    if positive is None:
-        return
-    visible = [g for g in groups if g[shown] is not None]
-    hidden = len(groups) - len(visible)
-    if not remainder and hidden == 1:
-        raise ValueError("a single hidden positive count can be reconstructed")
-    if not remainder and not hidden:
-        # Counts derived from rounded percentages cannot be summed exactly.
-        if shown == "positive_count" and sum(g["positive_count"] for g in visible) != positive:
-            raise ValueError("inconsistent partition totals")
-        return
-    hidden_samples = remainder + sum(g["sample_count"] for g in groups if g[shown] is None)
-    hidden_positives = {positive}
-    for group in visible:
-        counts = [group[shown]] if shown == "positive_count" else possible_positives(group)
-        hidden_positives = {rest - n for rest in hidden_positives for n in counts if rest >= n}
-    hidden_positives = {n for n in hidden_positives if n <= hidden_samples}
-    if not hidden_positives:
+def check_partition(total, positive, groups):
+    missing = total - sum(group["sample_count"] for group in groups)
+    remaining_positive = positive - sum(group["positive_count"] for group in groups)
+    # Unclassified samples stay in the KPI, but are absent from the corresponding breakdown.
+    if not 0 <= remaining_positive <= missing:
         raise ValueError("inconsistent partition totals")
-    # A percentage can stand for several counts. A small group is given away only if each of them leaves one.
-    if all(small(n, hidden_samples) for n in hidden_positives):
-        raise ValueError("hidden groups expose a small positive or complementary count")
-
-
-def check_heatmap(cells, key, parents):
-    for parent in parents:
-        check_partition(parent, [c for c in cells if c[key] == parent[key]], shown="positive_pct")
 
 
 def check_sections(sections):
     fields(sections, "filter_options kpis regional commodities toxins heatmap co_contamination")
-    fields(sections["filter_options"], "commodities regions provinces date_range")
+    options = sections["filter_options"]
+    fields(options, "commodities regions provinces date_range")
+    for name in ("commodities", "regions", "provinces"):
+        check_names(options, name)
+    date_range = options["date_range"]
+    if date_range is not None:
+        fields(date_range, "from to")
+        start, end = (date.fromisoformat(date_range[key]) for key in ("from", "to"))
+        if start > end or start.isoformat() != date_range["from"] or end.isoformat() != date_range["to"]:
+            raise ValueError("invalid date_range")
     kpis = sections["kpis"]
-    if kpis is not None:
-        fields(kpis, "total_samples positive_samples positive_pct provinces_covered active_toxins_detected")
-        check_group(kpis, "total_samples", "positive_samples")
-    check_regions(sections, kpis)
+    fields(kpis, "total_samples positive_samples positive_pct provinces_covered active_toxins_detected")
+    check_group(kpis, "total_samples", "positive_samples")
+    regions, commodities = check_regions(sections, kpis)
     fields(sections["toxins"], "distribution")
     toxins = rows(sections["toxins"], "distribution")
-    active_toxins = 0
     for toxin in toxins:
         fields(toxin, "toxin_code label tested_count positive_count positive_pct")
+        check_name(toxin, "toxin_code")
+        check_name(toxin, "label")
         check_group(toxin, "tested_count")
-        if toxin["positive_count"] is not None and toxin["positive_count"] > 0:
-            active_toxins += 1
-    if kpis is not None and kpis["active_toxins_detected"] != active_toxins:
-        raise ValueError("active toxin KPI counts hidden positive groups")
-    fields(sections["heatmap"], "cells regions commodities")
-    for cell in rows(sections["heatmap"], "cells"):
-        fields(cell, "region commodity sample_count positive_pct")
-        check_group(cell, numerator=None)
-    cells = rows(sections["heatmap"], "cells")
-    check_heatmap(cells, "region", rows(sections["regional"], "regions"))
-    check_heatmap(cells, "commodity", rows(sections["commodities"], "distribution"))
-    check_co_contamination(sections["co_contamination"], kpis, toxins)
+        if toxin["tested_count"] > kpis["total_samples"] or toxin["positive_count"] > kpis["positive_samples"]:
+            raise ValueError("toxin count exceeds lab total")
+    if count(kpis["active_toxins_detected"]) != sum(toxin["positive_count"] > 0 for toxin in toxins):
+        raise ValueError("inconsistent active toxin KPI")
+    check_heatmap(sections["heatmap"], regions, commodities)
+    check_co_contamination(sections["co_contamination"], kpis["positive_samples"], toxins)
 
 
 def check_regions(sections, kpis):
@@ -135,120 +109,109 @@ def check_regions(sections, kpis):
     fields(regional, "provinces regions suppressed_count")
     fields(commodities, "distribution suppressed_count")
     for section in (regional, commodities):
-        if section["suppressed_count"] == 1:
-            raise ValueError("single hidden group needs complementary suppression")
+        if count(section["suppressed_count"]) != 0:
+            raise ValueError("expected suppressed_count of zero")
     provinces = rows(regional, "provinces")
     regions = rows(regional, "regions")
     distribution = rows(commodities, "distribution")
-    for groups, labels in ((provinces, "province region dominant_toxin dominant_commodity"),
-                           (regions, "region"), (distribution, "commodity")):
+    for groups, label, extra in ((provinces, "province", " region dominant_toxin dominant_commodity"),
+                                 (regions, "region", ""), (distribution, "commodity", "")):
         for group in groups:
-            fields(group, labels + " sample_count positive_count positive_pct")
+            fields(group, label + extra + " sample_count positive_count positive_pct")
+            check_name(group, label)
             check_group(group)
-        check_partition(kpis, groups)
-    for region in regions:
-        check_partition(region, [p for p in provinces if p["region"] == region["region"]])
-    if {p["region"] for p in provinces} - {region["region"] for region in regions}:
-        raise ValueError("province of a hidden region gives that region away")
+        check_partition(kpis["total_samples"], kpis["positive_samples"], groups)
+    if count(kpis["provinces_covered"]) != len(provinces):
+        raise ValueError("inconsistent province KPI")
+    for province in provinces:
+        check_name(province, "region", allow_empty=True)
+        check_name(province, "dominant_toxin")
+        check_name(province, "dominant_commodity")
+    if {p["region"] for p in provinces if p["region"]} - {r["region"] for r in regions}:
+        raise ValueError("province refers to an unknown region")
+    check_breakdown(provinces, "region", regions)
+    return regions, distribution
 
 
-def check_small_pct(pct, positive):
-    """Shares in co_contamination are shares of the positive samples, so that is the base that must prove them safe."""
-    if pct is None:
-        return
-    if positive is None:
-        raise ValueError("percentage has no positive total to prove it safe")
-    if 0 < pct < 100 and math.floor(min(pct, 100 - pct) * positive / 100 + 0.5) < 5:
-        raise ValueError("percentage reveals a small group")
+def check_breakdown(groups, key, parents):
+    for parent in parents:
+        check_partition(parent["sample_count"], parent["positive_count"],
+                        [group for group in groups if group[key] == parent[key]])
 
 
-def check_buckets(histogram, positive):
-    """Masked buckets must pool into one hidden sum of at least 5 samples, or the public positive total solves them."""
-    if not isinstance(histogram, dict) or positive is None:
-        return
-    hidden = [key for key, value in histogram.items() if value is None]
-    if not hidden:
-        return
-    pooled = positive - sum(value for value in histogram.values() if value is not None)
-    if len(hidden) == 1 or pooled < 5:
-        raise ValueError("hidden toxin buckets can be reconstructed from the positive total")
+def check_heatmap(heatmap, regions, commodities):
+    fields(heatmap, "cells regions commodities")
+    check_names(heatmap, "regions")
+    check_names(heatmap, "commodities")
+    cells = rows(heatmap, "cells")
+    for cell in cells:
+        fields(cell, "region commodity sample_count positive_count positive_pct")
+        check_name(cell, "region")
+        check_name(cell, "commodity")
+        check_group(cell)
+    for key, parents in (("region", regions), ("commodity", commodities)):
+        if {cell[key] for cell in cells} - {parent[key] for parent in parents}:
+            raise ValueError(f"heatmap refers to an unknown {key}")
+        check_breakdown(cells, key, parents)
 
 
-def check_intersections(items, histogram, positive, toxins, total_samples):
-    """Listed combinations must leave no small remainder in public totals or toxin rows."""
-    if positive is None and total_samples is not None and items:
-        count(total_samples - sum(item["sample_count"] for item in items))
-    parts = [(positive, items)]
-    if isinstance(histogram, dict):
-        for key, bucket in histogram.items():
-            size = int(key.rstrip("+"))
-            parts.append((bucket, [item for item in items if min(len(item["toxins"]), 4) == size]))
-    for total, group in parts:
-        if total is None:
-            continue
-        remainder = total - sum(item["sample_count"] for item in group)
-        if remainder:
-            count(remainder)
-    for toxin in toxins:
-        base = toxin["positive_count"]
-        if base is None:
-            base = toxin["tested_count"]
-        remainder = base - sum(
-            item["sample_count"] for item in items if toxin["toxin_code"] in item["toxins"]
-        )
-        if remainder:
-            count(remainder)
-
-
-def check_network(network, intersections):
-    """Nodes and links must leave no 1..4 samples in combinations that are not listed."""
-    def listed(*ids):
-        return sum(item["sample_count"] for item in intersections if all(i in item["toxins"] for i in ids))
-    for node in network["nodes"]:
-        if 0 < node["frequency"] - listed(node["id"]) < 5:
-            raise ValueError("node leaves a small count in hidden combinations")
-    for link in network["links"]:
-        if 0 < link["value"] - listed(link["source"], link["target"]) < 5:
-            raise ValueError("link leaves a small count in hidden combinations")
-
-
-def check_co_contamination(co, kpis, toxins):
+def check_co_contamination(co, positive, toxins):
     fields(co, "summary toxins_per_sample intersections network")
-    fields(co["network"], "nodes links")
-    positive = kpis["positive_samples"] if kpis is not None else None
+    summary = co["summary"]
+    fields(summary, "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
+    average = summary["avg_toxins_per_sample"]
+    if type(average) not in (int, float) or average < 0 or not math.isfinite(average):
+        raise ValueError("invalid avg_toxins_per_sample")
+    check_name(summary, "most_common_pair")
+
     histogram = co["toxins_per_sample"]
-    complete = isinstance(histogram, dict) and all(value is not None for value in histogram.values())
-    if co["summary"] is not None:
-        summary = co["summary"]
-        fields(summary, "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
-        if not complete and any(summary[key] is not None for key in ("avg_toxins_per_sample", "pct_two_plus", "pct_three_plus")):
-            raise ValueError("average or shares published while a toxin bucket is hidden")
-        if positive is None:
-            raise ValueError("summary requires a visible positive total")
-        check_small_pct(summary["pct_two_plus"], positive)
-        check_small_pct(summary["pct_three_plus"], positive)
+    fields(histogram, "1 2 3 4+")
+    if sum(map(count, histogram.values())) != positive:
+        raise ValueError("inconsistent toxin bucket totals")
+    three_plus = histogram["3"] + histogram["4+"]
+    check_pct(summary["pct_three_plus"], three_plus, positive)
+    check_pct(summary["pct_two_plus"], histogram["2"] + three_plus, positive)
+
+    listed_by_size = [0] * 4
+    listed_by_toxin = {}
     for item in rows(co, "intersections"):
-        count(item["sample_count"])
-        check_small_pct(item["pct"], positive)
-    total = kpis["total_samples"] if kpis is not None else None
-    check_intersections(rows(co, "intersections"), histogram, positive, toxins, total)
-    for name, field in (("nodes", "frequency"), ("links", "value")):
-        for item in rows(co["network"], name):
-            count(item[field])
-    check_network(co["network"], rows(co, "intersections"))
-    check_buckets(histogram, positive)
-    for value in histogram.values() if isinstance(histogram, dict) else histogram:
-        if value is not None and value != 0:
-            count(value)
+        fields(item, "toxins sample_count pct")
+        check_names(item, "toxins")
+        if not item["toxins"]:
+            raise ValueError("intersection has no toxins")
+        n = count(item["sample_count"])
+        check_pct(item["pct"], n, positive)
+        listed_by_size[min(len(item["toxins"]), 4) - 1] += n
+        for toxin in item["toxins"]:
+            listed_by_toxin[toxin] = listed_by_toxin.get(toxin, 0) + n
+    if any(n > histogram[key] for n, key in zip(listed_by_size, ("1", "2", "3", "4+"))):
+        raise ValueError("intersection count exceeds toxin bucket")
+    toxin_totals = {t["toxin_code"]: t["positive_count"] for t in toxins}
+    if any(n > toxin_totals.get(code, 0) for code, n in listed_by_toxin.items()):
+        raise ValueError("intersection count exceeds toxin positives")
+
+    network = co["network"]
+    fields(network, "nodes links")
+    for node in rows(network, "nodes"):
+        fields(node, "id label frequency")
+        check_name(node, "id")
+        check_name(node, "label")
+        count(node["frequency"])
+    for link in rows(network, "links"):
+        fields(link, "source target value")
+        check_name(link, "source")
+        check_name(link, "target")
+        count(link["value"])
 
 
 def verify(base, started, read):
     parsed = urlsplit(base)
-    if parsed.scheme != "https" or not parsed.hostname or not base.endswith("/v2"):
+    if parsed.scheme != "https" or not parsed.hostname or not parsed.path.endswith("/v2") or parsed.query or parsed.fragment:
         raise ValueError("expected HTTPS v2 endpoint")
     manifest = json.loads(read(base + "/manifest.json"))
+    fields(manifest, "schema_version snapshot_id generated_at expires_at snapshot_url checksum_sha256")
     identifier = manifest["snapshot_id"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
+    if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
         raise ValueError("invalid snapshot ID")
     path = f"/versions/{identifier}.json"
     if manifest["snapshot_url"] != parsed.path + path:
@@ -257,17 +220,19 @@ def verify(base, started, read):
     if hashlib.sha256(raw).hexdigest() != manifest["checksum_sha256"]:
         raise ValueError("checksum mismatch")
     payload = json.loads(raw)
+    fields(payload, "schema_version snapshot_id generated_at expires_at data_through sections weather")
     now = time.time()
     for doc in (manifest, payload):
-        if doc["schema_version"] != 2 or doc["snapshot_id"] != identifier:
+        if type(doc["schema_version"]) is not int or doc["schema_version"] != 2 or doc["snapshot_id"] != identifier:
             raise ValueError("version or ID mismatch")
-        generated = datetime.fromisoformat(doc["generated_at"])
-        expires = datetime.fromisoformat(doc["expires_at"])
-        if not generated.tzinfo or not expires.tzinfo or not started <= generated.timestamp() <= now < expires.timestamp():
+        generated = timestamp(doc["generated_at"])
+        expires = timestamp(doc["expires_at"])
+        if not started <= generated <= now < expires:
             raise ValueError("stale or invalid snapshot")
-    fields(payload, "schema_version snapshot_id generated_at expires_at data_through sections weather")
     if any(payload[key] != manifest[key] for key in ("generated_at", "expires_at")):
         raise ValueError("manifest timestamps disagree")
+    if payload["data_through"] is not None:
+        timestamp(payload["data_through"])
     check_sections(payload["sections"])
 
 

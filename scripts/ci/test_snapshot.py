@@ -5,346 +5,346 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from snapshot import check_heatmap, check_partition, prepare, verify
+from snapshot import prepare, verify
 
 
 class SnapshotTest(unittest.TestCase):
     base = "https://cdn.example.org/public/v2"
 
     def setUp(self):
-        self.payload = dict(schema_version=2, snapshot_id="abc", generated_at="2026-01-01T00:00:00Z",
-                            expires_at="2100-01-01T00:00:00Z", weather=None, data_through=None,
-                            sections=dict(kpis=None, filter_options=dict(commodities=[], regions=[], provinces=[], date_range=None),
-                                          regional=dict(provinces=[], regions=[], suppressed_count=None),
-                                          commodities=dict(distribution=[], suppressed_count=None),
-                                          toxins=dict(distribution=[]), heatmap=dict(cells=[], regions=[], commodities=[]),
-                                          co_contamination=dict(summary=None, intersections=[], toxins_per_sample=[],
-                                                                network=dict(nodes=[], links=[]))))
+        counts = dict(sample_count=3, positive_count=2, positive_pct=66.7)
+        self.payload = dict(
+            schema_version=2, snapshot_id="abc", generated_at="2026-01-01T00:00:00Z",
+            expires_at="2100-01-01T00:00:00Z", weather=None, data_through="2025-12-31T00:00:00Z",
+            sections=dict(
+                kpis=dict(total_samples=3, positive_samples=2, positive_pct=66.7,
+                          provinces_covered=1, active_toxins_detected=2),
+                filter_options=dict(commodities=["Rice"], regions=["Central"], provinces=["Bangkok"],
+                                    date_range={"from": "2025-12-03", "to": "2025-12-21"}),
+                regional=dict(provinces=[dict(province="Bangkok", region="Central", dominant_toxin="a",
+                                              dominant_commodity="Rice", **counts)],
+                              regions=[dict(region="Central", **counts)], suppressed_count=0),
+                commodities=dict(distribution=[dict(commodity="Rice", **counts)], suppressed_count=0),
+                toxins=dict(distribution=[
+                    dict(toxin_code="a", label="A", tested_count=3, positive_count=2, positive_pct=66.7),
+                    dict(toxin_code="b", label="B", tested_count=2, positive_count=1, positive_pct=50),
+                ]),
+                heatmap=dict(cells=[dict(region="Central", commodity="Rice", **counts)],
+                             regions=["Central"], commodities=["Rice"]),
+                co_contamination=dict(
+                    summary=dict(avg_toxins_per_sample=1.5, pct_two_plus=50, pct_three_plus=0, most_common_pair="a + b"),
+                    intersections=[dict(toxins=["a"], sample_count=1, pct=50),
+                                   dict(toxins=["a", "b"], sample_count=1, pct=50)],
+                    toxins_per_sample={"1": 1, "2": 1, "3": 0, "4+": 0},
+                    network=dict(nodes=[dict(id="a", label="A", frequency=2), dict(id="b", label="B", frequency=1)],
+                                 links=[dict(source="a", target="b", value=1)]),
+                ),
+            ),
+        )
+        self.sections = self.payload["sections"]
         self.manifest = {key: self.payload[key] for key in ("schema_version", "snapshot_id", "generated_at", "expires_at")}
         self.manifest["snapshot_url"] = "/public/v2/versions/abc.json"
 
-    def check(self, started=0):
+    def check(self, started=0, base=None):
         raw = json.dumps(self.payload).encode()
         self.manifest.setdefault("checksum_sha256", hashlib.sha256(raw).hexdigest())
         files = {self.base + "/manifest.json": json.dumps(self.manifest), self.base + "/versions/abc.json": raw}
         with patch("snapshot.time.time", return_value=1800000000):
-            verify(self.base, started, files.__getitem__)
+            verify(base or self.base, started, files.__getitem__)
+
+    def set_field(self, path, value):
+        target = self.payload
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
 
     def test_valid(self):
-        self.payload["sections"]["kpis"] = dict(total_samples=10, positive_samples=5, positive_pct=50, provinces_covered=1, active_toxins_detected=1)
-        self.payload["sections"]["toxins"]["distribution"] = [
-            dict(toxin_code="a", label="A", tested_count=10, positive_count=5, positive_pct=50)
-        ]
+        self.check()
+
+    def test_empty_and_without_positives(self):
+        for total in (0, 3):
+            with self.subTest(total=total):
+                self.setUp()
+                self.payload["data_through"] = None
+                self.sections["filter_options"]["date_range"] = None
+                self.sections["kpis"].update(total_samples=total, positive_samples=0, positive_pct=0,
+                                             active_toxins_detected=0, provinces_covered=0)
+                for field in ("provinces", "regions", "commodities"):
+                    self.sections["filter_options"][field] = []
+                self.sections["regional"].update(provinces=[], regions=[])
+                self.sections["commodities"]["distribution"] = []
+                self.sections["heatmap"].update(cells=[], regions=[], commodities=[])
+                self.sections["toxins"]["distribution"] = ([
+                    dict(toxin_code="a", label="A", tested_count=3, positive_count=0, positive_pct=0)
+                ] if total else [])
+                self.sections["co_contamination"].update(
+                    summary=dict(avg_toxins_per_sample=0, pct_two_plus=0, pct_three_plus=0, most_common_pair="None"),
+                    intersections=[], toxins_per_sample={"1": 0, "2": 0, "3": 0, "4+": 0},
+                    network=dict(nodes=[], links=[]),
+                )
+                self.check()
+
+    def test_partition_with_missing_classifications(self):
+        # A sample with missing labels appears in the KPI but has no group.
+        self.sections["kpis"].update(total_samples=4, positive_samples=2, positive_pct=50)
+        self.check()
+        self.setUp()
+        self.sections["regional"]["regions"] = []
+        self.sections["regional"]["provinces"][0]["region"] = ""
+        self.sections["filter_options"]["regions"] = []
+        self.sections["heatmap"].update(cells=[], regions=[], commodities=[])
         self.check()
 
     def test_prepare(self):
         with TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            (directory / "payload.json").write_text(json.dumps(self.payload))
-            self.assertEqual(prepare(directory, 0), "v2/versions/abc.json")
-            self.assertEqual(json.loads((directory / "manifest.json").read_text())["snapshot_id"], "abc")
+            raw = json.dumps(self.payload).encode()
+            (directory / "payload.json").write_bytes(raw)
+            with patch("snapshot.time.time", return_value=1800000000):
+                self.assertEqual(prepare(directory, 0), "v2/versions/abc.json")
+            manifest = json.loads((directory / "manifest.json").read_text())
+            self.assertEqual(manifest["snapshot_id"], "abc")
+            self.assertEqual(manifest["checksum_sha256"], hashlib.sha256(raw).hexdigest())
 
     def test_before_publication(self):
-        for row in ({"positive_count": 2, "positive_pct": 25},
-                    {"sample_count": 10, "positive_count": 5, "positive_pct": 0}):
-            self.payload["sections"]["regional"]["regions"] = [dict(region="Central", **row)]
+        for row in ({"positive_count": 2, "positive_pct": 66.7},
+                    {"sample_count": 3, "positive_count": 2, "positive_pct": 0}):
+            self.sections["regional"]["regions"] = [dict(region="Central", **row)]
             with TemporaryDirectory() as tmp:
                 directory = Path(tmp)
                 (directory / "payload.json").write_text(json.dumps(self.payload))
-                with self.assertRaises((ValueError, KeyError)):
+                with self.assertRaises(ValueError):
                     prepare(directory, 0)
                 self.assertFalse((directory / "manifest.json").exists())
 
-    def test_complement(self):
-        self.payload["sections"]["regional"]["suppressed_count"] = 1
-        with self.assertRaises(ValueError):
-            self.check()
-
-    def test_province_of_a_hidden_region(self):
-        self.payload["sections"]["regional"]["provinces"] = [
-            dict(province="Chiang Mai", region="Northern", sample_count=12, positive_count=None, positive_pct=None,
-                 dominant_toxin=None, dominant_commodity=None)]
-        with self.assertRaisesRegex(ValueError, "hidden region"):
-            self.check()
-
-    def test_hidden_positive_inferred_from_total(self):
-        self.payload["sections"]["kpis"] = dict(total_samples=20, positive_samples=10, positive_pct=50,
-                                                provinces_covered=2, active_toxins_detected=0)
-        self.payload["sections"]["regional"]["regions"] = [
-            dict(region="North", sample_count=10, positive_count=5, positive_pct=50),
-            dict(region="South", sample_count=10, positive_count=None, positive_pct=None)]
-        with self.assertRaisesRegex(ValueError, "reconstructed"):
-            self.check()
-
-    def hidden_group(self, total, positive, sample_count, positive_count):
-        self.setUp()
-        self.payload["sections"]["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=round(100 * positive / total, 1),
-                                                provinces_covered=1, active_toxins_detected=0)
-        self.payload["sections"]["regional"]["regions"] = [
-            dict(region="North", sample_count=sample_count, positive_count=positive_count, positive_pct=round(100 * positive_count / sample_count, 1))]
-        self.check()
-
-    def test_hidden_group_small_positive_count(self):
-        with self.assertRaisesRegex(ValueError, "hidden groups"):
-            self.hidden_group(20, 10, 15, 8)
-
-    def test_hidden_group_small_complement(self):
-        with self.assertRaisesRegex(ValueError, "hidden groups"):
-            self.hidden_group(20, 10, 15, 6)
-
-    def test_hidden_group_safe_counts(self):
-        self.hidden_group(20, 10, 15, 5)
-        self.hidden_group(20, 10, 15, 10)
-
-    def test_hidden_group_inconsistent_positive(self):
-        for visible_positive, positive in ((10, 8), (5, 15)):
-            with self.subTest(visible=visible_positive), self.assertRaisesRegex(ValueError, "inconsistent"):
-                self.hidden_group(20, positive, 15, visible_positive)
-
-    def partition(self, positive, regions):
-        self.setUp()
-        sections = self.payload["sections"]
-        sections["kpis"] = dict(total_samples=100, positive_samples=positive, positive_pct=positive, provinces_covered=1, active_toxins_detected=0)
-        sections["regional"]["regions"] = [
-            dict(region=name, sample_count=n, positive_count=p, positive_pct=None if p is None else round(100 * p / n, 1))
-            for name, n, p in regions]
-        self.check()
-
-    def test_multiple_hidden_groups(self):
-        hidden = (("B", 30, None), ("C", 30, None))
-        self.partition(50, (("A", 40, 20),) + hidden)  # hidden: 60 samples, 30 positives
-        self.partition(50, (("A", 40, 40),) + hidden)  # hidden: 60 samples, 10 positives
-        for positive, visible, message in ((43, 40, "hidden groups"),    # 3 hidden positives
-                                           (57, 0, "hidden groups"),     # 3 hidden negatives
-                                           (30, 35, "inconsistent"),     # negative hidden positives
-                                           (100, 5, "inconsistent")):    # more positives than hidden samples
-            with self.subTest(positive=positive), self.assertRaisesRegex(ValueError, message):
-                self.partition(positive, (("A", 40, visible),) + hidden)
-
-    def test_heatmap_partition(self):
-        def build(cells, positive=10):
-            self.setUp()
-            sections = self.payload["sections"]
-            sections["kpis"] = dict(total_samples=20, positive_samples=positive, positive_pct=100 * positive / 20, provinces_covered=1, active_toxins_detected=0)
-            sections["regional"]["regions"] = [dict(region="North", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
-            sections["commodities"]["distribution"] = [dict(commodity="rice", sample_count=20, positive_count=positive, positive_pct=100 * positive / 20)]
-            sections["heatmap"]["cells"] = [dict(region="North", commodity="rice", sample_count=n, positive_pct=p) for n, p in cells]
-            self.check()
-        build([(20, 50.0)])  # complete partition
-        build([(20, 49.9)])  # rounding noise does not trip the exact-sum rule
-        build([(15, 33.3)])  # 5 hidden samples with 5 hidden positives
-        for cells, positive, message in (([(17, 50.0)], 10, "small or missing"),  # 3 samples unaccounted for
-                                         ([(20, None)], 10, "reconstructed"),
-                                         ([(15, 40.0)], 9, "hidden groups")):     # 5 hidden samples, 3 positives
-            with self.subTest(cells=cells), self.assertRaisesRegex(ValueError, message):
-                build(cells, positive)
-
-    def co(self, positive, histogram, summary=None, intersections=(), total=None, toxins=()):
-        self.setUp()
-        sections = self.payload["sections"]
-        if positive is not None or total is not None:
-            total = 100 if total is None else total
-            pct = None if positive is None else round(100 * positive / total, 1)
-            active = sum((t["positive_count"] or 0) > 0 for t in toxins)
-            sections["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=pct,
-                                    provinces_covered=1, active_toxins_detected=active)
-        sections["co_contamination"].update(toxins_per_sample=histogram, summary=summary, intersections=list(intersections))
-        sections["toxins"]["distribution"] = list(toxins)
-        self.check()
-
-    @staticmethod
-    def summary(avg=1.2, two=None, three=None):
-        return dict(avg_toxins_per_sample=avg, pct_two_plus=two, pct_three_plus=three, most_common_pair=None)
-
-    def heatmap(self, total, positive, regions, commodities, cells):
-        self.setUp()
-        sections = self.payload["sections"]
-        sections["kpis"] = dict(total_samples=total, positive_samples=positive,
-                                positive_pct=round(100 * positive / total, 1),
-                                provinces_covered=1, active_toxins_detected=0)
-        sections["regional"]["regions"] = [
-            dict(region=name, sample_count=n, positive_count=p, positive_pct=round(100 * p / n, 1))
-            for name, n, p in regions]
-        sections["commodities"]["distribution"] = [
-            dict(commodity=name, sample_count=n, positive_count=p, positive_pct=round(100 * p / n, 1))
-            for name, n, p in commodities]
-        sections["heatmap"]["cells"] = [
-            dict(region=region, commodity=commodity, sample_count=n, positive_pct=pct)
-            for region, commodity, n, pct in cells]
-        self.check()
-
-    def test_heatmap_rounded_percentage_ambiguity_is_allowed(self):
-        self.heatmap(3010, 1507, [("North", 3010, 1507)], [("Rice", 3000, 1502)],
-                     [("North", "Rice", 3000, 50.1)])
-
-    def test_heatmap_sums_the_possible_count_ranges(self):
-        self.heatmap(6010, 3009, [("North", 6010, 3009)],
-                     [("Rice", 3000, 1502), ("Maize", 3000, 1502)],
-                     [("North", "Rice", 3000, 50.1), ("North", "Maize", 3000, 50.1)])
-
-    def test_heatmap_refuses_when_every_possible_count_is_small(self):
-        # 50.1 % of 3,000 samples is 1,502 to 1,504 positive ones; 10 samples of the region are hidden.
-        cells = [dict(region="North", commodity="Rice", sample_count=3000, positive_pct=50.1)]
-        for positive, allowed in ((1501, False), (1502, True), (1506, False), (1507, True), (1509, True), (1510, False), (1512, True), (1514, True),
-                                  (1515, False)):
-            with self.subTest(positive=positive):
-                region = [dict(region="North", sample_count=3010, positive_count=positive)]
-                if allowed:
-                    check_heatmap(cells, "region", region)
-                else:
-                    with self.assertRaisesRegex(ValueError, "inconsistent" if positive in (1501, 1515) else "small positive or complementary"):
-                        check_heatmap(cells, "region", region)
-
-    def test_heatmap_counts_only_what_the_publisher_shows(self):
-        # 2,000 samples and 0.0 %: one positive sample would be 0.1 %. 10,001 and 0.0 %: 5 fits too, but 1 to 4 are never shown.
-        for total, pct, positive, allowed in ((2000, 0.0, 6, False), (2000, 0.0, 5, True), (10001, 0.0, 6, False), (10001, 0.0, 10, True),
-                                              (2000, 0.2, 5, False), (2000, 100.0, 2004, False), (2000, 100.0, 2005, True), (10001, 100.0, 10010, False),
-                                              (20, 26.0, 10, False)):
-            with self.subTest(total=total, pct=pct, positive=positive):
-                args = ([dict(region="North", commodity="Rice", sample_count=total, positive_pct=pct)], "region",
-                        [dict(region="North", sample_count=total + 10, positive_count=positive)])
-                if allowed:
-                    check_heatmap(*args)
-                else:
-                    with self.assertRaises(ValueError):
-                        check_heatmap(*args)
-
-    def test_exact_counts_get_no_tolerance(self):
-        with self.assertRaisesRegex(ValueError, "small positive or complementary"):
-            check_partition(dict(sample_count=3010, positive_count=1507),
-                            [dict(sample_count=3000, positive_count=1503, positive_pct=50.1)])
-
-    def test_co_contamination_percentages(self):
-        full = {"1": 20, "2": 20, "3": 10, "4+": 0}  # 50 positive samples
-        self.co(50, full, self.summary(two=60.0, three=20.0), [dict(toxins=["a", "b"], sample_count=20, pct=40.0)])
-        self.co(50, full, self.summary(two=None, three=None), [dict(toxins=["a", "b"], sample_count=20, pct=None)])
-        self.co(50, [], self.summary(avg=None))
-        bad = ((50, full, self.summary(two=60.0, three=2.0)),              # 1 sample of 50
-               (50, full, self.summary(two=99.0, three=20.0)),
-               (50, full, None, [dict(toxins=["a", "b"], sample_count=20, pct=1.0)]),
-               (None, [], self.summary(avg=None, two=20.0)),               # no positive total to prove it safe
-               (None, [], None, [dict(toxins=["a", "b"], sample_count=50, pct=50.0)]))
-        for args in bad:
-            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "percentage|shares"):
-                self.co(*args)
-
-    def test_hidden_bucket_sums(self):
-        # Hidden buckets pool to 22 - 10 - 9 = 3 samples: recoverable from the public positive total.
-        with self.assertRaisesRegex(ValueError, "reconstructed"):
-            self.co(22, {"1": 10, "2": None, "3": None, "4+": 9})
-        with self.assertRaisesRegex(ValueError, "reconstructed"):  # a single hidden bucket is simply 22 - 17
-            self.co(22, {"1": 10, "2": None, "3": 0, "4+": 7})
-        self.co(22, {"1": 10, "2": None, "3": None, "4+": None})   # pooled 12 samples
-        self.co(None, {"1": 10, "2": None, "3": None, "4+": 9})    # no positive total published: nothing to subtract
-
-    def test_average_and_shares_need_every_bucket(self):
-        hidden = {"1": 10, "2": None, "3": None, "4+": None}
-        for summary in (self.summary(avg=1.17), self.summary(avg=None, two=40.0), self.summary(avg=None, three=40.0)):
-            with self.subTest(summary=summary), self.assertRaisesRegex(ValueError, "hidden"):
-                self.co(22, hidden, summary)
-        with self.assertRaisesRegex(ValueError, "hidden"):  # buckets withheld entirely
-            self.co(22, [], self.summary(avg=1.17))
-        self.co(22, hidden, self.summary(avg=None))
-
-    def test_network_leaves_no_small_hidden_combinations(self):
-        pair = dict(toxins=["a", "b"], sample_count=8, pct=None)
-        def build(nodes, links, intersections):
-            self.setUp()
-            co = self.payload["sections"]["co_contamination"]
-            co["network"] = dict(nodes=nodes, links=links)
-            co["intersections"] = intersections
-            self.check()
-        node = lambda i, n: dict(id=i, label=i, frequency=n)
-        link = lambda n: dict(source="a", target="b", value=n)
-        build([node("a", 8), node("b", 13)], [link(8)], [pair])
-        with self.assertRaisesRegex(ValueError, "link leaves"):  # 12 hold both, 8 listed: 4 hidden
-            build([], [link(12)], [pair])
-        with self.assertRaisesRegex(ValueError, "node leaves"):  # 12 hold a, 8 listed: 4 hidden
-            build([node("a", 12)], [], [pair])
-
-    def test_intersections_leave_no_small_unlisted_samples(self):
-        buckets = {"1": 5, "2": 13, "3": None, "4+": None}  # 23 positive samples
-        pair = lambda n: dict(toxins=["a", "b"], sample_count=n, pct=None)
-        one = dict(toxins=["a"], sample_count=5, pct=None)
-        self.co(23, buckets, None, [one, pair(8), dict(toxins=["a", "b", "c"], sample_count=5, pct=None), dict(toxins=["a", "c"], sample_count=5, pct=None)])
-        with self.assertRaisesRegex(ValueError, "small or missing"):  # size-2 bucket of 13 with 9 listed leaves 4
-            self.co(23, buckets, None, [one, pair(9)])
-        with self.assertRaisesRegex(ValueError, "small or missing"):  # 22 positive samples with 18 listed leaves 4
-            self.co(22, {"1": None, "2": None, "3": None, "4+": None}, None, [dict(toxins=["a"], sample_count=18, pct=None)])
-
-    def test_intersections_check_hidden_toxin_complements(self):
-        hidden = dict(toxin_code="a", label="A", tested_count=8, positive_count=None, positive_pct=None)
-        with self.assertRaisesRegex(ValueError, "small or missing"):
-            self.co(20, {"1": 10, "2": 10, "3": 0, "4+": 0}, None,
-                    [dict(toxins=["a"], sample_count=5, pct=25.0)], total=30, toxins=[hidden])
-
-    def test_intersections_check_visible_toxin_remainders(self):
-        items = [dict(toxins=["a"], sample_count=5, pct=None),
-                 dict(toxins=["a", "b"], sample_count=5, pct=None),
-                 dict(toxins=["c"], sample_count=5, pct=None)]  # holds no "a": never part of its remainder
-        def build(n):
-            toxin = dict(toxin_code="a", label="A", tested_count=20, positive_count=n, positive_pct=5 * n)
-            self.co(20, [], intersections=items, total=20, toxins=[toxin])
-        build(10)
-        build(15)
-        for n in range(11, 15):
-            with self.subTest(n=n), self.assertRaisesRegex(ValueError, "small or missing"):
-                build(n)
-
-    def test_summary_requires_visible_positive_total(self):
-        pair = dict(toxins=["a", "b"], sample_count=5, pct=None)
-        summary = self.summary(avg=None)
-        self.co(10, [], summary, [pair], total=15)
-        self.co(None, [], None, [pair], total=10)
-        for name in (None, "a + b"):
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "summary"):
-                self.co(None, [], dict(summary, most_common_pair=name), [pair], total=10)
-        with self.assertRaisesRegex(ValueError, "summary"):
-            self.co(None, [], self.summary(avg=None))
-
-    def test_masked_positive_total_requires_five_unlisted_samples(self):
-        items = [dict(toxins=["a"], sample_count=5, pct=None),
-                 dict(toxins=["b"], sample_count=5, pct=None)]
-        self.co(None, [], intersections=items, total=15)
-        self.co(10, [], intersections=items, total=10)  # a visible positive total may be listed in full
-        for total in range(10, 15):
-            with self.subTest(total=total), self.assertRaisesRegex(ValueError, "small or missing"):
-                self.co(None, [], intersections=items, total=total)
-
-    def test_active_toxin_kpi_ignores_hidden_counts(self):
-        hidden = dict(toxin_code="a", label="A", tested_count=10, positive_count=None, positive_pct=None)
-        self.co(20, {"1": 20, "2": 0, "3": 0, "4+": 0}, total=30, toxins=[hidden])
-        self.payload["sections"]["kpis"]["active_toxins_detected"] = 1
-        self.manifest.pop("checksum_sha256")
-        with self.assertRaisesRegex(ValueError, "active toxin KPI"):
-            self.check()
-
-    def test_invalid_manifest(self):
-        for key, bad in (("snapshot_url", "//example.com"), ("checksum_sha256", "bad"),
-                         ("schema_version", 1), ("expires_at", "2000-01-01T00:00:00Z")):
-            with self.subTest(key=key), self.assertRaises(ValueError):
-                self.setUp()
-                self.manifest[key] = bad
+    def test_invalid_endpoint_or_path(self):
+        for base in ("http://cdn.example.org/public/v2", "https:///public/v2", "https://cdn.example.org/v1",
+                     self.base + "?suffix=/v2", self.base + "#/v2"):
+            with self.subTest(base=base), self.assertRaisesRegex(ValueError, "HTTPS v2 endpoint"):
+                self.check(base=base)
+        for url in ("//example.com", "/public/v2/versions/def.json", "/public/v2/versions/abc.json?x=1"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "version path"):
+                self.manifest["snapshot_url"] = url
                 self.check()
 
-    def test_stale(self):
-        with self.assertRaises(ValueError):
-            self.check(2000000000)
+    def test_checksum(self):
+        self.manifest["checksum_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            self.check()
+
+    def test_schema_versions(self):
+        for side in ("manifest", "payload"):
+            for version in (1, "2", 2.0):
+                with self.subTest(side=side, version=version), self.assertRaisesRegex(ValueError, "version or ID"):
+                    self.setUp()
+                    getattr(self, side)["schema_version"] = version
+                    self.check()
+
+    def test_invalid_manifest_id(self):
+        for value in ("", "abc/def", "../abc", 7):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "snapshot ID"):
+                self.manifest["snapshot_id"] = value
+                self.check()
 
     def test_payload_id(self):
         self.payload["snapshot_id"] = "different"
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "version or ID"):
             self.check()
 
-    def test_small_groups(self):
-        for row in ({"sample_count": None, "positive_pct": 20}, {"sample_count": 4}, {"sample_count": 8, "positive_count": 2},
-                    {"sample_count": 10, "positive_pct": 30}):
-            with self.subTest(row=row), self.assertRaises((ValueError, KeyError)):
+    def test_stale(self):
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.check(2000000000)
+
+    def test_times(self):
+        for key, bad in (("expires_at", "2000-01-01T00:00:00Z"),
+                         ("generated_at", "2099-01-01T00:00:00Z"),
+                         ("generated_at", "2026-01-01T00:00:00"),
+                         ("data_through", "2025-12-31")):
+            with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
                 self.setUp()
-                if "positive_count" in row:
-                    self.payload["sections"]["regional"]["regions"] = [dict(region="Central", **row)]
-                else:
-                    self.payload["sections"]["heatmap"]["cells"] = [dict(region="Central", commodity="rice", **row)]
+                self.payload[key] = bad
+                self.check()
+        self.setUp()
+        self.payload["generated_at"] = "2026-01-02T00:00:00Z"
+        with self.assertRaisesRegex(ValueError, "timestamps disagree"):
+            self.check()
+
+    def test_timestamp_format(self):
+        for value, message in (("2025-12-31 00:00:00Z", "invalid snapshot timestamp"),
+                               ("2025-12-31T00:00:00", "invalid snapshot timestamp offset")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, f"^{message}$"):
+                self.setUp()
+                self.payload["data_through"] = value
+                self.check()
+
+    def test_exact_fields(self):
+        paths = [
+            (), ("sections",), ("sections", "kpis"), ("sections", "filter_options"),
+            ("sections", "filter_options", "date_range"), ("sections", "regional"),
+            ("sections", "regional", "regions", 0), ("sections", "regional", "provinces", 0),
+            ("sections", "commodities"), ("sections", "commodities", "distribution", 0),
+            ("sections", "toxins"), ("sections", "toxins", "distribution", 0),
+            ("sections", "heatmap"), ("sections", "heatmap", "cells", 0),
+            ("sections", "co_contamination"), ("sections", "co_contamination", "summary"),
+            ("sections", "co_contamination", "toxins_per_sample"), ("sections", "co_contamination", "intersections", 0),
+            ("sections", "co_contamination", "network"), ("sections", "co_contamination", "network", "nodes", 0),
+            ("sections", "co_contamination", "network", "links", 0),
+        ]
+        for path in paths:
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "public fields"):
+                self.setUp()
+                self.set_field((*path, "extra"), 0)
+                self.check()
+        self.setUp()
+        self.manifest["extra"] = 0
+        with self.assertRaisesRegex(ValueError, "public fields"):
+            self.check()
+
+    def test_invalid_section_values(self):
+        for path, value, message in (
+            (("filter_options", "regions"), {}, "expected a list for regions"),
+            (("filter_options", "commodities"), [None], "expected strings in commodities"),
+            (("filter_options", "regions"), [None], "expected strings in regions"),
+            (("filter_options", "provinces"), [None], "expected strings in provinces"),
+            (("filter_options", "date_range", "from"), "2025-12-22", "invalid date_range"),
+            (("filter_options", "date_range", "from"), "20251203", "invalid date_range"),
+            (("filter_options", "date_range", "to"), "20251221", "invalid date_range"),
+            (("toxins", "distribution", 1, "toxin_code"), "", "invalid toxin_code"),
+            (("toxins", "distribution", 1, "label"), None, "invalid label"),
+            (("regional", "provinces", 0, "province"), "", "invalid province"),
+            (("regional", "provinces", 0, "region"), 0, "invalid region"),
+            (("regional", "provinces", 0, "dominant_toxin"), "", "invalid dominant_toxin"),
+            (("regional", "provinces", 0, "dominant_commodity"), None, "invalid dominant_commodity"),
+            (("heatmap", "regions"), [None], "expected strings in regions"),
+            (("heatmap", "commodities"), [None], "expected strings in commodities"),
+            (("heatmap", "cells", 0, "region"), "", "invalid region"),
+            (("heatmap", "cells", 0, "commodity"), None, "invalid commodity"),
+            (("co_contamination", "summary", "most_common_pair"), "", "invalid most_common_pair"),
+            (("co_contamination", "summary", "pct_three_plus"), 50, "percentage disagrees with counts"),
+            (("co_contamination", "network", "nodes", 0, "id"), "", "invalid id"),
+            (("co_contamination", "network", "nodes", 0, "label"), None, "invalid label"),
+            (("co_contamination", "network", "links", 0, "source"), "", "invalid source"),
+            (("co_contamination", "network", "links", 0, "target"), None, "invalid target"),
+        ):
+            with self.subTest(path=path, value=value), self.assertRaisesRegex(ValueError, f"^{message}$"):
+                self.setUp()
+                self.set_field(("sections", *path), value)
+                self.check()
+
+    def test_invalid_counts(self):
+        for path in (("kpis", "total_samples"), ("kpis", "positive_samples"), ("kpis", "provinces_covered"),
+                     ("kpis", "active_toxins_detected"), ("regional", "regions", 0, "sample_count"),
+                     ("regional", "provinces", 0, "positive_count"), ("commodities", "suppressed_count"),
+                     ("toxins", "distribution", 0, "tested_count"), ("heatmap", "cells", 0, "positive_count"),
+                     ("co_contamination", "intersections", 0, "sample_count"), ("co_contamination", "toxins_per_sample", "1"),
+                     ("co_contamination", "network", "nodes", 0, "frequency"),
+                     ("co_contamination", "network", "links", 0, "value")):
+            for bad in (None, -1, 1.5, True):
+                with self.subTest(path=path, bad=bad), self.assertRaisesRegex(ValueError, "count"):
+                    self.setUp()
+                    self.set_field(("sections", *path), bad)
+                    self.check()
+
+    def test_invalid_percentages(self):
+        for path in (("kpis", "positive_pct"), ("regional", "regions", 0, "positive_pct"),
+                     ("toxins", "distribution", 0, "positive_pct"), ("heatmap", "cells", 0, "positive_pct"),
+                     ("co_contamination", "intersections", 0, "pct"), ("co_contamination", "summary", "pct_two_plus")):
+            for bad in (None, -1, 101, "50", 1):
+                with self.subTest(path=path, bad=bad), self.assertRaisesRegex(ValueError, "percentage"):
+                    self.setUp()
+                    self.set_field(("sections", *path), bad)
+                    self.check()
+
+    def test_heatmap_requires_positive_count(self):
+        del self.sections["heatmap"]["cells"][0]["positive_count"]
+        with self.assertRaisesRegex(ValueError, "public fields"):
+            self.check()
+
+    def test_co_contamination_requires_numeric_average(self):
+        self.sections["co_contamination"]["summary"]["avg_toxins_per_sample"] = None
+        with self.assertRaisesRegex(ValueError, "avg_toxins_per_sample"):
+            self.check()
+
+    def test_hidden_groups_are_refused(self):
+        for path in (("kpis",), ("co_contamination", "summary"), ("co_contamination", "toxins_per_sample")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "public fields"):
+                self.setUp()
+                self.set_field(("sections", *path), None)
+                self.check()
+        for field in ("regional", "commodities"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "suppressed_count"):
+                self.setUp()
+                self.sections[field]["suppressed_count"] = 2
+                self.check()
+
+    def test_positives_do_not_exceed_samples(self):
+        for path, key in ((("kpis",), "positive_samples"), (("regional", "regions", 0), "positive_count"),
+                          (("toxins", "distribution", 0), "positive_count"), (("heatmap", "cells", 0), "positive_count")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "positive count"):
+                self.setUp()
+                self.set_field(("sections", *path, key), 4)
+                self.check()
+
+    def test_toxin_counts_do_not_exceed_lab_totals(self):
+        for tested, positive, pct in ((4, 1, 25), (3, 3, 100)):
+            with self.subTest(tested=tested, positive=positive), self.assertRaisesRegex(ValueError, "^toxin count exceeds lab total$"):
+                self.setUp()
+                self.sections["toxins"]["distribution"][1].update(tested_count=tested, positive_count=positive, positive_pct=pct)
+                self.check()
+
+    def test_partition_totals(self):
+        for path in (("regional", "regions"), ("regional", "provinces"),
+                     ("commodities", "distribution"), ("heatmap", "cells")):
+            for samples, positive, pct in ((4, 2, 50), (3, 1, 33.3), (2, 0, 0)):
+                with self.subTest(path=path, samples=samples, positive=positive), self.assertRaisesRegex(ValueError, "partition totals"):
+                    self.setUp()
+                    self.sections[path[0]][path[1]][0].update(sample_count=samples, positive_count=positive, positive_pct=pct)
+                    self.check()
+
+    def test_geographic_breakdown(self):
+        for path, value, message in (
+            (("regional", "provinces", 0, "region"), "Unknown", "province refers to an unknown region"),
+            (("regional", "provinces", 1, "region"), "Central", "inconsistent partition totals"),
+            (("heatmap", "cells", 0, "region"), "Unknown", "heatmap refers to an unknown region"),
+            (("heatmap", "cells", 0, "commodity"), "Unknown", "heatmap refers to an unknown commodity"),
+        ):
+            self.setUp()
+            north = dict(region="Northern", sample_count=1, positive_count=0, positive_pct=0)
+            self.sections["kpis"].update(total_samples=4, positive_pct=50, provinces_covered=2)
+            self.sections["filter_options"]["regions"].append("Northern")
+            self.sections["filter_options"]["provinces"].append("Chiang Mai")
+            self.sections["regional"]["regions"].append(north)
+            self.sections["regional"]["provinces"].append(
+                dict(province="Chiang Mai", dominant_toxin="None", dominant_commodity="Rice", **north))
+            self.sections["commodities"]["distribution"][0].update(sample_count=4, positive_pct=50)
+            self.sections["heatmap"]["regions"].append("Northern")
+            self.sections["heatmap"]["cells"].append(dict(commodity="Rice", **north))
+            with self.subTest(path=path, value=value), self.assertRaisesRegex(ValueError, f"^{message}$"):
+                self.set_field(("sections", *path), value)
+                self.check()
+
+    def test_kpi_and_bucket_totals(self):
+        for path in (("kpis", "active_toxins_detected"), ("kpis", "provinces_covered"),
+                     ("co_contamination", "toxins_per_sample", "1")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "KPI|bucket totals"):
+                self.setUp()
+                self.set_field(("sections", *path), 0)
+                self.check()
+
+    def test_intersections_cannot_exceed_bucket_or_toxin_totals(self):
+        for field, value, message in (("sample_count", 2, "toxin bucket"), ("toxins", ["b"], "toxin positives")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                self.setUp()
+                single = self.sections["co_contamination"]["intersections"][0]
+                single[field] = value
+                single["pct"] = single["sample_count"] * 50
+                self.check()
+
+    def test_invalid_intersection_toxins(self):
+        for toxins, message in (([None], "expected strings in toxins"), ([], "intersection has no toxins")):
+            with self.subTest(toxins=toxins), self.assertRaisesRegex(ValueError, f"^{message}$"):
+                self.setUp()
+                self.sections["co_contamination"]["intersections"].append(dict(toxins=toxins, sample_count=0, pct=0))
                 self.check()
 
 
