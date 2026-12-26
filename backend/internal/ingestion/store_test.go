@@ -602,6 +602,94 @@ func assertJSON(t *testing.T, got, want string) {
 	}
 }
 
+// An import locks every sample it will change in id order before changing the first one, as a bulk delete does.
+func TestPGStoreSaveRowsLocksSamplesInIDOrder(t *testing.T) {
+	t.Parallel()
+	for _, action := range []audit.Action{audit.ImportResults, audit.ImportOverwrite} {
+		t.Run(string(action), func(t *testing.T) {
+			t.Parallel()
+			testSaveRowsLockOrder(t, action)
+		})
+	}
+}
+
+func testSaveRowsLockOrder(t *testing.T, action audit.Action) {
+	t.Helper()
+	pool, dsn := testdb.New(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ns := fmt.Sprintf("IT-LOCK-%d", time.Now().UnixNano())
+	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
+	row := func(number int, sampleID, value string) ParsedRow {
+		return ParsedRow{
+			RowNumber: number, SampleID: sampleID, SubType: "Rice", Region: "Central", Province: "Bangkok",
+			Results: []ParsedToxin{{Code: "AFB1", Value: value}},
+		}
+	}
+	lower, higher := ns+"-LOW", ns+"-HIGH"
+	for _, id := range []string{lower, higher} {
+		if err := createRow(ctx, NewPGStore(pool), row(2, id, "1"), ann); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+	// A changed row moves behind the others in the table: without ORDER BY the higher id would now be read first.
+	if _, err := pool.Exec(ctx, `UPDATE samples SET additional_info = 'moved' WHERE sample_id = $1`, lower); err != nil {
+		t.Fatalf("move lower: %v", err)
+	}
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["application_name"] = ns
+	savePool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("save pool: %v", err)
+	}
+	defer savePool.Close()
+
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM samples WHERE sample_id = $1 FOR UPDATE`, lower); err != nil {
+		t.Fatalf("hold lower: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		later := time.Now().Add(time.Minute)
+		refused, err := NewPGStore(savePool).SaveRows(ctx, []RowWrite{
+			{Action: action, Row: row(2, higher, "2"), JobCreatedAt: later},
+			{Action: action, Row: row(3, lower, "3"), JobCreatedAt: later},
+		}, ann, rbac.ScopeFilter{ActorID: ann, Scope: rbac.ScopeOwnSamples})
+		done <- errors.Join(append(refused, err)...)
+	}()
+	for waiting := 0; waiting == 0; time.Sleep(5 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, ns).Scan(&waiting); err != nil {
+			t.Fatalf("waiting save: %v", err)
+		}
+	}
+	_, nowaitErr := pool.Exec(ctx, `SELECT 1 FROM samples WHERE sample_id = $1 FOR UPDATE NOWAIT`, higher)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatalf("release lower: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("SaveRows: %v", err)
+	}
+	if nowaitErr != nil {
+		t.Fatalf("the higher id was locked before the lower one, so an import and a delete can deadlock: %v", nowaitErr)
+	}
+	for id, want := range map[string]string{higher: "2", lower: "3"} {
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT r.value::text FROM samples s JOIN mycotoxin_results r ON r.sample_id = s.id AND r.toxin_code = 'AFB1' WHERE s.sample_id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s value = %q err=%v, want %q", id, got, err, want)
+		}
+	}
+}
+
 // Rows are saved many at a time: a refused one must not take the others with it, and an error must leave nothing.
 func TestPGStoreSavesRowsTogether(t *testing.T) {
 	t.Parallel()
