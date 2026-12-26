@@ -2,8 +2,8 @@
 .samples-filters { margin-top: 1rem; }
 .samples-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .samples-search { position: relative; display: block; flex: 1 1 14rem; min-width: 11rem; }
-.samples-date-disclosure .ws-popover { width: min(23rem, calc(100vw - 2rem)); inset-inline: auto 0; }
-.samples-date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
+.samples-date-disclosure > .ws-popover { width: 23rem; inset-inline: 0 auto; }
+.samples-date-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); min-width: 0; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
 .samples-date-error { grid-column: 1 / -1; color: var(--color-danger); font-size: 0.8125rem; }
 .samples-filter-field { display: grid; align-content: start; gap: 0.25rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
 .samples-filter-field input, .samples-filter-field select { color: var(--color-body); font-size: 0.8125rem; font-weight: 400; }
@@ -15,9 +15,7 @@
 .samples-filter-bar .samples-filter-field summary.ws-field, .samples-filter-bar .samples-filter-field button.ws-field { justify-content: flex-start; max-width: 14rem; font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-field .ws-field:disabled { opacity: 0.65; cursor: default; }
 .samples-filter-field .ws-chevron { flex-shrink: 0; margin-inline-start: auto; }
-.samples-filter-field .ws-popover { inset-inline: 0 auto; width: min(19rem, calc(100vw - 4rem)); color: var(--color-body); font-size: 0.875rem; font-weight: 400; }
-/* Fifth child of the bar: variety, the multi-choice nearest the right edge. */
-.samples-filter-bar > :nth-child(5) .ws-popover { inset-inline: auto 0; }
+.samples-filter-field .ws-popover { inset-inline: 0 auto; color: var(--color-body); font-size: 0.875rem; font-weight: 400; }
 .samples-filter-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; color: var(--color-muted); font-size: 0.8125rem; }
 .samples-filter-chips:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; padding-top: 0.5rem; }
 .samples-filter-chips > a { margin-inline-start: auto; }
@@ -80,11 +78,24 @@
 .ws-control.samples-view-details { min-height: 2rem; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; }
 .ws-control.samples-more-btn { width: 2rem; min-height: 2rem; padding: 0; border-radius: 9999px; }
 .samples-row-menu .ws-popover { inset-inline: auto calc(100% + 0.375rem); top: 50%; translate: 0 -50%; width: max-content; min-width: 9.5rem; padding: 0.35rem; }
+/* The menu is taller than a row, and the frame cuts off what goes over its lower edge. */
+.samples-table tr:last-child .samples-row-menu .ws-popover { top: auto; bottom: 0; translate: 0; }
 .samples-menu-list { display: grid; gap: 0.15rem; }
 .samples-menu-item { display: flex; align-items: center; gap: 0.5rem; min-height: 2.125rem; padding-inline: 0.625rem; border-radius: 6px; color: var(--color-body); font-size: 0.8125rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .samples-menu-item:hover, .samples-menu-item:focus-visible { background: var(--ws-surface-subtle); color: var(--color-brand); }
 .samples-results-frame { margin-top: 0.75rem; border: 1px solid var(--ws-border); border-radius: 10px; overflow: hidden; }
 .samples-results-frame .ws-pagination { border-top: 1px solid var(--ws-border); padding: 0.875rem 1rem; }
+/* One row, whatever is chosen: variety, the fifth child, is always the multi-choice nearest the right edge. */
+@media (width >= 1280px) {
+  .samples-filter-bar { flex-wrap: nowrap; }
+  .samples-filter-bar > :nth-child(5) .ws-popover { inset-inline: auto 0; }
+}
+/* How the bar breaks into rows depends on what is chosen: every pop-up takes its width and opens below it. */
+@media (width < 1280px) {
+  .samples-filter-bar { position: relative; }
+  .samples-filter-bar .ws-disclosure { position: static; }
+  .samples-filter-bar .ws-disclosure > .ws-popover { inset-inline: 0; width: auto; }
+}
 @media (width < 640px) {
   .samples-results-tools { position: relative; width: 100%; justify-content: space-between; }
   .samples-results-tools .ws-disclosure { position: static; }
@@ -92,10 +103,7 @@
   .ws-page .samples-filter-field .ws-field, .ws-page .ws-field-search { font-size: 1rem; }
   .samples-filter-bar .samples-filter-field { flex: 1 1 calc(50% - 0.5rem); }
   .samples-filter-bar .samples-filter-field select, .samples-filter-bar .samples-filter-field .ws-field { width: 100%; max-width: none; }
-  /* Two columns here: region and variety sit on the right, province on the left. */
-  .samples-filter-bar > :nth-child(3) .ws-popover { inset-inline: auto 0; }
   .samples-search { flex-basis: 100%; }
-  .samples-date-disclosure .ws-popover { inset-inline: 0; width: auto; }
 }
 /* Sample detail shares the Samples workspace: 2-column desktop sticky approval workbench. */
 .sample-detail-heading h1 { font-family: var(--font-mono, ui-monospace, monospace); letter-spacing: -0.02em; }
