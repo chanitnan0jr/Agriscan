@@ -174,13 +174,13 @@ Preview และผลของงานที่จบแล้วมี `fail
 
 ## 6. การทดสอบและการตรวจสอบ
 
-รันจาก `backend/` ด้วย Go ตามเวอร์ชันใน `go.mod` เทส `store_test.go` ใช้ PostgreSQL 16 ที่ลง migration แล้วผ่าน `DATABASE_URL` และจะแสดง `SKIP` เมื่อเชื่อมต่อไม่ได้ ใช้ `-v` เพื่อดูผล integration ในคำสั่งด้านล่าง [Go module](../../go.mod) · [แนวทางทดสอบ Backend](../../AGENTS.md)
+รันจาก `backend/` ด้วย Go ตามเวอร์ชันใน `go.mod` เทส `store_test.go` ใช้ PostgreSQL 16 ผ่าน `DATABASE_URL` และจะแสดง `SKIP` เมื่อเชื่อมต่อไม่ได้ ใช้ `-v` เพื่อดูผล integration ในคำสั่งด้านล่าง [Go module](../../go.mod) · [แนวทางทดสอบ Backend](../../AGENTS.md)
 
 ```bash
 set -a && source ../.env && set +a
 go test -race -count=1 -v -coverprofile=coverage.out ./internal/ingestion
 go tool cover -func=coverage.out
-go test -run='^$' -fuzz='^FuzzParseToxinCell$' -fuzztime=10s ./internal/ingestion
+go test -run='^$' -fuzz='^FuzzParseToxinCell$' -fuzztime=10s ./internal/samples
 go test -run='^$' -fuzz='^FuzzCSVImportParser$' -fuzztime=10s ./internal/ingestion
 go test -run='^$' -bench='^BenchmarkPreviewCSV20MB$' -benchmem ./internal/ingestion
 ```

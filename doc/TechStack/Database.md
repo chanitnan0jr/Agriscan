@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00009` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งเก้าไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00009` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ในเครื่อง (ดู [README](../../README.md)) ส่วน [ci.yml](../../.github/workflows/ci.yml) และ production ใช้ `goose` ใน image `api`; [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งเก้าไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แต่ละเทสใช้ schema ของตัวเองจาก [`internal/testdb`](../../backend/internal/testdb/testdb.go) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
@@ -121,4 +121,4 @@ FROM counts;
 | Hardening | `no-new-privileges`, `cap_drop: ALL` + เพิ่มเฉพาะ `CHOWN`/`DAC_OVERRIDE`/`FOWNER`/`SETGID`/`SETUID`, `mem_limit: 512m` | `docker-compose.yml` (หมายเหตุ: service `db` ไม่ได้ `read_only` และไม่ได้รันเป็น uid 10001 ตามที่ AGENTS.md ระบุ — ต้องการ `NEEDS CONFIRMATION` ว่ายอมรับข้อยกเว้นสำหรับ image ของ Postgres) |
 | Credentials | `POSTGRES_DB/USER/PASSWORD` ค่าเริ่มต้น `agriscan` | `docker-compose.yml` |
 | Healthcheck | `pg_isready` ทุก 5 วินาที `retries: 10`; `api` รอ `service_healthy` | `docker-compose.yml` |
-| Migration | ไม่รันอัตโนมัติ — ต้องรัน `goose ... up` เอง (image `api` คัดลอก `db/migrations` ไปยัง `/app/db/migrations` แต่ไม่มีโค้ดเรียก goose) | [`backend/Dockerfile`](../../backend/Dockerfile) |
+| Migration | แอปไม่รันเอง ในเครื่องต้องรัน `goose ... up` เอง ส่วน CI และสคริปต์ deploy เรียก `goose` ที่อยู่ใน image `api` กับไฟล์ใน `/app/db/migrations` | [`backend/Dockerfile`](../../backend/Dockerfile) · [`deploy`](../../infra/aws/deploy) |
