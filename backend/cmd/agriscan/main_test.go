@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -655,6 +657,14 @@ func TestOpenAPIAccessRules(t *testing.T) {
 				t.Errorf("%s as guest: %d %s", key, rec.Code, rec.Body)
 			}
 		}
+		if op.Access == "permission" {
+			req := routeRequest(key)
+			rec = httptest.NewRecorder()
+			mux.ServeHTTP(rec, req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleUser})))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"INSUFFICIENT_PERMISSION"`) {
+				t.Errorf("%s as user: %d %s", key, rec.Code, rec.Body)
+			}
+		}
 		researcherMay := slices.ContainsFunc(op.Actions, func(a string) bool {
 			_, ok := rbac.Resolve(rbac.RoleResearcher, rbac.Action(a))
 			return ok
@@ -738,5 +748,290 @@ func TestServeWorksThroughImportJobs(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("the import must leave a backup request on shutdown: %v", err)
+	}
+}
+
+func TestStoredRolesThroughRealMux(t *testing.T) {
+	pool, _ := testdb.New(t)
+	ctx := t.Context()
+	const password = "development-test-passphrase"
+	hash := auth.HashPassword(password)
+	for _, role := range []string{"researcher", "research_assistant", "user"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO users (email, name, role, password_hash) VALUES ($1, $2, $2, $3)`,
+			role+"@lab.th", role, hash); err != nil {
+			t.Fatalf("seed %s: %v", role, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id)
+		SELECT CASE role WHEN 'research_assistant' THEN 'LAB-OWN' ELSE 'LAB-OTHER' END, 'Rice', 'Central', 'Bangkok', id
+		FROM users WHERE role IN ('research_assistant', 'researcher');
+		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
+		SELECT id, 'AFB1', 1, false FROM samples;
+		INSERT INTO import_jobs (user_id, filename, file_sha256, mode, status, total_rows, report, finished_at)
+		SELECT id, 'other.csv', '', 'update', 'completed', 0, ''::bytea, NOW() FROM users WHERE role = 'researcher'`); err != nil {
+		t.Fatalf("seed samples and history: %v", err)
+	}
+	signer, err := platform.NewHMACSigner("test-secret-for-stored-roles-32-chars")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{})
+	handlers := testHandlers(t)
+	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false)
+	handlers.samples = samples.NewHandler(samples.NewService(samples.NewPGStore(pool), samples.Config{MaxFilterValues: 20}))
+	handlers.ingestion = ingestion.NewHandler(imports)
+	handlers.export = export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{}))
+	handlers.dashboard = dashboard.NewHandler(dashboard.NewService(dashboard.NewPGStore(pool), 20))
+	router := newHandler(pool.Ping, "", slog.New(slog.DiscardHandler), handlers)
+
+	t.Run("assistant reads the lab and writes their own samples", func(t *testing.T) {
+		otherSample := func() string {
+			t.Helper()
+			var snapshot string
+			err := pool.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(s), to_jsonb(r))::text
+				FROM samples s JOIN mycotoxin_results r ON s.id = r.sample_id
+				WHERE s.sample_id = 'LAB-OTHER' AND r.toxin_code = 'AFB1'`).Scan(&snapshot)
+			if err != nil {
+				t.Fatalf("snapshot other sample and result: %v", err)
+			}
+			return snapshot
+		}
+		before := otherSample()
+		api := roleAPI{router: router}
+		api.login(t, "research_assistant", password)
+		api.checkAssistantSamples(t)
+		workCtx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			imports.RunJobs(workCtx)
+		}()
+		t.Cleanup(func() { cancel(); <-done })
+		api.checkAssistantImports(t, func() {
+			t.Helper()
+			var value string
+			err := pool.QueryRow(ctx, `SELECT r.value::text FROM samples s JOIN mycotoxin_results r ON s.id = r.sample_id
+				WHERE s.sample_id = 'LAB-OWN' AND r.toxin_code = 'AFB1'`).Scan(&value)
+			if err != nil || value != "2" {
+				t.Fatalf("own sample after results import = %q, %v", value, err)
+			}
+		})
+		if after := otherSample(); before != after {
+			t.Fatalf("refused writes changed the other sample: before %s, after %s", before, after)
+		}
+		var subType, value string
+		err := pool.QueryRow(ctx, `SELECT s.sub_type, r.value::text FROM samples s JOIN mycotoxin_results r ON s.id = r.sample_id
+			WHERE s.sample_id = 'LAB-OWN' AND r.toxin_code = 'AFB1'`).Scan(&subType, &value)
+		if err != nil || subType != "Maize" || value != "3" {
+			t.Fatalf("own sample after overwrite = %q, %q, %v", subType, value, err)
+		}
+	})
+
+	t.Run("user keeps self-service and public permissions", func(t *testing.T) {
+		api := roleAPI{router: router}
+		api.login(t, "user", password)
+		var me struct {
+			Permissions []rbac.Permission `json:"permissions"`
+		}
+		api.json(t, "GET", "/api/v1/auth/me", "", 200, &me)
+		want := []rbac.Permission{
+			{Action: rbac.ActionHomepageViewPublic, DataScope: rbac.ScopePublic},
+			{Action: rbac.ActionDashboardViewPublic, DataScope: rbac.ScopePublicAggregate},
+		}
+		if !slices.Equal(me.Permissions, want) {
+			t.Fatalf("user permissions = %v, want %v", me.Permissions, want)
+		}
+		api.json(t, "GET", "/api/v1/auth/account", "", 200, nil)
+		api.json(t, "PATCH", "/api/v1/auth/account", `{"name":"Own profile"}`, 200, nil)
+		var changed struct {
+			AccessToken string `json:"access_token"`
+		}
+		api.json(t, "POST", "/api/v1/auth/password", fmt.Sprintf(`{"current_password":%q,"new_password":"different-passphrase-789"}`, password), 200, &changed)
+		api.token = changed.AccessToken
+		api.json(t, "GET", "/api/v1/auth/me", "", 200, nil)
+		api.json(t, "POST", "/api/v1/auth/logout", "", 204, nil)
+		api.json(t, "GET", "/api/v1/auth/me", "", 401, nil)
+	})
+}
+
+type roleAPI struct {
+	router http.Handler
+	token  string
+	calls  int
+}
+
+func (api *roleAPI) send(t *testing.T, req *http.Request, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	api.calls++
+	req.RemoteAddr = fmt.Sprintf("192.0.%d.%d:1000", api.calls/256, api.calls%256)
+	if api.token != "" {
+		req.Header.Set("Authorization", "Bearer "+api.token)
+	}
+	rec := httptest.NewRecorder()
+	api.router.ServeHTTP(rec, req)
+	if rec.Code != status {
+		t.Fatalf("%s %s = %d %s, want %d", req.Method, req.URL, rec.Code, rec.Body.String(), status)
+	}
+	return rec
+}
+
+func (api *roleAPI) json(t *testing.T, method, path, body string, status int, out any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	rec := api.send(t, req, status)
+	if out != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			t.Fatalf("%s %s: decode %s: %v", method, path, rec.Body.String(), err)
+		}
+	}
+}
+
+func (api *roleAPI) login(t *testing.T, role, password string) {
+	t.Helper()
+	var session struct {
+		AccessToken string `json:"access_token"`
+	}
+	api.json(t, "POST", "/api/v1/auth/login", fmt.Sprintf(`{"email":%q,"password":%q}`, role+"@lab.th", password), 200, &session)
+	if session.AccessToken == "" {
+		t.Fatal("login has no access token")
+	}
+	api.token = session.AccessToken
+}
+
+func (api *roleAPI) checkAssistantSamples(t *testing.T) {
+	t.Helper()
+	var list samples.ListResult
+	api.json(t, "GET", "/api/v1/samples", "", 200, &list)
+	var chart dashboard.Response
+	api.json(t, "GET", "/api/v1/dashboard", "", 200, &chart)
+	if list.Total != 2 || chart.DataScope != "lab_all_samples" || chart.Sections.KPIs.TotalSamples != 2 {
+		t.Fatalf("list total = %d, dashboard scope = %s and KPIs = %+v", list.Total, chart.DataScope, chart.Sections.KPIs)
+	}
+	rec := api.send(t, httptest.NewRequest("GET", "/api/v1/samples/export?format=csv&sample_id=LAB-OTHER&sample_id=LAB-OWN", nil), 200)
+	rows, err := csv.NewReader(rec.Body).ReadAll()
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("export rows = %v, %v", rows, err)
+	}
+	ids := []string{rows[1][0], rows[2][0]}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"LAB-OTHER", "LAB-OWN"}) {
+		t.Fatalf("export contains sample IDs %v, want both samples", ids)
+	}
+	for _, id := range []string{"LAB-OTHER", "LAB-OWN"} {
+		var detail samples.SampleDetail
+		path := "/api/v1/samples/" + id
+		api.json(t, "GET", path, "", 200, &detail)
+		if detail.SampleID != id {
+			t.Fatalf("detail ID = %q, want %q", detail.SampleID, id)
+		}
+		body := fmt.Sprintf(`{"updated_at":%q,"sub_type":"Maize"}`, detail.UpdatedAt.Format(time.RFC3339Nano))
+		if id == "LAB-OTHER" {
+			var problem platform.Problem
+			api.json(t, "PATCH", path, body, 403, &problem)
+			if problem.Code != "SCOPE_FORBIDDEN" {
+				t.Fatalf("patch other sample = %+v, want SCOPE_FORBIDDEN", problem)
+			}
+			continue
+		}
+		api.json(t, "PATCH", path, body, 200, &detail)
+		if detail.SubType != "Maize" {
+			t.Fatalf("patch own sample sub_type = %q", detail.SubType)
+		}
+	}
+}
+
+func (api *roleAPI) upload(t *testing.T, path, content string, fields map[string]string, status int, out any) {
+	t.Helper()
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		if err := form.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	part, err := form.CreateFormFile("file", "samples.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(part, content); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", path, &buf)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	rec := api.send(t, req, status)
+	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+		t.Fatalf("upload response %s: %v", rec.Body.String(), err)
+	}
+}
+
+func (api *roleAPI) checkAssistantImports(t *testing.T, checkOwnResult func()) {
+	t.Helper()
+	update := "sample_id,AFB1\nLAB-OTHER,2\nLAB-OWN,2\n"
+	fields := map[string]string{"mode": "update"}
+	var preview ingestion.PreviewResponse
+	api.upload(t, "/api/v1/imports/preview", update, fields, 200, &preview)
+	assertAssistantScopeFailure(t, preview.FailedRows)
+	if preview.ValidRows != 1 {
+		t.Fatalf("update preview = %+v, want one valid row", preview)
+	}
+	updated := api.importResult(t, update, fields)
+	if updated.UpdatedCount != 1 || updated.FailedCount != 1 {
+		t.Fatalf("update counts = %+v", updated.JobCounts)
+	}
+	checkOwnResult()
+
+	create := "sample_id,sub_type,region,province,AFB1\nLAB-OTHER,Maize,Central,Bangkok,3\nLAB-OWN,Maize,Central,Bangkok,3\n"
+	fields = map[string]string{"mode": "create"}
+	api.upload(t, "/api/v1/imports/preview", create, fields, 200, &preview)
+	if !slices.Equal(preview.DuplicateSampleIDs, []string{"LAB-OTHER", "LAB-OWN"}) {
+		t.Fatalf("overwrite preview = %+v, want both duplicate IDs", preview)
+	}
+	fields["preview_token"] = preview.PreviewToken
+	fields["confirmed_duplicate_ids"] = `["LAB-OTHER","LAB-OWN"]`
+	fields["duplicate_policy"] = "overwrite"
+	overwritten := api.importResult(t, create, fields)
+	if overwritten.OverwrittenCount != 1 || overwritten.FailedCount != 1 {
+		t.Fatalf("overwrite counts = %+v", overwritten.JobCounts)
+	}
+
+	var history ingestion.JobPage
+	api.json(t, "GET", "/api/v1/imports", "", 200, &history)
+	if len(history.Items) != 2 || history.Items[0].ID != overwritten.ID || history.Items[1].ID != updated.ID {
+		t.Fatalf("assistant history = %+v, want only own jobs", history)
+	}
+	api.json(t, "GET", "/api/v1/imports/1", "", 404, nil)
+}
+
+func (api *roleAPI) importResult(t *testing.T, content string, fields map[string]string) ingestion.Job {
+	t.Helper()
+	var started ingestion.Job
+	api.upload(t, "/api/v1/imports", content, fields, 202, &started)
+	var result struct {
+		ingestion.Job
+		FailedRows []ingestion.FailedRow `json:"failed_rows"`
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		api.json(t, "GET", fmt.Sprintf("/api/v1/imports/%d", started.ID), "", 200, &result)
+		if result.Status == ingestion.JobQueued || result.Status == ingestion.JobProcessing {
+			continue
+		}
+		if result.Status != ingestion.JobCompleted {
+			t.Fatalf("import ended with %+v", result)
+		}
+		assertAssistantScopeFailure(t, result.FailedRows)
+		return result.Job
+	}
+	t.Fatalf("import did not finish: %+v", result)
+	return ingestion.Job{}
+}
+
+func assertAssistantScopeFailure(t *testing.T, failures []ingestion.FailedRow) {
+	t.Helper()
+	if len(failures) != 1 || failures[0].SampleID != "LAB-OTHER" || failures[0].Code != "SCOPE_FORBIDDEN" {
+		t.Fatalf("failed rows = %+v, want LAB-OTHER: SCOPE_FORBIDDEN", failures)
 	}
 }

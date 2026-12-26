@@ -8,13 +8,20 @@ VALUES
     ('dev-researcher-a@agriscan.invalid', 'Dev Researcher A', 'researcher',
      '$argon2id$v=19$m=65536,t=3,p=4$NAzFcq8yYoMwz5rW8xMXSg$WgyIPYzg9ygejP1QsyFDjrhKyubEW8584W1qxKYrSCQ'),
     ('dev-researcher-b@agriscan.invalid', 'Dev Researcher B', 'researcher',
-     '$argon2id$v=19$m=65536,t=3,p=4$PqIDfcDMOznlR2Lu/YwDeg$HJOAh6JwgdEEOzUvlj8SHDI7k5e0SCy80F0myEHJ+/Q')
+     '$argon2id$v=19$m=65536,t=3,p=4$PqIDfcDMOznlR2Lu/YwDeg$HJOAh6JwgdEEOzUvlj8SHDI7k5e0SCy80F0myEHJ+/Q'),
+    ('dev-head-researcher@agriscan.invalid', 'Dev Head Researcher', 'head_researcher',
+     '$argon2id$v=19$m=65536,t=3,p=4$JOInkIJFF2PBEfBQhPMczg$4nJBrpgvChrpTCt17rsKLNHOnkDm7HHSFYOc/MeZsAc'),
+    ('dev-research-assistant@agriscan.invalid', 'Dev Research Assistant', 'research_assistant',
+     '$argon2id$v=19$m=65536,t=3,p=4$3BjtgODy6siFCuouKr/Y9A$UQRndvJQca92wd10Iwe1/TvxbnLbtncJX29U6MKcPqw'),
+    ('dev-user@agriscan.invalid', 'Dev User', 'user',
+     '$argon2id$v=19$m=65536,t=3,p=4$3u5OcG/nSXvvbTDSRAmo+g$Okfgxy+tAvea+431J1AriklroyRqiB0QeTa+R3bkIN4')
 ON CONFLICT (LOWER(email)) DO NOTHING;
 
-WITH owners (tag, email, name, region, province, sample_count) AS (
+WITH owners (tag, email, name, role, region, province, sample_count) AS (
     VALUES
-        ('A', 'dev-researcher-a@agriscan.invalid', 'Dev Researcher A', 'Central', 'Bangkok', 26),
-        ('B', 'dev-researcher-b@agriscan.invalid', 'Dev Researcher B', 'Northern', 'Chiang Mai', 4)
+        ('A', 'dev-researcher-a@agriscan.invalid', 'Dev Researcher A', 'researcher', 'Central', 'Bangkok', 26),
+        ('B', 'dev-researcher-b@agriscan.invalid', 'Dev Researcher B', 'researcher', 'Northern', 'Chiang Mai', 4),
+        ('C', 'dev-research-assistant@agriscan.invalid', 'Dev Research Assistant', 'research_assistant', 'Central', 'Bangkok', 3)
 ), fixtures AS (
     SELECT
         'DEV-MOCK-' || tag || '-' || LPAD(n::text, 3, '0') ||
@@ -33,7 +40,7 @@ WITH owners (tag, email, name, region, province, sample_count) AS (
         u.id AS owner_id,
         TIMESTAMPTZ '2026-06-01 08:00:00+07' + n * INTERVAL '1 day' AS received_at
     FROM owners
-    JOIN users u ON u.email = owners.email AND u.name = owners.name AND u.role = 'researcher'
+    JOIN users u ON u.email = owners.email AND u.name = owners.name AND u.role = owners.role
     CROSS JOIN LATERAL generate_series(1, owners.sample_count) AS numbers(n)
 ), new_samples AS (
     INSERT INTO samples (

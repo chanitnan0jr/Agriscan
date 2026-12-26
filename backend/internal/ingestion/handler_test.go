@@ -203,16 +203,26 @@ func TestHandlerGuestUploadDoesNotReadBody(t *testing.T) {
 	mux := http.NewServeMux()
 	h.Register(mux, nil)
 
-	for _, path := range []string{"/api/v1/imports/preview", "/api/v1/imports"} {
+	for _, route := range []struct {
+		path    string
+		handler http.HandlerFunc
+	}{
+		{"/api/v1/imports/preview", h.Preview},
+		{"/api/v1/imports", h.Start},
+		{"/api/v1/import-templates", h.downloadPrefilledTemplate},
+	} {
 		body := bytes.NewBufferString("invalid multipart payload")
 		before := body.Len()
-		req := httptest.NewRequest(http.MethodPost, path, body)
+		req := httptest.NewRequest(http.MethodPost, route.path, body)
 		req.Header.Set("Content-Type", "multipart/form-data; boundary=upload")
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		assertIngestionProblem(t, rec, http.StatusUnauthorized, "MISSING_TOKEN")
+		direct := httptest.NewRecorder()
+		platform.NoStore(route.handler).ServeHTTP(direct, req)
+		assertIngestionProblem(t, direct, http.StatusUnauthorized, "MISSING_TOKEN")
 		if body.Len() != before || req.MultipartForm != nil {
-			t.Fatalf("guest upload was read at %s", path)
+			t.Fatalf("guest upload was read at %s", route.path)
 		}
 	}
 }
@@ -393,4 +403,15 @@ func TestHandlerImportJobs(t *testing.T) {
 	store.errs = map[string][]error{"find": {ErrJobNotFound, errors.New("db down")}}
 	assertIngestionProblem(t, get("/api/v1/imports/2", &researcher10), http.StatusNotFound, "RESOURCE_NOT_FOUND")
 	assertIngestionProblem(t, get("/api/v1/imports/2", &researcher10), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+}
+
+// DownloadTemplate also refuses a direct request when the caller mounts it without the route guard.
+func TestHandlerDirectUpdateTemplateChecksPermission(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(NewService(nil, nil, Config{}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/import-templates?mode=update&format=columns", nil)
+	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 10, Role: rbac.RoleUser}))
+	rec := httptest.NewRecorder()
+	platform.NoStore(http.HandlerFunc(h.DownloadTemplate)).ServeHTTP(rec, req)
+	assertIngestionProblem(t, rec, http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 }

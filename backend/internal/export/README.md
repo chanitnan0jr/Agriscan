@@ -39,7 +39,7 @@ flowchart LR
 | พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
 |---|---|---|
 | `format` *(บังคับ)* | `csv` \| `xlsx` | รูปแบบไฟล์ส่งออก (ถ้าเว้นว่างหรือผิดรูปคืน `400 VALIDATION_ERROR`; โหมด `xlsx` จำกัด `10,000` แถวเพื่อคุม RAM ใน container) |
-| `sample_ids` *(ตัวเลือก)* | repeated หรือ comma-separated (สูงสุด `1000`) | ส่งออกเฉพาะรหัสที่ระบุ หาก `Researcher` (`own_samples`) ระบุรหัสนอกขอบเขตหรือไม่มีเจ้าของคืน `403 SCOPE_FORBIDDEN` |
+| `sample_ids` *(ตัวเลือก)* | repeated หรือ comma-separated (สูงสุด `1000`) | ส่งออกเฉพาะรหัสที่ระบุ บทบาทที่ส่งออกได้ทั้งหมดใช้ขอบเขต `lab_all_samples` |
 | `search`, `region`, `province`, `sub_type`, `sample_type`, `food_feed_type`, `status`, `from`, `to`, `sort` | ชุดเดียวกับ `GET /api/v1/samples` | `region`/`province`/`sub_type` และ `sample_type` (`field\|market\|storage\|export`) ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`; เฉพาะสามฟิลด์แรกสูงสุด `SAMPLES_MAX_FILTER_VALUES` ค่า, default `20`) และบันทึกใน `audit_logs.metadata.filters` เป็น array; Escape `\`, `%`, `_` ใน `ILIKE`; `from <= to`; whitelist 6 sort modes |
 
 ---
@@ -66,7 +66,7 @@ flowchart LR
 | Invalid `format`, empty/oversized `sample_ids`, `MaxXLSXRows` exceeded, bad date/enum/sort | `400` | `VALIDATION_ERROR` |
 | Unauthenticated (`Guest`) | `401` | `MISSING_TOKEN` |
 | Authenticated without `sample:export_records` | `403` | `INSUFFICIENT_PERMISSION` |
-| `Researcher` requesting `sample_ids` outside `own_samples` | `403` | `SCOPE_FORBIDDEN` |
+| An explicit sample ID is outside an `own_samples` filter | `403` | `SCOPE_FORBIDDEN` |
 | Zero rows match scope + filters (no `audit_logs` written) | `404` | `NO_RECORDS_TO_EXPORT` |
 | Per-IP limiter or `MaxConcurrentExports` saturated (`Retry-After`) | `429` | `RATE_LIMIT_EXCEEDED` |
 | PostgreSQL or XLSX flush error before response headers open | `503` | `SERVICE_UNAVAILABLE` |

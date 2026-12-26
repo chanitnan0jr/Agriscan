@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -151,6 +153,11 @@ func TestPGStoreWrites(t *testing.T) {
 		} {
 			if err := self(in); !errors.Is(err, ErrSelfChange) {
 				t.Errorf("own %s = %v", name, err)
+			}
+		}
+		for _, role := range []rbac.Role{"head_researcher", "research_assistant", "user"} {
+			if err := self(UpdateInput{Role: &role}); !errors.Is(err, ErrSelfChange) {
+				t.Errorf("last administrator demoting to %s = %v", role, err)
 			}
 		}
 		if err := self(UpdateInput{Name: ptr("The Boss")}); err != nil {
@@ -488,4 +495,67 @@ func TestPGStoreFailuresRollBack(t *testing.T) {
 	if err := writes["delete"](NewPGStore(impatient)); err == nil || !strings.Contains(err.Error(), "lock delete target") {
 		t.Errorf("referenced target = %v", err)
 	}
+}
+
+func TestStoredRolesMigration(t *testing.T) {
+	db := newTestDB(t)
+	ctx := t.Context()
+	raw, err := os.ReadFile("../../db/migrations/00009_legacy_roles.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	run := func(sql string) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertCheck := func(err error) {
+		t.Helper()
+		check, ok := errors.AsType[*pgconn.PgError](err)
+		if !ok || check.Code != "23514" || check.ConstraintName != "users_role_check" {
+			t.Fatalf("expected users_role_check violation, got %v", err)
+		}
+	}
+	assertRole := func(email, want string) {
+		t.Helper()
+		var got string
+		err := db.QueryRow(ctx, `SELECT role FROM users WHERE email = $1`, email).Scan(&got)
+		if err != nil || got != want {
+			t.Fatalf("role of %s = %q, %v, want %q", email, got, err, want)
+		}
+	}
+
+	run(down)
+	run(`INSERT INTO users (email, name, role) VALUES ('old-admin@lab.th', 'Admin', 'administrator'), ('old-researcher@lab.th', 'Researcher', 'researcher')`)
+	run(up)
+	run(`INSERT INTO users (email, name) VALUES ('default@lab.th', 'Default')`)
+	for _, role := range []string{"head_researcher", "research_assistant", "user"} {
+		db.seed(t, role+"@lab.th", role, rbac.Role(role))
+	}
+	_, err = db.Exec(ctx, `INSERT INTO users (email, name, role) VALUES ('guest@lab.th', 'Guest', 'guest')`)
+	assertCheck(err)
+	_, err = db.Exec(ctx, down)
+	assertCheck(err)
+	for email, role := range map[string]string{
+		"old-admin@lab.th": "administrator", "old-researcher@lab.th": "researcher", "default@lab.th": "researcher",
+		"head_researcher@lab.th": "head_researcher", "research_assistant@lab.th": "research_assistant", "user@lab.th": "user",
+	} {
+		assertRole(email, role)
+	}
+	db.seed(t, "after-failure@lab.th", "Still valid", "user")
+	_, err = db.Exec(ctx, `INSERT INTO users (email, name, role) VALUES ('guest@lab.th', 'Guest', 'guest')`)
+	assertCheck(err)
+	run(`DELETE FROM users WHERE role IN ('head_researcher', 'research_assistant', 'user')`)
+	run(down)
+	_, err = db.Exec(ctx, `INSERT INTO users (email, name, role) VALUES ('user@lab.th', 'User', 'user')`)
+	assertCheck(err)
+	run(`INSERT INTO users (email, name) VALUES ('down-default@lab.th', 'Default')`)
+	assertRole("down-default@lab.th", "researcher")
+	assertRole("old-admin@lab.th", "administrator")
+	assertRole("old-researcher@lab.th", "researcher")
 }

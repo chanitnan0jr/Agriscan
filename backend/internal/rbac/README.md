@@ -1,6 +1,6 @@
 # `internal/rbac` — Role-Based Action & DataScope Authorization
 
-แพ็กเกจกลางสำหรับสิทธิ์ 3 roles และ 13 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
+แพ็กเกจกลางสำหรับสิทธิ์ของบัญชี 5 บทบาทและผู้ที่ยังไม่เข้าสู่ระบบ (`guest`) สำหรับ 13 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
 
 > **เอกสารอ้างอิง:** [Permission Matrix](../../../doc/PermissionMatrix/README.md) · [`internal/platform`](../platform/README.md)
 
@@ -16,21 +16,21 @@
 
 ## 2. ตารางสิทธิ์ MVP (`Role × Action → DataScope`)
 
-| Action | `guest` | `researcher` | `administrator` |
-|---|---|---|---|
-| `homepage:view_public` | `public` | `public` | `public` |
-| `dashboard:view_public` | `public_aggregate` | `public_aggregate` | `public_aggregate` |
-| `sample:import_create` | — | `own_samples` | `own_samples` |
-| `sample:import_results` | — | `own_samples` | `lab_all_samples` |
-| `sample:create` | — | `own_samples` | `own_samples` |
-| `sample:edit` | — | `own_samples` | `lab_all_samples` |
-| `sample:delete` | — | — | `lab_all_samples` |
-| `sample:advance_process` | — | — | `lab_all_samples` |
-| `sample:view_list_detail` | — | `own_samples` | `lab_all_samples` |
-| `sample:export_records` | — | `own_samples` | `lab_all_samples` |
-| `dashboard:view_internal` | — | `own_samples` | `lab_all_samples` |
-| `user:manage` | — | — | `all_accounts` |
-| `audit:view` | — | — | `all_accounts` |
+| Action | `guest` | `administrator` | `head_researcher` | `researcher` | `research_assistant` | `user` |
+|---|---|---|---|---|---|---|
+| `homepage:view_public` | `public` | `public` | `public` | `public` | `public` | `public` |
+| `dashboard:view_public` | `public_aggregate` | `public_aggregate` | `public_aggregate` | `public_aggregate` | `public_aggregate` | `public_aggregate` |
+| `sample:import_create` | — | `own_samples` | `own_samples` | `own_samples` | `own_samples` | — |
+| `sample:import_results` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `own_samples` | — |
+| `sample:create` | — | `own_samples` | `own_samples` | `own_samples` | `own_samples` | — |
+| `sample:edit` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `own_samples` | — |
+| `sample:delete` | — | `lab_all_samples` | — | — | — | — |
+| `sample:advance_process` | — | `lab_all_samples` | — | — | — | — |
+| `sample:view_list_detail` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |
+| `sample:export_records` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |
+| `dashboard:view_internal` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |
+| `user:manage` | — | `all_accounts` | — | — | — | — |
+| `audit:view` | — | `all_accounts` | — | — | — | — |
 
 - `PermissionsFor(role)` คืนสำเนารายการตามลำดับของ policy สำหรับฟิลด์ `permissions` ใน Login, Refresh และ `/api/v1/auth/me`
 - `Resolve(role, action)` คืน `(DataScope, true)` หรือ `("", false)` เมื่อไม่ได้รับอนุญาต
@@ -52,11 +52,11 @@
    - `own_samples` → `true` เฉพาะเมื่อ `recordedByID != nil && ActorID > 0 && *recordedByID == ActorID`
    - Scope อื่นหรือค่าว่าง → `false` (**fail-closed**)
 
-`GET /api/v1/samples` และ `GET /api/v1/samples/{sample_id}` ใช้ `Require(ActionSampleViewList)` รายการของ researcher ถูกกรองด้วย `recorded_by_id` ใน SQL ส่วนรายละเอียดตรวจเจ้าของใน service และคืน `403 SCOPE_FORBIDDEN` เมื่อ sample อยู่นอกขอบเขต [Samples](../samples/README.md)
+`GET /api/v1/samples` และ `GET /api/v1/samples/{sample_id}` ใช้ `Require(ActionSampleViewList)` ทั้งสี่บทบาทที่มีสิทธิ์ดูตัวอย่างใช้ `lab_all_samples` ส่วน `PATCH` ใช้ขอบเขตของ `sample:edit` จึงคืน `403 SCOPE_FORBIDDEN` เมื่อผู้ช่วยวิจัยแก้ตัวอย่างของบัญชีอื่น [Samples](../samples/README.md)
 
 Import ตรวจตัวตนก่อนอ่าน multipart แล้วเลือก action ตาม mode ใน service โดย `create` ใช้ `sample:import_create` ส่วน `update` และการเขียนทับรหัสซ้ำใช้ขอบเขตจาก `sample:import_results` Store ตรวจเจ้าของ sample ใน transaction ก่อนแก้ไข แถวที่อยู่นอกขอบเขตจะรายงาน `SCOPE_FORBIDDEN` ใน `failed_rows` [Ingestion](../ingestion/README.md)
 
-`GET /api/v1/samples/export` ใช้ `Require(ActionSampleExport)` และตรวจ `own_samples` ภายใน `REPEATABLE READ READ ONLY` transaction (คืน `403 SCOPE_FORBIDDEN` เมื่อระบุ `sample_ids` นอกขอบเขต) ส่วน `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ `Require(ActionDashboardInternal)` กรองแถวและพิกัดจังหวัดด้วย `recorded_by_id` สำหรับ `own_samples` [Export](../export/README.md) · [Dashboard](../dashboard/README.md) · [Weather](../weather/README.md)
+`GET /api/v1/samples/export` ใช้ `Require(ActionSampleExportRecords)` และถ้าขอบเขตเป็น `own_samples` จะตรวจภายใน `REPEATABLE READ READ ONLY` transaction (คืน `403 SCOPE_FORBIDDEN` เมื่อระบุ `sample_ids` นอกขอบเขต) ส่วน `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ `Require(ActionDashboardInternal)` ทั้งสามเส้นทางใช้ `lab_all_samples` และคงการกรองด้วย `recorded_by_id` ไว้สำหรับ `own_samples` [Export](../export/README.md) · [Dashboard](../dashboard/README.md) · [Weather](../weather/README.md)
 
 ```mermaid
 flowchart TD

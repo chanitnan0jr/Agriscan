@@ -116,6 +116,8 @@ type JobStore interface {
 	ClaimJob(ctx context.Context) (*ClaimedJob, error)
 	// WrittenRows returns the row numbers the job has already saved, and how.
 	WrittenRows(ctx context.Context, job ClaimedJob) (map[int]audit.Action, error)
+	// JobRole returns the job account's current active role before a batch is written.
+	JobRole(ctx context.Context, id int64) (rbac.Role, error)
 	// SaveProgress records how far the job is and returns the account's role now, empty when it is disabled or gone.
 	SaveProgress(ctx context.Context, id int64, counts JobCounts) (rbac.Role, error)
 	// FinishJob ends the job and drops the file.
@@ -187,7 +189,7 @@ func jobFilename(name string) string {
 	return string(runes[max(0, len(runes)-maxFilenameRunes):])
 }
 
-// Jobs returns a page of the import history: a researcher's own files, or the whole lab's for an administrator.
+// Jobs returns a page of the import history in the account's import-results scope.
 func (s *Service) Jobs(ctx context.Context, actor rbac.Identity, authenticated bool, before int64, limit int) (JobPage, error) {
 	scope, err := s.requireModeScope(actor, authenticated, ModeUpdate)
 	if err != nil {

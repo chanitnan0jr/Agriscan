@@ -1,5 +1,4 @@
-// Package rbac implements the MVP Action + DataScope permission policy map
-// and HTTP middleware matching doc/PermissionMatrix/README.md (Q3).
+// Package rbac implements action-based permissions, data scopes and HTTP middleware.
 package rbac
 
 import (
@@ -10,14 +9,17 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 )
 
-// Role represents one of the three MVP actors (Guest, Researcher, Administrator).
+// Role identifies a stored account role or the unauthenticated Guest.
 type Role string
 
 // MVP role values.
 const (
-	RoleGuest         Role = "guest"
-	RoleResearcher    Role = "researcher"
-	RoleAdministrator Role = "administrator"
+	RoleGuest             Role = "guest"
+	RoleResearcher        Role = "researcher"
+	RoleAdministrator     Role = "administrator"
+	RoleHeadResearcher    Role = "head_researcher"
+	RoleResearchAssistant Role = "research_assistant"
+	RoleUser              Role = "user"
 )
 
 // Action identifies a discrete permission-controlled capability.
@@ -86,38 +88,44 @@ func (sf ScopeFilter) CanAccessOwner(recordedByID *int64) bool {
 	}
 }
 
-var policy = map[Role][]Permission{
-	RoleGuest: {
+var (
+	publicPermissions = []Permission{
 		{ActionHomepageViewPublic, ScopePublic},
 		{ActionDashboardViewPublic, ScopePublicAggregate},
-	},
-	RoleResearcher: {
-		{ActionHomepageViewPublic, ScopePublic},
-		{ActionDashboardViewPublic, ScopePublicAggregate},
-		{ActionSampleImportCreate, ScopeOwnSamples},
-		{ActionSampleImportResults, ScopeOwnSamples},
-		{ActionSampleCreate, ScopeOwnSamples},
-		{ActionSampleEdit, ScopeOwnSamples},
-		{ActionSampleViewList, ScopeOwnSamples},
-		{ActionSampleExportRecords, ScopeOwnSamples},
-		{ActionDashboardInternal, ScopeOwnSamples},
-	},
-	RoleAdministrator: {
-		{ActionHomepageViewPublic, ScopePublic},
-		{ActionDashboardViewPublic, ScopePublicAggregate},
+	}
+	labReadPermissions = []Permission{
+		{ActionSampleViewList, ScopeLabAllSamples},
+		{ActionSampleExportRecords, ScopeLabAllSamples},
+		{ActionDashboardInternal, ScopeLabAllSamples},
+	}
+	labWritePermissions = []Permission{
 		{ActionSampleImportCreate, ScopeOwnSamples},
 		{ActionSampleImportResults, ScopeLabAllSamples},
 		{ActionSampleCreate, ScopeOwnSamples},
 		{ActionSampleEdit, ScopeLabAllSamples},
-		{ActionSampleDelete, ScopeLabAllSamples},
-		{ActionSampleAdvanceProcess, ScopeLabAllSamples},
-		{ActionSampleViewList, ScopeLabAllSamples},
-		{ActionSampleExportRecords, ScopeLabAllSamples},
-		{ActionDashboardInternal, ScopeLabAllSamples},
-		{ActionUserManage, ScopeAllAccounts},
-		{ActionAuditView, ScopeAllAccounts},
-	},
-}
+	}
+	researchPermissions = slices.Concat(publicPermissions, labWritePermissions, labReadPermissions)
+
+	policy = map[Role][]Permission{
+		RoleGuest:          publicPermissions,
+		RoleUser:           publicPermissions,
+		RoleHeadResearcher: researchPermissions,
+		RoleResearcher:     researchPermissions,
+		RoleResearchAssistant: slices.Concat(publicPermissions, []Permission{
+			{ActionSampleImportCreate, ScopeOwnSamples},
+			{ActionSampleImportResults, ScopeOwnSamples},
+			{ActionSampleCreate, ScopeOwnSamples},
+			{ActionSampleEdit, ScopeOwnSamples},
+		}, labReadPermissions),
+		RoleAdministrator: slices.Concat(publicPermissions, labWritePermissions, []Permission{
+			{ActionSampleDelete, ScopeLabAllSamples},
+			{ActionSampleAdvanceProcess, ScopeLabAllSamples},
+		}, labReadPermissions, []Permission{
+			{ActionUserManage, ScopeAllAccounts},
+			{ActionAuditView, ScopeAllAccounts},
+		}),
+	}
+)
 
 // Resolve returns the DataScope granted to role for action, or false if denied.
 func Resolve(role Role, action Action) (DataScope, bool) {
@@ -160,10 +168,10 @@ func ScopeFilterFromContext(ctx context.Context) (ScopeFilter, bool) {
 	return ScopeFilter{ActorID: id.UserID, Scope: scope}, true
 }
 
-// Require enforces that the request's actor holds action and injects DataScope into context.
+// Require enforces that the actor holds one of the actions and injects the first granted DataScope into context.
 // Unauthenticated requests receive 401 MISSING_TOKEN; authenticated actors lacking the action
 // receive 403 INSUFFICIENT_PERMISSION.
-func Require(action Action) func(http.Handler) http.Handler {
+func Require(action Action, alternatives ...Action) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, authenticated := IdentityFromContext(r.Context())
@@ -173,6 +181,12 @@ func Require(action Action) func(http.Handler) http.Handler {
 			}
 
 			scope, ok := Resolve(role, action)
+			for _, alternative := range alternatives {
+				if ok {
+					break
+				}
+				scope, ok = Resolve(role, alternative)
+			}
 			if !ok {
 				if !authenticated {
 					platform.WriteProblem(w, r, http.StatusUnauthorized, "MISSING_TOKEN", "authentication is required for this endpoint")

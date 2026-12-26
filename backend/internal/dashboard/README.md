@@ -1,6 +1,6 @@
 # `internal/dashboard` — Internal Analytical Dashboard (`schema_version: 2`)
 
-โมดูลสรุปข้อมูลเชิงวิเคราะห์ภายใน (`GET /api/v1/dashboard`) สำหรับ KPI, การกระจายตัวตามภูมิภาค/จังหวัด, กลุ่มสินค้า, ความเข้มข้นสารพิษ, Heatmap และ Co-Contamination (UpSet Top 15 + Co-occurrence Network) โดยบังคับสิทธิ์ `dashboard:view_internal` (`own_samples` / `lab_all_samples`) และตัดเกณฑ์ EU ออกจาก MVP ทั้งหมด
+โมดูลสรุปข้อมูลเชิงวิเคราะห์ภายใน (`GET /api/v1/dashboard`) สำหรับ KPI, การกระจายตัวตามภูมิภาค/จังหวัด, กลุ่มสินค้า, ความเข้มข้นสารพิษ, Heatmap และ Co-Contamination (UpSet Top 15 + Co-occurrence Network) โดยให้ `administrator`, `head_researcher`, `researcher` และ `research_assistant` ใช้สิทธิ์ `dashboard:view_internal` ขอบเขต `lab_all_samples` และตัดเกณฑ์ EU ออกจาก MVP ทั้งหมด
 
 > **เอกสารอ้างอิง:** [Dashboard User Stories](../../../doc/UserStory/Dashboard.md#us-dash-01) · [API Contract](../../../doc/APIContract/README.md#dashboard-counts) · [Shared Query & Toxins](../samples/README.md)
 
@@ -38,7 +38,7 @@ flowchart LR
 
 | พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
 |---|---|---|
-| `search`, `region`, `province`, `sub_type`, `sample_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum); `region`/`province`/`sub_type`/`sample_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับ `own_samples`) โดย `region`/`province`/`sub_type` จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (default `20`, เกินได้ `400`) ส่วน `sample_type` (`field\|market\|storage\|export`) ไม่มีเพดานจำนวนค่า |
+| `search`, `region`, `province`, `sub_type`, `sample_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum); `region`/`province`/`sub_type`/`sample_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, กรองตามเจ้าของเพิ่มเมื่อขอบเขตเป็น `own_samples`) โดย `region`/`province`/`sub_type` จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (default `20`, เกินได้ `400`) ส่วน `sample_type` (`field\|market\|storage\|export`) ไม่มีเพดานจำนวนค่า |
 
 ---
 

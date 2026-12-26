@@ -60,7 +60,8 @@ func lockUser(ctx context.Context, tx pgx.Tx, id, actorID int64) (lockRow, error
 	found, actorOK := id == 0, false
 	for _, r := range all {
 		if r.ID == actorID {
-			actorOK = r.Role == rbac.RoleAdministrator && r.IsActive
+			scope, _ := rbac.Resolve(r.Role, rbac.ActionUserManage)
+			actorOK = scope == rbac.ScopeAllAccounts && r.IsActive
 		}
 		if r.ID == id {
 			target, found = r, true

@@ -84,3 +84,24 @@ func TestPatchRequestNormalize(t *testing.T) {
 		t.Fatalf("is_active only = %+v err=%v", in, err)
 	}
 }
+
+func TestValidateStoredRoles(t *testing.T) {
+	t.Parallel()
+	roles := []string{"administrator", "head_researcher", "researcher", "research_assistant", "user"}
+	for _, name := range roles {
+		if role, issue := validateRole(" " + name + " "); string(role) != name || issue != nil {
+			t.Errorf("validateRole(%q) = %q, %+v", name, role, issue)
+		}
+	}
+	for _, name := range []string{"guest", "unknown"} {
+		role, issue := validateRole(name)
+		if role != "" || issue == nil || issue.Field != "role" || issue.Code != CodeInvalidEnum {
+			t.Fatalf("validateRole(%q) = %q, %+v, want INVALID_ENUM", name, role, issue)
+		}
+		for _, want := range roles {
+			if !strings.Contains(issue.Message, want) {
+				t.Errorf("message %q omits %q", issue.Message, want)
+			}
+		}
+	}
+}
