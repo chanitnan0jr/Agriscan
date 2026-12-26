@@ -35,13 +35,18 @@ export default function CoOccurrenceNetwork({ networkData }: { networkData: Netw
           <title>{source} · {target} · {value} {t.samplesInline}</title>
         </line>
       })}
-      {nodes.map((node, index) => (
-        <g key={node.id} transform={`translate(${node.x},${node.y})`}>
-          <circle r={node.radius} fill={chartVar('node-' + (index % nodeColors + 1))} stroke="var(--color-surface)" strokeWidth={2} />
-          <text textAnchor="middle" dominantBaseline="central" className="fill-white text-xs font-bold">{node.id}</text>
-          <title>{node.label} · {node.frequency} {t.samplesInline}</title>
-        </g>
-      ))}
+      {nodes.map((node, index) => {
+        const color = chartVar('node-' + (index % nodeColors + 1))
+        return (
+          <g key={node.id} transform={`translate(${node.x},${node.y})`}>
+            <circle r={node.radius} fill={color} stroke="var(--color-surface)" strokeWidth={2} />
+            {/* The edge keeps a code readable where it is wider than a small circle. */}
+            <text textAnchor="middle" dominantBaseline="central" fill={chartVar('node-ink')} stroke={color} strokeWidth={5} strokeLinejoin="round" paintOrder="stroke"
+              className="text-xs font-bold">{node.id}</text>
+            <title>{node.label} · {node.frequency} {t.samplesInline}</title>
+          </g>
+        )
+      })}
     </svg>
   )
 }

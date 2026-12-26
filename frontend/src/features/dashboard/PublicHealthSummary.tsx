@@ -2,19 +2,25 @@ import { useLocale } from '../../shared/i18n/locale'
 import type { DashboardSections } from './dashboardApi'
 import { dashboardCopy } from './copy'
 import { DashboardCard } from './DashboardCard'
-import { riskDrivers, riskLevel } from './riskSummary'
+import { isSmallGroup, riskDrivers, riskLevel } from './riskSummary'
 
 type Commodity = DashboardSections['commodities']['distribution'][number]
 const maxCommodities = 4
 const maxRegions = 5
 
+const byRate = (a: Commodity, b: Commodity) => b.positive_pct - a.positive_pct || b.positive_count - a.positive_count
+
 export default function PublicHealthSummary({ sections }: { sections: DashboardSections }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
+  // Groups of 5 or more first, as in topMycotoxins().
   const affectedCommodities = sections.commodities.distribution
-    .toSorted((a, b) => b.positive_pct - a.positive_pct || b.positive_count - a.positive_count)
+    .toSorted((a, b) => Number(isSmallGroup(a.sample_count)) - Number(isSmallGroup(b.sample_count)) || byRate(a, b))
     .slice(0, maxCommodities)
+  const shownRegions = sections.regional.regions.slice(0, maxRegions)
+  const hasSmallGroup = affectedCommodities.some((row) => isSmallGroup(row.sample_count))
+    || shownRegions.some((region) => isSmallGroup(region.sample_count))
 
   return (
     <DashboardCard title={t.healthSummary} subtitle={t.healthSubtitle}
@@ -35,13 +41,15 @@ export default function PublicHealthSummary({ sections }: { sections: DashboardS
         <div className="db-col">
           <h3 className="db-col-title">{t.regionTotals}</h3>
           <ul className="db-regions">
-            {sections.regional.regions.slice(0, maxRegions).map((region) => {
+            {shownRegions.map((region) => {
               const level = riskLevel(region.positive_pct)
+              const small = isSmallGroup(region.sample_count)
               return (
                 <li key={region.region}>
                   <span className="db-region-name">{region.region}</span>
                   <span className="db-region-meta">
-                    <span className="db-level" data-level={level}>{t[`level_${level}`]}</span>
+                    <span className="db-level" data-level={level} data-small={small ? '' : undefined}>{t[`level_${level}`]}</span>
+                    {small && <span className="dash-rank-hint">{t.smallGroupHint}</span>}
                     <span className="tabular-nums">{number.format(region.positive_count)} / {number.format(region.sample_count)}</span>
                   </span>
                 </li>
@@ -50,18 +58,23 @@ export default function PublicHealthSummary({ sections }: { sections: DashboardS
           </ul>
         </div>
       </div>
+      {hasSmallGroup && <p className="db-sub-note mt-4">{t.smallGroupNote}</p>}
     </DashboardCard>
   )
 }
 
 function CommodityBar({ row, rank, number }: { row: Commodity; rank: number; number: Intl.NumberFormat }) {
+  const { locale } = useLocale()
+  const t = dashboardCopy[locale]
+  const small = isSmallGroup(row.sample_count)
   return (
     <div>
       <div className="db-bar-label">
         <span>{row.commodity}</span>
+        {small && <small className="dash-rank-hint">{t.smallGroupHint}</small>}
         <b>{number.format(row.positive_pct)}%</b>
       </div>
-      <div className="db-bar"><i data-rank={rank} style={{ width: row.positive_pct + '%' }} /></div>
+      <div className="db-bar"><i data-rank={rank} data-small={small ? '' : undefined} style={{ width: row.positive_pct + '%' }} /></div>
     </div>
   )
 }

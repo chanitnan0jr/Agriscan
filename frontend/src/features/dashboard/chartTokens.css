@@ -32,11 +32,12 @@
   --dashboard-chart-rain: #4a62b8;
   --dashboard-chart-soil: #c78b1f;
   --dashboard-chart-node-1: #741f2a;
-  --dashboard-chart-node-2: #b2661f;
+  --dashboard-chart-node-2: #ac621d;
   --dashboard-chart-node-3: #2f78a8;
-  --dashboard-chart-node-4: #478568;
+  --dashboard-chart-node-4: #437f62;
   --dashboard-chart-node-5: #6b4fa3;
   --dashboard-chart-node-6: #a8445f;
+  --dashboard-chart-node-ink: #ffffff;
 }
 
 .app-dark .ws-shell {
@@ -71,12 +72,13 @@
   --dashboard-chart-humidity: #7bb6dc;
   --dashboard-chart-rain: #9aaaf0;
   --dashboard-chart-soil: #edbe68;
-  --dashboard-chart-node-1: #c0586a;
+  --dashboard-chart-node-1: #c65f71;
   --dashboard-chart-node-2: #c98a45;
   --dashboard-chart-node-3: #4f95c2;
   --dashboard-chart-node-4: #5fa682;
   --dashboard-chart-node-5: #9c82d1;
   --dashboard-chart-node-6: #cc6f89;
+  --dashboard-chart-node-ink: #151213;
 }
 
 /* Risk scale (riskLevel(): none, then four levels) (riskLevel()): map fill, legend dots and ranking agree; dark values follow the theme tokens. */

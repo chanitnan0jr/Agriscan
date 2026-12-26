@@ -83,6 +83,19 @@ it('clamps the force layout inside the viewBox at every edge', () => {
   expect(Math.min(...ys)).toBeCloseTo(44, 3)
 })
 
+it('draws node names with the theme node-ink token instead of white', () => {
+  render(<LocaleProvider><CoOccurrenceNetwork networkData={fixture.sections.co_contamination.network} /></LocaleProvider>)
+  const graph = screen.getByRole('img', { name: 'Co-occurrence network' })
+  const labels = [...graph.querySelectorAll('text')]
+  expect(labels.map((el) => el.textContent)).toEqual(['AFB1', 'DON'])
+  for (const label of labels) {
+    expect(label.getAttribute('fill')).toBe('var(--dashboard-chart-node-ink)')
+    // An edge in the colour of the circle, below the letters: a long code is wider than a small circle.
+    expect(label).toHaveAttribute('stroke', label.parentElement?.querySelector('circle')?.getAttribute('fill'))
+    expect(label).toHaveAttribute('paint-order', 'stroke')
+  }
+})
+
 it('explains when no connections are available', () => {
   render(<LocaleProvider><CoOccurrenceNetwork networkData={{ nodes: [], links: [] }} /></LocaleProvider>)
   expect(screen.getByText('No co-occurrence detected')).toBeVisible()

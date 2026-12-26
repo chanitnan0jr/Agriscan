@@ -503,3 +503,48 @@ it('updates only the single loading message language during a placeholder load a
   expect(box).not.toHaveAttribute('inert')
   expect(screen.getByRole('contentinfo')).toHaveTextContent('6 ตัวอย่างในมุมมอง')
 })
+
+it('requests each quarter arrow step on the dashboard and aborts the request the next step replaces', async () => {
+  const signals: AbortSignal[] = []
+  const requests: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    const url = String(path)
+    if (url.includes('/weather')) return weatherUnavailable()
+    if (!url.includes('?')) {
+      return Response.json({
+        ...fixture,
+        sections: {
+          ...fixture.sections,
+          filter_options: { ...fixture.sections.filter_options, date_range: { from: '2025-10-01', to: '2026-05-31' } },
+        },
+      })
+    }
+    requests.push(url)
+    if (init?.signal) signals.push(init.signal)
+    return new Promise<Response>(() => {})
+  })
+  const user = userEvent.setup()
+  open()
+  await screen.findByRole('heading', { name: 'Public Health Risk Summary' })
+
+  const trigger = screen.getByLabelText('Filter by Quarter')
+  await user.click(trigger)
+  const group = within(screen.getByRole('group', { name: 'Quarter' }))
+  act(() => group.getByRole('radio', { name: 'All' }).focus())
+
+  await user.keyboard('{ArrowDown}')
+  expect(trigger.closest('details')).toHaveAttribute('open')
+  expect(group.getByRole('radio', { name: '2026 Q1' })).toBeChecked()
+  await vi.waitFor(() => expect(requests).toEqual(['/api/v1/dashboard?from=2026-01-01&to=2026-03-31']))
+
+  await user.keyboard('{ArrowDown}')
+  expect(trigger.closest('details')).toHaveAttribute('open')
+  expect(group.getByRole('radio', { name: '2026 Q2' })).toBeChecked()
+  expect(group.getByRole('radio', { name: '2026 Q2' })).toHaveFocus()
+  await vi.waitFor(() => expect(requests).toEqual([
+    '/api/v1/dashboard?from=2026-01-01&to=2026-03-31',
+    '/api/v1/dashboard?from=2026-04-01&to=2026-06-30',
+  ]))
+  expect(signals[0]?.aborted).toBe(true)
+  expect(signals[1]?.aborted).toBe(false)
+})

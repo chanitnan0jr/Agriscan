@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Calendar as CalendarIcon, Filter, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
@@ -110,7 +110,13 @@ function DateFilter({ resets, draft, applied, onChange }: { resets: number; draf
   )
 }
 
-/** A single radio choice that closes the popover on pick. */
+function closeChoicePopover(from: HTMLElement) {
+  const details = from.closest('details') as HTMLDetailsElement
+  details.querySelector('summary')?.focus()
+  details.removeAttribute('open')
+}
+
+/** A single radio choice: arrow keys apply with the popover open; a pointer pick, Enter or Escape closes it and focuses the trigger. */
 function ChoiceFilter({ name, label, value, options, onChange }: {
   name: string
   label: string
@@ -121,19 +127,26 @@ function ChoiceFilter({ name, label, value, options, onChange }: {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const triggerLabel = `${t.filterBy} ${label}`
+  // Arrow keys and Space send a click too, but no pointerdown before it: only a pick with the pointer closes the popover.
+  const pointer = useRef(false)
   return (
     <Disclosure label={value ? `${triggerLabel}: ${value}` : triggerLabel} triggerClassName={pill}
       icon={<>{value || label}<span aria-hidden="true" className="ws-chevron" /></>}>
       <fieldset className="ws-choice-list">
         <legend className="sr-only">{label}</legend>
         {[['', t.all], ...options.map((item) => [item, item])].map(([item, text]) => (
-          <label key={item}>
-            <input type="radio" name={name} value={item} checked={value === item} onChange={(event) => {
-              const details = event.currentTarget.closest('details') as HTMLDetailsElement
-              details.removeAttribute('open')
-              details.querySelector('summary')?.focus()
-              onChange(item as string)
-            }} />
+          <label key={item} onPointerDown={() => { pointer.current = true }}>
+            <input type="radio" name={name} value={item} checked={value === item} onChange={() => onChange(item as string)}
+              onKeyDown={(event) => {
+                pointer.current = false
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                closeChoicePopover(event.currentTarget)
+              }}
+              onClick={(event) => {
+                if (pointer.current) closeChoicePopover(event.currentTarget)
+                pointer.current = false
+              }} />
             {text}
           </label>
         ))}
