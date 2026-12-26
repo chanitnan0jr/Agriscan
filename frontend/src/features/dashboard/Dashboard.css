@@ -25,7 +25,7 @@
   --db-ramp-3-from: #edbe68; --db-ramp-3-to: #f5d28f;
 }
 .ws-page.db-page { background: var(--db-canvas); }
-.db-page { display: grid; gap: 2rem; align-content: start; }
+.db-page { display: flex; flex-direction: column; gap: 2rem; }
 .db-page > *, .db-page .ws-surface-body > * { min-width: 0; }
 .db-card { min-width: 0; overflow: visible; border: 1px solid var(--db-card-border); border-radius: 14px; background: var(--color-surface); box-shadow: var(--db-card-shadow); }
 .db-card:not(.db-filters) { overflow: hidden; }
@@ -61,6 +61,22 @@
   .db-filters { position: relative; }
   .db-filters .ws-disclosure { position: static; }
   .db-filters .ws-popover { inset-inline: 0.75rem; width: auto; }
+}
+
+/* Old results stay mounted while a new filter loads: faded and inert. The loading pill lies below the choice lists of the filter bar. */
+.db-content { display: flex; flex-direction: column; gap: 2rem; min-width: 0; }
+.db-content[aria-busy="true"] { opacity: 0.55; pointer-events: none; }
+.db-loading-float { position: fixed; z-index: 9; bottom: 1.5rem; inset-inline: 0; display: flex; justify-content: center; width: fit-content; max-width: calc(100vw - 2rem); margin-inline: auto; pointer-events: none; }
+.db-loading-float > .dash-loading { min-height: 0; padding: 0.75rem 1.25rem; border-color: var(--db-card-border); box-shadow: var(--db-card-shadow); font-weight: 600; }
+
+/* Sticky only where a wide, tall-enough window has room: below the 3.5rem header and below its z-20 menus. */
+@media (width >= 1024px) and (height >= 44rem) {
+  .db-filters { position: sticky; top: 4.75rem; z-index: 10; gap: 0.75rem 1rem; }
+  /* Two rows of chips; the padding leaves room for their focus ring. */
+  .db-filters .db-chips { max-height: 4.5rem; padding: 0.375rem; overflow-y: auto; }
+  /* Not while the focus is in the bar itself: it never leaves the padding, so every focus there would push the page up. */
+  html:has(.db-filters:not(:focus-within)) { scroll-padding-block-start: 18rem; }
+  html:has(.db-filters:not(:focus-within) .db-chips) { scroll-padding-block-start: 24rem; }
 }
 
 .db-triple { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
