@@ -68,7 +68,7 @@ flowchart LR
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
   - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
   - Refresh, Logout (รวม `logout-all`) และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
-  - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับหนึ่งคำขอพร้อมกันโดยค่าเริ่มต้น เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
+  - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับพร้อมกันได้สองไฟล์ บัญชีละหนึ่ง และอ่านทีละไฟล์ เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Audit](../../internal/audit/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)

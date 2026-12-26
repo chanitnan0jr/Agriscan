@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -21,6 +22,8 @@ const (
 	DefaultMaxFileBytes     int64 = 20 << 20
 	defaultMaxReportCost    int64 = 208 << 20
 	previewBatchSize              = 512
+	defaultMaxUploads             = 2 // of DefaultMaxFileBytes each, beside what a workbook unpacks into the same /tmp
+	defaultReadWait               = 10 * time.Second
 	defaultPollEvery              = 10 * time.Second
 	defaultProgressEvery          = time.Second
 	defaultChunkRows              = 50
@@ -42,8 +45,10 @@ type Config struct {
 	MaxFileBytes int64
 	// MaxReportCost bounds the estimated memory and JSON cost of row diagnostics.
 	MaxReportCost int64
-	// MaxConcurrentUploads controls uploads admitted concurrently by the HTTP handler.
+	// MaxConcurrentUploads is how many files may arrive at the same time, one per account (default 2). They wait in /tmp.
 	MaxConcurrentUploads int
+	// ReadWait is how long a file that has arrived waits for its turn to be read (default 10s).
+	ReadWait time.Duration
 	// PreviewTTL sets how long preview_token confirmations remain valid (default 15m).
 	PreviewTTL time.Duration
 	// Backup, when set, is told about every import that wrote rows. Nil disables it.
@@ -91,7 +96,11 @@ type Service struct {
 	previewTTL    time.Duration
 	maxFileBytes  int64
 	maxReportCost int64
-	uploads       chan struct{}
+	maxUploads    int
+	uploadsMu     sync.Mutex
+	uploads       map[int64]struct{} // accounts whose file is on its way or being answered
+	reading       chan struct{}      // held while a file and its report are in memory
+	readWait      time.Duration
 	backup        BackupRequester
 	pollEvery     time.Duration
 	progressEvery time.Duration
@@ -107,7 +116,10 @@ func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 		previewTTL:    cmp.Or(max(0, cfg.PreviewTTL), defaultPreviewTTL),
 		maxFileBytes:  cmp.Or(max(0, cfg.MaxFileBytes), DefaultMaxFileBytes),
 		maxReportCost: cmp.Or(max(0, cfg.MaxReportCost), defaultMaxReportCost),
-		uploads:       make(chan struct{}, max(1, cfg.MaxConcurrentUploads)),
+		maxUploads:    cmp.Or(max(0, cfg.MaxConcurrentUploads), defaultMaxUploads),
+		uploads:       make(map[int64]struct{}),
+		reading:       make(chan struct{}, 1),
+		readWait:      cmp.Or(max(0, cfg.ReadWait), defaultReadWait),
 		backup:        cfg.Backup,
 		pollEvery:     cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
 		progressEvery: cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
@@ -121,11 +133,29 @@ func (s *Service) MaxFileBytes() int64 {
 	return s.maxFileBytes
 }
 
-func (s *Service) tryStartUpload() (func(), bool) {
+// tryStartUpload admits a file before any of it arrives, so that a slow connection holds up nobody else.
+func (s *Service) tryStartUpload(userID int64) (release func(), ok bool) {
+	s.uploadsMu.Lock()
+	defer s.uploadsMu.Unlock()
+	if _, busy := s.uploads[userID]; busy || len(s.uploads) >= s.maxUploads {
+		return nil, false
+	}
+	s.uploads[userID] = struct{}{}
+	return func() {
+		s.uploadsMu.Lock()
+		defer s.uploadsMu.Unlock()
+		delete(s.uploads, userID)
+	}, true
+}
+
+// waitToRead waits for the turn of a file that has arrived. One at a time: a file and its report can fill most of the memory.
+func (s *Service) waitToRead(ctx context.Context) (release func(), ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, s.readWait)
+	defer cancel()
 	select {
-	case s.uploads <- struct{}{}:
-		return func() { <-s.uploads }, true
-	default:
+	case s.reading <- struct{}{}:
+		return func() { <-s.reading }, true
+	case <-ctx.Done():
 		return nil, false
 	}
 }

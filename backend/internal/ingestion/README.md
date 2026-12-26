@@ -10,7 +10,7 @@
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
-| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนอัปโหลดพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ รอคิวอ่านไฟล์ และส่ง JSON ของแถวผิดทีละรายการ |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด (`requireModeScope`) แม่แบบ และ Preview ที่ค้นรหัสซ้ำเป็นชุด |
 | Import Jobs | [`job.go`](./job.go) | [`job_test.go`](./job_test.go) | `Start` ตรวจการยืนยัน (`create`) หรือทั้งไฟล์ (`update`) แล้วเข้าคิว, `Jobs`/`Job` อ่านประวัติและผลตามขอบเขต, นิยาม `JobStore` |
 | Worker | [`runner.go`](./runner.go) | [`runner_test.go`](./runner_test.go) | `RunJobs` ทำงานทีละงาน บันทึกครั้งละชุด ทำต่อหลังหยุด ตรวจสิทธิ์ปัจจุบัน และสั่งสำรองข้อมูล |
@@ -131,7 +131,8 @@ flowchart TD
 - **ขีดจำกัดการอ่านไฟล์** ([`parser.go`](./parser.go) · [`service.go`](./service.go))
   - `MaxFileBytes` มีค่าเริ่มต้น `20 MiB` และ handler เผื่ออีก `2 MiB` สำหรับ multipart ทั้งคำขอ เมื่อเสร็จงาน handler ปิดไฟล์และลบไฟล์ multipart ชั่วคราว
   - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ `Start` ของโหมด `update` คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
-  - `MaxConcurrentUploads` มีค่าเริ่มต้นหนึ่งคำขอต่อ instance รวม Preview และ `POST /imports` หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนช่องหลังส่งผลตอบกลับ
+  - `MaxConcurrentUploads` เริ่มต้น `2` คือจำนวนไฟล์ที่รับจากเครือข่ายพร้อมกันได้ต่อ instance บัญชีละหนึ่งไฟล์ รวม Preview และ `POST /imports` คนที่เน็ตช้าจึงไม่ขวางคนอื่น หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนที่หลังส่งผลตอบกลับ ไฟล์ที่รอพักใน `/tmp` ซึ่งนับรวมในหน่วยความจำของ container จึงไม่ควรเพิ่มค่านี้โดยไม่ดู `mem_limit`
+  - `ReadWait` เริ่มต้น `10s` ไฟล์ที่รับครบแล้วอ่านเข้าหน่วยความจำทีละไฟล์ เพราะไฟล์กับรายงานของไฟล์เดียวใช้ได้เกือบเต็ม ไฟล์ถัดไปรอคิวได้ไม่เกินเวลานี้ แล้วจึงได้ `429` พร้อม `Retry-After`
   - CSV อ่านทีละ record และจำกัด `16,384` คอลัมน์ต่อ record ส่วน XLSX อ่านค่าดิบจากชีตแรก โดยจำกัดขนาดรวมหลังคลาย ZIP ที่ `50 MiB` และใช้ไฟล์ชั่วคราวเมื่อ XML ของ worksheet หรือ shared strings เกินเกณฑ์ `32 MiB`
 - **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
   - ตรวจแถวที่ 2 จากตำแหน่งหัวกลุ่ม Sample และสารพิษ และรองรับหัวกลุ่มที่ Merge ใน XLSX

@@ -197,11 +197,30 @@ func writeUploadJSON(w http.ResponseWriter, meta any, failed []FailedRow) {
 	}))
 }
 
+// readOnce frees the temporary copy of an upload as soon as it has been read: in production it lies in memory (tmpfs), and the parser keeps its own.
+type readOnce struct {
+	file multipart.File
+	form *multipart.Form
+}
+
+func (u *readOnce) Read(p []byte) (int, error) {
+	n, err := u.file.Read(p)
+	if err != nil {
+		u.free()
+	}
+	return n, err
+}
+
+func (u *readOnce) free() {
+	_ = u.file.Close()
+	_ = u.form.RemoveAll()
+}
+
 type multipartUpload struct {
 	actor    rbac.Identity
 	mode     Mode
 	filename string
-	file     multipart.File
+	file     *readOnce
 	close    func()
 }
 
@@ -211,10 +230,9 @@ func (h *Handler) parseMultipartUpload(w http.ResponseWriter, r *http.Request) (
 		writeIngestionError(w, r, ErrUnauthenticated)
 		return multipartUpload{}, false
 	}
-	release, available := h.svc.tryStartUpload()
+	release, available := h.svc.tryStartUpload(actor.UserID)
 	if !available {
-		w.Header().Set("Retry-After", "1")
-		platform.WriteProblem(w, r, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "another import is in progress; retry shortly")
+		writeUploadBusy(w, r)
 		return multipartUpload{}, false
 	}
 	defer func() {
@@ -241,17 +259,29 @@ func (h *Handler) parseMultipartUpload(w http.ResponseWriter, r *http.Request) (
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "multipart field file is required")
 		return multipartUpload{}, false
 	}
+	file := &readOnce{f, r.MultipartForm}
+	stopReading, turn := h.svc.waitToRead(r.Context())
+	if !turn {
+		file.free()
+		writeUploadBusy(w, r)
+		return multipartUpload{}, false
+	}
 	return multipartUpload{
 		actor:    actor,
 		mode:     mode,
 		filename: fh.Filename,
-		file:     f,
+		file:     file,
 		close: func() {
-			_ = f.Close()
-			_ = r.MultipartForm.RemoveAll()
+			file.free()
+			stopReading()
 			release()
 		},
 	}, true
+}
+
+func writeUploadBusy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Retry-After", "1")
+	platform.WriteProblem(w, r, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "another import is in progress; retry shortly")
 }
 
 func writeIngestionError(w http.ResponseWriter, r *http.Request, err error) {

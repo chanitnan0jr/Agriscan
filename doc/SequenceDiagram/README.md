@@ -49,8 +49,8 @@ sequenceDiagram
     H-->>U: 429 RATE_LIMIT_EXCEEDED with Retry-After
   else guest without token, or authenticated role may import nothing such as user (guard runs before reading upload)
     H-->>U: 401 MISSING_TOKEN or 403 INSUFFICIENT_PERMISSION
-  else guard passed, parseMultipartUpload in H (one upload at a time via tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB)
-    alt another upload running, body over cap, bad multipart or missing file field
+  else guard passed, parseMultipartUpload in H (tryStartUpload admits two uploads and one per account, MaxBytesReader 20 MiB plus 2 MiB, waitToRead lets one file at a time go on)
+    alt no place for the upload or no turn within 10 s, body over cap, bad multipart or missing file field
       H-->>U: 429 RATE_LIMIT_EXCEEDED (Retry-After 1), 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
     else upload parsed in H
       H->>S: Preview with actor, mode, file
@@ -74,8 +74,8 @@ sequenceDiagram
   H->>H: NoStore, importLimiter 2 rps burst 5, then route guard rbac.Require (import_create or import_results) before reading upload
   alt refused by limiter or guard before upload read
     H-->>U: 429 RATE_LIMIT_EXCEEDED (limiter), 401 MISSING_TOKEN (guest), or 403 INSUFFICIENT_PERMISSION (role may import nothing)
-  else guard passed, parseMultipartUpload in H (authenticated, tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB)
-    alt another upload running, body over cap, bad multipart, missing file or bad confirmed_duplicate_ids JSON
+  else guard passed, parseMultipartUpload in H (authenticated, tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB, waitToRead)
+    alt no place for the upload or no turn within 10 s, body over cap, bad multipart, missing file or bad confirmed_duplicate_ids JSON
       H-->>U: 429 RATE_LIMIT_EXCEEDED (Retry-After 1), 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
     else upload parsed in H
       H->>S: Start
