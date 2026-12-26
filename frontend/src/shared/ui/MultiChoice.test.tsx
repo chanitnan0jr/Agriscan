@@ -124,3 +124,58 @@ it('names a trigger whose triggerLabel is the field from its shown text, includi
   empty.rerender(<MultiChoice {...props} disabled value={['A', 'B', 'C']} options={['A', 'B', 'C']} onChange={vi.fn()} />)
   expect(screen.getByRole('button', { name: 'Region 3: A, B, C' })).toBeDisabled()
 })
+
+it('shows labels for its values in the trigger, accessible name and list while keeping raw values', async () => {
+  const user = userEvent.setup()
+  const labels = { field: 'แปลงเพาะปลูก', market: 'ตลาด', storage: 'คลังเก็บ', export: 'ส่งออก' }
+  const options = ['field', 'market', 'storage', 'export']
+  const onChange = vi.fn<Props['onChange']>()
+  const view = render(<MultiChoice {...texts} placeholder="All types" value={[]} options={options} labels={labels} onChange={onChange} />)
+  expect(trigger('Filter by Region: All types')).toHaveTextContent(/^All types$/)
+
+  view.rerender(<MultiChoice {...texts} placeholder="All types" value={['field']} options={options} labels={labels} onChange={onChange} />)
+  expect(trigger('Filter by Region: แปลงเพาะปลูก')).toHaveTextContent(/^แปลงเพาะปลูก$/)
+  expect(box('แปลงเพาะปลูก')).toBeChecked()
+  expect(box('แปลงเพาะปลูก')).toHaveAttribute('value', 'field')
+  expect(screen.queryByRole('checkbox', { name: 'field', hidden: true })).not.toBeInTheDocument()
+  await user.click(box('ตลาด'))
+  expect(onChange).toHaveBeenCalledOnce()
+  expect(onChange.mock.calls[0]?.[0](['field'])).toEqual(['field', 'market'])
+
+  view.rerender(<MultiChoice {...texts} placeholder="All types" value={['field', 'market']} options={options} labels={labels} onChange={onChange} />)
+  expect(trigger('Filter by Region 2: แปลงเพาะปลูก, ตลาด')).toHaveAccessibleName('Filter by Region 2: แปลงเพาะปลูก, ตลาด')
+  expect(trigger('Filter by Region 2: แปลงเพาะปลูก, ตลาด')).toHaveTextContent(/^Region 2$/)
+  expect(box('ตลาด')).toHaveAttribute('value', 'market')
+
+  view.rerender(<MultiChoice {...texts} placeholder="All types" disabled value={['market']} options={options} labels={labels} onChange={onChange} />)
+  expect(screen.getByRole('button', { name: 'Filter by Region: ตลาด' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Filter by Region: ตลาด' })).toHaveTextContent('ตลาด')
+})
+
+it('falls back to the raw value for a value without a label and searches by label', async () => {
+  const user = userEvent.setup()
+  const labels = Object.fromEntries(many.map((code) => [code, `คำอธิบาย ${code}`]))
+  labels['R1'] = 'ตลาดสด'
+  labels['R2'] = 'Fresh Market'
+  const view = render(<MultiChoice {...texts} value={['Unknown']} options={many} labels={labels} onChange={vi.fn()} />)
+  expect(trigger('Filter by Region: Unknown')).toHaveTextContent('Unknown')
+  expect(box('Unknown')).toBeChecked()
+  await user.click(trigger('Filter by Region: Unknown'))
+  const search = screen.getByRole('searchbox', { name: 'Search' })
+  await user.type(search, 'fresh MARKET')
+  expect(box('Fresh Market')).toHaveAttribute('value', 'R2')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByRole('checkbox', { name: 'R2', hidden: true })).not.toBeInTheDocument()
+  await user.clear(search)
+  await user.type(search, 'ตลาดสด')
+  expect(screen.getAllByRole('checkbox', { hidden: true }).map((input) => input.getAttribute('value'))).toEqual([null, 'R1'])
+  expect(box('ตลาดสด')).toHaveAttribute('value', 'R1')
+  await user.clear(search)
+  await user.type(search, 'คำอธิบาย R3')
+  expect(box('คำอธิบาย R3')).toHaveAttribute('value', 'R3')
+  expect(screen.queryByRole('checkbox', { name: 'R3', hidden: true })).not.toBeInTheDocument()
+  await user.clear(search)
+  await user.type(search, 'no match at all')
+  expect(screen.getByRole('status')).toHaveTextContent('Nothing matches.')
+  view.unmount()
+})

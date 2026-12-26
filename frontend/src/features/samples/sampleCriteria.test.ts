@@ -81,4 +81,29 @@ describe('sample URLs', () => {
   ])('rejects %s', (query) => {
     expect(parseSampleCriteria(new URLSearchParams(query))).toBeNull()
   })
+
+  it('accepts repeated sample_type codes from the four fixed values, trimmed, deduplicated and sorted', () => {
+    const parsed = parseSampleCriteria(new URLSearchParams('sample_type=%20market%20&sample_type=field&sample_type=field&sample_type=&sample_type=storage&sample_type=export'))
+    expect(parsed?.getAll('sample_type')).toEqual(['export', 'field', 'market', 'storage'])
+    expect(parsed?.toString()).toBe('sample_type=export&sample_type=field&sample_type=market&sample_type=storage')
+    expect(parseSampleCriteria(new URLSearchParams('sample_type=field'))?.toString()).toBe('sample_type=field')
+  })
+
+  it.each(['sample_type=bogus', 'sample_type=FIELD', 'sample_type=field&sample_type=bogus', 'sample_type=' + encodeURIComponent('แปลงเพาะปลูก')])(
+    'rejects an unknown sample_type %s like an unknown status',
+    (query) => {
+      expect(parseSampleCriteria(new URLSearchParams(query))).toBeNull()
+    },
+  )
+
+  it('keeps sample_type in record, status and export urls and clears it with the other filters', () => {
+    const criteria = parseSampleCriteria(new URLSearchParams('sample_type=market&sample_type=field&sort=sample_id_asc&page=2'))
+    expect(criteria).not.toBeNull()
+    if (!criteria) return
+    for (const link of [sampleDetailUrl, sampleEditUrl, sampleExportUrl]) {
+      expect(new URL(link('S-1', criteria), 'https://example.invalid').searchParams.getAll('sample_type')).toEqual(['field', 'market'])
+    }
+    expect(sampleStatusUrl(criteria, 'completed')).toBe('/samples?sample_type=field&sample_type=market&sort=sample_id_asc&status=completed')
+    expect(clearedSampleFilters(criteria).toString()).toBe('sort=sample_id_asc')
+  })
 })

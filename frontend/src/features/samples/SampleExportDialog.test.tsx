@@ -138,6 +138,18 @@ it('counts, lists and downloads every value of a repeated filter', async () => {
   expect(request).toHaveBeenLastCalledWith('/api/v1/samples/export?province=Bangkok&province=Chiang+Mai&format=csv', expect.any(Object))
 })
 
+it('shows sample_type chips in words and sends sample_type codes to the count and export requests', async () => {
+  const request = mockApi(2)
+  const { user } = open('sample_type=field&sample_type=market&page=2')
+  const chips = within(screen.getByRole('list', { name: 'Active filters' }))
+  expect(chips.getByText('Sample type · Field')).toBeVisible()
+  expect(chips.getByText('Sample type · Market')).toBeVisible()
+  expect(await screen.findByText('2 records')).toBeVisible()
+  expect(listCalls(request)).toEqual(['/api/v1/samples?sample_type=field&sample_type=market'])
+  await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/v1/samples/export?sample_type=field&sample_type=market&format=csv', expect.any(Object)))
+})
+
 it('exports only the given sample, offering the format alone and counting nothing', async () => {
   const id = 'ข้าว/A+B,2569'
   const request = mockApi(9)

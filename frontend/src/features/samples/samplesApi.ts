@@ -14,6 +14,7 @@ function isSummary(value: unknown): value is SampleSummary {
     && isSampleStatus(value['status'])
     && isCount(value['tested_toxin_count'])
     && isCount(value['positive_toxin_count'])
+    && (value['process_state'] === undefined || isNullableString(value['process_state']))
 }
 
 type SampleStatus = (typeof sampleStatuses)[number]
@@ -30,6 +31,8 @@ export type SampleSummary = {
   status: SampleStatus
   tested_toxin_count: number
   positive_toxin_count: number
+  /** Latest process step on list rows (null when none); detail and write answers omit it. */
+  process_state?: string | null
 }
 
 function isToxin(value: unknown): value is ToxinResult {

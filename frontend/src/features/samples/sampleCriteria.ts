@@ -5,6 +5,7 @@ export const sampleStatuses = ['pending', 'in_progress', 'completed', 'flagged']
 export const sampleFilterStatuses = [...sampleStatuses, 'in_analysis'] as const
 export const samplePageSizes = ['25', '50', '100'] as const
 export const sampleFoodTypes = ['food', 'feed'] as const
+export const sampleTypes = ['field', 'market', 'storage', 'export'] as const
 export const sampleSortColumns = {
   id: ['sample_id_asc', 'sample_id_desc'],
   region: ['region_asc', 'region_desc'],
@@ -19,11 +20,11 @@ export type SampleSortColumn = keyof typeof sampleSortColumns
 export type SampleSort = (typeof sampleSortColumns)[SampleSortColumn][number]
 export const defaultSampleSort = sampleSortColumns.received[1]
 
-export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'from', 'to'] as const
+export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'sample_type', 'food_feed_type', 'status', 'from', 'to'] as const
 const allCriteriaFields = [...sampleFilterFields, 'sort', 'page'] as const
 const sampleSorts = Object.values(sampleSortColumns).flat()
 /** These repeat in the URL and the API call: OR within a field, AND across fields. */
-const multiFields: readonly string[] = ['region', 'province', 'sub_type']
+const multiFields: readonly string[] = ['region', 'province', 'sub_type', 'sample_type']
 const maxValuesPerField = 20
 
 export function isSampleStatus(value: unknown): value is (typeof sampleStatuses)[number] {
@@ -53,6 +54,7 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
 
   const food = result.get('food_feed_type')
   if (food && !sampleFoodTypes.some((type) => type === food)) return null
+  if (result.getAll('sample_type').some((type) => !sampleTypes.some((choice) => choice === type))) return null
   const status = result.get('status')
   if (status && !sampleFilterStatuses.some((value) => value === status)) return null
   const sort = result.get('sort')

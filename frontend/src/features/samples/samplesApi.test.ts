@@ -68,6 +68,28 @@ describe('Samples API', () => {
     expect(await getSample('A+B', 'token', signal)).toMatchObject({ recorded_by_name: null })
   })
 
+  it('accepts any string or null for process_state on list rows, and absence on detail', async () => {
+    const rows = [
+      { ...row, process_state: 'preparing' },
+      { ...row, sample_id: 'S-2', process_state: 'some_future_step' },
+      { ...row, sample_id: 'S-3', process_state: null },
+    ]
+    const listBody = { ...page, data: rows }
+    const detailWithoutStep = { ...detail }
+    delete (detailWithoutStep as Record<string, unknown>)['process_state']
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(listBody))
+      .mockResolvedValueOnce(Response.json(detailWithoutStep))
+    expect(await listSamples('', 'token', signal)).toEqual(listBody)
+    expect(await getSample('A+B', 'token', signal)).toEqual(detailWithoutStep)
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([[false], [1], [{}], [['preparing']]])('rejects a list row whose process_state is %o', async (bad) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...page, data: [{ ...row, process_state: bad }] }))
+    await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
+  })
+
   it('keeps problem details on missing records', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'RESOURCE_NOT_FOUND', request_id: 'req-1' }, { status: 404 }))
     await expect(getSample('missing', 'token', signal)).rejects.toMatchObject({ status: 404, requestId: 'req-1' })

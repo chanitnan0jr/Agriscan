@@ -4,7 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
+import { stateLabel } from '../../shared/i18n/sampleLabels'
 import { foodCopy, sampleCopy, sortCopy, statusCopy } from './copy'
+import { processCopy } from './processCopy'
 import { clearedSampleFilters, defaultSampleSort, parseSampleCriteria, readSampleID, sampleDetailUrl, sampleEditUrl, sampleExportUrl, sampleFilterFields, samplePageSizes, sampleSortColumns, sampleStatusUrl, samplesUrl, type SampleSortColumn } from './sampleCriteria'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { formCopy } from './formCopy'
@@ -193,6 +195,23 @@ function SampleStatusPill({ status, label }: { status: SampleSummary['status']; 
   )
 }
 
+function SampleStatusCell({ status, processState }: { status: SampleSummary['status']; processState: string | null | undefined }) {
+  const { locale } = useLocale()
+  const pill = <SampleStatusPill status={status} label={statusCopy[locale][status]} />
+  if (status === 'completed' || !processState) return pill
+  return (
+    <span className="samples-status-stack">
+      {pill}
+      <span className="samples-step">
+        <span className="sr-only">{processCopy[locale].current}: </span>
+        <span>{stateLabel(locale, processState)}</span>
+      </span>
+    </span>
+  )
+}
+
+const cellClasses: Partial<Record<ColumnId, string>> = { tested: 'samples-num-col', positive: 'samples-num-col', status: 'samples-status-cell' }
+
 function RiskPill({ tone, label }: { tone: keyof typeof riskLabels; label: string }) {
   const RiskIcon = riskIcons[tone]
   return (
@@ -256,7 +275,7 @@ function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, ca
     received: <time dateTime={row.received_at}>{formatDate(row.received_at)}</time>,
     toxins: <ToxinsRatio row={row} />,
     risk: <RiskPill tone={tone} label={t[riskLabels[tone]]} />,
-    status: <SampleStatusPill status={row.status} label={statusCopy[locale][row.status]} />,
+    status: <SampleStatusCell status={row.status} processState={row.process_state} />,
     tested: row.tested_toxin_count,
     positive: <span className={row.positive_toxin_count > 0 ? 'samples-positive-count' : undefined}>{row.positive_toxin_count}</span>,
   }
@@ -269,7 +288,7 @@ function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, ca
             {updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}
           </th>
         )
-        : <td key={label} className={label === 'tested' || label === 'positive' ? 'samples-num-col' : undefined}>{values[label]}</td>)}
+        : <td key={label} className={cellClasses[label]}>{values[label]}</td>)}
       <td className="samples-actions-cell">
         {!updating && (
           <div className="samples-row-actions">

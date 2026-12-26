@@ -1,4 +1,4 @@
-import { foodCopy, sortCopy, statusCopy } from '../../shared/i18n/sampleLabels'
+import { choiceCopy, foodCopy, sortCopy, statusCopy } from '../../shared/i18n/sampleLabels'
 import { formatDate } from '../../shared/i18n/date'
 import type { Locale } from '../../shared/i18n/locale'
 import { sampleFilterFields } from './sampleCriteria'
@@ -33,6 +33,7 @@ const en = {
   search: 'Search by sample ID, commodity, or province', searchChip: 'Search', region: 'Region', province: 'Province',
   commodity: 'Commodity', food: 'Food or feed', status: 'Status', from: 'Start date', openCalendar: 'Open calendar', to: 'End date', variety: 'Variety',
   allRegions: 'All regions', allProvinces: 'All provinces', allVarieties: 'All varieties', allFood: 'All food / feed',
+  sampleType: 'Sample type', allSampleTypes: 'All sample types',
   sort: 'Sort by',
   updating: 'Updating samples…', loadingLocations: 'Loading locations…', locationsFailed: 'Could not load locations.',
   retryLocations: 'Retry loading locations', provinceCleared: 'Provinces outside the chosen regions were cleared.', choiceLimit: 'You can choose at most 20.', choiceSearch: 'Search the list', choiceNoMatch: 'Nothing matches.',
@@ -93,6 +94,7 @@ export const sampleCopy = {
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', searchChip: 'คำค้น', region: 'ภูมิภาค', province: 'จังหวัด',
     commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', openCalendar: 'เปิดปฏิทิน', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
     allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
+    sampleType: 'ประเภทตัวอย่าง', allSampleTypes: 'ทุกประเภทตัวอย่าง',
     sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
     retryLocations: 'ลองโหลดพื้นที่อีกครั้ง', provinceCleared: 'ล้างจังหวัดที่ไม่อยู่ในภูมิภาคที่เลือกแล้ว', choiceLimit: 'เลือกได้สูงสุด 20 รายการ', choiceSearch: 'ค้นหาในรายการ', choiceNoMatch: 'ไม่พบรายการที่ตรงกัน',
@@ -125,7 +127,7 @@ export { foodCopy, sortCopy, statusCopy }
 export type SampleFilterField = (typeof sampleFilterFields)[number]
 
 const filterLabels = {
-  search: 'searchChip', region: 'region', province: 'province', sub_type: 'variety',
+  search: 'searchChip', region: 'region', province: 'province', sub_type: 'variety', sample_type: 'sampleType',
   food_feed_type: 'food', status: 'status', from: 'from', to: 'to',
 } as const satisfies Record<SampleFilterField, keyof SampleCopy>
 
@@ -133,12 +135,14 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
   const t = sampleCopy[locale]
   const statuses: Readonly<Record<string, string>> = { ...statusCopy[locale], in_analysis: t.statInQueue }
   const foods: Readonly<Record<string, string>> = foodCopy[locale]
+  const types: Readonly<Record<string, string>> = choiceCopy[locale].sample_type
   const chips: { field: SampleFilterField; raw: string; label: string; value: string }[] = []
   for (const field of sampleFilterFields) {
     for (const raw of criteria.getAll(field)) {
       let value = raw
       if (field === 'status') value = statuses[raw] ?? raw
       if (field === 'food_feed_type') value = foods[raw] ?? raw
+      if (field === 'sample_type') value = types[raw] ?? raw
       if (field === 'from' || field === 'to') value = formatDate(raw)
       chips.push({ field, raw, label: t[filterLabels[field]], value })
     }

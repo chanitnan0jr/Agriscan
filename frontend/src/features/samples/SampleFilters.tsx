@@ -4,18 +4,19 @@ import { Link, useLocation, useNavigationType } from 'react-router'
 import { isRecord } from '../../shared/api/client'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
+import { choiceCopy } from '../../shared/i18n/sampleLabels'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { MultiChoice } from '../../shared/ui/MultiChoice'
 import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
-import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, samplesUrl } from './sampleCriteria'
+import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleTypes, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
 
 const TEXT_DELAY = 350
 const emptyLocations: readonly SampleLocation[] = []
 const emptyVarieties: readonly string[] = []
 type DateFieldName = 'from' | 'to'
-type ChoiceFieldName = 'region' | 'province' | 'sub_type'
+type ChoiceFieldName = 'region' | 'province' | 'sub_type' | 'sample_type'
 type LocationOptions =
   | { status: 'pending' }
   | { status: 'error'; retry: () => void }
@@ -53,8 +54,9 @@ function FilterSelect({ name, label, value, options, labels, all, onChange }: {
   )
 }
 
-function FilterChoice({ name, label, all, value, options, disabled, onChange }: {
-  name: ChoiceFieldName; label: string; all: string; value: readonly string[]; options: readonly string[]; disabled: boolean
+function FilterChoice({ name, label, all, value, options, labels, disabled, onChange }: {
+  name: ChoiceFieldName; label: string; all: string; value: readonly string[]; options: readonly string[]
+  labels?: Readonly<Record<string, string>>; disabled: boolean
   onChange: (field: ChoiceFieldName, update: (current: readonly string[]) => string[]) => void
 }) {
   const { locale } = useLocale()
@@ -62,7 +64,8 @@ function FilterChoice({ name, label, all, value, options, disabled, onChange }: 
   return (
     <div className="samples-filter-field">
       <MultiChoice name={name} label={label} triggerLabel={label} placeholder={all}
-        allLabel={all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} value={value} options={options} disabled={disabled} triggerClassName="ws-field"
+        allLabel={all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} value={value} options={options}
+        labels={labels} disabled={disabled} triggerClassName="ws-field"
         onChange={(update) => onChange(name, update)} />
     </div>
   )
@@ -298,6 +301,8 @@ export function SampleFilters({ criteria, options, onChange }: {
           disabled={unavailable} onChange={choose} />
         <FilterChoice name="sub_type" label={t.variety} value={criteria.getAll('sub_type')} options={varieties} all={t.allVarieties}
           disabled={unavailable} onChange={choose} />
+        <FilterChoice name="sample_type" label={t.sampleType} value={criteria.getAll('sample_type')} options={sampleTypes}
+          labels={choiceCopy[locale].sample_type} all={t.allSampleTypes} disabled={false} onChange={choose} />
         <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
           options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => change('food_feed_type', value)} />
       </div>

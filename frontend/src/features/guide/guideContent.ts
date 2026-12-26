@@ -10,7 +10,7 @@ type Text<K extends string> = Readonly<Record<K, string>>
 export type GuideLabels = {
   readonly samples: Text<
     | 'importData' | 'export' | 'exportThisSample' | 'exportAll' | 'exportFiltered' | 'exportCsv' | 'exportXlsx'
-    | 'allSamples' | 'statInQueue' | 'region' | 'province' | 'variety' | 'food' | 'dateRange' | 'clear' | 'exportCurrentSort'
+    | 'allSamples' | 'statInQueue' | 'region' | 'province' | 'variety' | 'sampleType' | 'food' | 'dateRange' | 'clear' | 'exportCurrentSort'
   >
   readonly form: Text<
     | 'addSample' | 'sampleId' | 'subType' | 'province' | 'region' | 'district' | 'collectionDate' | 'create' | 'edit' | 'saveChanges'
@@ -176,14 +176,14 @@ function findingSamples({ locale, t, say, q }: Context): GuideBlock[] {
   const s = t.samples
   const status = statusCopy[locale]
   const tabs = [s.allSamples, status.completed, s.statInQueue, status.flagged].map(q).join(', ')
-  const filters = [s.region, s.province, s.variety, s.food, s.dateRange].map(q).join(', ')
+  const filters = [s.region, s.province, s.variety, s.sampleType, s.food, s.dateRange].map(q).join(', ')
   return [
     h(say('Find samples in the list', 'ค้นหาตัวอย่างในรายการ')),
     list(
       say(`The tabs ${tabs} narrow the list by status.`, `แท็บ ${tabs} กรองรายการตามสถานะ`),
       say('The search box looks in the sample ID, commodity and province.', 'ช่องค้นหาค้นจากรหัสตัวอย่าง ชนิดสินค้า และจังหวัด'),
       say(`Filter by ${filters}. The date range is the collection date, so samples without one drop out. ${q(s.clear)} removes them all.`, `กรองได้ตาม ${filters} ช่วงวันที่หมายถึงวันที่เก็บตัวอย่าง ตัวอย่างที่ไม่มีวันที่จึงไม่แสดง กด ${q(s.clear)} เพื่อเอาออกทั้งหมด`),
-      say(`In ${q(s.region)}, ${q(s.province)} and ${q(s.variety)} you can tick more than one choice, up to 20 each.`, `ช่อง ${q(s.region)} ${q(s.province)} และ ${q(s.variety)} ติ๊กเลือกได้หลายรายการ ช่องละไม่เกิน 20 รายการ`),
+      say(`In ${q(s.region)}, ${q(s.province)}, ${q(s.variety)} and ${q(s.sampleType)} you can tick more than one choice, up to 20 each.`, `ช่อง ${q(s.region)} ${q(s.province)} ${q(s.variety)} และ ${q(s.sampleType)} ติ๊กเลือกได้หลายรายการ ช่องละไม่เกิน 20 รายการ`),
       say('Press a column heading that has an arrow to sort by it.', 'กดหัวคอลัมน์ที่มีลูกศรเพื่อเรียงลำดับตามคอลัมน์นั้น'),
     ),
   ]
