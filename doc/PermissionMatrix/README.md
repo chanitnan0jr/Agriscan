@@ -57,7 +57,7 @@
 
 กลไกกลาง: `auth.Middleware` แนบ `rbac.Identity` จาก Bearer token (ไม่มี header = Guest) บัญชีที่ยังใช้รหัสผ่านชั่วคราวถูกปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` นอก `/api/v1/auth/` ก่อนถึงการตรวจสิทธิ์ → `rbac.Require(action)` เรียก `Resolve(role, action)` แล้วใส่ `DataScope` ลง context (`ScopeFilterFromContext`) → store ใช้ `BuildWhere` แบบ fail-closed (`own_samples` ที่ `ActorID <= 0` หรือ scope อื่นคืน `ok=false` → `403`) Token ถูกเพิกถอนด้วย `user_sessions` (ทีละอุปกรณ์) หรือ `users.token_version` (ทั้งบัญชี) (ดู [API Contract](../APIContract/README.md#1-กติกามาตรฐานของ-api)) `GET /auth/me` ตรวจแค่ว่ามี identity และไม่ผ่าน `rbac.Require`
 
-ความไม่สอดคล้องเล็กน้อยที่พบ (ไม่ใช่ช่องโหว่สิทธิ์): Dashboard/Weather ตอบ scope ผิดด้วย `code: FORBIDDEN` ขณะโมดูลอื่นใช้ `SCOPE_FORBIDDEN` และ `GET /import-templates` ไม่มี rate limit
+ความไม่สอดคล้องเล็กน้อยที่พบ (ไม่ใช่ช่องโหว่สิทธิ์): `GET /import-templates` ไม่มี rate limit ขณะที่ `POST /import-templates` ใช้ limiter
 
 ### ฝั่ง Frontend (การแสดงผลเท่านั้น ไม่ใช่การบังคับสิทธิ์)
 

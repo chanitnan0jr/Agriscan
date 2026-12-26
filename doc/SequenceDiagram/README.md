@@ -18,7 +18,7 @@
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **5 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (ตรวจทั้งไฟล์ เข้าคิว ตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **6 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (`create` ตรวจ preview token และรหัสซ้ำที่ยืนยัน, `update` ตรวจทั้งไฟล์ แล้วเข้าคิวตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
 | **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน แล้วปกปิดกลุ่ม `< 5` ใน `internal/snapshot` (ห้าม fallback), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
@@ -59,19 +59,51 @@ sequenceDiagram
     S-->>H: PreviewResponse
     H-->>U: 200 duplicates, failed_rows, preview_token create mode only
   end
-  U->>H: POST /api/v1/imports same file, preview_token, confirmed_duplicate_ids
-  H->>S: Start
-  S->>S: scan of whole file before the job is accepted
-  alt create mode and token invalid, expired or file changed
-    S-->>H: ErrPreviewInvalid
-    H-->>U: 422 PREVIEW_INVALID
-  else an unfinished job of the same account exists
-    DB-->>S: unique violation
-    H-->>U: 409 IMPORT_IN_PROGRESS
-  else ok
-    S->>DB: insert import_jobs with the file
-    S->>W: wake
-    H-->>U: 202 job id, status queued
+  U->>H: POST /api/v1/imports same file, mode, preview_token, duplicate_policy, confirmed_duplicate_ids
+  H->>H: rate limit 2 rps burst 5, one upload at a time, MaxBytesReader 20 MiB plus 2 MiB
+  alt refused before Start (in this order: rate limit, guest, another upload, size, form fields)
+    H-->>U: 429 RATE_LIMIT_EXCEEDED, 401 MISSING_TOKEN, 429 RATE_LIMIT_EXCEEDED, 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
+  else upload parsed in H
+    H->>S: Start
+    S->>S: requireModeScope, create duplicate_policy check, loadImportFile size, extension and non-empty check
+    alt invalid mode or create policy, role lacks mode action, bad format or file over size limit
+      S-->>H: ErrValidation, ErrInsufficientPermission, ErrInvalidFileFormat or ErrFileTooLarge
+      H-->>U: 400 VALIDATION_ERROR, 403 INSUFFICIENT_PERMISSION, 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
+    else common checks pass
+      alt create mode: check preview token and confirmed duplicates
+        S->>S: verifyPreviewToken (uid, mode, file sha256, ext, exp), check confirmed count, set TotalRows from claims.Rows
+        alt token invalid or expired, file changed, or confirmed count over rows
+          S-->>H: ErrPreviewInvalid
+          H-->>U: 422 PREVIEW_INVALID
+        end
+        opt confirmed IDs present
+          S->>DB: FindExistingBySampleIDs for confirmed IDs
+          DB-->>S: current samples by ID
+        end
+        S->>S: matchesDuplicates on normalized confirmed IDs and current sample PKs
+        alt confirmed IDs not in preview duplicate set, gone, or replaced
+          S-->>H: ErrPreviewInvalid
+          H-->>U: 422 PREVIEW_INVALID
+        end
+      else update mode: scan whole file before queueing
+        S->>S: scanValidated checks header spec, scans all rows for report cost budget, counts TotalRows
+        alt bad header or file format, or report cost budget exceeded
+          S-->>H: ErrInvalidFileFormat or ErrReportTooLarge
+          H-->>U: 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
+        end
+      end
+      S->>DB: CreateJob insert import_jobs with the file and TotalRows
+      alt an unfinished job of the same account exists
+        DB-->>S: unique violation on uq_import_jobs_active_user
+        S-->>H: ErrImportInProgress
+        H-->>U: 409 IMPORT_IN_PROGRESS
+      else ok
+        DB-->>S: inserted job
+        S->>W: wake worker without blocking
+        S-->>H: queued job
+        H-->>U: 202 job id, status queued, Location /api/v1/imports/id
+      end
+    end
   end
   W->>DB: advisory lock, claim oldest unfinished job, read current role
   opt job was started before
@@ -346,4 +378,4 @@ sequenceDiagram
   end
 ```
 
-> รายการ API ทั้ง 33 route, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)
+> รายการ route ทั้งหมด, JSON DTOs, Error Catalog และสเปกคอลัมน์ CSV/XLSX อยู่ใน [APIContract/README.md](../APIContract/README.md)

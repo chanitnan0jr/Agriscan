@@ -8,7 +8,7 @@
 | ความต้องการ | [User Stories และ RTM](./UserStory/USER_STORIES.md) · [Use Case](./UseCaseDiagram/README.md) | ตรวจเกณฑ์รับงาน สถานะการพัฒนา และการโยงจาก Story ไปถึงโค้ดและเทสต์ |
 | กระบวนการธุรกิจ | [Business Workflows](./BusinessWorkflow/README.md) | ดูลำดับขั้นของ sign-in, import, export, dashboard filter และ weather cache |
 | สถาปัตยกรรม | [Architecture และ ADR](./ArchitectureDiagram/README.md) · [Sequence Diagrams](./SequenceDiagram/README.md) | ดูโมดูล, dependency, middleware และลำดับการเรียกจริง |
-| API | [API Contract และ File Spec](./APIContract/README.md) | ดู 18 route, DTO, error catalog, rate limit และคอลัมน์ CSV/XLSX |
+| API | [API Contract และ File Spec](./APIContract/README.md) | ดูรายการ route, DTO, error catalog, rate limit และคอลัมน์ CSV/XLSX |
 | ฐานข้อมูล | [Database ERD](./DatabaseERD/README.md) · [Data Dictionary](./DatabaseERD/DataDictionary.md) · [schema.sql](./DatabaseERD/schema.sql) | ดูตาราง คอลัมน์ constraint และจุดที่บังคับกติกาโดเมน |
 | สิทธิ์และความปลอดภัย | [Permission Matrix](./PermissionMatrix/README.md) · [Security และ Threat Model](./Security/README.md) | ตรวจ Role × Action × DataScope และ STRIDE gap |
 | การทดสอบ | [Testing และ Quality Gates](./Testing/README.md) · [Benchmark](../BENCHMARK.md) | รัน `scripts/verify.sh` และดูผลการตรวจย้อนหลัง |

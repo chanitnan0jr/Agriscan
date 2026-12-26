@@ -45,7 +45,7 @@
 
 | Job | สิ่งที่ทำ |
 |---|---|
-| `backend` | service `postgres:16-alpine` (พอร์ต `5432`), `DATABASE_URL` ชี้ service ติดตั้ง `golangci-lint v2.16.0` และ `govulncheck v1.11.0` (build ด้วย Go จาก `go.mod`) → migrate ด้วย `goose` จาก image ที่ build ใน job → `scripts/verify.sh backend` |
+| `backend` | service `postgres:16-alpine` (map พอร์ต `5436:5432`, `DATABASE_URL` ชี้ `127.0.0.1:5436` บน runner) ติดตั้ง `golangci-lint v2.16.0` และ `govulncheck v1.11.0` (build ด้วย Go จาก `go.mod`) → migrate ด้วย `goose` จาก image ที่ build ใน job → `scripts/verify.sh backend` |
 | `frontend` | `bun install --frozen-lockfile` → `scripts/verify.sh frontend` |
 
 CI รายคอมมิตและ release gate **ไม่รัน** `--full` (mutation) และไม่รัน k6 benchmark mutation รันรายสัปดาห์และสั่งเองได้ที่ `.github/workflows/mutation.yml` (ดูหัวข้อ 5) ผลลัพธ์ของ job ไม่ได้ถูกตรวจจากเครื่องนี้ (UNVERIFIED ว่ารอบล่าสุดบน GitHub ผ่านหรือไม่)
