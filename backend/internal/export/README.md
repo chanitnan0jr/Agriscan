@@ -16,7 +16,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require`), query parsing ผ่าน `samples.ParseQueryFilter`, deferred `openSink`, abort stream ด้วย `http.ErrAbortHandler` และ RFC 9457 error mapping |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | `Export(ctx, format, filter, openSink)` ตรวจ `samples.QueryFilter`/`sample_ids` (`slices.Sort`+`Compact`) + `ActorID > 0`, semaphore (`MaxConcurrentExports = 2`), `MaxXLSXRows = 10000`, `openRowWriter`, `OrderToxinCodes`, `WriteAuditLog` (`WithoutCancel`, `Aborted`) |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ภายใน `REPEATABLE READ READ ONLY` tx แยก 3 stage (`checkOwnSampleScope` → `preflightExport` → `streamExportRows`) ด้วย `samples.BuildWhere` / `OrderBySQL`, index-ordered `pgx.ForEachRow` + `json_object_agg` และ `audit_logs` |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ภายใน `REPEATABLE READ READ ONLY` tx แยก 3 stage (`checkOwnSampleScope` → `preflightExport` → `streamExportRows`) ด้วย `samples.BuildWhere` / `OrderBySQL`, index-ordered `pgx.ForEachRow` + `ARRAY_AGG` และ `audit_logs` |
 | Format Writers | [`writer.go`](./writer.go) | [`writer_test.go`](./writer_test.go) | `csvRowWriter` (UTF-8 BOM + RFC 4180), `xlsxRowWriter` (`excelize.StreamWriter` + `Flush()` check), และ `excelNumericOrText` (15-digit, `-0`/subnormal text guard) |
 
 ---
@@ -30,7 +30,7 @@ flowchart LR
     H --> S["service.go (validate + semaphore=2 + MaxXLSXRows + OrderToxinCodes)"]
     S --> ST["store.go (REPEATABLE READ READ ONLY tx)"]
     ST -->|"1. scope check + EXISTS + active toxins"| PG["PostgreSQL 16"]
-    ST -->|"2. index cursor + LATERAL json_object_agg"| W["writer.go (CSV UTF-8 BOM / XLSX StreamWriter)"]
+    ST -->|"2. index cursor + LATERAL ARRAY_AGG"| W["writer.go (CSV UTF-8 BOM / XLSX StreamWriter)"]
     W -->|"3. flush bytes -> WriteAuditLog (WithoutCancel + Aborted flag)"| PG
 ```
 
@@ -46,13 +46,13 @@ flowchart LR
 
 ## 3. Domain, Precision & Security Guarantees
 
-- **Zero TOCTOU & True Index Streaming:** `PGStore.StreamSamples` ทำงานใน `REPEATABLE READ READ ONLY` tx โดยแยก query แรก (`EXISTS` + distinct normalized active toxins) ออกจาก query ที่สอง (stream ตรงจาก `samples` + `LEFT JOIN LATERAL` + `json_object_agg` ด้วย index โดยไม่มี `COUNT(*) OVER ()` ที่บังคับ PG materialize แถว)
+- **Zero TOCTOU & True Index Streaming:** `PGStore.StreamSamples` ทำงานใน `REPEATABLE READ READ ONLY` tx โดยแยก query แรก (`EXISTS` + distinct normalized active toxins) ออกจาก query ที่สอง (stream ตรงจาก `samples` + `LEFT JOIN LATERAL` + `ARRAY_AGG` ด้วย index โดยไม่มี `COUNT(*) OVER ()` ที่บังคับ PG materialize แถว) ผลของแต่ละ Sample มาเป็นสองอาเรย์ (รหัสสารตามที่เก็บ และค่า) ตัวเขียนไฟล์หาคอลัมน์ของรหัสเองโดยไม่สนตัวพิมพ์และช่องว่างหัวท้าย
 - **Deferred HTTP Sink & Safe Mid-Stream Abort:** ยังไม่ส่ง `200 OK` จนกว่า `403`/`404` และ (สำหรับ XLSX) `sw.Flush()` จะผ่านเรียบร้อย หากเกิด `ErrAuditLog` หลังส่งไฟล์ครบแล้วจะ log และคืนสถานะปกติ แต่หาก stream ขาดกลางทางจะ log และทำ `panic(http.ErrAbortHandler)` (ซึ่ง `platform.Recover` ส่งต่อโดยไม่ปน JSON ลงไฟล์)
 - **Resource & OOM Protection:** จำกัด `MaxConcurrentExports = 2`, `MaxXLSXRows = 10000` (แนะนำ `csv` สำหรับชุดข้อมูลใหญ่), ทำงานคู่กับ `tmpfs /tmp` `128m` และ `GOMEMLIMIT=400MiB` วัดเมื่อ 2026-12-26 (XLSX 10,000 แถว × สารพิษ 40 ชนิด 2 งานพร้อมกัน): `/tmp` `46 MiB` หรือ `117 MiB` เมื่อทุกแถวมีหมายเหตุ 4,000 ตัวอักษร และหน่วยความจำของ API รวม import กับการเข้าสู่ระบบพร้อมกันไม่เกิน `319 MiB` จาก `512 MiB`
 - **Canonical Columns (16 Metadata + Active Toxins):**
   - `sample_id`, `food_feed_type`, `sub_type`, `region`, `province`, `district`, `collection_date` (`NULL` → `""` ไม่ใช่ `"null"`), `purpose`, `sample_type`, `processing_type`, `collected_by`, `additional_info`, `screening_result`, `status`, `recorded_by` (`name` หรือ fallback เป็น `email`), `received_at` (RFC 3339 UTC)
   - ตามด้วยคอลัมน์สารพิษที่มีผลตรวจในชุดข้อมูลที่ส่งออก เรียงลำดับมาตรฐานจาก [`samples.OrderToxinCodes`](../samples/toxins.go) (ไม่มีคอลัมน์ `Risk Level` ตาม Q5)
-- **Exact Decimal & `<LOD`:** อ่านค่าจาก PostgreSQL ด้วย `trim_scale(mr.value)::text` และ normalize รหัสด้วย `UPPER(BTRIM(mr.toxin_code))`, ค่าที่มี `is_below_lod = true` ส่งออกเป็น `"<LOD"`, ค่า `0` จริงคง `"0"`, ช่องที่ไม่ได้ตรวจในแถวเป็น `""`:
+- **Exact Decimal & `<LOD`:** อ่านค่าจาก PostgreSQL ด้วย `trim_scale(mr.value)::text` (`UPPER(BTRIM())` ใช้เฉพาะกับรายการหัวคอลัมน์), ค่าที่มี `is_below_lod = true` ส่งออกเป็น `"<LOD"`, ค่า `0` จริงคง `"0"`, ช่องที่ไม่ได้ตรวจในแถวเป็น `""`:
   - **CSV:** ใช้ RFC 4180 + UTF-8 BOM (`\xEF\xBB\xBF`) เซลล์ metadata ที่ spreadsheet จะอ่านเป็นสูตร (`= + - @ TAB CR LF`) ถูกเติม `'` ด้วย `platform.EscapeFormula` และ importer ถอดออกให้ (ทั้ง `.csv` และ `.xlsx` เผื่อ CSV ถูกบันทึกเป็น XLSX) จึงคง Import ↔ Export round-trip 100% (`US-EXP-01`); `.xlsx` เขียนข้อความเป็น `inlineStr` ไม่ประเมินสูตร จึงไม่ต้องเติม
   - **XLSX:** ใช้ `excelNumericOrText` เฉพาะเลขไม่ติดลบที่ `>= 0x1p-1022` (ตัด `-0` และ IEEE-754 subnormal ออก), `<= 15` significant digits และ round-trip ผ่าน `strconv.FormatFloat(f, 'f', -1, 64)` ได้ค่าเดิมตรงทุกตัวอักษร
 - **Server-Side Audit Log:** บันทึก `action = 'sample.export_records'` ลง `audit_logs` ด้วย `context.WithoutCancel(ctx)` + timeout `3s` (ครอบคลุมทั้งกรณีสำเร็จและกรณี client ตัดการเชื่อมต่อหลังส่งแถวออกไปแล้วด้วย `aborted: true`)

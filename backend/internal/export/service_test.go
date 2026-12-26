@@ -216,7 +216,7 @@ func TestServiceValidationAndErrors(t *testing.T) {
 			if err := onToxins([]string{"DON", "AFB1"}); err != nil {
 				return err
 			}
-			return emit(Row{Meta: [16]string{"S1"}, Results: map[string]Cell{"AFB1": {Value: "0.00001"}, "DON": {Value: "0", IsBelowLOD: true}}})
+			return emit(Row{Meta: [16]string{"S1"}, Codes: []string{"AFB1", "DON"}, Values: []string{"0.00001", BelowLODText}})
 		},
 		auditFn: func(actx context.Context, _ int64, meta AuditMetadata) error {
 			auditCtxErr = actx.Err()

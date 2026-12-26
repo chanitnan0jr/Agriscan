@@ -134,8 +134,9 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 				return err
 			}
 			return emit(Row{
-				Meta:    [16]string{0: "S1", 2: "Rice", 3: "Central", 4: "Bangkok", 13: "completed"},
-				Results: map[string]Cell{"AFB1": {Value: "8"}, "DON": {Value: "0", IsBelowLOD: true}},
+				Meta:   [16]string{0: "S1", 2: "Rice", 3: "Central", 4: "Bangkok", 13: "completed"},
+				Codes:  []string{"AFB1", "DON"},
+				Values: []string{"8", BelowLODText},
 			})
 		},
 	}, Config{Now: fixedNow})).Register(okMux, platform.NewIPRateLimiter(100, 10, 0))
@@ -188,7 +189,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 			if err := onToxins([]string{"AFB1"}); err != nil {
 				return err
 			}
-			return emit(Row{Meta: [16]string{"S1"}, Results: map[string]Cell{"AFB1": {Value: "1"}}})
+			return emit(Row{Meta: [16]string{"S1"}, Codes: []string{"AFB1"}, Values: []string{"1"}})
 		},
 		auditFn: func(context.Context, int64, AuditMetadata) error { return errors.New("audit error") },
 	}, Config{Now: fixedNow})).Register(auditFailMux, nil)
@@ -206,7 +207,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 			if err := onToxins([]string{"AFB1"}); err != nil {
 				return err
 			}
-			if err := emit(Row{Meta: [16]string{"S1"}, Results: map[string]Cell{"AFB1": {Value: "1"}}}); err != nil {
+			if err := emit(Row{Meta: [16]string{"S1"}, Codes: []string{"AFB1"}, Values: []string{"1"}}); err != nil {
 				return err
 			}
 			return errors.New("mid-stream db crash")
