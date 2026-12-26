@@ -324,7 +324,8 @@ func (rl *IPRateLimiter) allow(ip string) bool {
 }
 
 func clientIP(r *http.Request, trustedProxyHops int) string {
-	if ip := forwardedIP(r.Header.Get("X-Forwarded-For"), trustedProxyHops); ip != "" {
+	// A header sent as several lines means one list: the trusted hops are at the end of the last line.
+	if ip := forwardedIP(strings.Join(r.Header.Values("X-Forwarded-For"), ","), trustedProxyHops); ip != "" {
 		return ip
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

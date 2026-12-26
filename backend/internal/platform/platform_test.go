@@ -231,21 +231,21 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		t.Parallel()
 		rl := platform.NewIPRateLimiter(0.5, 1, 1)
 		h := platform.RequestID(rl.Wrap(okHandler))
-		send := func(handler http.Handler, remote, xff string) *httptest.ResponseRecorder {
+		send := func(handler http.Handler, remote string, xff ...string) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
 			req.RemoteAddr = remote
-			if xff != "" {
-				req.Header.Set("X-Forwarded-For", xff)
+			for _, line := range xff {
+				req.Header.Add("X-Forwarded-For", line)
 			}
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			return rec
 		}
 
-		if rec := send(h, "192.0.2.10:1234", ""); rec.Code != http.StatusOK {
+		if rec := send(h, "192.0.2.10:1234"); rec.Code != http.StatusOK {
 			t.Fatalf("first request status = %d, want 200", rec.Code)
 		}
-		rec429 := send(h, "192.0.2.10:1234", "")
+		rec429 := send(h, "192.0.2.10:1234")
 		var prob429 platform.Problem
 		_ = json.Unmarshal(rec429.Body.Bytes(), &prob429)
 		if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") != "2" || prob429.Code != "RATE_LIMIT_EXCEEDED" {
@@ -254,7 +254,7 @@ func TestMiddlewareAndProblem(t *testing.T) {
 
 		// Nil IPRateLimiter acts as transparent pass-through.
 		var nilRL *platform.IPRateLimiter
-		recNilRL := send(nilRL.Wrap(okHandler), "192.0.2.1:1", "")
+		recNilRL := send(nilRL.Wrap(okHandler), "192.0.2.1:1")
 		if recNilRL.Code != http.StatusOK {
 			t.Fatalf("nil IPRateLimiter expected 200, got %d", recNilRL.Code)
 		}
@@ -269,7 +269,17 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		if rec := send(h, "", "203.0.113.2"); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for single XFF IP, got %d", rec.Code)
 		}
-		if rec := send(h, "192.0.2.99", ""); rec.Code != http.StatusOK {
+		// Several header lines are one list, so the trusted hop is on the last line.
+		if rec := send(h, "", "198.51.100.1", "203.0.113.77"); rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for the first request with two XFF lines, got %d", rec.Code)
+		}
+		if rec := send(h, "", "198.51.100.2", "203.0.113.77"); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("expected 429 for the same last XFF line, got %d", rec.Code)
+		}
+		if rec := send(h, "", "198.51.100.1"); rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for the address of the earlier line on its own, got %d", rec.Code)
+		}
+		if rec := send(h, "192.0.2.99"); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for bare RemoteAddr, got %d", rec.Code)
 		}
 
@@ -289,6 +299,14 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		}
 		if rec := send(hTwoHops, "192.0.2.30:1001", ", 10.0.0.1"); rec.Code != http.StatusTooManyRequests {
 			t.Fatalf("blank selected XFF hop should fall back to RemoteAddr host and return 429, got %d", rec.Code)
+		}
+
+		// Two trusted hops on two header lines: the address before them counts, whatever the last hop is.
+		if rec := send(hTwoHops, "192.0.2.41:1", "198.51.100.40", "203.0.113.1"); rec.Code != http.StatusOK {
+			t.Fatalf("two XFF lines first req got %d", rec.Code)
+		}
+		if rec := send(hTwoHops, "192.0.2.42:1", "198.51.100.40", "203.0.113.2"); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("the address on the earlier XFF line should be limited, got %d", rec.Code)
 		}
 
 		// High-rate limiter (limit >= 1) clamps Retry-After at >= 1 and resets >4096 IPs cleanly.
