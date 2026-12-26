@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
@@ -135,6 +136,26 @@ func (s *PGStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int64
 // isRefusal reports whether err is about one row and leaves the transaction usable for the others.
 func isRefusal(err error) bool {
 	return errors.Is(err, ErrDuplicateRace) || errors.Is(err, ErrSampleNotFound) || errors.Is(err, ErrScopeForbidden)
+}
+
+// isOutage reports whether SaveRows failed because of the database or the connection to it, so that the same rows can be
+// saved later. Any other answer of PostgreSQL is about the rows, or would come again for them.
+func isOutage(err error) bool {
+	var answer *pgconn.PgError
+	if !errors.As(err, &answer) {
+		return true // no answer at all, so nobody knows whether the rows were saved
+	}
+	switch answer.Code[:2] {
+	case "08", // connection
+		"25", // transaction state, such as a server that only reads
+		"40", // deadlock and other rollbacks
+		"53", // out of disk, memory or connections
+		"55", // a lock that was not free in time
+		"57", // shutdown, restart, canceled
+		"58": // system, such as an I/O error
+		return true
+	}
+	return false
 }
 
 // lockChangedSamples locks every existing sample among the rows that change one, in order of id, before any is changed.

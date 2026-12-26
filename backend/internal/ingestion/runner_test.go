@@ -15,9 +15,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
+
+// errBadRow is how PostgreSQL refuses the values of a row.
+var errBadRow = fmt.Errorf("insert samples: %w", &pgconn.PgError{Code: "23514", Message: "violates check constraint"})
 
 type countingBackup struct{ n int }
 
@@ -92,7 +97,7 @@ func TestJobCreatesSkipsAndReportsRows(t *testing.T) {
 			case row.SampleID == "RACE":
 				return ErrDuplicateRace
 			case row.SampleID == "DB-ERR":
-				return errors.New("db fail")
+				return errBadRow
 			}
 			return nil
 		},
@@ -131,7 +136,7 @@ func TestJobOverwritesInsideTheScope(t *testing.T) {
 				if actorID != 10 || scope != (rbac.ScopeFilter{ActorID: 10, Scope: tc.want}) {
 					t.Errorf("%s: actor=%d scope=%+v", tc.role, actorID, scope)
 				}
-				return map[string]error{"SCOPE": ErrScopeForbidden, "GONE": ErrDuplicateRace, "ERR": errors.New("db fail")}[row.SampleID]
+				return map[string]error{"SCOPE": ErrScopeForbidden, "GONE": ErrDuplicateRace, "ERR": errBadRow}[row.SampleID]
 			},
 			stubJobs: stubJobs{role: tc.role},
 		}
@@ -176,7 +181,7 @@ func TestJobUpdatesResults(t *testing.T) {
 		if actorID != 10 || scope != (rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}) {
 			t.Errorf("actor=%d scope=%+v", actorID, scope)
 		}
-		return map[string]error{"MISS": ErrSampleNotFound, "SCOPE": ErrScopeForbidden, "ERR": errors.New("db fail")}[row.SampleID]
+		return map[string]error{"MISS": ErrSampleNotFound, "SCOPE": ErrScopeForbidden, "ERR": errBadRow}[row.SampleID]
 	}}
 	svc := NewService(store, nil, Config{})
 	start(t, svc, researcher10, updateRequest("sample_id,AFB1\nOK,1\nMISS,2\nBAD,x\nSCOPE,3\nERR,4\n"))
@@ -342,7 +347,7 @@ func TestJobSavesRowsTogether(t *testing.T) {
 		failing[tc.failing] = true
 		store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
 			if failing[row.SampleID] {
-				return errors.New("db fail")
+				return errBadRow
 			}
 			return nil
 		}}
@@ -463,7 +468,7 @@ func TestJobRequestsBackupOnlyForNewRows(t *testing.T) {
 	}{
 		{"a saved row", "sample_id,AFB1\nR2,1\n", nil, 1},
 		{"every row refused", "sample_id,AFB1\nR2,bad\n", nil, 0},
-		{"nothing could be saved", "sample_id,AFB1\nR2,1\n", errors.New("db down"), 0},
+		{"nothing could be saved", "sample_id,AFB1\nR2,1\n", errBadRow, 0},
 	} {
 		backup := &countingBackup{}
 		store := &stubStore{updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return tc.err }}
@@ -471,6 +476,60 @@ func TestJobRequestsBackupOnlyForNewRows(t *testing.T) {
 		start(t, svc, researcher10, updateRequest(tc.file))
 		if err := svc.runPending(t.Context()); err != nil || backup.n != tc.want {
 			t.Errorf("%s: err=%v backups=%d, want %d", tc.name, err, backup.n, tc.want)
+		}
+	}
+}
+
+// Rows that failed with the database are not failed rows: the job waits, and the next attempt saves them.
+func TestJobKeepsItsRowsWhenTheDatabaseIsInTrouble(t *testing.T) {
+	t.Parallel()
+	restart := &pgconn.PgError{Code: "57P01", Message: "terminating connection due to administrator command"}
+	for _, tc := range []struct {
+		name        string
+		trouble     []error // what the first tries of R3 end with
+		wantTried   []string
+		wantSaved   [][]string
+		wantBackups int
+	}{
+		// The chunk may have been saved although the answer was lost, so its rows are not offered again before the log is read.
+		{"while saving a chunk", []error{errors.New("unexpected EOF")}, []string{"R2", "R3"}, nil, 0},
+		{"while saving its rows alone", []error{errBadRow, restart}, []string{"R2", "R3", "R2", "R3"}, [][]string{{"R2"}}, 1},
+	} {
+		store := &stubStore{}
+		store.updateFn = func(_ context.Context, row ParsedRow, _ int64, _ rbac.ScopeFilter) error {
+			if row.SampleID != "R3" || len(tc.trouble) == 0 {
+				return nil
+			}
+			err := tc.trouble[0]
+			tc.trouble = tc.trouble[1:]
+			return err
+		}
+		tried := func() (ids []string) {
+			for _, w := range store.writes {
+				ids = append(ids, w.Row.SampleID)
+			}
+			return ids
+		}
+		backup := &countingBackup{}
+		svc := NewService(store, nil, Config{Backup: backup})
+		start(t, svc, researcher10, updateRequest(fourRows))
+		last := tc.trouble[len(tc.trouble)-1]
+		if err := svc.runPending(t.Context()); !errors.Is(err, last) || store.jobs[0].outcome != nil {
+			t.Fatalf("%s: err=%v outcome=%+v, want the error and an unfinished job", tc.name, err, store.jobs[0].outcome)
+		}
+		if !slices.Equal(tried(), tc.wantTried) || !slices.EqualFunc(store.saved, tc.wantSaved, slices.Equal) || backup.n != tc.wantBackups {
+			t.Errorf("%s: tried %v saved %v backups %d, want %v, %v, %d", tc.name, tried(), store.saved, backup.n, tc.wantTried, tc.wantSaved, tc.wantBackups)
+		}
+
+		store.written = map[int]audit.Action{}
+		for _, saved := range store.saved {
+			store.written[slices.Index([]string{"R2", "R3", "R4", "R5"}, saved[0])+2] = audit.ImportResults
+		}
+		if err := svc.runPending(t.Context()); err != nil {
+			t.Fatalf("%s: second run: %v", tc.name, err)
+		}
+		if outcome, _ := ended(t, store, 1); outcome.ErrorCode != "" || outcome.Counts != (JobCounts{ProcessedRows: 4, UpdatedCount: 4}) {
+			t.Errorf("%s: outcome = %+v, want every row saved and none failed", tc.name, outcome)
 		}
 	}
 }

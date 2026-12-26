@@ -226,8 +226,9 @@ func (r *jobRun) skipRow(row ParsedRow) {
 	r.result.counts.SkippedCount++
 }
 
-// savePending saves the queued rows together. When that fails it saves them one by one, so that a row the database
-// cannot take is reported alone. An error means that the process is stopping: what failed for that reason is not a result.
+// savePending saves the queued rows together. When the database cannot take one of them it saves them one by one, so that
+// this row is reported alone. An error means that the process is stopping or the database is in trouble: what failed for
+// that reason is not a result, and the next attempt reads from the audit log which rows were saved.
 func (r *jobRun) savePending(ctx context.Context) error {
 	if len(r.pending) == 0 {
 		return ctx.Err()
@@ -240,15 +241,18 @@ func (r *jobRun) savePending(ctx context.Context) error {
 		return err
 	}
 	refused, err := r.svc.store.SaveRows(ctx, r.pending, r.job.UserID, r.scope)
+	if err != nil && isOutage(err) {
+		return err
+	}
 	for i, w := range r.pending {
 		if err == nil {
 			r.record(w, refused[i])
 			continue
 		}
-		if ctx.Err() != nil {
-			break
-		}
 		alone, aloneErr := r.svc.store.SaveRows(ctx, []RowWrite{w}, r.job.UserID, r.scope)
+		if aloneErr != nil && isOutage(aloneErr) {
+			return aloneErr
+		}
 		r.record(w, errors.Join(append(alone, aloneErr)...))
 	}
 	r.pending = r.pending[:0]

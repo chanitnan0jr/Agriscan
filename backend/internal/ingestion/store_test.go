@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
@@ -355,8 +357,8 @@ func TestPGStoreAcceptanceAndErrorBranches(t *testing.T) {
 	}
 	if err := createRow(ctx, store, ParsedRow{
 		RowNumber: 2, SampleID: ns + "-COMMIT-CREATE", SubType: "Rice", Region: "C", Province: "B",
-	}, resAID); err == nil || !strings.Contains(err.Error(), "commit import rows tx") {
-		t.Fatalf("expected commit import rows tx error, got %v", err)
+	}, resAID); err == nil || !strings.Contains(err.Error(), "commit import rows tx") || isOutage(err) {
+		t.Fatalf("expected commit import rows tx error about the row, got %v", err)
 	}
 }
 
@@ -754,6 +756,77 @@ func TestPGStoreSavesRowsTogether(t *testing.T) {
 		}
 		if got := stored(); got != after {
 			t.Errorf("%s with a bad value left %q", name, got)
+		}
+	}
+}
+
+// The worker keeps a job after an outage and reports a row after any other error, so real errors decide the test.
+func TestPGStoreTellsAnOutageFromABadRow(t *testing.T) {
+	t.Parallel()
+	pool, _ := testdb.New(t)
+	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
+	row := func(id, value string) ParsedRow {
+		return ParsedRow{ImportID: 7, RowNumber: 2, SampleID: id, SubType: "Rice", Region: "Central", Province: "Bangkok", Results: []ParsedToxin{{Code: "AFB1", Value: value}}}
+	}
+	if err := createRow(t.Context(), NewPGStore(pool), row("HELD", "1"), ann); err != nil {
+		t.Fatal(err)
+	}
+	// with gives a store whose connections are set up by setup first.
+	with := func(setup string) *PGStore {
+		cfg := pool.Config()
+		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			_, err := conn.Exec(ctx, setup)
+			return err
+		}
+		other, err := pgxpool.NewWithConfig(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(other.Close)
+		return NewPGStore(other)
+	}
+	held, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := held.Exec(t.Context(), `SELECT 1 FROM samples WHERE sample_id = 'HELD' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := pgxpool.NewWithConfig(t.Context(), pool.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		store *PGStore
+		write RowWrite
+		want  bool
+	}{
+		{"a value the table refuses", t.Context(), NewPGStore(pool), RowWrite{Action: audit.ImportCreate, Row: row("BAD", "-1")}, false},
+		{"text for a number", t.Context(), NewPGStore(pool), RowWrite{Action: audit.ImportCreate, Row: row("BAD", "x")}, false},
+		{"text that is too long", t.Context(), NewPGStore(pool), RowWrite{Action: audit.ImportCreate, Row: row(strings.Repeat("B", 300), "1")}, false},
+		{"text that is not UTF-8", t.Context(), NewPGStore(pool), RowWrite{Action: audit.ImportCreate, Row: row("\xff", "1")}, false},
+		{"no connection", t.Context(), NewPGStore(closed), RowWrite{Action: audit.ImportCreate, Row: row("NEW", "1")}, true},
+		{"a canceled context", canceled, NewPGStore(pool), RowWrite{Action: audit.ImportCreate, Row: row("NEW", "1")}, true},
+		{"a server that only reads", t.Context(), with("SET default_transaction_read_only = on"), RowWrite{Action: audit.ImportCreate, Row: row("NEW", "1")}, true},
+		{"a lock that is not free in time", t.Context(), with("SET lock_timeout = '50ms'"), RowWrite{Action: audit.ImportResults, Row: row("HELD", "2")}, true},
+		{"a statement that is stopped", t.Context(), with("SET statement_timeout = '50ms'"), RowWrite{Action: audit.ImportResults, Row: row("HELD", "2")}, true},
+	} {
+		refused, err := tc.store.SaveRows(tc.ctx, []RowWrite{tc.write}, ann, rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples})
+		if err == nil || refused != nil || isOutage(err) != tc.want {
+			t.Errorf("%s: refused=%v err=%v, want an error with outage=%v", tc.name, refused, err, tc.want)
+		}
+	}
+	// What a test cannot cause without stopping the server.
+	for _, code := range []string{"08006", "40P01", "53100", "57P01", "58030"} {
+		if !isOutage(fmt.Errorf("commit: %w", &pgconn.PgError{Code: code})) {
+			t.Errorf("PostgreSQL error %s counts as a bad row", code)
 		}
 	}
 }
