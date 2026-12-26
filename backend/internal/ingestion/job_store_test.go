@@ -173,9 +173,16 @@ func TestPGStoreJobSeesTheAccountAsItIsNow(t *testing.T) {
 	if got := mustClaim(t, store); got.Role != rbac.RoleResearcher {
 		t.Fatalf("role at claim = %q, want the current one", got.Role)
 	}
+	jobExec(t, pool, `UPDATE users SET role = 'research_assistant' WHERE id = $1`, ann)
+	if role, err := store.JobRole(t.Context(), job.ID); err != nil || role != rbac.RoleResearchAssistant {
+		t.Fatalf("updated role = %q, %v, want research_assistant", role, err)
+	}
 	jobExec(t, pool, `UPDATE users SET is_active = FALSE WHERE id = $1`, ann)
 	if got := mustClaim(t, store); got.Role != "" {
 		t.Fatalf("role of a disabled account = %q, want none", got.Role)
+	}
+	if role, err := store.JobRole(t.Context(), job.ID); err != nil || role != "" {
+		t.Fatalf("read disabled account = %q, %v, want no role", role, err)
 	}
 	if role, err := store.SaveProgress(t.Context(), job.ID, JobCounts{}); err != nil || role != "" {
 		t.Fatalf("progress of a disabled account = %q, %v, want no role", role, err)
@@ -330,6 +337,7 @@ func TestPGStoreJobErrorsAreReported(t *testing.T) {
 		"find":     func() error { _, _, err := store.FindJob(dead, scope, job.ID); return err },
 		"claim":    func() error { _, err := store.ClaimJob(dead); return err },
 		"written":  func() error { _, err := store.WrittenRows(dead, ClaimedJob{ID: job.ID}); return err },
+		"role":     func() error { _, err := store.JobRole(dead, job.ID); return err },
 		"progress": func() error { _, err := store.SaveProgress(dead, job.ID, JobCounts{}); return err },
 		"finish":   func() error { return store.FinishJob(dead, job.ID, JobOutcome{}) },
 		"acquire":  func() error { return store.WithJobLock(dead, func() error { return nil }) },

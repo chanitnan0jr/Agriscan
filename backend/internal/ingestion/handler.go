@@ -32,12 +32,15 @@ func NewHandler(svc *Service) *Handler {
 
 // Register wires the template, preview and import job routes onto mux.
 func (h *Handler) Register(mux *http.ServeMux, importLimiter *platform.IPRateLimiter) {
-	mux.Handle("GET /api/v1/import-templates", platform.NoStore(http.HandlerFunc(h.DownloadTemplate)))
-	mux.Handle("POST /api/v1/import-templates", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.downloadPrefilledTemplate))))
-	mux.Handle("POST /api/v1/imports/preview", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Preview))))
-	mux.Handle("POST /api/v1/imports", platform.NoStore(importLimiter.Wrap(http.HandlerFunc(h.Start))))
-	mux.Handle("GET /api/v1/imports", platform.NoStore(http.HandlerFunc(h.Jobs)))
-	mux.Handle("GET /api/v1/imports/{id}", platform.NoStore(http.HandlerFunc(h.Job)))
+	// Imports with a mode resolve their actual write scope in the service once the mode is known.
+	requireImport := rbac.Require(rbac.ActionSampleImportCreate, rbac.ActionSampleImportResults)
+	requireResults := rbac.Require(rbac.ActionSampleImportResults)
+	mux.Handle("GET /api/v1/import-templates", platform.NoStore(requireImport(http.HandlerFunc(h.DownloadTemplate))))
+	mux.Handle("POST /api/v1/import-templates", platform.NoStore(importLimiter.Wrap(requireResults(http.HandlerFunc(h.downloadPrefilledTemplate)))))
+	mux.Handle("POST /api/v1/imports/preview", platform.NoStore(importLimiter.Wrap(requireImport(http.HandlerFunc(h.Preview)))))
+	mux.Handle("POST /api/v1/imports", platform.NoStore(importLimiter.Wrap(requireImport(http.HandlerFunc(h.Start)))))
+	mux.Handle("GET /api/v1/imports", platform.NoStore(requireResults(http.HandlerFunc(h.Jobs))))
+	mux.Handle("GET /api/v1/imports/{id}", platform.NoStore(requireResults(http.HandlerFunc(h.Job))))
 }
 
 // DownloadTemplate handles GET /api/v1/import-templates.

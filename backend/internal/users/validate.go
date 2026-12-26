@@ -2,6 +2,7 @@ package users
 
 import (
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -23,7 +24,10 @@ const (
 )
 
 // assignableRoles is the catalog of roles an administrator may give to an account.
-var assignableRoles = [...]rbac.Role{rbac.RoleAdministrator, rbac.RoleResearcher}
+var assignableRoles = []string{
+	string(rbac.RoleAdministrator), string(rbac.RoleHeadResearcher), string(rbac.RoleResearcher),
+	string(rbac.RoleResearchAssistant), string(rbac.RoleUser),
+}
 
 // CreateRequest is the body of POST /api/v1/users.
 type CreateRequest struct {
@@ -64,16 +68,14 @@ func validateEmail(raw string) (string, *auth.FieldIssue) {
 }
 
 func validateRole(raw string) (rbac.Role, *auth.FieldIssue) {
-	role := rbac.Role(strings.TrimSpace(raw))
+	role := strings.TrimSpace(raw)
 	if role == "" {
 		return "", &auth.FieldIssue{Field: "role", Code: auth.CodeMissingRequired, Message: "role is required"}
 	}
-	for _, r := range assignableRoles {
-		if r == role {
-			return role, nil
-		}
+	if slices.Contains(assignableRoles, role) {
+		return rbac.Role(role), nil
 	}
-	return "", &auth.FieldIssue{Field: "role", Code: CodeInvalidEnum, Message: "role must be administrator or researcher"}
+	return "", &auth.FieldIssue{Field: "role", Code: CodeInvalidEnum, Message: "role must be one of: " + strings.Join(assignableRoles, ", ")}
 }
 
 // normalize validates every field of the request and returns the create command without credentials.

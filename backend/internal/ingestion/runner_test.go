@@ -125,7 +125,7 @@ func TestJobOverwritesInsideTheScope(t *testing.T) {
 	for _, tc := range []struct {
 		role rbac.Role
 		want rbac.DataScope
-	}{{rbac.RoleResearcher, rbac.ScopeOwnSamples}, {rbac.RoleAdministrator, rbac.ScopeLabAllSamples}} {
+	}{{rbac.RoleResearchAssistant, rbac.ScopeOwnSamples}, {rbac.RoleAdministrator, rbac.ScopeLabAllSamples}} {
 		store := &stubStore{
 			overwriteFn: func(_ context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
 				if actorID != 10 || scope != (rbac.ScopeFilter{ActorID: 10, Scope: tc.want}) {
@@ -172,7 +172,7 @@ func TestJobPassesTheJobTimeWithOverwrites(t *testing.T) {
 
 func TestJobUpdatesResults(t *testing.T) {
 	t.Parallel()
-	store := &stubStore{updateFn: func(_ context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
+	store := &stubStore{stubJobs: stubJobs{role: rbac.RoleResearchAssistant}, updateFn: func(_ context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
 		if actorID != 10 || scope != (rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}) {
 			t.Errorf("actor=%d scope=%+v", actorID, scope)
 		}
@@ -255,7 +255,7 @@ func TestJobFollowsTheAccountsRole(t *testing.T) {
 			}
 			return nil
 		}
-		svc := NewService(store, nil, Config{ProgressEvery: 1})
+		svc := NewService(store, nil, Config{ChunkRows: 2, ProgressEvery: time.Hour})
 		start(t, svc, researcher10, updateRequest(fourRows))
 		store.jobs[0].started = written != nil
 		if err := svc.runPending(t.Context()); err != nil {
@@ -265,7 +265,7 @@ func TestJobFollowsTheAccountsRole(t *testing.T) {
 		return outcome, scopes
 	}
 
-	outcome, scopes := run(t, rbac.RoleAdministrator, rbac.RoleResearcher, nil)
+	outcome, scopes := run(t, rbac.RoleAdministrator, rbac.RoleResearchAssistant, nil)
 	lab, own := rbac.ScopeLabAllSamples, rbac.ScopeOwnSamples
 	if outcome.ErrorCode != "" || !slices.Equal(scopes, []rbac.DataScope{lab, lab, own, own}) {
 		t.Errorf("role lowered while running: outcome=%+v scopes=%v", outcome, scopes)
@@ -274,6 +274,14 @@ func TestJobFollowsTheAccountsRole(t *testing.T) {
 	if outcome.ErrorCode != "INSUFFICIENT_PERMISSION" || outcome.Counts != (JobCounts{ProcessedRows: 2, UpdatedCount: 2}) || len(scopes) != 2 {
 		t.Errorf("account disabled while running: outcome=%+v rows=%d, want it to stop and keep the count", outcome, len(scopes))
 	}
+	outcome, scopes = run(t, rbac.RoleResearcher, rbac.RoleUser, nil)
+	if outcome.ErrorCode != "INSUFFICIENT_PERMISSION" || outcome.Counts != (JobCounts{ProcessedRows: 2, UpdatedCount: 2}) || !slices.Equal(scopes, []rbac.DataScope{lab, lab}) {
+		t.Errorf("account lost import permission while running: outcome=%+v scopes=%v", outcome, scopes)
+	}
+	outcome, scopes = run(t, rbac.RoleUser, rbac.RoleUser, nil)
+	if outcome.ErrorCode != "INSUFFICIENT_PERMISSION" || outcome.Counts != (JobCounts{}) || len(scopes) != 0 {
+		t.Errorf("account lost import permission while waiting: outcome=%+v scopes=%v", outcome, scopes)
+	}
 	outcome, scopes = run(t, "gone", "gone", nil)
 	if outcome.ErrorCode != "INSUFFICIENT_PERMISSION" || outcome.Counts != (JobCounts{}) || len(scopes) != 0 {
 		t.Errorf("account disabled while waiting: outcome=%+v rows=%d, want nothing saved", outcome, len(scopes))
@@ -281,6 +289,27 @@ func TestJobFollowsTheAccountsRole(t *testing.T) {
 	outcome, scopes = run(t, "gone", "gone", map[int]audit.Action{2: audit.ImportResults})
 	if outcome.ErrorCode != "INSUFFICIENT_PERMISSION" || outcome.Counts != (JobCounts{ProcessedRows: 1, UpdatedCount: 1}) || len(scopes) != 0 {
 		t.Errorf("account disabled during a restart: outcome=%+v, want the row saved earlier to be counted", outcome)
+	}
+}
+
+func TestJobRetriesWhenItCannotReadTheCurrentRole(t *testing.T) {
+	t.Parallel()
+	down := errors.New("role lookup failed")
+	store := &stubStore{
+		stubJobs: stubJobs{errs: map[string][]error{"role": {down}}},
+		updateFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return nil },
+	}
+	svc := NewService(store, nil, Config{ChunkRows: 2})
+	start(t, svc, researcher10, updateRequest(fourRows))
+	if err := svc.runPending(t.Context()); !errors.Is(err, down) || len(store.writes) != 0 || store.jobs[0].outcome != nil {
+		t.Fatalf("role lookup failure: err=%v writes=%v outcome=%+v", err, store.writes, store.jobs[0].outcome)
+	}
+	if err := svc.runPending(t.Context()); err != nil {
+		t.Fatalf("retry after role lookup: %v", err)
+	}
+	outcome, _ := ended(t, store, 1)
+	if outcome.Counts != (JobCounts{ProcessedRows: 4, UpdatedCount: 4}) {
+		t.Fatalf("retry counts = %+v", outcome.Counts)
 	}
 }
 

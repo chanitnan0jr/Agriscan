@@ -14,63 +14,51 @@ import (
 func TestResolvePolicyMatrix(t *testing.T) {
 	t.Parallel()
 
+	// Columns are the six actors in roles. An empty cell denies the action.
+	roles := [...]rbac.Role{"guest", "administrator", "head_researcher", "researcher", "research_assistant", "user"}
+	public, aggregate := rbac.ScopePublic, rbac.ScopePublicAggregate
+	own, lab, accounts := rbac.ScopeOwnSamples, rbac.ScopeLabAllSamples, rbac.ScopeAllAccounts
 	tests := []struct {
-		name      string
-		role      rbac.Role
-		action    rbac.Action
-		wantScope rbac.DataScope
-		wantOK    bool
+		action rbac.Action
+		scopes [len(roles)]rbac.DataScope
 	}{
-		{"guest homepage", rbac.RoleGuest, rbac.ActionHomepageViewPublic, rbac.ScopePublic, true},
-		{"guest public dashboard", rbac.RoleGuest, rbac.ActionDashboardViewPublic, rbac.ScopePublicAggregate, true},
-		{"guest denied import create", rbac.RoleGuest, rbac.ActionSampleImportCreate, "", false},
-		{"guest denied import results", rbac.RoleGuest, rbac.ActionSampleImportResults, "", false},
-		{"guest denied create", rbac.RoleGuest, rbac.ActionSampleCreate, "", false},
-		{"guest denied edit", rbac.RoleGuest, rbac.ActionSampleEdit, "", false},
-		{"guest denied delete", rbac.RoleGuest, rbac.ActionSampleDelete, "", false},
-		{"guest denied advance process", rbac.RoleGuest, rbac.ActionSampleAdvanceProcess, "", false},
-		{"researcher denied advance process", rbac.RoleResearcher, rbac.ActionSampleAdvanceProcess, "", false},
-		{"admin advance process lab", rbac.RoleAdministrator, rbac.ActionSampleAdvanceProcess, rbac.ScopeLabAllSamples, true},
-		{"researcher create own", rbac.RoleResearcher, rbac.ActionSampleCreate, rbac.ScopeOwnSamples, true},
-		{"researcher edit own", rbac.RoleResearcher, rbac.ActionSampleEdit, rbac.ScopeOwnSamples, true},
-		{"researcher denied delete", rbac.RoleResearcher, rbac.ActionSampleDelete, "", false},
-		{"admin create own", rbac.RoleAdministrator, rbac.ActionSampleCreate, rbac.ScopeOwnSamples, true},
-		{"admin edit lab", rbac.RoleAdministrator, rbac.ActionSampleEdit, rbac.ScopeLabAllSamples, true},
-		{"admin delete lab", rbac.RoleAdministrator, rbac.ActionSampleDelete, rbac.ScopeLabAllSamples, true},
-		{"guest denied view list", rbac.RoleGuest, rbac.ActionSampleViewList, "", false},
-		{"guest denied export", rbac.RoleGuest, rbac.ActionSampleExportRecords, "", false},
-		{"guest denied internal dashboard", rbac.RoleGuest, rbac.ActionDashboardInternal, "", false},
-		{"researcher homepage", rbac.RoleResearcher, rbac.ActionHomepageViewPublic, rbac.ScopePublic, true},
-		{"researcher public dashboard", rbac.RoleResearcher, rbac.ActionDashboardViewPublic, rbac.ScopePublicAggregate, true},
-		{"researcher import create own", rbac.RoleResearcher, rbac.ActionSampleImportCreate, rbac.ScopeOwnSamples, true},
-		{"researcher import results own", rbac.RoleResearcher, rbac.ActionSampleImportResults, rbac.ScopeOwnSamples, true},
-		{"researcher list detail own", rbac.RoleResearcher, rbac.ActionSampleViewList, rbac.ScopeOwnSamples, true},
-		{"researcher export own", rbac.RoleResearcher, rbac.ActionSampleExportRecords, rbac.ScopeOwnSamples, true},
-		{"researcher internal dashboard own", rbac.RoleResearcher, rbac.ActionDashboardInternal, rbac.ScopeOwnSamples, true},
-		{"admin homepage", rbac.RoleAdministrator, rbac.ActionHomepageViewPublic, rbac.ScopePublic, true},
-		{"admin public dashboard", rbac.RoleAdministrator, rbac.ActionDashboardViewPublic, rbac.ScopePublicAggregate, true},
-		{"admin import create own", rbac.RoleAdministrator, rbac.ActionSampleImportCreate, rbac.ScopeOwnSamples, true},
-		{"admin import results lab", rbac.RoleAdministrator, rbac.ActionSampleImportResults, rbac.ScopeLabAllSamples, true},
-		{"admin list detail lab", rbac.RoleAdministrator, rbac.ActionSampleViewList, rbac.ScopeLabAllSamples, true},
-		{"admin export lab", rbac.RoleAdministrator, rbac.ActionSampleExportRecords, rbac.ScopeLabAllSamples, true},
-		{"admin internal dashboard lab", rbac.RoleAdministrator, rbac.ActionDashboardInternal, rbac.ScopeLabAllSamples, true},
-		{"guest denied user management", rbac.RoleGuest, rbac.ActionUserManage, "", false},
-		{"researcher denied user management", rbac.RoleResearcher, rbac.ActionUserManage, "", false},
-		{"admin manages all accounts", rbac.RoleAdministrator, rbac.ActionUserManage, rbac.ScopeAllAccounts, true},
-		{"researcher denied audit log", rbac.RoleResearcher, rbac.ActionAuditView, "", false},
-		{"admin reads the audit log", rbac.RoleAdministrator, rbac.ActionAuditView, rbac.ScopeAllAccounts, true},
-		{"unknown role denied", rbac.Role("custom_empty"), rbac.ActionSampleExportRecords, "", false},
-		{"unknown action denied", rbac.RoleAdministrator, rbac.Action("unknown:action"), "", false},
+		{rbac.ActionHomepageViewPublic, [6]rbac.DataScope{public, public, public, public, public, public}},
+		{rbac.ActionDashboardViewPublic, [6]rbac.DataScope{aggregate, aggregate, aggregate, aggregate, aggregate, aggregate}},
+		{rbac.ActionSampleImportCreate, [6]rbac.DataScope{"", own, own, own, own, ""}},
+		{rbac.ActionSampleImportResults, [6]rbac.DataScope{"", lab, lab, lab, own, ""}},
+		{rbac.ActionSampleCreate, [6]rbac.DataScope{"", own, own, own, own, ""}},
+		{rbac.ActionSampleEdit, [6]rbac.DataScope{"", lab, lab, lab, own, ""}},
+		{rbac.ActionSampleDelete, [6]rbac.DataScope{"", lab, "", "", "", ""}},
+		{rbac.ActionSampleAdvanceProcess, [6]rbac.DataScope{"", lab, "", "", "", ""}},
+		{rbac.ActionSampleViewList, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},
+		{rbac.ActionSampleExportRecords, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},
+		{rbac.ActionDashboardInternal, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},
+		{rbac.ActionUserManage, [6]rbac.DataScope{"", accounts, "", "", "", ""}},
+		{rbac.ActionAuditView, [6]rbac.DataScope{"", accounts, "", "", "", ""}},
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for i, role := range roles {
+		t.Run(string(role), func(t *testing.T) {
 			t.Parallel()
-			scope, ok := rbac.Resolve(tc.role, tc.action)
-			if ok != tc.wantOK || scope != tc.wantScope {
-				t.Fatalf("Resolve(%q, %q) = (%q, %v), want (%q, %v)", tc.role, tc.action, scope, ok, tc.wantScope, tc.wantOK)
+			var wantPermissions []rbac.Permission
+			for _, tc := range tests {
+				want := tc.scopes[i]
+				if scope, ok := rbac.Resolve(role, tc.action); scope != want || ok != (want != "") {
+					t.Errorf("Resolve(%q, %q) = (%q, %v), want scope %q", role, tc.action, scope, ok, want)
+				}
+				if want != "" {
+					wantPermissions = append(wantPermissions, rbac.Permission{tc.action, want})
+				}
+			}
+			if got := rbac.PermissionsFor(role); !slices.Equal(got, wantPermissions) {
+				t.Errorf("PermissionsFor(%q) = %v, want %v", role, got, wantPermissions)
 			}
 		})
+	}
+	if scope, ok := rbac.Resolve("custom_empty", rbac.ActionSampleExportRecords); scope != "" || ok {
+		t.Errorf("unknown role got (%q, %v)", scope, ok)
+	}
+	if scope, ok := rbac.Resolve(rbac.RoleAdministrator, "unknown:action"); scope != "" || ok {
+		t.Errorf("unknown action got (%q, %v)", scope, ok)
 	}
 }
 
@@ -92,40 +80,6 @@ func TestPermissionsForAndScopeFilter(t *testing.T) {
 	guestPerms[0].DataScope = rbac.ScopeLabAllSamples
 	if !slices.Equal(rbac.PermissionsFor(rbac.RoleGuest), wantGuest) {
 		t.Fatal("mutating returned PermissionsFor slice leaked into policy")
-	}
-
-	wantResearcher := []rbac.Permission{
-		{rbac.ActionHomepageViewPublic, rbac.ScopePublic},
-		{rbac.ActionDashboardViewPublic, rbac.ScopePublicAggregate},
-		{rbac.ActionSampleImportCreate, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleImportResults, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleCreate, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleEdit, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleViewList, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleExportRecords, rbac.ScopeOwnSamples},
-		{rbac.ActionDashboardInternal, rbac.ScopeOwnSamples},
-	}
-	if got := rbac.PermissionsFor(rbac.RoleResearcher); !slices.Equal(got, wantResearcher) {
-		t.Fatalf("researcher permissions = %+v, want %+v", got, wantResearcher)
-	}
-
-	wantAdmin := []rbac.Permission{
-		{rbac.ActionHomepageViewPublic, rbac.ScopePublic},
-		{rbac.ActionDashboardViewPublic, rbac.ScopePublicAggregate},
-		{rbac.ActionSampleImportCreate, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleImportResults, rbac.ScopeLabAllSamples},
-		{rbac.ActionSampleCreate, rbac.ScopeOwnSamples},
-		{rbac.ActionSampleEdit, rbac.ScopeLabAllSamples},
-		{rbac.ActionSampleDelete, rbac.ScopeLabAllSamples},
-		{rbac.ActionSampleAdvanceProcess, rbac.ScopeLabAllSamples},
-		{rbac.ActionSampleViewList, rbac.ScopeLabAllSamples},
-		{rbac.ActionSampleExportRecords, rbac.ScopeLabAllSamples},
-		{rbac.ActionDashboardInternal, rbac.ScopeLabAllSamples},
-		{rbac.ActionUserManage, rbac.ScopeAllAccounts},
-		{rbac.ActionAuditView, rbac.ScopeAllAccounts},
-	}
-	if got := rbac.PermissionsFor(rbac.RoleAdministrator); !slices.Equal(got, wantAdmin) {
-		t.Fatalf("admin permissions = %+v, want %+v", got, wantAdmin)
 	}
 
 	ownerA, ownerB, zeroOwner := int64(10), int64(20), int64(0)
@@ -201,10 +155,10 @@ func TestRequireMiddleware(t *testing.T) {
 		}
 	})
 
-	t.Run("researcher receives own_samples ScopeFilter in context", func(t *testing.T) {
+	t.Run("research assistant receives own_samples edit ScopeFilter in context", func(t *testing.T) {
 		t.Parallel()
 		var gotFilter rbac.ScopeFilter
-		h := rbac.Require(rbac.ActionDashboardInternal)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sf, ok := rbac.ScopeFilterFromContext(r.Context())
 			if !ok {
 				t.Fatal("expected ScopeFilter in context")
@@ -213,12 +167,52 @@ func TestRequireMiddleware(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		}))
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
-		req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 42, Role: rbac.RoleResearcher}))
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/samples/A", nil)
+		req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 42, Role: rbac.RoleResearchAssistant}))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK || gotFilter.ActorID != 42 || gotFilter.Scope != rbac.ScopeOwnSamples {
 			t.Fatalf("got status=%d filter=%+v, want 200 {42 own_samples}", rec.Code, gotFilter)
 		}
 	})
+}
+
+func TestRequireUsesFirstGrantedAction(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		role rbac.Role
+		want rbac.DataScope
+	}{
+		{"primary granted", rbac.RoleAdministrator, rbac.ScopeAllAccounts},
+		{"alternative granted", rbac.RoleResearchAssistant, rbac.ScopeOwnSamples},
+		{"neither granted", rbac.RoleUser, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reached := false
+			handler := rbac.Require(rbac.ActionUserManage, rbac.ActionSampleEdit)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				sf, ok := rbac.ScopeFilterFromContext(r.Context())
+				if !ok || sf.ActorID != 5 || sf.Scope != tc.want {
+					t.Errorf("scope filter = %+v, %v, want actor 5 scope %q", sf, ok, tc.want)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			req := httptest.NewRequest(http.MethodPatch, "/api/v1/samples/A", nil)
+			req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 5, Role: tc.role}))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if tc.want == "" {
+				var prob platform.Problem
+				if reached || rec.Code != http.StatusForbidden || json.Unmarshal(rec.Body.Bytes(), &prob) != nil || prob.Code != "INSUFFICIENT_PERMISSION" {
+					t.Fatalf("denied request reached=%v response=%d %s", reached, rec.Code, rec.Body.String())
+				}
+				return
+			}
+			if !reached || rec.Code != http.StatusNoContent {
+				t.Fatalf("permitted request reached=%v response=%d %s", reached, rec.Code, rec.Body.String())
+			}
+		})
+	}
 }

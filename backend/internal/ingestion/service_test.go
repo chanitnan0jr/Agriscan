@@ -52,7 +52,7 @@ func TestServicePreviewQueriesBatches(t *testing.T) {
 func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	assistant := rbac.Identity{UserID: 10, Role: rbac.RoleResearchAssistant}
 	ownerA, ownerB := int64(10), int64(20)
 	signer, err := platform.NewHMACSigner("test-secret-for-preview-reporting-32b")
 	if err != nil {
@@ -71,7 +71,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 			}
 			return map[string]ExistingSample{"LAB-BLANK": {SampleID: "LAB-BLANK"}}, nil
 		}}, signer, Config{})
-		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "blanks.csv", strings.NewReader(csv))
+		got, err := svc.Preview(ctx, assistant, true, ModeCreate, "blanks.csv", strings.NewReader(csv))
 		if err != nil || got.TotalRows != 3 || got.ValidRows != 2 || got.BlankToxinCells != 2 ||
 			!slices.Equal(got.DuplicateSampleIDs, []string{"LAB-BLANK"}) ||
 			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "MISSING_REQUIRED_FIELD" ||
@@ -89,7 +89,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
 			return map[string]ExistingSample{}, nil
 		}}, signer, Config{})
-		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "dup.csv", strings.NewReader(csv))
+		got, err := svc.Preview(ctx, assistant, true, ModeCreate, "dup.csv", strings.NewReader(csv))
 		if err != nil || got.TotalRows != 3 || got.ValidRows != 2 || got.BlankToxinCells != 1 ||
 			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "INVALID_TOXIN_VALUE" ||
 			!slices.Equal(got.IgnoredColumns, []string{"Aflatoxin G1"}) {
@@ -113,7 +113,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 				"LAB-OTHER": {SampleID: "LAB-OTHER", RecordedByID: &ownerB},
 			}, nil
 		}}, nil, Config{})
-		got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "update.csv", strings.NewReader(csv))
+		got, err := svc.Preview(ctx, assistant, true, ModeUpdate, "update.csv", strings.NewReader(csv))
 		if err != nil || got.TotalRows != 4 || got.ValidRows != 1 || got.BlankToxinCells != 2 ||
 			!slices.Equal(got.UnmatchedSampleIDs, []string{"LAB-MISS"}) ||
 			!slices.Equal(got.IgnoredColumns, []string{"sub_type", "food_feed_type"}) || len(got.FailedRows) != 2 ||
@@ -132,7 +132,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
 			return map[string]ExistingSample{"LAB-2026-001": {SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, nil
 		}}, nil, Config{})
-		got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "lcms.csv", strings.NewReader(twoRowCSV))
+		got, err := svc.Preview(ctx, assistant, true, ModeUpdate, "lcms.csv", strings.NewReader(twoRowCSV))
 		if err != nil || got.TotalRows != 2 || got.ValidRows != 1 || got.BlankToxinCells != 1 ||
 			len(got.FailedRows) != 1 || got.FailedRows[0].Code != "RESERVED_SAMPLE_ID" ||
 			!slices.Equal(got.IgnoredColumns, []string{"Ochratoxin A Results", "Zearalenon Results"}) {
@@ -155,7 +155,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 			svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
 				return map[string]ExistingSample{"LAB-OWN": {SampleID: "LAB-OWN", RecordedByID: &ownerA}}, nil
 			}}, nil, Config{})
-			got, err := svc.Preview(ctx, researcher, true, ModeUpdate, "titles.csv", strings.NewReader(tc.csv))
+			got, err := svc.Preview(ctx, assistant, true, ModeUpdate, "titles.csv", strings.NewReader(tc.csv))
 			if err != nil || got.ValidRows != 1 || !slices.Equal(got.IgnoredColumns, tc.want) {
 				t.Fatalf("preview = %+v, err=%v, want ignored %v", got, err, tc.want)
 			}
@@ -167,7 +167,7 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 		svc := NewService(&stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
 			return map[string]ExistingSample{}, nil
 		}}, signer, Config{})
-		got, err := svc.Preview(ctx, researcher, true, ModeCreate, "details.csv",
+		got, err := svc.Preview(ctx, assistant, true, ModeCreate, "details.csv",
 			strings.NewReader("sample_id,sub_type,region,province\nLAB-NONE,Rice,Central,Bangkok\n"))
 		if err != nil || got.TotalRows != 1 || got.ValidRows != 1 || got.BlankToxinCells != 0 ||
 			got.IgnoredColumns == nil || len(got.IgnoredColumns) != 0 {
@@ -342,7 +342,7 @@ func TestServicePreview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewHMACSigner: %v", err)
 	}
-	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	assistant := rbac.Identity{UserID: 10, Role: rbac.RoleResearchAssistant}
 	ownerA := int64(10)
 	ownerB := int64(20)
 
@@ -367,30 +367,30 @@ func TestServicePreview(t *testing.T) {
 		if _, err := svc.Preview(ctx, rbac.Identity{Role: rbac.RoleGuest}, true, ModeCreate, "a.csv", strings.NewReader("")); !errors.Is(err, ErrInsufficientPermission) {
 			t.Fatalf("expected ErrInsufficientPermission for Guest")
 		}
-		if _, err := svc.Preview(ctx, researcher, true, ModeCreate, "bad.txt", strings.NewReader("x")); !errors.Is(err, ErrInvalidFileFormat) {
+		if _, err := svc.Preview(ctx, assistant, true, ModeCreate, "bad.txt", strings.NewReader("x")); !errors.Is(err, ErrInvalidFileFormat) {
 			t.Fatalf("expected ErrInvalidFileFormat")
 		}
-		if _, err := svc.Preview(ctx, researcher, true, ModeUpdate, "u.csv", strings.NewReader("sample_id,AFB1\nDB-ERR,1\n")); !errors.Is(err, dbErr) {
+		if _, err := svc.Preview(ctx, assistant, true, ModeUpdate, "u.csv", strings.NewReader("sample_id,AFB1\nDB-ERR,1\n")); !errors.Is(err, dbErr) {
 			t.Fatalf("expected dbErr propagation, got %v", err)
 		}
 
 		// Create preview detects LAB-A duplicate, preserves parser FailedRows (TEST-1), and signs verifiable preview_token.
 		createCSV := "sample_id,sub_type,region,province,AFB1\nLAB-A,Rice,Central,Bangkok,1\nLAB-NEW,Rice,Central,Bangkok,2\nTEST-1,Rice,Central,Bangkok,3\n"
-		prevCreate, err := svc.Preview(ctx, researcher, true, ModeCreate, "c.csv", strings.NewReader(createCSV))
+		prevCreate, err := svc.Preview(ctx, assistant, true, ModeCreate, "c.csv", strings.NewReader(createCSV))
 		if err != nil || prevCreate.TotalRows != 3 || prevCreate.ValidRows != 2 ||
 			len(prevCreate.DuplicateSampleIDs) != 1 || prevCreate.DuplicateSampleIDs[0] != "LAB-A" ||
 			len(prevCreate.UnmatchedSampleIDs) != 0 ||
 			len(prevCreate.FailedRows) != 1 || prevCreate.FailedRows[0].Code != "RESERVED_SAMPLE_ID" {
 			t.Fatalf("unexpected create preview: %+v err=%v", prevCreate, err)
 		}
-		if claims, err := verifyPreviewToken(signer, prevCreate.PreviewToken, researcher.UserID, ModeCreate, csvFile(createCSV), time.Now()); err != nil || claims.Rows != prevCreate.TotalRows || claims.Rows != 3 ||
+		if claims, err := verifyPreviewToken(signer, prevCreate.PreviewToken, assistant.UserID, ModeCreate, csvFile(createCSV), time.Now()); err != nil || claims.Rows != prevCreate.TotalRows || claims.Rows != 3 ||
 			!claims.matchesDuplicates([]string{"LAB-A"}, map[string]ExistingSample{"LAB-A": {ID: 1, SampleID: "LAB-A"}}) {
 			t.Fatalf("PreviewToken verification = %+v, %v; want total rows %d", claims, err, prevCreate.TotalRows)
 		}
 
 		// Update preview separates matched (LAB-A), scope_forbidden (LAB-B), unmatched (LAB-MISS), and keeps empty PreviewToken.
 		updateCSV := "sample_id,AFB1\nLAB-A,1\nLAB-B,2\nLAB-MISS,3\n"
-		prevUpdate, err := svc.Preview(ctx, researcher, true, ModeUpdate, "u.csv", strings.NewReader(updateCSV))
+		prevUpdate, err := svc.Preview(ctx, assistant, true, ModeUpdate, "u.csv", strings.NewReader(updateCSV))
 		if err != nil || prevUpdate.ValidRows != 1 || prevUpdate.PreviewToken != "" ||
 			len(prevUpdate.DuplicateSampleIDs) != 0 ||
 			len(prevUpdate.UnmatchedSampleIDs) != 1 || prevUpdate.UnmatchedSampleIDs[0] != "LAB-MISS" ||
@@ -401,10 +401,23 @@ func TestServicePreview(t *testing.T) {
 
 }
 
+func TestUpdateTemplatesRejectAccountsWithoutImportPermission(t *testing.T) {
+	t.Parallel()
+	svc := NewService(nil, nil, Config{})
+	user := rbac.Identity{UserID: 10, Role: rbac.RoleUser}
+	if columns, err := svc.UpdateTemplateColumns(user, true); columns != nil || !errors.Is(err, ErrInsufficientPermission) {
+		t.Fatalf("update columns = %v, %v, want permission error and no columns", columns, err)
+	}
+	var out bytes.Buffer
+	if err := svc.BuildPrefilledTemplate(t.Context(), user, true, []string{"A"}, []string{"AFB1"}, &out); !errors.Is(err, ErrInsufficientPermission) || out.Len() != 0 {
+		t.Fatalf("prefilled template = %d bytes, %v, want permission error and no file", out.Len(), err)
+	}
+}
+
 func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
 	t.Parallel()
 	owner, other := int64(17), int64(18)
-	researcher := rbac.Identity{UserID: owner, Role: rbac.RoleResearcher}
+	assistant := rbac.Identity{UserID: owner, Role: rbac.RoleResearchAssistant}
 	admin := rbac.Identity{UserID: owner, Role: rbac.RoleAdministrator}
 	const ownID = "=001"
 	const otherID = "00042"
@@ -432,7 +445,7 @@ func TestPrefilledTemplateKeepsIDsAndOnlyRequestedResults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := svc.BuildPrefilledTemplate(ctx, researcher, true, tc.ids, tc.columns, &out)
+			err := svc.BuildPrefilledTemplate(ctx, assistant, true, tc.ids, tc.columns, &out)
 			if !errors.Is(err, tc.want) || out.Len() != 0 {
 				t.Fatalf("err = %v, wrote %d bytes, want %v with no file", err, out.Len(), tc.want)
 			}

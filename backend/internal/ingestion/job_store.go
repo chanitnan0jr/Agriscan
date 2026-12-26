@@ -138,6 +138,16 @@ func (s *PGStore) WrittenRows(ctx context.Context, job ClaimedJob) (map[int]audi
 	return written, nil
 }
 
+// JobRole reads the active role of the account that queued the job.
+func (s *PGStore) JobRole(ctx context.Context, id int64) (rbac.Role, error) {
+	var role rbac.Role
+	err := s.pool.QueryRow(ctx, `SELECT `+roleNow+` FROM import_jobs j WHERE j.id = $1`, id).Scan(&role)
+	if err != nil {
+		return "", fmt.Errorf("read import job role: %w", err)
+	}
+	return role, nil
+}
+
 // SaveProgress records how far the job is and reads the account's role in the same statement.
 func (s *PGStore) SaveProgress(ctx context.Context, id int64, c JobCounts) (rbac.Role, error) {
 	const q = `

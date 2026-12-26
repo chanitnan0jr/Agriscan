@@ -142,7 +142,7 @@
                     "role": "researcher",
                     "must_change_password": false
                   },
-                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "lab_all_samples"}]
                 }
               }
             },
@@ -222,7 +222,7 @@
                     "role": "researcher",
                     "must_change_password": false
                   },
-                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "lab_all_samples"}]
                 }
               }
             },
@@ -414,7 +414,7 @@
                     "role": "researcher",
                     "must_change_password": false
                   },
-                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "lab_all_samples"}]
                 }
               }
             }
@@ -746,7 +746,7 @@
                     "role": "researcher",
                     "must_change_password": false
                   },
-                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "own_samples"}]
+                  "permissions": [{"action": "sample:view_list_detail", "data_scope": "lab_all_samples"}]
                 }
               }
             },
@@ -827,7 +827,7 @@
           {
             "name": "role",
             "in": "query",
-            "schema": {"type": "string", "enum": ["administrator", "researcher"]},
+            "schema": {"type": "string", "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user"]},
             "description": "Only this role.",
             "x-description-th": "เฉพาะบทบาทนี้"
           },
@@ -1447,8 +1447,8 @@
         "operationId": "listSamples",
         "summary": "List samples",
         "x-summary-th": "รายการตัวอย่าง",
-        "description": "A researcher sees only their own samples. All filters combine with AND.",
-        "x-description-th": "นักวิจัยเห็นเฉพาะตัวอย่างของตน เมื่อใช้ตัวกรองหลายชนิด ผลต้องตรงครบทุกชนิด",
+        "description": "Administrators, head researchers, researchers and research assistants can see every lab sample. All filters combine with AND.",
+        "x-description-th": "ผู้ดูแลระบบ หัวหน้านักวิจัย นักวิจัย และผู้ช่วยวิจัยเห็นตัวอย่างทั้งแล็บ เมื่อใช้ตัวกรองหลายชนิด ผลต้องตรงครบทุกชนิด",
         "x-access": "permission",
         "x-rbac-actions": ["sample:view_list_detail"],
         "security": [{"bearerAuth": []}],
@@ -1915,8 +1915,8 @@
         "operationId": "updateSample",
         "summary": "Edit a sample",
         "x-summary-th": "แก้ไขตัวอย่าง",
-        "description": "Send updated_at as you read it, plus what changes. null clears an optional field; sub_type, region and province cannot be cleared, and a region goes with its province. A researcher edits only their own samples.",
-        "x-description-th": "ส่ง updated_at ตามที่อ่านมา พร้อมค่าที่ต้องการแก้ ค่า null คือการล้างฟิลด์ที่ไม่บังคับ ส่วน sub_type, region และ province ล้างไม่ได้ และ region ต้องส่งคู่กับ province นักวิจัยแก้ได้เฉพาะตัวอย่างของตน",
+        "description": "Send updated_at as you read it, plus what changes. null clears an optional field; sub_type, region and province cannot be cleared, and a region goes with its province. A research assistant can edit samples they recorded. Administrators, head researchers and researchers can edit any lab sample.",
+        "x-description-th": "ส่ง updated_at ตามที่อ่านมา พร้อมค่าที่ต้องการแก้ ค่า null คือการล้างฟิลด์ที่ไม่บังคับ ส่วน sub_type, region และ province ล้างไม่ได้ และ region ต้องส่งคู่กับ province ผู้ช่วยวิจัยแก้ได้เฉพาะตัวอย่างที่ตนบันทึก ผู้ดูแลระบบ หัวหน้านักวิจัย และนักวิจัยแก้ได้ทั้งแล็บ",
         "x-access": "permission",
         "x-rbac-actions": ["sample:edit"],
         "security": [{"bearerAuth": []}],
@@ -2610,8 +2610,8 @@
         "operationId": "listImportJobs",
         "summary": "List imports",
         "x-summary-th": "ดูประวัติการนำเข้า",
-        "description": "Newest first: your own files, or everyone's for an administrator. Pass next_before back as before to read older imports.",
-        "x-description-th": "ใหม่สุดก่อน เห็นเฉพาะไฟล์ของตน ส่วนผู้ดูแลระบบเห็นของทุกคน ส่ง next_before กลับมาเป็น before เพื่ออ่านรายการเก่ากว่า",
+        "description": "Newest first. Research assistants see their own files. Administrators, head researchers and researchers see all lab files. Pass next_before back as before to read older imports.",
+        "x-description-th": "ใหม่สุดก่อน ผู้ช่วยวิจัยเห็นเฉพาะไฟล์ของตน ผู้ดูแลระบบ หัวหน้านักวิจัย และนักวิจัยเห็นไฟล์ทั้งแล็บ ส่ง next_before กลับมาเป็น before เพื่ออ่านรายการเก่ากว่า",
         "x-access": "permission",
         "x-rbac-actions": ["sample:import_results"],
         "security": [{"bearerAuth": []}],
@@ -2705,8 +2705,8 @@
         "operationId": "commitImport",
         "summary": "Import a file",
         "x-summary-th": "นำเข้าข้อมูล",
-        "description": "Checks the whole file in update mode only; in create mode preview already did so and preview_token proves that the file, its extension and the duplicate samples are the same. Queues it and answers before any row is saved. Follow the job at the address in Location. Each row is saved on its own, so some can fail while others succeed. An account has one unfinished import at a time. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
-        "x-description-th": "ตรวจทั้งไฟล์เฉพาะโหมด update ส่วนโหมด create ตรวจไปแล้วที่ Preview และ preview_token ยืนยันว่าไฟล์ นามสกุล และ Sample ที่รหัสซ้ำยังเป็นชุดเดิม แล้วเข้าคิวและตอบก่อนบันทึกแถวแรก ติดตามงานได้ตามที่อยู่ใน Location บันทึกทีละแถว บางแถวอาจไม่สำเร็จ หนึ่งบัญชีมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
+        "description": "Checks the whole file in update mode only; in create mode preview already did so and preview_token proves that the file, its extension and the duplicate samples are the same. Queues it and answers before any row is saved. Follow the job at the address in Location. Rows can succeed or fail independently. A research assistant gets SCOPE_FORBIDDEN on each row that updates or overwrites another account’s sample. An account has one unfinished import at a time. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
+        "x-description-th": "ตรวจทั้งไฟล์เฉพาะโหมด update ส่วนโหมด create ตรวจไปแล้วที่ Preview และ preview_token ยืนยันว่าไฟล์ นามสกุล และ Sample ที่รหัสซ้ำยังเป็นชุดเดิม แล้วเข้าคิวและตอบก่อนบันทึกแถวแรก ติดตามงานได้ตามที่อยู่ใน Location บันทึกทีละแถว บางแถวอาจไม่สำเร็จ หนึ่งบัญชีมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ ผู้ช่วยวิจัยได้รับ SCOPE_FORBIDDEN สำหรับแต่ละแถวที่อัปเดตผลหรือเขียนทับตัวอย่างของบัญชีอื่น",
         "x-access": "permission",
         "x-rbac-actions": ["sample:import_create", "sample:import_results"],
         "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
@@ -3059,7 +3059,7 @@
                 "schema": {"$ref": "#/components/schemas/DashboardResponse"},
                 "example": {
                   "schema_version": 2,
-                  "data_scope": "own_samples",
+                  "data_scope": "lab_all_samples",
                   "sections": {
                     "filter_options": {
                       "commodities": ["Maize"],
@@ -3489,7 +3489,7 @@
           "id": {"type": "integer"},
           "email": {"type": "string"},
           "name": {"type": "string"},
-          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "role": {"type": "string", "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user"]},
           "must_change_password": {
             "type": "boolean",
             "description": "True while the account uses a temporary password.",
@@ -3517,7 +3517,7 @@
         "properties": {
           "email": {"type": "string"},
           "name": {"type": "string"},
-          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "role": {"type": "string", "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user"]},
           "has_password": {
             "type": "boolean",
             "description": "False when the account has no password and signs in only with Google, or not at all.",
@@ -3561,7 +3561,7 @@
           "id": {"type": "integer"},
           "email": {"type": "string"},
           "name": {"type": "string"},
-          "role": {"type": "string", "enum": ["administrator", "researcher"]},
+          "role": {"type": "string", "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user"]},
           "is_active": {
             "type": "boolean",
             "description": "False means switched off: the account cannot sign in.",
@@ -3645,7 +3645,7 @@
         "properties": {
           "email": {"type": "string", "maxLength": 255},
           "name": {"type": "string", "maxLength": 255},
-          "role": {"type": "string", "enum": ["administrator", "researcher"]}
+          "role": {"type": "string", "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user"]}
         },
         "required": ["email", "name", "role"]
       },
@@ -3660,7 +3660,7 @@
           },
           "email": {"type": ["string", "null"], "maxLength": 255},
           "name": {"type": ["string", "null"], "maxLength": 255},
-          "role": {"type": ["string", "null"], "enum": ["administrator", "researcher", null]},
+          "role": {"type": ["string", "null"], "enum": ["administrator", "head_researcher", "researcher", "research_assistant", "user", null]},
           "is_active": {"type": ["boolean", "null"]}
         },
         "required": ["updated_at"]
@@ -4911,8 +4911,8 @@
     },
     "SCOPE_FORBIDDEN": {
       "status": [403],
-      "description": "What you asked for is outside your data scope (a researcher reaches only their own samples).",
-      "x-description-th": "สิ่งที่ขออยู่นอกขอบเขตข้อมูลของคุณ (นักวิจัยเข้าถึงได้เฉพาะตัวอย่างของตน)"
+      "description": "The requested data is outside the scope of this action.",
+      "x-description-th": "ข้อมูลที่ขออยู่นอกขอบเขตของสิทธิ์สำหรับการดำเนินการนี้"
     },
     "RESOURCE_NOT_FOUND": {"status": [404], "description": "No sample has this ID, or some IDs in a bulk delete do not exist.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้ หรือมีบางรหัสที่ระบุให้ลบพร้อมกันไม่มีอยู่"},
     "USER_NOT_FOUND": {"status": [404], "description": "No account has this id.", "x-description-th": "ไม่พบบัญชีนี้"},

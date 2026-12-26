@@ -114,7 +114,7 @@ func TestHandlerGetDashboard(t *testing.T) {
 	}
 	var got Response
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.SchemaVersion != SchemaVersion ||
-		got.DataScope != string(rbac.ScopeOwnSamples) || got.Sections.KPIs.TotalSamples != 1 || got.Sections.KPIs.PositiveSamples != 1 {
+		got.DataScope != string(rbac.ScopeLabAllSamples) || got.Sections.KPIs.TotalSamples != 1 || got.Sections.KPIs.PositiveSamples != 1 {
 		t.Fatalf("happy response = %+v, err=%v", got, err)
 	}
 }

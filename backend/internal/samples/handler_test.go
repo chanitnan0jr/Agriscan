@@ -43,6 +43,8 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		},
 		getFn: func(_ context.Context, sampleID string) (SampleDetail, error) {
 			switch sampleID {
+			case "FORBIDDEN":
+				return SampleDetail{}, ErrScopeForbidden
 			case "MISSING":
 				return SampleDetail{}, ErrNotFound
 			case "DBFAIL":
@@ -71,7 +73,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	}
 
 	researcher := rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
-	researcherB := rbac.Identity{UserID: 99, Role: rbac.RoleResearcher}
+	assistant := rbac.Identity{UserID: 99, Role: rbac.RoleResearchAssistant}
 	admin := rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
 	noPerm := rbac.Identity{UserID: 5, Role: rbac.Role("no_samples_role")}
 
@@ -123,7 +125,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		if err := json.Unmarshal(recOK.Body.Bytes(), &out); err != nil || out.Total != 2 || len(out.Data) != 2 || out.Page != 2 || out.PageSize != 10 {
 			t.Fatalf("unexpected list response: %+v err=%v", out, err)
 		}
-		if lastFilter.Scope.ActorID != 10 || lastFilter.Scope.Scope != rbac.ScopeOwnSamples ||
+		if lastFilter.Scope.ActorID != 10 || lastFilter.Scope.Scope != rbac.ScopeLabAllSamples ||
 			lastFilter.Search != "LAB" || !slices.Equal(lastFilter.Region, []string{"Central"}) || !slices.Equal(lastFilter.Province, []string{"Bangkok"}) ||
 			!slices.Equal(lastFilter.SubType, []string{"Rice"}) || lastFilter.FoodFeedType != "food" || lastFilter.Status != "completed" ||
 			lastFilter.Sort != "sample_id_asc" || lastFilter.From == nil || !lastFilter.From.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) ||
@@ -137,7 +139,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		if rec.Code != http.StatusOK || !slices.Equal(lastFilter.Region, []string{"Central", "North"}) ||
 			!slices.Equal(lastFilter.Province, []string{"Bangkok"}) || !slices.Equal(lastFilter.SubType, []string{"Rice", "Maize"}) ||
 			!slices.Equal(lastFilter.SampleType, []string{"field", "market"}) ||
-			lastFilter.Scope.Scope != rbac.ScopeOwnSamples || lastFilter.Scope.ActorID != 10 {
+			lastFilter.Scope.Scope != rbac.ScopeLabAllSamples || lastFilter.Scope.ActorID != 10 {
 			t.Fatalf("multi-value forwarding: code=%d filter=%+v", rec.Code, lastFilter)
 		}
 		strict := http.NewServeMux()
@@ -176,12 +178,17 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			wantCode   string
 		}{
 			{" ", &researcher, http.StatusBadRequest, "VALIDATION_ERROR"},
-			{"LAB-2026-001", &researcherB, http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			{"FORBIDDEN", &assistant, http.StatusForbidden, "SCOPE_FORBIDDEN"},
 			{"MISSING", &admin, http.StatusNotFound, "RESOURCE_NOT_FOUND"},
 			{"DBFAIL", &admin, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
 		} {
 			assertSampleProblem(t, do("/api/v1/samples/"+url.PathEscape(tc.id), tc.actor), tc.wantStatus, tc.wantCode)
 			assertSampleProblem(t, do("/api/v1/sample-details?sample_id="+url.QueryEscape(tc.id), tc.actor), tc.wantStatus, tc.wantCode)
+		}
+
+		scope := rbac.ScopeFilter{ActorID: assistant.UserID, Scope: rbac.ScopeOwnSamples}
+		if _, err := h.svc.GetBySampleID(t.Context(), scope, "LAB-2026-001"); !errors.Is(err, ErrScopeForbidden) {
+			t.Fatalf("detail with own scope: %v, want ErrScopeForbidden", err)
 		}
 
 		rec200 := do("/api/v1/samples/LAB-2026-001", &admin)

@@ -118,6 +118,10 @@ func (s *stubJobs) WrittenRows(context.Context, ClaimedJob) (map[int]audit.Actio
 	return s.written, s.fail("written")
 }
 
+func (s *stubJobs) JobRole(context.Context, int64) (rbac.Role, error) {
+	return s.roleNow(), s.fail("role")
+}
+
 func (s *stubJobs) SaveProgress(_ context.Context, _ int64, counts JobCounts) (rbac.Role, error) {
 	s.progress = append(s.progress, counts)
 	return s.roleNow(), s.fail("progress")
@@ -514,36 +518,37 @@ func TestJobFilenameFitsTheColumn(t *testing.T) {
 func TestServiceJobHistoryPages(t *testing.T) {
 	t.Parallel()
 	store := &stubStore{}
+	assistant := rbac.Identity{UserID: 10, Role: rbac.RoleResearchAssistant}
 	for i := range 3 {
 		store.jobs = append(store.jobs, &stubJob{job: Job{ID: int64(i + 1)}})
 	}
 	svc := NewService(store, nil, Config{})
-	page, err := svc.Jobs(t.Context(), researcher10, true, 0, 2)
+	page, err := svc.Jobs(t.Context(), assistant, true, 0, 2)
 	if err != nil || len(page.Items) != 2 || page.Items[0].ID != 3 || page.NextBefore == nil || *page.NextBefore != 2 {
 		t.Fatalf("first page = %+v, %v", page, err)
 	}
-	page, err = svc.Jobs(t.Context(), researcher10, true, *page.NextBefore, 0)
+	page, err = svc.Jobs(t.Context(), assistant, true, *page.NextBefore, 0)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != 1 || page.NextBefore != nil {
 		t.Fatalf("last page = %+v, %v", page, err)
 	}
 	for _, limit := range []int{3, maxJobPage} { // exactly as many as there are, and the most that may be asked for
-		if page, err := svc.Jobs(t.Context(), researcher10, true, 0, limit); err != nil || len(page.Items) != 3 || page.NextBefore != nil {
+		if page, err := svc.Jobs(t.Context(), assistant, true, 0, limit); err != nil || len(page.Items) != 3 || page.NextBefore != nil {
 			t.Errorf("limit %d = %+v, %v", limit, page, err)
 		}
 	}
 	if want := (rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}); store.scopes[0] != want {
-		t.Fatalf("researcher scope = %+v, want %+v", store.scopes[0], want)
+		t.Fatalf("research assistant scope = %+v, want %+v", store.scopes[0], want)
 	}
 
 	if _, err := svc.Jobs(t.Context(), rbac.Identity{}, false, 0, 0); !errors.Is(err, ErrUnauthenticated) {
 		t.Errorf("guest: %v", err)
 	}
-	if _, err := svc.Jobs(t.Context(), researcher10, true, 0, maxJobPage+1); !errors.Is(err, ErrValidation) {
+	if _, err := svc.Jobs(t.Context(), assistant, true, 0, maxJobPage+1); !errors.Is(err, ErrValidation) {
 		t.Errorf("limit over the maximum: %v", err)
 	}
 	down := errors.New("db down")
 	store.errs = map[string][]error{"list": {down}}
-	if _, err := svc.Jobs(t.Context(), researcher10, true, 0, 0); !errors.Is(err, down) {
+	if _, err := svc.Jobs(t.Context(), assistant, true, 0, 0); !errors.Is(err, down) {
 		t.Errorf("store error: %v", err)
 	}
 }

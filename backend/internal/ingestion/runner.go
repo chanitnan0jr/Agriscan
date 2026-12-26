@@ -229,7 +229,17 @@ func (r *jobRun) skipRow(row ParsedRow) {
 // savePending saves the queued rows together. When that fails it saves them one by one, so that a row the database
 // cannot take is reported alone. An error means that the process is stopping: what failed for that reason is not a result.
 func (r *jobRun) savePending(ctx context.Context) error {
-	refused, err := r.saveRows(ctx, r.pending)
+	if len(r.pending) == 0 {
+		return ctx.Err()
+	}
+	role, err := r.svc.store.JobRole(ctx, r.job.ID)
+	if err != nil {
+		return err
+	}
+	if err := r.refreshRole(role); err != nil {
+		return err
+	}
+	refused, err := r.svc.store.SaveRows(ctx, r.pending, r.job.UserID, r.scope)
 	for i, w := range r.pending {
 		if err == nil {
 			r.record(w, refused[i])
@@ -238,18 +248,11 @@ func (r *jobRun) savePending(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		alone, aloneErr := r.saveRows(ctx, []RowWrite{w})
+		alone, aloneErr := r.svc.store.SaveRows(ctx, []RowWrite{w}, r.job.UserID, r.scope)
 		r.record(w, errors.Join(append(alone, aloneErr)...))
 	}
 	r.pending = r.pending[:0]
 	return ctx.Err()
-}
-
-func (r *jobRun) saveRows(ctx context.Context, writes []RowWrite) ([]error, error) {
-	if len(writes) == 0 {
-		return nil, nil
-	}
-	return r.svc.store.SaveRows(ctx, writes, r.job.UserID, r.scope)
 }
 
 // record counts what came of a row that was offered to the database.
@@ -275,7 +278,7 @@ func (r *jobRun) fail(row ParsedRow, code, msg string) {
 	appendFailure(&r.result.failed, row, code, msg)
 }
 
-// saveProgress saves the queued rows, records the counts and applies a change of the account's role, once per interval.
+// saveProgress flushes queued rows, records counts and checks the account once per interval.
 func (r *jobRun) saveProgress(ctx context.Context) error {
 	if time.Since(r.savedAt) < r.svc.progressEvery {
 		return nil
@@ -288,7 +291,11 @@ func (r *jobRun) saveProgress(ctx context.Context) error {
 		return err
 	}
 	r.savedAt = time.Now()
-	if role == r.job.Role {
+	return r.refreshRole(role)
+}
+
+func (r *jobRun) refreshRole(role rbac.Role) error {
+	if r.job.Role == role {
 		return nil
 	}
 	r.job.Role = role
