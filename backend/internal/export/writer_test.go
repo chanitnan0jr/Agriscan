@@ -59,14 +59,15 @@ func TestCSVRowWriter(t *testing.T) {
 			"Researcher A",
 			"2026-05-01T10:00:00.123456Z",
 		},
-		Results: map[string]Cell{
-			"AFB1": {Value: "0.00001", IsBelowLOD: false},
-			"DON":  {Value: "0", IsBelowLOD: true},
-			// OTA absent -> ""
-		},
+		// In no order, stored in lower case or padded, and one that has no column; OTA is absent.
+		Codes:  []string{"DON", "\tafb1 ", "", "ZEA"},
+		Values: []string{BelowLODText, "0.00001", "7", "9"},
 	})
 	if err != nil {
 		t.Fatalf("WriteRow: %v", err)
+	}
+	if err := w.WriteRow(Row{Meta: [16]string{"LAB-NO-RESULTS"}}); err != nil {
+		t.Fatalf("WriteRow without results: %v", err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -77,14 +78,17 @@ func TestCSVRowWriter(t *testing.T) {
 		t.Fatalf("missing UTF-8 BOM: %x", raw[:min(4, len(raw))])
 	}
 	records, err := csv.NewReader(bytes.NewReader(raw[len(utf8BOM):])).ReadAll()
-	if err != nil || len(records) != 2 {
+	if err != nil || len(records) != 3 {
 		t.Fatalf("csv ReadAll: len=%d err=%v", len(records), err)
 	}
 	if records[0][0] != "sample_id" || records[0][16] != "AFB1" || records[0][18] != "OTA" {
 		t.Fatalf("unexpected header: %v", records[0])
 	}
-	if records[1][6] != "" || records[1][11] != `ข้าวหอม, "ตัวอย่างแรก"` || records[1][16] != "0.00001" || records[1][17] != "<LOD" || records[1][18] != "" {
+	if records[1][0] != "LAB-2026-001" || records[1][6] != "" || records[1][11] != `ข้าวหอม, "ตัวอย่างแรก"` || records[1][16] != "0.00001" || records[1][17] != "<LOD" || records[1][18] != "" {
 		t.Fatalf("unexpected csv row: %v", records[1])
+	}
+	if got := strings.Join(records[2], ""); got != "LAB-NO-RESULTS" {
+		t.Fatalf("the row of a sample without results holds %q, want its ID alone", got)
 	}
 
 	// BOM write failure.
@@ -121,12 +125,9 @@ func TestXLSXRowWriter(t *testing.T) {
 		Meta: [len(metadataColumns)]string{
 			0: "LAB-XLSX-1", 2: "Maize", 3: "North", 4: "Chiang Mai", 13: "completed", 15: "2026-05-01T10:00:00Z",
 		},
-		Results: map[string]Cell{
-			"AFB1": {Value: "0.00001", IsBelowLOD: false},
-			"DON":  {Value: "0", IsBelowLOD: true},
-			"FB1":  {Value: longDec, IsBelowLOD: false},
-			// OTA absent -> ""
-		},
+		// One code has no column; OTA is absent.
+		Codes:  []string{"FB1", "", "AFB1", "don"},
+		Values: []string{longDec, "7", "0.00001", BelowLODText},
 	}); err != nil {
 		t.Fatalf("WriteRow: %v", err)
 	}
@@ -151,7 +152,7 @@ func TestXLSXRowWriter(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("GetRows: len=%d err=%v", len(rows), err)
 	}
-	if rows[0][16] != "AFB1" || rows[1][16] != "0.00001" || rows[1][17] != "<LOD" || rows[1][18] != longDec {
+	if rows[0][16] != "AFB1" || rows[1][0] != "LAB-XLSX-1" || rows[1][16] != "0.00001" || rows[1][17] != "<LOD" || rows[1][18] != longDec {
 		t.Fatalf("unexpected xlsx values: header=%v row=%v", rows[0], rows[1])
 	}
 	cellTypeAFB1, _ := f.GetCellType("Sheet1", "Q2")
@@ -199,8 +200,8 @@ func TestXLSXRowWriterOmitsEmptyCells(t *testing.T) {
 	var out bytes.Buffer
 	w := newXLSXRowWriter([]string{"AFB1", "DON"}, func() io.Writer { return &out })
 	for _, row := range []Row{
-		{Meta: [16]string{"S1", "food"}, Results: map[string]Cell{"AFB1": {Value: "1"}}},
-		{Meta: [16]string{"S2"}, Results: map[string]Cell{"DON": {Value: "0"}}},
+		{Meta: [16]string{"S1", "food"}, Codes: []string{"AFB1"}, Values: []string{"1"}},
+		{Meta: [16]string{"S2"}, Codes: []string{"DON"}, Values: []string{"0"}},
 	} {
 		if err := w.WriteRow(row); err != nil {
 			t.Fatalf("WriteRow: %v", err)
@@ -328,11 +329,8 @@ func BenchmarkExportCSV(b *testing.B) {
 		Meta: [len(metadataColumns)]string{
 			0: "BENCH-1", 2: "Rice", 3: "Central", 4: "Bangkok", 13: "completed", 14: "Researcher A", 15: "2026-05-01T10:00:00Z",
 		},
-		Results: map[string]Cell{
-			"AFB1": {Value: "0.00001"},
-			"DON":  {Value: "500"},
-			"OTA":  {Value: "0", IsBelowLOD: true},
-		},
+		Codes:  []string{"AFB1", "DON", "OTA"},
+		Values: []string{"0.00001", "500", BelowLODText},
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -350,11 +348,8 @@ func BenchmarkExportXLSX(b *testing.B) {
 		Meta: [len(metadataColumns)]string{
 			0: "BENCH-1", 2: "Rice", 3: "Central", 4: "Bangkok", 13: "completed", 14: "Researcher A", 15: "2026-05-01T10:00:00Z",
 		},
-		Results: map[string]Cell{
-			"AFB1": {Value: "0.00001"},
-			"DON":  {Value: "500"},
-			"OTA":  {Value: "0", IsBelowLOD: true},
-		},
+		Codes:  []string{"AFB1", "DON", "OTA"},
+		Values: []string{"0.00001", "500", BelowLODText},
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -374,7 +369,7 @@ func TestCSVRowWriterEscapesFormulas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newCSVRowWriter: %v", err)
 	}
-	row := Row{Results: map[string]Cell{"AFB1": {Value: "1.5"}}}
+	row := Row{Codes: []string{"AFB1"}, Values: []string{"1.5"}}
 	row.Meta[0] = "=HYPERLINK(\"http://evil.example\")"
 	row.Meta[10] = "@cmd"
 	row.Meta[11] = "plain note"

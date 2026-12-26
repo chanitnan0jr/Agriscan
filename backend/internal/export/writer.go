@@ -53,16 +53,31 @@ var (
 	}
 )
 
-// Cell holds a single persisted mycotoxin result formatted as an exact base-10 string.
-type Cell struct {
-	Value      string `json:"value"`
-	IsBelowLOD bool   `json:"is_below_lod"`
-}
-
 // Row represents one streamed sample record and its latest mycotoxin results.
 type Row struct {
-	Meta    [len(metadataColumns)]string
-	Results map[string]Cell
+	Meta   [len(metadataColumns)]string
+	Codes  []string // the toxins of the sample, as stored
+	Values []string // the result of each: an exact base-10 number or BelowLODText
+}
+
+// toxinColumns says in which column of the file each toxin stands.
+type toxinColumns map[string]int
+
+func newToxinColumns(toxins []string) toxinColumns {
+	columns := make(toxinColumns, len(toxins))
+	for i, code := range toxins {
+		columns[code] = len(metadataColumns) + i
+	}
+	return columns
+}
+
+// of finds the column of a stored code. Few codes are not in the form of the header, so SQL does not bring all of them into it.
+func (c toxinColumns) of(stored string) (int, bool) {
+	column, ok := c[stored]
+	if !ok {
+		column, ok = c[strings.ToUpper(strings.TrimSpace(stored))]
+	}
+	return column, ok
 }
 
 type rowWriter interface {
@@ -71,9 +86,9 @@ type rowWriter interface {
 }
 
 type csvRowWriter struct {
-	cw     *csv.Writer
-	toxins []string
-	buf    []string
+	cw      *csv.Writer
+	columns toxinColumns
+	buf     []string
 }
 
 func newCSVRowWriter(w io.Writer, toxins []string) (*csvRowWriter, error) {
@@ -84,21 +99,20 @@ func newCSVRowWriter(w io.Writer, toxins []string) (*csvRowWriter, error) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write(header)
 	return &csvRowWriter{
-		cw:     cw,
-		toxins: toxins,
-		buf:    make([]string, len(metadataColumns)+len(toxins)),
+		cw:      cw,
+		columns: newToxinColumns(toxins),
+		buf:     make([]string, len(header)),
 	}, nil
 }
 
 func (w *csvRowWriter) WriteRow(r Row) error {
+	clear(w.buf)
 	for i, v := range r.Meta {
 		w.buf[i] = platform.EscapeFormula(v)
 	}
-	for i, code := range w.toxins {
-		if cell := r.Results[code]; cell.IsBelowLOD {
-			w.buf[len(r.Meta)+i] = BelowLODText
-		} else {
-			w.buf[len(r.Meta)+i] = cell.Value
+	for i, code := range r.Codes {
+		if column, ok := w.columns.of(code); ok {
+			w.buf[column] = r.Values[i]
 		}
 	}
 	return w.cw.Write(w.buf)
@@ -115,7 +129,7 @@ func (w *csvRowWriter) Close() error {
 type xlsxRowWriter struct {
 	file     *excelize.File
 	sw       *excelize.StreamWriter
-	toxins   []string
+	columns  toxinColumns
 	rowNum   int
 	buf      []any
 	openSink func() io.Writer
@@ -133,7 +147,7 @@ func newXLSXRowWriter(toxins []string, openSink func() io.Writer) *xlsxRowWriter
 	return &xlsxRowWriter{
 		file:     f,
 		sw:       sw,
-		toxins:   toxins,
+		columns:  newToxinColumns(toxins),
 		rowNum:   1,
 		buf:      make([]any, len(headerCols)),
 		openSink: openSink,
@@ -148,11 +162,9 @@ func (w *xlsxRowWriter) WriteRow(r Row) error {
 			w.buf[i] = v
 		}
 	}
-	for i, code := range w.toxins {
-		if cell := r.Results[code]; cell.IsBelowLOD {
-			w.buf[len(r.Meta)+i] = BelowLODText
-		} else if cell.Value != "" {
-			w.buf[len(r.Meta)+i] = excelNumericOrText(cell.Value)
+	for i, code := range r.Codes {
+		if column, ok := w.columns.of(code); ok {
+			w.buf[column] = excelNumericOrText(r.Values[i])
 		}
 	}
 	if err := w.sw.SetRow("A"+strconv.Itoa(w.rowNum), w.buf); err != nil {
@@ -176,6 +188,9 @@ func (w *xlsxRowWriter) Close() error {
 // non-negative-zero Excel number with at most 15 significant digits whose plain decimal
 // IEEE-754 representation matches val identically; otherwise it preserves val as text.
 func excelNumericOrText(val string) any {
+	if val == BelowLODText {
+		return val // most results of a file: not worth the error that ParseFloat would build
+	}
 	f, err := strconv.ParseFloat(val, 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Signbit(f) || (f != 0 && f < minExcelPositive) {
 		return val

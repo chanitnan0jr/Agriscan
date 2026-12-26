@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +20,20 @@ func openExportTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool, _ := testdb.New(t)
 	return pool
+}
+
+// results reads the two lists of a row as one, in order of the codes.
+func results(t *testing.T, r Row) []string {
+	t.Helper()
+	if len(r.Codes) != len(r.Values) {
+		t.Fatalf("%d codes and %d values: %+v", len(r.Codes), len(r.Values), r)
+	}
+	out := make([]string, len(r.Codes))
+	for i, code := range r.Codes {
+		out[i] = code + "=" + r.Values[i]
+	}
+	slices.Sort(out)
+	return out
 }
 
 func TestPGStoreIntegration(t *testing.T) {
@@ -57,7 +70,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		VALUES ($1, 'feed', 'Sorghum', 'Northeast', 'Khon Kaen', 'Mueang', NULL, 'flagged', NULL, NULL, NOW() - INTERVAL '2 hour')
 		RETURNING id`, sidUnowned)
 
-	// Include lowercase/whitespace toxin code (' afb1 ') to verify SQL UPPER(BTRIM(...)) normalization.
+	// The list of toxins is normalised, the code beside a result is not: the writer finds its column.
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
 		VALUES
@@ -115,15 +128,8 @@ func TestPGStoreIntegration(t *testing.T) {
 		r0.Meta[13] != "completed" || r0.Meta[14] != "Researcher A" || r0.Meta[15] == "" {
 		t.Fatalf("metadata mismatch: %+v", r0)
 	}
-	wantResults := map[string]Cell{
-		"AFB1": {Value: "8"},
-		"DON":  {Value: "500"},
-		"FB1":  {Value: "0.00001"},
-		"FB2":  {Value: "0"},
-		"OTA":  {Value: "0", IsBelowLOD: true},
-	}
-	if !maps.Equal(r0.Results, wantResults) {
-		t.Fatalf("results = %+v, want %+v", r0.Results, wantResults)
+	if got, want := results(t, r0), []string{" afb1 =8", "AFB1=8", "DON=500", "FB1=0.00001", "FB2=0", "OTA=<LOD"}; !slices.Equal(got, want) {
+		t.Fatalf("results = %q, want %q", got, want)
 	}
 
 	// 3. Cross-owner sample_ids guard for Researcher A (both other user and unowned NULL owner).
@@ -227,7 +233,7 @@ func TestPGStoreIntegration(t *testing.T) {
 	}, func(r Row) error {
 		zeroToxinRows = append(zeroToxinRows, r)
 		return nil
-	}); err != nil || len(zeroToxins) != 0 || len(zeroToxinRows) != 1 || len(zeroToxinRows[0].Results) != 0 {
+	}); err != nil || len(zeroToxins) != 0 || len(zeroToxinRows) != 1 || len(results(t, zeroToxinRows[0])) != 0 {
 		t.Fatalf("0-toxin sample export mismatch: toxins=%v rows=%+v err=%v", zeroToxins, zeroToxinRows, err)
 	}
 
@@ -252,8 +258,8 @@ func TestPGStoreIntegration(t *testing.T) {
 			},
 		}, func([]string) error { return nil }, func(r Row) error {
 			ids = append(ids, r.Meta[0])
-			if r.Meta[0] == sidUnowned && (r.Meta[6] != "" || len(r.Results) != 0) {
-				t.Fatalf("expected empty collection_date and empty results for sidUnowned, got date=%q results=%+v", r.Meta[6], r.Results)
+			if r.Meta[0] == sidUnowned && (r.Meta[6] != "" || len(results(t, r)) != 0) {
+				t.Fatalf("expected empty collection_date and empty results for sidUnowned, got date=%q results=%q", r.Meta[6], results(t, r))
 			}
 			return nil
 		})

@@ -166,23 +166,17 @@ func streamExportRows(ctx context.Context, tx pgx.Tx, where, orderExpr string, a
 			s.status,
 			COALESCE(NULLIF(BTRIM(u.name), ''), u.email, ''),
 			TO_CHAR(s.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-			agg.results
+			res.codes,
+			res.vals
 		FROM samples s
 		LEFT JOIN users u ON u.id = s.recorded_by_id
 		LEFT JOIN LATERAL (
-			SELECT COALESCE(
-				json_object_agg(
-					UPPER(BTRIM(mr.toxin_code)),
-					json_build_object(
-						'value', trim_scale(mr.value)::text,
-						'is_below_lod', mr.is_below_lod
-					)
-				),
-				'{}'::json
-			) AS results
+			SELECT
+				ARRAY_AGG(mr.toxin_code) AS codes,
+				ARRAY_AGG(CASE WHEN mr.is_below_lod THEN '`+BelowLODText+`' ELSE trim_scale(mr.value)::text END) AS vals
 			FROM mycotoxin_results mr
 			WHERE mr.sample_id = s.id
-		) agg ON TRUE
+		) res ON TRUE
 		WHERE %s
 		ORDER BY %s
 	`, where, orderExpr)
@@ -190,18 +184,13 @@ func streamExportRows(ctx context.Context, tx pgx.Tx, where, orderExpr string, a
 	rows, _ := tx.Query(ctx, streamQ, args...)
 
 	var row Row
-	scans := make([]any, len(metadataColumns)+1)
+	scans := make([]any, 0, len(metadataColumns)+2)
 	for i := range row.Meta {
-		scans[i] = &row.Meta[i]
+		scans = append(scans, &row.Meta[i])
 	}
-	scans[len(metadataColumns)] = &row.Results
+	scans = append(scans, &row.Codes, &row.Values)
 
-	_, err := pgx.ForEachRow(rows, scans, func() error {
-		emitErr := emit(row)
-		row.Results = nil
-		return emitErr
-	})
-	if err != nil {
+	if _, err := pgx.ForEachRow(rows, scans, func() error { return emit(row) }); err != nil {
 		return fmt.Errorf("stream export rows: %w", err)
 	}
 	return nil
