@@ -77,7 +77,7 @@
   - ห้ามเติม `collection_date` อัตโนมัติจากวันที่นำเข้าหรือรหัสตัวอย่าง และห้ามรับ `sample_id` ที่ขึ้นต้นด้วย `TEST-` (case-insensitive)
 - **Dashboard & Public Snapshot v2**:
   - นับ `Positive Samples` ด้วย `EXISTS (... concentration_ug_kg > 0 AND is_below_lod = FALSE)` และตัดเกณฑ์ EU ออกจาก MVP ทั้งหมด
-  - Public Snapshot v2 ต้องปกปิดกลุ่มที่มี `sample_count < 5` (รวม Complementary Suppression เมื่อมีเพียง 1 กลุ่มที่ถูกซ่อน)
+  - Public Snapshot v2 แสดงทุกกลุ่มไม่ว่าจะมีกี่ตัวอย่าง ไม่ปกปิดกลุ่มเล็ก (เจ้าของระบบตัดสินใจเมื่อ 2026-12-27)
 
 ---
 
