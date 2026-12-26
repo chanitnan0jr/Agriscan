@@ -227,7 +227,7 @@ func TestServiceListFilterOptions(t *testing.T) {
 	if err != nil || len(options.Locations) != 1 || options.Locations[0] != want || len(options.SubTypes) != 2 || options.SubTypes[1] != "Rice" {
 		t.Fatalf("options = %+v, err = %v", options, err)
 	}
-	if !slices.Equal(options.Toxins, WritableToxins()) || len(options.Toxins) != 40 {
+	if !slices.Equal(options.Toxins, WritableToxins()) || len(options.Toxins) != 40 || options.Toxins[0].Family != "aflatoxin" {
 		t.Fatalf("toxins = %+v, want the writable catalog", options.Toxins)
 	}
 	if len(options.Provinces) != 77 {

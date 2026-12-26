@@ -228,7 +228,7 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 		if tc.code != "" {
 			assertSampleProblem(t, w, tc.status, tc.code)
 		} else if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" ||
-			!strings.HasPrefix(w.Body.String(), "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"],\"toxins\":[{\"code\":\"AFB1\",\"label\":\"Aflatoxin B1\"},") ||
+			!strings.HasPrefix(w.Body.String(), "{\"locations\":[{\"region\":\"North\",\"province\":\"Chiang Mai\"}],\"sub_types\":[\"Maize\"],\"toxins\":[{\"code\":\"AFB1\",\"label\":\"Aflatoxin B1\",\"family\":\"aflatoxin\"},") ||
 			strings.Contains(w.Body.String(), "UNKNOWN") ||
 			!strings.Contains(w.Body.String(), `"provinces":[{"province":"Chiang Mai","province_th":"เชียงใหม่","region":"Northern","districts":["Mueang Chiang Mai",`) ||
 			!strings.HasSuffix(strings.TrimSpace(w.Body.String()), `{"province":"Yala","province_th":"ยะลา","region":"Southern","districts":[]}]}`) {

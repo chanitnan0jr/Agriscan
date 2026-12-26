@@ -1,6 +1,7 @@
 package samples
 
 import (
+	"maps"
 	"slices"
 	"testing"
 )
@@ -99,7 +100,7 @@ func TestOrderToxinCodes(t *testing.T) {
 func TestWritableToxins(t *testing.T) {
 	t.Parallel()
 	got := WritableToxins()
-	if len(got) != len(catalog)-1 || got[0] != (Toxin{Code: "AFB1", Label: "Aflatoxin B1"}) || got[len(got)-1].Code != "TRY" {
+	if len(got) != len(catalog)-1 || got[0] != (Toxin{Code: "AFB1", Label: "Aflatoxin B1", Family: "aflatoxin"}) || got[len(got)-1].Code != "TRY" {
 		t.Fatalf("WritableToxins = %+v", got)
 	}
 	for i, toxin := range got {
@@ -110,5 +111,63 @@ func TestWritableToxins(t *testing.T) {
 	got[0].Code = "MUTATED"
 	if WritableToxins()[0].Code != "AFB1" {
 		t.Fatal("WritableToxins returned an uncloned slice")
+	}
+}
+
+func TestToxinFamilies(t *testing.T) {
+	t.Parallel()
+	want := map[string]string{
+		"AFB1":   "aflatoxin",
+		"AFB2":   "aflatoxin",
+		"DON":    "trichothecene",
+		"FB1":    "fumonisin",
+		"FB2":    "fumonisin",
+		"ZEA":    "other",
+		"OTA":    "ochratoxin",
+		"T-2":    "trichothecene",
+		"AFG1":   "aflatoxin",
+		"AFG2":   "aflatoxin",
+		"AFM1":   "aflatoxin",
+		"15ADON": "trichothecene",
+		"3ADON":  "trichothecene",
+		"ALT":    "other",
+		"AME":    "other",
+		"BEA":    "other",
+		"CIT":    "other",
+		"CPA":    "other",
+		"DAS":    "trichothecene",
+		"D3G":    "trichothecene",
+		"EMO":    "other",
+		"ENNA":   "other",
+		"ENNA1":  "other",
+		"ENNB":   "other",
+		"ENNB1":  "other",
+		"FUSA":   "other",
+		"HT2":    "trichothecene",
+		"MON":    "other",
+		"MPA":    "other",
+		"NEOS":   "trichothecene",
+		"NIV":    "trichothecene",
+		"OTB":    "ochratoxin",
+		"PAT":    "other",
+		"PAX":    "other",
+		"PEN":    "other",
+		"STC":    "other",
+		"TEN":    "other",
+		"TEA":    "other",
+		"TMP":    "other",
+		"TRY":    "other",
+	}
+	got := make(map[string]string, len(want))
+	for _, toxin := range WritableToxins() {
+		got[toxin.Code] = toxin.Family
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("toxin families = %v, want %v", got, want)
+	}
+	for _, entry := range catalog {
+		if entry.code == "UNKNOWN" && entry.family != "other" {
+			t.Fatalf("UNKNOWN family = %q, want other", entry.family)
+		}
 	}
 }

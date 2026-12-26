@@ -1698,7 +1698,7 @@
                 "example": {
                   "locations": [{"region": "Central", "province": "Bangkok"}],
                   "sub_types": ["Maize"],
-                  "toxins": [{"code": "AFB1", "label": "Aflatoxin B1"}],
+                  "toxins": [{"code": "AFB1", "label": "Aflatoxin B1", "family": "aflatoxin"}],
                   "provinces": [{"province": "Bangkok", "province_th": "กรุงเทพมหานคร", "region": "Central", "districts": []}]
                 }
               }
@@ -3919,7 +3919,20 @@
         "properties": {"region": {"type": "string"}, "province": {"type": "string"}},
         "required": ["region", "province"]
       },
-      "Toxin": {"type": "object", "properties": {"code": {"type": "string"}, "label": {"type": "string"}}, "required": ["code", "label"]},
+      "Toxin": {
+        "type": "object",
+        "properties": {
+          "code": {"type": "string"},
+          "label": {"type": "string"},
+          "family": {
+            "type": "string",
+            "enum": ["aflatoxin", "trichothecene", "fumonisin", "ochratoxin", "other"],
+            "description": "Toxin family, for grouping filter buttons.",
+            "x-description-th": "ตระกูลสารพิษ สำหรับจัดกลุ่มปุ่มตัวกรอง"
+          }
+        },
+        "required": ["code", "label", "family"]
+      },
       "ProvinceOption": {
         "type": "object",
         "properties": {
