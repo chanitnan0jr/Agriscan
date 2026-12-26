@@ -174,7 +174,7 @@ func TestServiceStartQueuesACheckedFile(t *testing.T) {
 	signer := testSigner(t)
 	store := &stubStore{} // a row written here would panic: starting only queues
 	svc := NewService(store, signer, Config{})
-	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nTEST-1,Rice,Central,Bangkok,2\n"
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nTEST-1,Rice,Central,Bangkok,2\nNEW-1,Rice,Central,Bangkok,3\n"
 	job, err := svc.Start(t.Context(), researcher10, true, createRequest(signer, 10, file, PolicyOverwrite, "DUP", " DUP ", ""))
 	if err != nil || job.ID != 1 || job.Status != JobQueued {
 		t.Fatalf("Start = %+v, %v", job, err)
@@ -182,7 +182,7 @@ func TestServiceStartQueuesACheckedFile(t *testing.T) {
 	sum := sha256.Sum256([]byte(file))
 	got := store.jobs[0].NewJob
 	if got.UserID != 10 || got.Filename != "new.csv" || got.FileSHA256 != hex.EncodeToString(sum[:]) || got.Mode != ModeCreate ||
-		got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"DUP"}) || string(got.File) != file || got.TotalRows != 2 {
+		got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"DUP"}) || string(got.File) != file || got.TotalRows != 3 {
 		t.Fatalf("queued = %+v", got)
 	}
 
@@ -401,6 +401,33 @@ func TestServiceStartWithoutDuplicatesDoesNotQuery(t *testing.T) {
 	}
 }
 
+func TestServiceStartAcceptsAConfirmedDuplicateForEveryRow(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP-1,Rice,Central,Bangkok,1\nDUP-2,Rice,Central,Bangkok,2\n"
+	store := &stubStore{findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+		if !slices.Equal(ids, []string{"DUP-1", "DUP-2"}) {
+			t.Errorf("looked up %v, want both confirmed duplicates", ids)
+		}
+		return map[string]ExistingSample{
+			"DUP-1": {ID: 41, SampleID: "DUP-1"},
+			"DUP-2": {ID: 42, SampleID: "DUP-2"},
+		}, nil
+	}}
+	svc := NewService(store, signer, Config{})
+	prev, err := svc.Preview(t.Context(), researcher10, true, ModeCreate, "dups.csv", strings.NewReader(file))
+	if err != nil || !slices.Equal(prev.DuplicateSampleIDs, []string{"DUP-1", "DUP-2"}) || prev.PreviewToken == "" {
+		t.Fatalf("preview = %+v, %v", prev, err)
+	}
+	job, err := svc.Start(t.Context(), researcher10, true, CommitRequest{
+		Mode: ModeCreate, Filename: "dups.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+		PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{"DUP-1", "DUP-2"},
+	})
+	if err != nil || job.ID != 1 || job.TotalRows != 2 || len(store.jobs) != 1 {
+		t.Fatalf("Start = %+v, %v, jobs=%d, want the at-limit confirmation accepted", job, err, len(store.jobs))
+	}
+}
+
 func TestServiceStartChecksTokenBeforeLookingUpDuplicates(t *testing.T) {
 	t.Parallel()
 	signer := testSigner(t)
@@ -442,6 +469,18 @@ func TestServiceStartChecksTokenBeforeLookingUpDuplicates(t *testing.T) {
 		{"tampered", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
 			PreviewToken: tamper(issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now)), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"more confirmed IDs than rows", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP", "SECOND"},
+		}},
+		{"one ID twice for one row", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP", "DUP"},
+		}},
+		{"an ID for a file without rows", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 0, now), ConfirmedDuplicateIDs: []string{"DUP"},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
