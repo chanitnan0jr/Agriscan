@@ -144,6 +144,11 @@ type PatchRequest struct {
 	RemoveMycotoxinResults []string `json:"remove_mycotoxin_results"`
 }
 
+// DeleteSamplesRequest is the body of POST /api/v1/sample-deletions.
+type DeleteSamplesRequest struct {
+	SampleIDs []string `json:"sample_ids"`
+}
+
 // SampleFields is the normalized, persisted metadata of one sample.
 type SampleFields struct {
 	FoodFeedType    *string

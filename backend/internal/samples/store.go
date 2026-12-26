@@ -130,6 +130,7 @@ type Store interface {
 	CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
 	UpdateSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
 	DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+	DeleteSamples(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error
 	AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
 }
 

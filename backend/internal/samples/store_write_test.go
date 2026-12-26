@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -473,4 +474,252 @@ func TestPGStoreWrites(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestPGStoreDeleteSamples(t *testing.T) {
+	pool, dsn := testdb.New(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ns := fmt.Sprintf("IT-SMD-%d", time.Now().UnixNano())
+
+	mustID := func(q string, args ...any) int64 {
+		var id int64
+		if err := pool.QueryRow(ctx, q, args...).Scan(&id); err != nil {
+			t.Fatalf("seed (%s): %v", q, err)
+		}
+		return id
+	}
+	mustExec := func(q string) {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("exec (%s): %v", q, err)
+		}
+	}
+	seedUser := func(suffix, name, role string) int64 {
+		return mustID(`INSERT INTO users (email, name, role) VALUES ($1, $2, $3) RETURNING id`, strings.ToLower(ns+suffix)+"@lab.th", name, role)
+	}
+	ownerA := seedUser("-a", "Owner A", "researcher")
+	ownerB := seedUser("-b", "Owner B", "researcher")
+	adminID := seedUser("-admin", "Admin", "administrator")
+	scopeAdmin := rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}
+	scopeB := rbac.ScopeFilter{ActorID: ownerB, Scope: rbac.ScopeOwnSamples}
+
+	seed := func(sampleID string, owner int64) int64 {
+		return mustID(`INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id, updated_by_id) VALUES ($1, 'Rice', 'Central', 'Bangkok', $2, $2) RETURNING id`, sampleID, owner)
+	}
+	exists := func(sampleID string) bool {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM samples WHERE sample_id = $1`, sampleID).Scan(&n); err != nil {
+			t.Fatalf("exists: %v", err)
+		}
+		return n == 1
+	}
+	audits := func(sampleID string) []auditRow {
+		rows, err := pool.Query(ctx, `SELECT COALESCE(actor_id, 0), action, metadata FROM audit_logs WHERE resource_id = $1 ORDER BY id`, sampleID)
+		if err != nil {
+			t.Fatalf("audit query: %v", err)
+		}
+		defer rows.Close()
+		var out []auditRow
+		for rows.Next() {
+			var a auditRow
+			if err := rows.Scan(&a.Actor, &a.Action, &a.Metadata); err != nil {
+				t.Fatalf("audit scan: %v", err)
+			}
+			out = append(out, a)
+		}
+		return out
+	}
+
+	// Failure injection keyed by sample_id prefix.
+	mustExec(fmt.Sprintf(`
+		CREATE FUNCTION smd_audit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.resource_id LIKE '%[1]s-AF%%' THEN RAISE EXCEPTION 'simulated audit failure'; END IF; RETURN NEW; END $$;
+		CREATE FUNCTION smd_commit_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.resource_id LIKE '%[1]s-CF%%' THEN RAISE EXCEPTION 'simulated commit failure'; END IF; RETURN NULL; END $$;
+		CREATE FUNCTION smd_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF OLD.sample_id LIKE '%[1]s-DF%%' THEN RAISE EXCEPTION 'simulated delete failure'; END IF; RETURN OLD; END $$;
+	`, ns))
+	for _, q := range []string{
+		`CREATE TRIGGER trg_smd_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION smd_audit_fn()`,
+		`CREATE CONSTRAINT TRIGGER trg_smd_commit AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION smd_commit_fn()`,
+		`CREATE TRIGGER trg_smd_delete BEFORE DELETE ON samples FOR EACH ROW EXECUTE FUNCTION smd_delete_fn()`,
+	} {
+		mustExec(q)
+	}
+
+	store := NewPGStore(pool)
+	closedPool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("closed pool: %v", err)
+	}
+	closedPool.Close()
+	closed := NewPGStore(closedPool)
+
+	collected := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	fields := SampleFields{
+		FoodFeedType: strp("food"), SubType: "Rice", Region: "Central", Province: "Bangkok", District: "Chatuchak", CollectionDate: &collected,
+		Purpose: strp("research"), CollectedBy: strp("Collector"), ScreeningResult: strp("positive"), AdditionalInfo: strp("note"), Status: "completed",
+	}
+
+	t.Run("deletes every named sample with full audit copies, leaves others and cascades results", func(t *testing.T) {
+		a, err := store.CreateSample(ctx, CreateInput{SampleID: ns + "-BULK-A", Fields: fields, Results: []ToxinResultInput{
+			{Code: "AFB1", Value: "0.00001"}, {Code: "DON", Value: "0", IsBelowLOD: true},
+		}}, ownerA)
+		if err != nil {
+			t.Fatalf("create A: %v", err)
+		}
+		b, err := store.CreateSample(ctx, CreateInput{SampleID: ns + "-BULK-B", Fields: fields, Results: []ToxinResultInput{{Code: "OTA", Value: "3"}}}, ownerB)
+		if err != nil {
+			t.Fatalf("create B: %v", err)
+		}
+		if _, err := store.CreateSample(ctx, CreateInput{SampleID: ns + "-BULK-KEEP", Fields: fields, Results: []ToxinResultInput{{Code: "FB1", Value: "2"}}}, ownerA); err != nil {
+			t.Fatalf("create keep: %v", err)
+		}
+		mustExec(fmt.Sprintf(`UPDATE mycotoxin_results SET unit = 'ng_g', notes = 'second run' WHERE sample_id = %d AND toxin_code = 'AFB1'`, a.ID))
+		mustExec(fmt.Sprintf(`INSERT INTO sample_process_logs (sample_id, state, test_id, notes, performed_by) VALUES (%d, 'preparing', 'T-9', 'note', 'Nok')`, b.ID))
+
+		ids := []string{ns + "-BULK-B", ns + "-BULK-A", ns + "-BULK-B"}
+		if err := store.DeleteSamples(ctx, ids, scopeAdmin); err != nil {
+			t.Fatalf("DeleteSamples: %v", err)
+		}
+		for _, id := range []string{ns + "-BULK-A", ns + "-BULK-B"} {
+			if exists(id) {
+				t.Errorf("%s still exists", id)
+			}
+			a := audits(id)
+			if len(a) != 2 || a[1].Actor != adminID || a[1].Action != "sample.delete" {
+				t.Fatalf("%s audit = %+v", id, a)
+			}
+			meta := a[1].Metadata
+			if meta["fields"].(map[string]any)["province"].(map[string]any)["from"] != "Bangkok" || meta["results_deleted"] == nil {
+				t.Fatalf("%s delete metadata = %s", id, mustJSON(meta))
+			}
+		}
+		metaA := audits(ns + "-BULK-A")[1].Metadata
+		if !reflect.DeepEqual(metaA["results_deleted"], map[string]any{"AFB1": "0.00001", "DON": "<LOD"}) ||
+			!reflect.DeepEqual(metaA["result_units"], map[string]any{"AFB1": "ng_g"}) || !reflect.DeepEqual(metaA["result_notes"], map[string]any{"AFB1": "second run"}) {
+			t.Fatalf("A results metadata = %s", mustJSON(metaA))
+		}
+		logs, _ := audits(ns + "-BULK-B")[1].Metadata["process_logs"].([]any)
+		if len(logs) != 3 {
+			t.Fatalf("B process_logs = %s", mustJSON(audits(ns + "-BULK-B")[1].Metadata["process_logs"]))
+		}
+		var orphans int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT sample_id FROM mycotoxin_results UNION ALL SELECT sample_id FROM sample_process_logs) r WHERE NOT EXISTS (SELECT 1 FROM samples s WHERE s.id = r.sample_id)`).Scan(&orphans); err != nil || orphans != 0 {
+			t.Fatalf("cascade orphans = %d err=%v", orphans, err)
+		}
+		if !exists(ns+"-BULK-KEEP") || len(audits(ns+"-BULK-KEEP")) != 1 {
+			t.Fatalf("untouched sample changed or lost its create audit")
+		}
+	})
+
+	t.Run("a missing ID cancels the whole delete and reports every missing ID in request order", func(t *testing.T) {
+		e1, e2 := ns+"-MISS-E1", ns+"-MISS-E2"
+		m1, m2 := ns+"-MISS-1", ns+"-MISS-2"
+		seed(e1, ownerA)
+		seed(e2, ownerA)
+		err := store.DeleteSamples(ctx, []string{m2, e1, m1, e2}, scopeAdmin)
+		var missing *MissingSamplesError
+		if !errors.As(err, &missing) || !errors.Is(err, ErrNotFound) || !slices.Equal(missing.IDs, []string{m2, m1}) || !strings.Contains(err.Error(), m2) || !strings.Contains(err.Error(), m1) {
+			t.Fatalf("missing err = %v (%+v)", err, missing)
+		}
+		if !exists(e1) || !exists(e2) || len(audits(e1)) != 0 || len(audits(e2)) != 0 {
+			t.Fatalf("missing ID must delete nothing or log nothing: e1=%v e2=%v audits=%v/%v", exists(e1), exists(e2), audits(e1), audits(e2))
+		}
+	})
+
+	t.Run("checks scope under lock and reports query, context and begin failures", func(t *testing.T) {
+		id := ns + "-SCOPE"
+		seed(id, ownerA)
+		if err := store.DeleteSamples(ctx, []string{id}, scopeB); !errors.Is(err, ErrScopeForbidden) || !exists(id) || len(audits(id)) != 0 {
+			t.Fatalf("foreign scope err = %v exists=%v audits=%v", err, exists(id), audits(id))
+		}
+		if err := store.DeleteSamples(ctx, []string{"bad\x00id"}, scopeAdmin); err == nil || !strings.Contains(err.Error(), "list delete samples") || !exists(id) {
+			t.Fatalf("NUL ID err = %v", err)
+		}
+		canceled, stop := context.WithCancel(ctx)
+		stop()
+		if err := store.DeleteSamples(canceled, []string{id}, scopeAdmin); !errors.Is(err, context.Canceled) || !exists(id) {
+			t.Fatalf("canceled err = %v exists=%v", err, exists(id))
+		}
+		if err := closed.DeleteSamples(ctx, []string{id}, scopeAdmin); err == nil || !strings.Contains(err.Error(), "begin delete samples tx") {
+			t.Fatalf("closed pool err = %v", err)
+		}
+	})
+
+	t.Run("locks the lowest id first, whatever the request says, and reports a sample that vanished before its lock", func(t *testing.T) {
+		// The first sample has the lower id, but comes last by name and, once updated, in the table: only ORDER BY id puts it first.
+		first, second := ns+"-VAN-Z", ns+"-VAN-A"
+		seed(first, ownerA)
+		seed(second, ownerA)
+		mustExec(fmt.Sprintf(`UPDATE samples SET district = 'moved' WHERE sample_id = '%s'`, first))
+		cfg, err := pgxpool.ParseConfig(dsn)
+		if err != nil {
+			t.Fatalf("race config: %v", err)
+		}
+		cfg.MaxConns = 1
+		cfg.ConnConfig.RuntimeParams["application_name"] = ns + "-VAN"
+		racePool, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatalf("race pool: %v", err)
+		}
+		defer racePool.Close()
+		hold, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("hold: %v", err)
+		}
+		defer func() { _ = hold.Rollback(context.Background()) }()
+		if _, err := hold.Exec(ctx, `SELECT 1 FROM samples WHERE sample_id = $1 FOR UPDATE`, first); err != nil {
+			t.Fatalf("hold row: %v", err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- NewPGStore(racePool).DeleteSamples(ctx, []string{second, first}, scopeAdmin) }()
+		for waiting := 0; waiting == 0; time.Sleep(5 * time.Millisecond) {
+			if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, ns+"-VAN").Scan(&waiting); err != nil {
+				t.Fatalf("waiting delete: %v", err)
+			}
+		}
+		if _, err := pool.Exec(ctx, `SELECT 1 FROM samples WHERE sample_id = $1 FOR UPDATE NOWAIT`, second); err != nil {
+			t.Fatalf("the higher id was locked before the lower one, so two requests can deadlock: %v", err)
+		}
+		if _, err := hold.Exec(ctx, `DELETE FROM samples WHERE sample_id = $1`, first); err != nil {
+			t.Fatalf("delete held row: %v", err)
+		}
+		if err := hold.Commit(ctx); err != nil {
+			t.Fatalf("release row: %v", err)
+		}
+		err = <-done
+		var missing *MissingSamplesError
+		if !errors.As(err, &missing) || !slices.Equal(missing.IDs, []string{first}) || !exists(second) || len(audits(second)) != 0 {
+			t.Fatalf("vanished row err = %v (missing=%+v) second exists=%v audits=%v", err, missing, exists(second), audits(second))
+		}
+	})
+
+	t.Run("delete, audit and commit failures roll every sample back", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			ids  []string
+			want string
+		}{
+			{"delete failure", []string{ns + "-FAIL-DEL-OK", ns + "-DF"}, "delete sample"},
+			{"audit failure", []string{ns + "-FAIL-AUD-OK", ns + "-AF"}, "insert audit log"},
+			{"commit failure", []string{ns + "-FAIL-COM-OK", ns + "-CF"}, "commit delete samples tx"},
+		} {
+			for _, id := range tc.ids {
+				seed(id, ownerA)
+			}
+			err := store.DeleteSamples(ctx, tc.ids, scopeAdmin)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s err = %v, want %q", tc.name, err, tc.want)
+			}
+			for _, id := range tc.ids {
+				if !exists(id) {
+					t.Errorf("%s: %s was deleted (rollback failed)", tc.name, id)
+				}
+				if len(audits(id)) != 0 {
+					t.Errorf("%s: %s kept an audit row: %+v", tc.name, id, audits(id))
+				}
+			}
+		}
+	})
 }

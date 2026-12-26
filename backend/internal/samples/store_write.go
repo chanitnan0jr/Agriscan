@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +23,7 @@ const (
 // LockedSample is a sample row read FOR UPDATE inside a write transaction.
 type LockedSample struct {
 	ID           int64
+	SampleID     string
 	RecordedByID *int64
 	ReceivedAt   time.Time
 	CreatedAt    time.Time
@@ -132,6 +134,74 @@ func SaveChanges(ctx context.Context, tx pgx.Tx, cur LockedSample, change Sample
 		return changes, nil
 	}
 	return changes, removeResults(ctx, tx, cur.ID, change.Removed, changed, changes)
+}
+
+// MissingSamplesError reports every requested sample ID that does not exist (404 RESOURCE_NOT_FOUND).
+type MissingSamplesError struct {
+	IDs []string
+}
+
+func (e *MissingSamplesError) Error() string {
+	return "samples not found: " + strings.Join(e.IDs, ", ")
+}
+
+func (e *MissingSamplesError) Unwrap() error { return ErrNotFound }
+
+// DeleteSamples removes every named sample in one transaction, locking all rows in id order before the
+// first delete. A missing or out-of-scope row deletes nothing and writes no audit log.
+func (s *PGStore) DeleteSamples(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin delete samples tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, _ := tx.Query(ctx, `SELECT sample_id FROM samples WHERE sample_id = ANY($1::varchar[]) ORDER BY id`, sampleIDs)
+	ordered, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("list delete samples: %w", err)
+	}
+	locked := make([]LockedSample, 0, len(ordered))
+	for _, id := range ordered {
+		cur, err := LockSample(ctx, tx, id, scope)
+		if errors.Is(err, ErrNotFound) {
+			continue // deleted since the read above: reported with the other missing IDs
+		}
+		if err != nil {
+			return err
+		}
+		locked = append(locked, cur)
+	}
+	if missing := missingSampleIDs(sampleIDs, locked); len(missing) > 0 {
+		return &MissingSamplesError{IDs: missing}
+	}
+	for _, cur := range locked {
+		changes, err := deleteWithCopy(ctx, tx, cur)
+		if err != nil {
+			return err
+		}
+		if err := writeAudit(ctx, tx, scope.ActorID, auditDelete, cur.SampleID, changes); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete samples tx: %w", err)
+	}
+	return nil
+}
+
+func missingSampleIDs(requested []string, found []LockedSample) []string {
+	present := make(map[string]struct{}, len(found))
+	for _, cur := range found {
+		present[cur.SampleID] = struct{}{}
+	}
+	var missing []string
+	for _, id := range requested {
+		if _, ok := present[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	return missing
 }
 
 // DeleteSample removes a sample (toxin results and process steps cascade through the FKs) and logs a full copy of all three.
@@ -256,7 +326,7 @@ func nextSampleID(ctx context.Context, tx pgx.Tx, prefix string) (string, error)
 // LockSample reads one sample FOR UPDATE and refuses it (ErrNotFound, ErrScopeForbidden) before anything is written.
 func LockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.ScopeFilter) (LockedSample, error) {
 	const q = `
-		SELECT id, recorded_by_id, received_at, created_at, updated_at,
+		SELECT id, sample_id, recorded_by_id, received_at, created_at, updated_at,
 		       food_feed_type, sub_type, region, province, district, collection_date,
 		       purpose, sample_type, processing_type, screening_result, collected_by, additional_info, status,
 		       COALESCE((SELECT state FROM sample_process_logs WHERE sample_id = samples.id ORDER BY id DESC LIMIT 1), '')
@@ -265,7 +335,7 @@ func LockSample(ctx context.Context, tx pgx.Tx, sampleID string, scope rbac.Scop
 	var l LockedSample
 	f := &l.Fields
 	err := tx.QueryRow(ctx, q, sampleID).Scan(
-		&l.ID, &l.RecordedByID, &l.ReceivedAt, &l.CreatedAt, &l.UpdatedAt,
+		&l.ID, &l.SampleID, &l.RecordedByID, &l.ReceivedAt, &l.CreatedAt, &l.UpdatedAt,
 		&f.FoodFeedType, &f.SubType, &f.Region, &f.Province, &f.District, &f.CollectionDate,
 		&f.Purpose, &f.SampleType, &f.ProcessingType, &f.ScreeningResult, &f.CollectedBy, &f.AdditionalInfo, &f.Status, &l.LatestState,
 	)
