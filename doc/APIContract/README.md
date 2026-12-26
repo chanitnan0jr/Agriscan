@@ -243,7 +243,7 @@
 | `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
 | ไม่มี rate limit | — | — | เส้นทางที่เหลือ: `GET /health`, `GET /auth/me`, `GET`/`PATCH /auth/account`, `/users*`, `GET /audit-logs`, `GET /import-templates`, `/samples*` (ยกเว้น `/samples/export`), `GET /sample-*`, `GET /openapi.json` |
 
-เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 1 งาน (`MaxConcurrentUploads` ค่าเริ่มต้น) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
+เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 2 ไฟล์ บัญชีละ 1 (`MaxConcurrentUploads` ค่าเริ่มต้น) และอ่านทีละไฟล์ ไฟล์ที่รับครบแล้วรอคิวได้ไม่เกิน 10 วินาที (`ReadWait`) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
 
 **ค่า `sort` ของ `GET /samples` และ Export** (`samples/query.go` `sortClauses`): ว่าง (= `received_at_desc`), `received_at_{asc,desc}`, `collection_date_{asc,desc}` (NULL ท้ายสุด), `sample_id_{asc,desc}`, `region_{asc,desc}`, `province_{asc,desc}`, `district_{asc,desc}`, `food_feed_type_{asc,desc}`, `status_{asc,desc}` ค่าอื่นได้ `400 VALIDATION_ERROR`
 

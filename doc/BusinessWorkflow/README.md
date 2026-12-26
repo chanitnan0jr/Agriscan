@@ -95,7 +95,7 @@ flowchart TD
 
 - ต้นทาง: [`ingestion/service.go`](../../backend/internal/ingestion/service.go) (`Preview`), [`job.go`](../../backend/internal/ingestion/job.go) (`Start`, `Jobs`, `Job`), [`runner.go`](../../backend/internal/ingestion/runner.go) (`RunJobs`, `savePending`, `record`), [`store.go`](../../backend/internal/ingestion/store.go) (`SaveRows`), [`token.go`](../../backend/internal/ingestion/token.go), [`decimal.go`](../../backend/internal/samples/decimal.go), [`ImportDialog.tsx`](../../frontend/src/features/samples/ImportDialog.tsx), [`ImportJob.tsx`](../../frontend/src/features/samples/ImportJob.tsx), [`ImportHistory.tsx`](../../frontend/src/features/samples/ImportHistory.tsx), [`ImportReport.tsx`](../../frontend/src/features/samples/ImportReport.tsx), [`importDownload.ts`](../../frontend/src/features/samples/importDownload.ts)
 - **API only**: `GET /api/v1/import-templates?mode=update&format=columns` (ใช้โดย `ImportTemplate` เพื่อเลือกคอลัมน์ ไม่มีหน้าจอเฉพาะ); การเรียก API ด้วย `curl` ตามตัวอย่างใน [`ingestion/README.md`](../../backend/internal/ingestion/README.md)
-- ข้อจำกัด: ไฟล์ ≤ 20 MiB, 1 upload พร้อมกันต่อ instance (เต็ม → `429`), rate limit 2 req/s burst 5, บัญชีละ 1 งานที่ยังไม่จบ (`409 IMPORT_IN_PROGRESS`), ทั้งระบบบันทึกทีละงาน
+- ข้อจำกัด: ไฟล์ ≤ 20 MiB, รับพร้อมกันได้ 2 upload ต่อ instance บัญชีละ 1 (เต็ม → `429`), rate limit 2 req/s burst 5, บัญชีละ 1 งานที่ยังไม่จบ (`409 IMPORT_IN_PROGRESS`), ทั้งระบบบันทึกทีละงาน
 - Preview รายงาน `blank_toxin_cells` (ช่องสารพิษว่างหรือมีแต่ช่องว่างในแถวที่ผ่านการตรวจ) และ `ignored_columns` (หัวคอลัมน์ที่มีค่าไม่ถูกนำเข้า) หน้าต่างนำเข้าแสดงทั้งสองค่าและให้ติ๊กยืนยันช่องว่างก่อนบันทึก แม่แบบ `create` มีเฉพาะ 13 คอลัมน์รายละเอียดตัวอย่างและรับไฟล์ที่มีคอลัมน์สารพิษที่เพิ่มเองได้
 
 ---

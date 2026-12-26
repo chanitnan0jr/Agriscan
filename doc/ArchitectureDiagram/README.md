@@ -203,7 +203,7 @@ flowchart TD
 | `POST /auth/refresh`, `/logout`, `/logout-all`, `GET /auth/google/*` | 10 / 20 | public (logout อ่าน Bearer ถ้ามี, logout-all ต้องมี identity) |
 | `GET /auth/me`, `GET`/`PATCH /auth/account` | ไม่มี limiter | ต้องมี identity |
 | `POST /auth/password` | 1 / 5 (โควตาเดียวกับ login) | ต้องมี identity |
-| `/imports/preview`, `/imports` (POST) | 2 / 5 (limiter ทำงานก่อน guard) + ทีละ 1 upload พร้อมกัน (`tryStartUpload` ใน `parseMultipartUpload`) | guard `rbac.Require(sample:import_create หรือ sample:import_results)` ก่อนอ่าน upload (`user` `403`, Guest `401`) แล้ว service `requireModeScope` ตามโหมดและตรวจ `sample:import_results` รายแถวตอนแก้ผล/เขียนทับ |
+| `/imports/preview`, `/imports` (POST) | 2 / 5 (limiter ทำงานก่อน guard) + รับไฟล์พร้อมกันได้ 2 ไฟล์ บัญชีละ 1 (`tryStartUpload`) แล้วอ่านทีละไฟล์ (`waitToRead` รอได้ 10 วินาที) ใน `parseMultipartUpload` | guard `rbac.Require(sample:import_create หรือ sample:import_results)` ก่อนอ่าน upload (`user` `403`, Guest `401`) แล้ว service `requireModeScope` ตามโหมดและตรวจ `sample:import_results` รายแถวตอนแก้ผล/เขียนทับ |
 | `/import-templates` (POST) | 2 / 5 (limiter ก่อน guard) | guard `rbac.Require(sample:import_results)` ก่อนอ่าน body แล้ว `BuildPrefilledTemplate` ตรวจ view + update scope ต่อรหัส (`research_assistant` ได้เฉพาะรหัสที่ตนบันทึก) |
 | `GET /import-templates`, `GET /imports`, `GET /imports/{id}` | ไม่มี limiter | `GET /import-templates`: guard (`import_create` หรือ `import_results`) + service ตาม `mode`; `GET /imports` และ `/imports/{id}`: guard `rbac.Require(sample:import_results)` (`research_assistant` ขอบเขต `own_samples` เห็นเฉพาะงานตน, อีก 3 บทบาทแล็บเห็นทุกงาน งานนอกขอบเขต `404`) |
 | `GET /samples/export` | 2 / 5 + export พร้อมกันสูงสุด 2 | `sample:export_records` |

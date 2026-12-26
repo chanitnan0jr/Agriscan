@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
@@ -229,14 +231,14 @@ func TestHandlerGuestUploadDoesNotReadBody(t *testing.T) {
 
 func TestHandlerLimitsConcurrentUploadsAndReportSize(t *testing.T) {
 	t.Parallel()
-	svc := NewService(&stubStore{}, nil, Config{MaxReportCost: 500})
+	svc := NewService(&stubStore{}, nil, Config{MaxReportCost: 500, MaxConcurrentUploads: 1})
 	h := NewHandler(svc)
 	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
 	request := func(csv string) *http.Request {
 		r := buildMultipartReq(t, "/api/v1/imports/preview", "bulk.csv", csv, map[string]string{"mode": "update"})
 		return r.WithContext(rbac.WithIdentity(r.Context(), actor))
 	}
-	release, ok := svc.tryStartUpload()
+	release, ok := svc.tryStartUpload(actor.UserID + 1)
 	if !ok {
 		t.Fatal("first upload slot unavailable")
 	}
@@ -261,6 +263,144 @@ func TestHandlerLimitsConcurrentUploadsAndReportSize(t *testing.T) {
 	if empty.Code != http.StatusOK {
 		t.Fatalf("upload slot unavailable after report limit response: %d %s", empty.Code, empty.Body.String())
 	}
+}
+
+// lateBody is a request body that begins to arrive when arrived is closed.
+type lateBody struct {
+	arrived <-chan struct{}
+	io.ReadCloser
+}
+
+func (b lateBody) Read(p []byte) (int, error) {
+	<-b.arrived
+	return b.ReadCloser.Read(p)
+}
+
+type sentUpload struct {
+	rec    *httptest.ResponseRecorder
+	req    *http.Request
+	cancel context.CancelFunc
+}
+
+func (u sentUpload) wantAnswered(t *testing.T, when string) {
+	t.Helper()
+	if u.rec.Code != http.StatusOK || !strings.Contains(u.rec.Body.String(), `"total_rows":1`) {
+		t.Fatalf("%s: %d %s", when, u.rec.Code, u.rec.Body.String())
+	}
+}
+
+func (u sentUpload) wantBusy(t *testing.T) {
+	t.Helper()
+	assertIngestionProblem(t, u.rec, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+	if u.rec.Header().Get("Retry-After") != "1" {
+		t.Fatalf("busy headers = %v", u.rec.Header())
+	}
+}
+
+// sendUpload previews a file of one row for the account and returns once the handler has answered or waits. It belongs in a synctest bubble.
+func sendUpload(t *testing.T, h *Handler, userID int64, note string, arrived <-chan struct{}) sentUpload {
+	t.Helper()
+	req := buildMultipartReq(t, "/api/v1/imports/preview", "one.csv", "sample_id,AFB1,additional_info\nLAB-1,1,"+note+"\n", map[string]string{"mode": "update"})
+	req.Body = lateBody{arrived, req.Body}
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	req = req.WithContext(rbac.WithIdentity(ctx, rbac.Identity{UserID: userID, Role: rbac.RoleResearcher}))
+	rec := httptest.NewRecorder()
+	go h.Preview(rec, req)
+	synctest.Wait()
+	return sentUpload{rec, req, cancel}
+}
+
+func TestHandlerSlowUploadHoldsUpOnlyItsAccount(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHandler(NewService(&stubStore{}, nil, Config{}))
+		now, late := make(chan struct{}), make(chan struct{})
+		close(now)
+
+		slow := sendUpload(t, h, 1, "", late)
+		same := sendUpload(t, h, 1, "", now)
+		same.wantBusy(t)
+		if same.req.MultipartForm != nil {
+			t.Error("a second upload of the account was read")
+		}
+		sendUpload(t, h, 2, "", now).wantAnswered(t, "another account beside a slow upload")
+
+		alsoSlow := sendUpload(t, h, 2, "", late)
+		third := sendUpload(t, h, 3, "", now)
+		third.wantBusy(t)
+		if third.req.MultipartForm != nil {
+			t.Error("a refused upload was read")
+		}
+
+		close(late)
+		synctest.Wait()
+		slow.wantAnswered(t, "the slow upload")
+		alsoSlow.wantAnswered(t, "the second slow upload")
+		for userID := range int64(4) {
+			sendUpload(t, h, userID, "", now).wantAnswered(t, "after the slow uploads")
+		}
+	})
+}
+
+func TestHandlerReadsOneUploadAtATime(t *testing.T) {
+	t.Parallel()
+	for wait, cfg := range map[time.Duration]Config{defaultReadWait: {}, 3 * time.Second: {ReadWait: 3 * time.Second}} {
+		t.Run(wait.String(), func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testReadsOneUploadAtATime(t, cfg, wait) }) })
+	}
+}
+
+func testReadsOneUploadAtATime(t *testing.T, cfg Config, wait time.Duration) {
+	t.Helper()
+	held := make(chan struct{})
+	store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+		<-held
+		return map[string]ExistingSample{"LAB-1": {SampleID: "LAB-1"}}, nil
+	}}
+	h := NewHandler(NewService(store, nil, cfg))
+	now := make(chan struct{})
+	close(now)
+
+	first := sendUpload(t, h, 1, strings.Repeat("x", 5<<20), now) // more than is kept in memory
+	if _, err := first.req.MultipartForm.File["file"][0].Open(); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the temporary copy stays after the file was read: %v", err)
+	}
+	second := sendUpload(t, h, 2, "", now)
+	time.Sleep(wait - time.Nanosecond)
+	synctest.Wait()
+	if first.rec.Body.Len()+second.rec.Body.Len() != 0 {
+		t.Fatalf("answers before the first file is read: %q %q", first.rec.Body, second.rec.Body)
+	}
+	held <- struct{}{}
+	synctest.Wait()
+	first.wantAnswered(t, "the first file")
+	if second.rec.Body.Len() != 0 {
+		t.Fatalf("the second file was answered with the first: %s", second.rec.Body)
+	}
+	held <- struct{}{}
+	synctest.Wait()
+	second.wantAnswered(t, "the file that waited")
+
+	// A file whose turn does not come in time is dropped, and its account can send it again.
+	first = sendUpload(t, h, 1, "", now)
+	gone := sendUpload(t, h, 2, "", now)
+	gone.cancel() // the person closed the page: the place is free at once
+	synctest.Wait()
+	tooLate := sendUpload(t, h, 2, strings.Repeat("x", 5<<20), now) // more than is kept in memory
+	time.Sleep(wait)
+	synctest.Wait()
+	tooLate.wantBusy(t)
+	if tooLate.req.MultipartForm == nil {
+		t.Fatal("the file was refused before it arrived")
+	}
+	if _, err := tooLate.req.MultipartForm.File["file"][0].Open(); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the dropped file is still there: %v", err)
+	}
+	again := sendUpload(t, h, 2, "", now)
+	close(held)
+	synctest.Wait()
+	first.wantAnswered(t, "the first file of the second round")
+	again.wantAnswered(t, "the file that was sent again")
 }
 
 func TestHandlerPreviewStreamsCompleteFailureReport(t *testing.T) {
