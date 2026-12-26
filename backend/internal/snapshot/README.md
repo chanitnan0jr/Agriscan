@@ -57,7 +57,7 @@ go run ./cmd/agriscan snapshot publish --out-dir /tmp/snapshot --weather=false
 ### ข้อจำกัดที่ยังไม่ครอบคลุม
 
 - ป้องกันการคำนวณย้อนจากความสัมพันธ์ที่ตรวจในโค้ดเท่านั้น (ยอดรวม ↔ กลุ่ม, จังหวัด ↔ ภูมิภาค, heatmap ↔ ภูมิภาค/สินค้า, bucket ↔ intersection) ไม่ใช่การรับรอง differential privacy; node และ link ของ network ถูกตรวจส่วนที่เหลือเทียบกับ intersection ที่เผยแพร่ (ซ่อนเมื่อเหลือ 1–4 Sample ใน combination ที่ซ่อน) การซ่อน node ทำให้ link ของมันหายไปด้วย
-- ตัวตรวจ [`scripts/ci/snapshot.py`](../../../scripts/ci/snapshot.py) ประมาณจำนวนบวกของ heatmap จากร้อยละที่ปัดเศษ จึงอาจต่างจากจำนวนจริงเมื่อ cell มีมากกว่า ~1,000 Sample
+- ตัวตรวจ [`scripts/ci/snapshot.py`](../../../scripts/ci/snapshot.py) เห็นเพียงร้อยละที่ปัดเศษของ heatmap จึงลองทุกจำนวนบวกที่ปัดได้ร้อยละนั้น และปฏิเสธเมื่อทุกจำนวนเหลือกลุ่มเล็ก ส่วนจำนวนจริงตรวจในโค้ด Go ก่อนเผยแพร่
 - Weather ที่มีจังหวัดเผยแพร่ ทดสอบกับ fake และ adapter เท่านั้น ไม่ได้ทดสอบกับ NASA POWER จริง
 
 ### ความสอดคล้องกับ infra

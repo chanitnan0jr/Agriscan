@@ -51,10 +51,15 @@ jobs:
         run: bash ../scripts/ci/restore.sh
       - run: bash ../scripts/ci/test_roles.sh
       - name: Fuzz decimal, CSV and Excel handling
+        shell: bash # with pipefail
         run: |
-          go test ./internal/ingestion -run '^$' -fuzz '^FuzzParseToxinCell$' -fuzztime 30s
-          go test ./internal/ingestion -run '^$' -fuzz '^FuzzCSVImportParser$' -fuzztime 30s
-          go test ./internal/export -run '^$' -fuzz '^FuzzExcelNumericOrText$' -fuzztime 30s
+          fuzz() { # go test passes when the package has no such target, so look for it first
+            go test "$1" -list "^$2\$" | grep -x "$2"
+            go test "$1" -run '^$' -fuzz "^$2\$" -fuzztime 30s
+          }
+          fuzz ./internal/samples FuzzParseToxinCell
+          fuzz ./internal/ingestion FuzzCSVImportParser
+          fuzz ./internal/export FuzzExcelNumericOrText
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save -o api.tar agriscan:ci
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -69,6 +74,8 @@ jobs:
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      VITE_SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
     defaults:
       run:
         working-directory: frontend
@@ -84,8 +91,8 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: ../scripts/verify.sh frontend
-        env:
-          VITE_SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
+      - name: Record the snapshot URL in the site
+        run: printf %s "$VITE_SNAPSHOT_URL" > dist/snapshot-url.txt
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -108,6 +115,7 @@ jobs:
           python3 -m pip install PyYAML==6.0.5
           python3 infra/aws/test_production.py
           python3 scripts/ci/test_snapshot.py
+          python3 scripts/ci/test_site.py
           bash scripts/ci/test_ssm.sh
           python3 scripts/ci/test_deploy.py
           python3 scripts/ci/test_backup.py
