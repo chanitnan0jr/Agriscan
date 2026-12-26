@@ -8,6 +8,7 @@ import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, EXPORT_SAMPLES_ACTION, SamplesBo
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { usePageTitle } from '../shared/ui/usePageTitle'
 import { AppLayout } from './AppLayout'
+import { PageBoundary } from './PageBoundary'
 
 const SamplesPage = lazy(() => import('../features/samples/SamplesPage'))
 const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage'))
@@ -104,7 +105,7 @@ function usePasswordStepDone() {
 export function AppRoutes() {
   const { session } = useAuth()
   const { locale } = useLocale()
-  const { pathname, hash } = useLocation()
+  const { pathname, search, hash } = useLocation()
   const step = usePasswordStepDone()
   // A session still on a temporary password gets one screen on every route until it sets its own.
   const forced = session?.user.must_change_password ? session : null
@@ -133,9 +134,13 @@ export function AppRoutes() {
       locked={forced !== null}
       notice={done ? { text: accountCopy[locale].passwordChanged, onDismiss: step.dismiss } : null}
     >
-      {(onOpenSignIn, theme) => forced
-        ? <Lazy><ForcedPasswordPage session={forced} theme={theme} onOpenSignIn={onOpenSignIn} onDone={step.finish} /></Lazy>
-        : <AppPages onOpenSignIn={onOpenSignIn} theme={theme} />}
+      {(onOpenSignIn, theme) => (
+        <PageBoundary resetKey={`${pathname}${search}`} showHomeLink={!forced && !home}>
+          {forced
+            ? <Lazy><ForcedPasswordPage session={forced} theme={theme} onOpenSignIn={onOpenSignIn} onDone={step.finish} /></Lazy>
+            : <AppPages onOpenSignIn={onOpenSignIn} theme={theme} />}
+        </PageBoundary>
+      )}
     </AppLayout>
   )
 }
