@@ -7,8 +7,39 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parents[1]
 TEMPLATE = yaml.safe_load((ROOT / "production.yml").read_text())
 RESOURCES = TEMPLATE["Resources"]
+
+# Settings that the program reads and that nobody can set through a compose file, on purpose.
+NOT_PASSED_ON = {
+    "docker-compose.ec2.yml": {
+        "DATABASE_URL": "built from APP_PASSWORD",
+        "COOKIE_SECURE": "production always has HTTPS",
+        "PORT": "the container listens on the default 8080",
+        "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
+        "BACKUP_REQUEST_FILE": "the path of the mounted folder",
+    },
+    "docker-compose.yml": {
+        "DATABASE_URL": "built from the settings of the database",
+        "PORT": "API_PORT chooses the port on the computer",
+        "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
+        "BACKUP_REQUEST_FILE": "no backups on a local computer",
+        "BACKUP_DEBOUNCE": "no backups on a local computer",
+        "BACKUP_MAX_WAIT": "no backups on a local computer",
+    },
+}
+
+
+def settings_read_by_program():
+    """{name: file} for every environment variable that the Go program asks for."""
+    found = {}
+    for folder in ("cmd", "internal"):
+        for path in (REPO / "backend" / folder).rglob("*.go"):
+            if not path.name.endswith("_test.go"):
+                for argument in re.findall(r"os\.(?:Getenv|LookupEnv)\(([^)]*)\)", path.read_text()):
+                    found[argument.strip('"')] = str(path.relative_to(REPO))
+    return found
 
 
 def properties(name):
@@ -148,6 +179,18 @@ class ProductionTests(unittest.TestCase):
     def test_cpu_alarm(self):
         alarm = properties("CpuAlarm")
         self.assertEqual((alarm["Period"], alarm["EvaluationPeriods"], alarm["Threshold"]), (300, 2, 85))
+
+    def test_settings_reach_the_container(self):
+        read = settings_read_by_program()
+        self.assertIn("DATABASE_URL", read)
+        for compose, left_out in NOT_PASSED_ON.items():
+            passed = yaml.safe_load((REPO / compose).read_text())["services"]["api"]["environment"]
+            for name, source in read.items():
+                with self.subTest(compose=compose, setting=name):
+                    settable = re.match(r"\$\{" + name + r"\b", str(passed.get(name))) is not None
+                    self.assertNotEqual(settable, name in left_out,
+                                        f"{source} reads {name}: pass it on in {compose} or give the reason in NOT_PASSED_ON, not both")
+            self.assertEqual(left_out.keys() - read.keys(), set(), f"{compose}: in NOT_PASSED_ON, but the program does not read it")
 
 
 if __name__ == "__main__":
