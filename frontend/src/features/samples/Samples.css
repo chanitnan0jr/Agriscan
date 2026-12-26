@@ -207,6 +207,7 @@
 .sample-save-bar-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
 /* Room for the header, and for the bar, around whatever gets the focus. On the page, not on the fields: Chromium ignores the margin of a textarea. */
 html:has(.sample-save-bar) { scroll-padding-block-start: 4.5rem; }
+#results:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 /* On a low window (a phone on its side, a page zoomed to 400%) the bar would take the room of the fields, so it stays at the end of the form. */
 @media (height >= 30rem) {
   .sample-save-bar { position: sticky; bottom: 0; z-index: 5; }

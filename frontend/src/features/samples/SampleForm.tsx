@@ -416,12 +416,14 @@ function SaveBar({ ready, enteredCount, totalCount, unchanged, cancelTo, pending
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId()
+function Section({ title, id, tabIndex, ref, children }: {
+  title: string; id?: string; tabIndex?: number; ref?: Ref<HTMLElement>; children: ReactNode
+}) {
+  const headingId = useId()
   return (
-    <section className="ws-surface" aria-labelledby={id}>
+    <section ref={ref} id={id} tabIndex={tabIndex} className="ws-surface" aria-labelledby={headingId}>
       <div className="ws-surface-body">
-        <h2 id={id} className="ws-section-title">{title}</h2>
+        <h2 id={headingId} className="ws-section-title">{title}</h2>
         {children}
       </div>
     </section>
@@ -442,11 +444,13 @@ function dateProblems(form: HTMLFormElement): FieldError[] {
   return form.querySelector('[name="collection_date"]:invalid') ? [{ field: 'collection_date', code: 'INVALID_DATE', message: '' }] : []
 }
 
-export function SampleForm({ mode, initial, stored = noStored, updatedAt, options, pending, failure, cancelTo, onSubmit, onReload, onRetryOptions, onSignIn }: {
+export function SampleForm({ mode, initial, stored = noStored, focusResults = false, updatedAt, options, pending, failure, cancelTo, onSubmit, onReload, onRetryOptions, onSignIn }: {
   mode: SampleFormMode
   initial: SampleFormValues
   /** Results already saved with the sample (edit only); those outside the writable catalog are listed read-only. */
   stored?: readonly StoredResult[]
+  /** Move the focus to the results once, for an address that ends in #results. */
+  focusResults?: boolean
   /** The updated_at the form was loaded with; sent back by PATCH. Empty when creating. */
   updatedAt: string
   options: SampleFormOptions
@@ -465,6 +469,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   const [clientErrors, setClientErrors] = useState<readonly FieldError[]>([])
   const [attempt, setAttempt] = useState(0)
   const formRef = useRef<HTMLFormElement>(null)
+  const resultsRef = useRef<HTMLElement>(null)
   const editing = mode === 'edit'
   const toxins = options.toxins
   const toxinList = toxins.kind === 'ready' ? toxins.toxins : []
@@ -492,6 +497,21 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   useEffect(() => {
     if (attempt > 0 || invalidFromServer) focusFirstProblem(formRef.current)
   }, [attempt, invalidFromServer])
+
+  useEffect(() => {
+    if (!focusResults) return
+    // A moment later, because `<main>` takes the focus when the page changes.
+    const turn = setTimeout(() => {
+      resultsRef.current?.focus({ preventScroll: true })
+      resultsRef.current?.scrollIntoView()
+    })
+    return () => clearTimeout(turn)
+  }, [focusResults])
+
+  // Again when the toxins arrive: before that the page is too short for the section to reach the top of the window.
+  useEffect(() => {
+    if (document.activeElement === resultsRef.current) resultsRef.current?.scrollIntoView()
+  }, [toxins.kind])
 
   function change(field: SampleFormTextField, value: string) {
     setValues((previous) => ({ ...previous, [field]: value }))
@@ -579,7 +599,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
           </Field>
         </div>
       </Section>
-      <Section title={t.sectionResults}>
+      <Section ref={resultsRef} id="results" tabIndex={-1} title={t.sectionResults}>
         <ToxinFields state={toxins} values={values.toxins} saved={initial.toxins} removed={values.removed} errors={byField} stored={stored}
           hint={editing ? t.toxinsHintEdit : t.toxinsHint} enteredCount={enteredCount} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
       </Section>

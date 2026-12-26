@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { SampleForm } from './SampleForm'
 import type { SampleDetail } from './samplesApi'
@@ -28,7 +28,7 @@ const detailRecord: SampleDetail = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
   collection_date: '2026-03-04', received_at: '2026-05-01T00:00:00Z', status: 'completed', tested_toxin_count: 2, positive_toxin_count: 1,
   screening_result: 'positive', additional_info: 'cold', purpose: 'research', sample_type: 'field', processing_type: 'raw',
-  collected_by: 'Somchai', recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  collected_by: 'Somchai', recorded_by_id: 7, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z',
   process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' },
@@ -37,22 +37,30 @@ const detailRecord: SampleDetail = {
 }
 const detail = valuesFromDetail(detailRecord)
 
-function renderForm({ mode = 'create', initial = emptySampleValues, failure = null, pending = false, locale = 'en', toxinState = toxins, stored }: {
+// jsdom has no scrollIntoView.
+const scrollIntoView = vi.fn()
+beforeEach(() => {
+  scrollIntoView.mockClear()
+  Element.prototype.scrollIntoView = scrollIntoView
+})
+
+function renderForm({ mode = 'create', initial = emptySampleValues, failure = null, pending = false, locale = 'en', toxinState = toxins, stored, focusResults }: {
   mode?: 'create' | 'edit'; initial?: SampleFormValues; failure?: WriteFailure | null; pending?: boolean; locale?: Locale
-  toxinState?: ToxinState; stored?: readonly StoredResult[]
+  toxinState?: ToxinState; stored?: readonly StoredResult[]; focusResults?: boolean
 } = {}) {
   const handlers = { onSubmit: vi.fn(), onReload: vi.fn(), onRetryOptions: vi.fn(), onSignIn: vi.fn() }
-  const ui = (next: { failure?: WriteFailure | null; pending?: boolean }) => (
+  type Next = { failure?: WriteFailure | null; pending?: boolean; toxinState?: ToxinState; locale?: Locale; focusResults?: boolean }
+  const ui = (next: Next) => (
     <MemoryRouter>
-      <LocaleContext value={{ locale, setLocale: () => undefined }}>
+      <LocaleContext value={{ locale: next.locale ?? locale, setLocale: () => undefined }}>
         <SampleForm mode={mode} initial={initial} {...(stored ? { stored } : {})} updatedAt={mode === 'edit' ? 'v1' : ''}
-          options={{ ...options, toxins: toxinState }}
+          options={{ ...options, toxins: next.toxinState ?? toxinState }} {...((next.focusResults ?? focusResults) ? { focusResults: true } : {})}
           pending={next.pending ?? pending} failure={next.failure === undefined ? failure : next.failure} cancelTo="/samples/detail?sample_id=A" {...handlers} />
       </LocaleContext>
     </MemoryRouter>
   )
   const view = render(ui({}))
-  return { ...handlers, rerender: (next: { failure?: WriteFailure | null; pending?: boolean }) => view.rerender(ui(next)) }
+  return { ...handlers, rerender: (next: Next) => view.rerender(ui(next)) }
 }
 
 async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
@@ -106,6 +114,40 @@ it('renders the create form with required markers, exact-decimal toxin inputs, a
   expect(screen.getByText('Leave empty if unknown. It is never filled in automatically.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Create sample' })).toBeEnabled()
   expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', '/samples/detail?sample_id=A')
+})
+
+it('gives the results section the focus when asked, and scrolls to it again when the toxins make the page longer', async () => {
+  const { rerender } = renderForm({ mode: 'edit', initial: detail, focusResults: true, toxinState: { kind: 'loading' } })
+  const results = screen.getByRole('region', { name: 'Mycotoxin results' })
+  expect(results).toHaveAttribute('id', 'results')
+  await waitFor(() => expect(results).toHaveFocus())
+  expect(scrollIntoView.mock.contexts).toEqual([results])
+  rerender({ toxinState: toxins })
+  expect(results).toHaveFocus()
+  expect(scrollIntoView.mock.contexts).toEqual([results, results])
+})
+
+it('leaves the page where it is when the user is in a field by the time the toxins arrive', async () => {
+  const user = userEvent.setup()
+  const { rerender } = renderForm({ mode: 'edit', initial: detail, focusResults: true, toxinState: { kind: 'loading' } })
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce())
+  await user.click(screen.getByLabelText('Notes'))
+  rerender({ toxinState: toxins })
+  expect(screen.getByLabelText('Notes')).toHaveFocus()
+  rerender({ toxinState: toxins, locale: 'th' })
+  expect(screen.getByLabelText('หมายเหตุ')).toHaveFocus()
+  expect(scrollIntoView).toHaveBeenCalledOnce()
+})
+
+it('neither moves the focus nor scrolls while the results are not asked for, or no longer', async () => {
+  const { rerender } = renderForm({ mode: 'edit', initial: detail, focusResults: true, toxinState: { kind: 'loading' } })
+  rerender({ toxinState: toxins, focusResults: false })
+  await act(() => new Promise((resolve) => { setTimeout(resolve) }))
+  expect(document.body).toHaveFocus()
+  expect(scrollIntoView).not.toHaveBeenCalled()
+  rerender({ toxinState: toxins, focusResults: true })
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Mycotoxin results' })).toHaveFocus())
+  expect(scrollIntoView).toHaveBeenCalledOnce()
 })
 
 it('blocks an incomplete create locally, names every missing field, and clears nothing the user typed', async () => {

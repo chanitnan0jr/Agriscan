@@ -75,6 +75,7 @@ export type SampleDetail = SampleSummary & {
   processing_type: string | null
   collected_by: string | null
   recorded_by_id: number | null
+  recorded_by_name: string | null
   /** Optimistic-concurrency token: send it back unchanged with PATCH. */
   updated_at: string
   mycotoxin_results: ToxinResult[]
@@ -88,7 +89,8 @@ function isDetail(value: unknown): value is SampleDetail {
   const recordedBy = value['recorded_by_id']
   return isNullableString(value['screening_result']) && isNullableString(value['additional_info'])
     && isNullableString(value['purpose']) && isNullableString(value['sample_type']) && isNullableString(value['processing_type'])
-    && isNullableString(value['collected_by']) && (recordedBy === null || typeof recordedBy === 'number')
+    && isNullableString(value['collected_by']) && isNullableString(value['recorded_by_name'])
+    && (recordedBy === null || typeof recordedBy === 'number')
     && typeof value['updated_at'] === 'string'
     && Array.isArray(results) && results.every(isToxin) && Array.isArray(logs) && logs.every(isProcessLog) && isSummary(value)
 }

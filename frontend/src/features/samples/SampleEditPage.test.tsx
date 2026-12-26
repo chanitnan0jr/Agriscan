@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocaleContext } from '../../shared/i18n/locale'
 import SampleEditPage from './SampleEditPage'
 import { SampleNotice } from './SampleNotice'
@@ -11,7 +11,7 @@ const detail = {
   sample_id: 'A/B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
   collection_date: '2026-03-04', status: 'completed', tested_toxin_count: 1, positive_toxin_count: 1, received_at: '2026-05-01T00:00:00Z',
   screening_result: 'positive', additional_info: null, purpose: null, sample_type: null, processing_type: null, collected_by: null,
-  recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z',
+  recorded_by_id: 7, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z',
   process_logs: [{ state: 'registered', test_id: '', notes: '', conducted_by: 'Dr A', performed_by: '', created_at: '2026-05-01T03:00:00Z' }],
   mycotoxin_results: [{ toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_below_lod: false, unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }],
 }
@@ -23,6 +23,15 @@ function Landing() {
   return <><p>{pathname + search}</p><SampleNotice /></>
 }
 
+function EditHash() {
+  return <p>{useLocation().hash}</p>
+}
+
+function Jump() {
+  const navigate = useNavigate()
+  return <><Link to="/samples/edit?sample_id=C">Edit C</Link><button type="button" onClick={() => { void navigate(-1) }}>Back</button></>
+}
+
 function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi.fn() }: { scope?: string; userId?: number; signInAgain?: () => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -31,7 +40,7 @@ function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi
         <QueryClientProvider client={client}>
           <Routes>
             <Route element={<Outlet context={{ token: 'access', scope, signInAgain, userId }} />}>
-              <Route path="/samples/edit" element={<SampleEditPage />} />
+              <Route path="/samples/edit" element={<><EditHash /><Jump /><SampleEditPage /></>} />
             </Route>
             <Route path="/samples/detail" element={<Landing />} />
           </Routes>
@@ -48,7 +57,7 @@ const provinces = [
   { province: 'Chiang Mai', province_th: 'เชียงใหม่', region: 'Northern', districts: ['Mueang Chiang Mai'] },
 ]
 const filterOptions = { locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }], provinces }
-type Handlers = { get?: () => Response; patch?: () => Response | Promise<Response>; options?: () => Response }
+type Handlers = { get?: () => Response | Promise<Response>; patch?: () => Response | Promise<Response>; options?: () => Response }
 function mockApi({ get = () => Response.json(detail), patch = () => Response.json(detail), options = () => Response.json(filterOptions) }: Handlers = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
     if (path === '/api/v1/sample-filter-options') return options()
@@ -59,6 +68,8 @@ function mockApi({ get = () => Response.json(detail), patch = () => Response.jso
   })
 }
 
+// jsdom has no scrollIntoView.
+beforeEach(() => { Element.prototype.scrollIntoView = () => undefined })
 afterEach(() => vi.restoreAllMocks())
 
 it('asks for a sample id when none is given', () => {
@@ -176,4 +187,68 @@ it('retries loading the toxin list after a failure', async () => {
   open('/samples/edit?sample_id=A%2FB')
   await user.click(await screen.findByRole('button', { name: 'Try again' }))
   expect(await screen.findByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+})
+
+it('focuses the results section once the sample arrives when opened with #results, also when it loads after mount', async () => {
+  let releaseSample: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => { releaseSample = resolve })
+  mockApi({ get: async () => { await gate; return Response.json(detail) } })
+  open('/samples/edit?sample_id=A%2FB&province=Bangkok#results')
+  expect(screen.getByText('Loading sample…')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Mycotoxin results' })).not.toBeInTheDocument()
+  expect(screen.getByText('#results')).toBeInTheDocument()
+
+  await act(async () => { releaseSample?.() })
+  const results = await screen.findByRole('region', { name: 'Mycotoxin results' })
+  await waitFor(() => expect(results).toHaveFocus())
+  expect(results).toHaveAttribute('id', 'results')
+  expect(results).toHaveAttribute('tabindex', '-1')
+  expect(screen.getByText('#results')).toBeInTheDocument()
+})
+
+it('does not jump back to the results when Reload latest redraws the form with #results still in the address', async () => {
+  const user = userEvent.setup()
+  let latest = detail
+  mockApi({
+    get: () => Response.json(latest),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB#results')
+  const initialResults = await screen.findByRole('region', { name: 'Mycotoxin results' })
+  await waitFor(() => expect(initialResults).toHaveFocus())
+
+  await user.type(screen.getByLabelText('Collected by'), 'Somchai')
+  expect(screen.getByLabelText('Collected by')).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  const alert = await screen.findByRole('alert')
+  latest = { ...detail, region: 'East', updated_at: '2026-05-04T00:00:00Z' }
+  await user.click(within(alert).getByRole('button', { name: 'Reload latest' }))
+
+  expect(await screen.findByText('Region: East')).toBeVisible()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('')
+  expect(screen.getByText('#results')).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Mycotoxin results' })).not.toHaveFocus()
+})
+
+it.each(['/samples/edit?sample_id=A%2FB', '/samples/edit?sample_id=A%2FB#collection'])('does not focus the results section at %s', async (url) => {
+  mockApi()
+  open(url)
+  const results = await screen.findByRole('region', { name: 'Mycotoxin results' })
+  expect(results).toHaveAttribute('id', 'results')
+  expect(results).not.toHaveFocus()
+})
+
+it('never shows what was typed for one sample in the form of another, also when both were saved at the same moment', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => Response.json(
+    path === '/api/v1/sample-filter-options' ? filterOptions : path === detailPath ? detail : { ...detail, sample_id: 'C', collected_by: 'Collector of C' }))
+  open('/samples/edit?sample_id=A%2FB')
+  expect(await screen.findByLabelText('Collected by')).toHaveValue('')
+  await user.click(screen.getByRole('link', { name: 'Edit C' }))
+  await waitFor(() => expect(screen.getByLabelText('Collected by')).toHaveValue('Collector of C'))
+  await user.type(screen.getByLabelText('Notes'), 'for C')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Edit sample' })).toBeVisible()
+  await waitFor(() => expect(screen.getByLabelText('Collected by')).toHaveValue(''))
+  expect(screen.getByLabelText('Notes')).toHaveValue('')
 })

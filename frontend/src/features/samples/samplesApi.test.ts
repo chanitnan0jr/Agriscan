@@ -12,7 +12,7 @@ const toxin = { toxin_code: 'AFB1', label: 'Aflatoxin B1', value: '0.00001', is_
 const processLog = { state: 'registered', test_id: '', notes: '', conducted_by: null, performed_by: '', created_at: '2026-05-01T03:00:00Z' }
 const detail = {
   ...row, district: 'Chatuchak', screening_result: 'positive', additional_info: null,
-  purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [toxin],
+  purpose: null, sample_type: null, processing_type: null, collected_by: null, recorded_by_id: 7, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [toxin],
   process_logs: [processLog],
 }
 const status_counts = { pending: 0, in_progress: 0, completed: 1, flagged: 0 }
@@ -52,7 +52,8 @@ describe('Samples API', () => {
     null, { ...detail, received_at: null }, { ...detail, district: null },
     { ...detail, screening_result: 5 }, { ...detail, additional_info: 5 }, { ...detail, status: false },
     { ...detail, purpose: 1 }, { ...detail, sample_type: 1 }, { ...detail, processing_type: 1 }, { ...detail, collected_by: 1 },
-    { ...detail, recorded_by_id: '7' }, { ...detail, updated_at: null }, { ...detail, updated_at: undefined },
+    { ...detail, recorded_by_id: '7' }, { ...detail, recorded_by_name: 7 }, { ...detail, recorded_by_name: false }, { ...detail, recorded_by_name: undefined },
+    { ...detail, updated_at: null }, { ...detail, updated_at: undefined },
     { ...detail, mycotoxin_results: null }, { ...detail, mycotoxin_results: [null] },
     { ...detail, process_logs: null }, { ...detail, process_logs: [null] }, { ...detail, process_logs: [{ ...processLog, conducted_by: 4 }] },
     ...Object.keys(processLog).map((key) => Object.assign({}, detail, { process_logs: [Object.assign({}, processLog, { [key]: 4 })] })),
@@ -60,6 +61,11 @@ describe('Samples API', () => {
   ])('rejects invalid detail bodies', async (body) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body))
     await expect(getSample('A+B', 'token', signal)).rejects.toThrow('Invalid sample detail response')
+  })
+
+  it('reads a detail whose recorded_by_name is null, such as a removed account', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...detail, recorded_by_name: null }))
+    expect(await getSample('A+B', 'token', signal)).toMatchObject({ recorded_by_name: null })
   })
 
   it('keeps problem details on missing records', async () => {
