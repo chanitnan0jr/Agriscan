@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
-import { SampleForm } from './SampleForm'
+import { SampleForm, type FormFailure } from './SampleForm'
 import type { SampleDetail } from './samplesApi'
-import { emptySampleValues, storedResults, valuesFromDetail, type SampleFormValues, type StoredResult, type ToxinState, type WriteFailure } from './sampleWrite'
+import { emptySampleValues, storedResults, valuesFromDetail, type SampleFormValues, type StoredResult, type ToxinState } from './sampleWrite'
 
 const toxins: ToxinState = {
   kind: 'ready', toxins: [
@@ -45,11 +45,11 @@ beforeEach(() => {
 })
 
 function renderForm({ mode = 'create', initial = emptySampleValues, failure = null, pending = false, locale = 'en', toxinState = toxins, stored, focusResults }: {
-  mode?: 'create' | 'edit'; initial?: SampleFormValues; failure?: WriteFailure | null; pending?: boolean; locale?: Locale
+  mode?: 'create' | 'edit'; initial?: SampleFormValues; failure?: FormFailure | null; pending?: boolean; locale?: Locale
   toxinState?: ToxinState; stored?: readonly StoredResult[]; focusResults?: boolean
 } = {}) {
   const handlers = { onSubmit: vi.fn(), onReload: vi.fn(), onRetryOptions: vi.fn(), onSignIn: vi.fn() }
-  type Next = { failure?: WriteFailure | null; pending?: boolean; toxinState?: ToxinState; locale?: Locale; focusResults?: boolean }
+  type Next = { failure?: FormFailure | null; pending?: boolean; toxinState?: ToxinState; locale?: Locale; focusResults?: boolean }
   const ui = (next: Next) => (
     <MemoryRouter>
       <LocaleContext value={{ locale: next.locale ?? locale, setLocale: () => undefined }}>
@@ -596,6 +596,33 @@ it.each([
   }
 })
 
+it('names the collection date calendar button after its field in English and Thai', async () => {
+  const user = userEvent.setup()
+  const { rerender } = renderForm({ mode: 'edit', initial: detail })
+  await user.click(screen.getByRole('button', { name: 'Open calendar Collection date' }))
+  expect(screen.getByRole('dialog', { name: 'Choose date' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  rerender({ locale: 'th' })
+  await user.click(screen.getByRole('button', { name: 'เปิดปฏิทิน วันที่เก็บตัวอย่าง' }))
+  expect(screen.getByRole('dialog', { name: 'เลือกวันที่' })).toBeVisible()
+})
+
+it('explains a failed reload inside the save bar with Reload latest and no save-failure wording', async () => {
+  const { onReload, rerender } = renderForm({ failure: { kind: 'reloadFailed' } })
+  const alert = within(saveBar()).getByRole('alert')
+  expect(alert).toBe(screen.getByRole('alert'))
+  expect(alert).toHaveTextContent('Could not load the latest version. Try again.')
+  expect(alert).not.toHaveTextContent('Could not save the sample. Try again.')
+  expect(alert).not.toHaveTextContent('Someone else saved this sample first')
+  expect(within(alert).queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+  await userEvent.click(within(alert).getByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  rerender({ failure: null })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('shows no alert for a plain server-invalid failure without rows, and updates when the failure clears', () => {
   const { rerender } = renderForm({ failure: { kind: 'invalid', errors: [] } })
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -1069,7 +1096,7 @@ describe('save bar and error placement', () => {
     expect(alert.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
   })
 
-  it.each(['failed', 'conflict', 'expired'] as const)('replaces an earlier %s failure in the bar by the field errors of the next attempt', async (kind) => {
+  it.each(['failed', 'conflict', 'expired', 'reloadFailed'] as const)('replaces an earlier %s failure in the bar by the field errors of the next attempt', async (kind) => {
     const user = userEvent.setup()
     renderForm({ failure: { kind } })
     expect(within(saveBar()).getByRole('alert')).toBeVisible()

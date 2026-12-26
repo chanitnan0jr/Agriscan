@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler } from 'react'
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDate } from '../i18n/date'
 import type { Locale } from '../i18n/locale'
@@ -175,7 +175,7 @@ function DayCell({ ts, cursor, selected, today, label, onPick }: {
 }
 
 export function DateField({ label, name, value, calendarLabel, className, disabled, 'aria-invalid': ariaInvalid, 'aria-describedby': describedBy, onChange, onBlur, onKeyDown }: {
-  label: ReactNode
+  label: string
   name: string
   /** ISO `YYYY-MM-DD` or `''`. */
   value: string
@@ -260,9 +260,10 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
           placeholder={PLACEHOLDER} autoComplete="off" maxLength={10} disabled={disabled}
           aria-invalid={showError || ariaInvalid} aria-describedby={showError ? `${describedBy ?? ''} ${errorId}`.trim() : describedBy}
           onChange={(event) => type(event.currentTarget.value)} onKeyDown={onKeyDown} />
-        <button ref={buttonRef} type="button" className="ws-date-button" aria-label={calendarLabel} aria-haspopup="dialog"
+        <button ref={buttonRef} type="button" className="ws-date-button" aria-haspopup="dialog"
           aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
           <Calendar aria-hidden="true" className="size-4" />
+          <span className="sr-only">{calendarLabel} {label}</span>
         </button>
         {open && <CalendarPopover selected={value} onPick={pick} />}
       </div>

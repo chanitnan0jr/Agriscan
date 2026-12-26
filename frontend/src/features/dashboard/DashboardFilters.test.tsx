@@ -192,8 +192,9 @@ it('shows both date fields as dd/mm/yyyy with a calendar button and applies a pi
   const from = screen.getByLabelText('Collected from')
   expect(from).toHaveValue('02/05/2026')
   expect(from).toHaveAttribute('placeholder', 'dd/mm/yyyy')
-  expect(screen.getAllByRole('button', { name: 'Open calendar' })).toHaveLength(2)
-  await userEvent.click(screen.getAllByRole('button', { name: 'Open calendar' })[0] as HTMLElement)
+  expect(screen.getByRole('button', { name: 'Open calendar Collected from' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Open calendar Collected through' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Open calendar Collected from' }))
   await userEvent.click(screen.getByRole('button', { name: 'Saturday, 9 May 2026' }))
   expect(from).toHaveValue('09/05/2026')
   expect(onApply).toHaveBeenCalledExactlyOnceWith('from=2026-05-09')
@@ -210,6 +211,9 @@ it('closes a popover with Escape and labels the pills in Thai', async () => {
   expect(region.closest('details')).not.toHaveAttribute('open')
   expect(region).toHaveFocus()
   expect(screen.getByLabelText('ช่วงวันที่: ทุกช่วงเวลา')).toHaveAccessibleName('ช่วงวันที่: ทุกช่วงเวลา')
+  await user.click(screen.getByLabelText('ช่วงวันที่: ทุกช่วงเวลา'))
+  expect(screen.getByRole('button', { name: 'เปิดปฏิทิน วันที่เก็บตั้งแต่' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'เปิดปฏิทิน วันที่เก็บถึง' })).toBeVisible()
 })
 
 it('never submits the form natively', () => {

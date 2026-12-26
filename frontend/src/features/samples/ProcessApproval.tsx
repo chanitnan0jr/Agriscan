@@ -125,7 +125,7 @@ export function ProcessApproval({ detail, onSaved, onReload }: {
   const t = processCopy[locale]
   const titleId = useId()
   const noticeRef = useRef<HTMLOutputElement>(null)
-  const [approved, setApproved] = useState('')
+  const [approved, setApproved] = useState<ProcessState | null>(null)
   const current = currentProcessState(detail.process_logs)
   const next = nextProcessState(current)
 
@@ -138,7 +138,9 @@ export function ProcessApproval({ detail, onSaved, onReload }: {
     <section className="ws-surface" aria-labelledby={titleId}>
       <div className="ws-surface-body process-approval">
         <h2 id={titleId} className="ws-section-title">{t.approveTitle}</h2>
-        <output ref={noticeRef} tabIndex={-1} className={approved ? 'ws-notice' : 'sr-only'}>{approved}</output>
+        <output ref={noticeRef} tabIndex={-1} className={approved ? 'ws-notice' : 'sr-only'}>
+          {approved && fillTemplate(t.approved, { state: stateLabel(locale, approved) })}
+        </output>
         {next === null ? <p className="process-done">{t.allDone}</p> : (
           <>
             <p className="ws-section-note">{t.approveIntro}</p>
@@ -150,11 +152,11 @@ export function ProcessApproval({ detail, onSaved, onReload }: {
             <p className="ws-section-note">{stateDescription(locale, next)}</p>
             <ApprovalForm detail={detail} next={next}
               onReload={() => {
-                setApproved('')
+                setApproved(null)
                 onReload()
               }}
               onApproved={(saved) => {
-                setApproved(fillTemplate(t.approved, { state: stateLabel(locale, next) }))
+                setApproved(next)
                 onSaved(saved)
               }} />
           </>

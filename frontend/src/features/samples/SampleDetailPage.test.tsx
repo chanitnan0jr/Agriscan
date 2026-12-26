@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense, type ReactNode } from 'react'
@@ -6,6 +6,7 @@ import { createMemoryRouter, Link, MemoryRouter, Outlet, Route, RouterProvider, 
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleDetailPage from './SampleDetailPage'
+import { listSamples } from './samplesApi'
 
 const detail = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
@@ -381,6 +382,64 @@ it('reloads the detail from the approval card after a conflict', async () => {
   await user.click(await screen.findByRole('button', { name: 'โหลดเวอร์ชันล่าสุด' }))
   await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(3))
   expect(request).toHaveBeenCalledTimes(3)
+})
+
+it('marks a previously loaded sample list stale after an approval so it is fetched again', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  let listLoads = 0
+  const after = { ...detail, status: 'in_progress', mycotoxin_results: [], updated_at: '2026-05-03T00:00:00Z', process_logs: [
+    ...twoSteps, { state: 'prepared', test_id: '', notes: '', conducted_by: 'Admin', performed_by: '', created_at: '2026-05-03T00:00:00Z' },
+  ] }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    if (url === '/api/v1/samples') {
+      listLoads += 1
+      return Response.json({
+        data: [{ ...detail, process_state: listLoads === 1 ? 'preparing' : 'prepared' }],
+        total: 1, page: 1, page_size: 25,
+        status_counts: { pending: 0, in_progress: 1, completed: 0, flagged: 0 },
+      })
+    }
+    if (url.endsWith('/process-steps')) return Response.json(after)
+    return Response.json({ ...detail, status: 'in_progress', mycotoxin_results: [], process_logs: twoSteps })
+  })
+
+  function SampleList() {
+    const list = useQuery({ queryKey: ['sample-list', 'own_samples'], queryFn: ({ signal }) => listSamples('', 'access', signal) })
+    return <p>{`List step: ${list.data?.data[0]?.process_state ?? 'loading'}`}</p>
+  }
+
+  render(
+    <MemoryRouter initialEntries={['/samples']}>
+      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route element={<Outlet context={{
+              token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport: false, canDelete: false,
+              canAdvanceProcess: true, editScope: 'own_samples', userId: 7,
+            }} />}>
+              <Route path="/samples" element={<><SampleList /><Link to="/samples/detail?sample_id=A%2BB">Open detail</Link></>} />
+              <Route path="/samples/detail" element={<><SampleDetailPage /><Link to="/samples">Back to list</Link></>} />
+            </Route>
+          </Routes>
+        </QueryClientProvider>
+      </LocaleContext>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText('List step: preparing')).toBeVisible()
+  expect(listLoads).toBe(1)
+  await user.click(screen.getByRole('link', { name: 'Open detail' }))
+  await user.click(await screen.findByRole('button', { name: 'Approve step' }))
+  await user.click(within(screen.getByRole('dialog', { name: 'Approve this step?' })).getByRole('button', { name: 'Approve' }))
+  expect(await screen.findByText('Step approved: Prepared.')).toBeVisible()
+
+  expect(listLoads).toBe(1)
+  expect(client.getQueryState(['sample-list', 'own_samples'])?.isInvalidated).toBe(true)
+  await user.click(screen.getByRole('link', { name: 'Back to list' }))
+  expect(await screen.findByText('List step: prepared')).toBeVisible()
+  expect(listLoads).toBe(2)
 })
 
 it('starts afresh on history jumps between cached samples, forgetting typed text, filters and pop-ups, also after suspense', async () => {

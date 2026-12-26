@@ -5,11 +5,11 @@ import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { formCopy } from './formCopy'
 import { SampleError } from './SampleError'
-import { SampleForm } from './SampleForm'
+import { SampleForm, type FormFailure } from './SampleForm'
 import { parseSampleCriteria, readSampleID, sampleDetailUrl } from './sampleCriteria'
 import type { SamplesOutletContext } from './SamplesBoundary'
 import {
-  canEditSample, classifyWriteError, invalidateSampleQueries, noticeState, storedResults, suggestionOptions, valuesFromDetail, type WriteFailure,
+  canEditSample, classifyWriteError, invalidateSampleQueries, noticeState, storedResults, suggestionOptions, valuesFromDetail,
 } from './sampleWrite'
 import { getSample, listSampleFilterOptions, updateSample, type SampleWriteBody } from './samplesApi'
 import { sampleCopy } from './copy'
@@ -25,6 +25,12 @@ function EditLoading() {
       <output className="text-sm font-semibold text-muted">{formCopy[locale].loadingForm}</output>
     </div>
   )
+}
+
+/** An expired session, a lost right and a deleted sample say the same after a reload as after a save. */
+function classifyReloadError(error: unknown): FormFailure {
+  const failure = classifyWriteError(error)
+  return failure.kind === 'failed' ? { kind: 'reloadFailed' } : failure
 }
 
 function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }) {
@@ -61,9 +67,10 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
     return <p role="alert" className="ws-alert ws-alert-title">{t.editNotAllowed}</p>
   }
 
-  let failure: WriteFailure | null = null
-  if (detail.isRefetchError) failure = { kind: 'failed' }
+  let failure: FormFailure | null = null
   if (update.isError) failure = classifyWriteError(update.error)
+  // Not while it loads again: a message that goes and comes back is read out again.
+  else if (update.isIdle && detail.isRefetchError && !detail.isFetching) failure = classifyReloadError(detail.error)
   // reloads only increments on a successful Reload latest, so #results focuses the first form and not its keyed remounts.
   return (
     <SampleForm

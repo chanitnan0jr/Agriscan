@@ -28,6 +28,11 @@ it('localizes the region mismatch error', () => {
   expect(formCopy.en.errRegionMismatch).toContain('does not match')
 })
 
+it('explains a failed reload of the latest version in both languages', () => {
+  expect(formCopy.en.reloadFailed).toBe('Could not load the latest version. Try again.')
+  expect(formCopy.th.reloadFailed).toBe('โหลดเวอร์ชันล่าสุดไม่สำเร็จ ลองอีกครั้ง')
+})
+
 it('substitutes the sample id into notices', () => {
   expect(fillId(formCopy.en.created, 'A+B')).toBe('Sample A+B was created.')
   expect(fillId(formCopy.th.deleted, 'X-1')).toBe('ลบตัวอย่าง X-1 แล้ว')

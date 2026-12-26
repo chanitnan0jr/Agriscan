@@ -76,6 +76,18 @@ it('toggles activity groups', async () => {
   expect(last()).toBe('group=sign_in')
 })
 
+it('names the from and to calendar buttons after their fields in English', () => {
+  open()
+  expect(screen.getByRole('button', { name: 'Open calendar From date' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Open calendar To date' })).toBeVisible()
+})
+
+it('names the from and to calendar buttons after their fields in Thai', () => {
+  open('', 'th')
+  expect(screen.getByRole('button', { name: 'เปิดปฏิทิน ตั้งแต่วันที่' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'เปิดปฏิทิน ถึงวันที่' })).toBeVisible()
+})
+
 it('filters by a date range typed as dd/mm/yyyy', async () => {
   const { last } = open()
   await userEvent.type(screen.getByRole('textbox', { name: 'From date' }), '01022026')

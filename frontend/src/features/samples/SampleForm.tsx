@@ -369,8 +369,10 @@ function FieldErrorsSummary({ rows }: { rows: readonly { key: string; text: stri
   )
 }
 
+export type FormFailure = WriteFailure | { readonly kind: 'reloadFailed' }
+
 function SaveFailureAlert({ failure, onReload, onSignIn }: {
-  failure: WriteFailure | null; onReload: () => void; onSignIn: () => void
+  failure: FormFailure | null; onReload: () => void; onSignIn: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
@@ -379,6 +381,14 @@ function SaveFailureAlert({ failure, onReload, onSignIn }: {
       <section role="alert" className="ws-alert sample-form-alert">
         <p className="ws-alert-title">{t.conflictTitle}</p>
         <p>{t.conflictBody}</p>
+        <button type="button" className="ws-control" onClick={onReload}>{t.reload}</button>
+      </section>
+    )
+  }
+  if (failure?.kind === 'reloadFailed') {
+    return (
+      <section role="alert" className="ws-alert sample-form-alert">
+        <p className="ws-alert-title">{t.reloadFailed}</p>
         <button type="button" className="ws-control" onClick={onReload}>{t.reload}</button>
       </section>
     )
@@ -395,7 +405,7 @@ function SaveFailureAlert({ failure, onReload, onSignIn }: {
 
 function SaveBar({ ready, enteredCount, totalCount, unchanged, cancelTo, pending, disabled, submitLabel, failure, onReload, onSignIn }: {
   ready: boolean; enteredCount: number; totalCount: number; unchanged: boolean; cancelTo: string; pending: boolean; disabled: boolean
-  submitLabel: string; failure: WriteFailure | null; onReload: () => void; onSignIn: () => void
+  submitLabel: string; failure: FormFailure | null; onReload: () => void; onSignIn: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
@@ -455,7 +465,7 @@ export function SampleForm({ mode, initial, stored = noStored, focusResults = fa
   updatedAt: string
   options: SampleFormOptions
   pending: boolean
-  failure: WriteFailure | null
+  failure: FormFailure | null
   cancelTo: string
   onSubmit: (body: SampleWriteBody) => void
   onReload: () => void

@@ -92,7 +92,7 @@ it('re-syncs from the value prop but keeps the draft of a typed date', async () 
 })
 
 const open = async (user = userEvent.setup()) => {
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar Start date' }))
   return user
 }
 const day = (name: string | RegExp) => screen.getByRole('button', { name })
@@ -100,7 +100,7 @@ const focused = () => document.activeElement
 
 it('opens an in-app calendar dialog on the selected date and closes it from the button', async () => {
   render(<Harness initial="2026-05-09" />)
-  const button = screen.getByRole('button', { name: 'Open calendar' })
+  const button = screen.getByRole('button', { name: 'Open calendar Start date' })
   expect(button).toHaveAttribute('aria-expanded', 'false')
   expect(document.querySelector('input[type="date"]')).toBeNull()
   const user = await open()
@@ -121,9 +121,9 @@ it('closes on Escape and returns focus to the calendar button', async () => {
   const user = await open()
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar' }))
+  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar Start date' }))
   await user.keyboard('{Escape}')
-  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar' }))
+  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar Start date' }))
 })
 
 it('closes on an outside click but stays open for a click inside', async () => {
@@ -145,7 +145,7 @@ it('picks a day: reports ISO, shows dd/mm/yyyy, closes and refocuses the button'
   expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-05-18')
   expect(screen.getByLabelText('Start date')).toHaveValue('18/05/2026')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar' }))
+  expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar Start date' }))
 })
 
 it('navigates months with the header buttons without stealing focus and clamps the day', async () => {
@@ -247,7 +247,7 @@ it('shows English weekday headers Monday first and pads the month grid', async (
 
 it('shows Thai labels with the Gregorian year', async () => {
   render(<Harness initial="2026-05-09" locale="th" />)
-  await userEvent.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Open calendar Start date' }))
   const dialog = screen.getByRole('dialog', { name: 'เลือกวันที่' })
   expect(dialog).toHaveTextContent('พฤษภาคม 2026')
   expect(dialog).not.toHaveTextContent('2569')
@@ -304,7 +304,7 @@ it('passes name, aria and handlers through and disables both controls', () => {
   expect(field).toHaveAttribute('aria-describedby', 'why')
   fireEvent.keyDown(field, { key: 'Enter' })
   fireEvent.blur(field)
-  fireEvent.blur(screen.getByRole('button', { name: 'Open calendar' }))
+  fireEvent.blur(screen.getByRole('button', { name: 'Open calendar End date' }))
   expect(onKeyDown).toHaveBeenCalledOnce()
   expect(onBlur).toHaveBeenCalledTimes(2)
 })
@@ -312,7 +312,7 @@ it('passes name, aria and handlers through and disables both controls', () => {
 it('disables the text input and calendar button', () => {
   render(inLocale('en', <DateField label="End date" name="to" value="" calendarLabel="Open calendar" disabled onChange={vi.fn()} />))
   expect(screen.getByLabelText('End date')).toBeDisabled()
-  const button = screen.getByRole('button', { name: 'Open calendar' })
+  const button = screen.getByRole('button', { name: 'Open calendar End date' })
   expect(button).toBeDisabled()
   fireEvent.click(button)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -344,7 +344,7 @@ it('says nothing while typing or on the calendar button, then shows one describe
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
   await user.tab()
-  expect(screen.getByRole('button', { name: 'Open calendar' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Open calendar From date' })).toHaveFocus()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
   await user.tab()
@@ -445,7 +445,7 @@ it('shows only the caller message when aria-invalid is true and leaves focus mov
   await user.tab({ shift: true })
   expect(field).toHaveFocus()
   await user.tab()
-  expect(screen.getByRole('button', { name: 'Open calendar' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Open calendar From date' })).toHaveFocus()
   await user.tab()
   expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus()
   expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -463,7 +463,7 @@ it('clears the message when a day is chosen in the calendar after wrong text', a
   await user.tab()
   expect(screen.getByRole('alert')).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   expect(screen.getByRole('dialog', { name: 'Choose date' })).toBeVisible()
   await user.keyboard('{Enter}')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -514,7 +514,7 @@ it('replaces a wrong text with the chosen day even when that day is the value al
   expect(field).toHaveValue('09/05/202')
   await user.click(document.body)
   expect(screen.getByRole('alert')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   await user.click(screen.getByRole('button', { name: 'Saturday, 9 May 2026' }))
   expect(field).toHaveValue('09/05/2026')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -526,7 +526,7 @@ it('stays quiet while someone presses beside the days of the open calendar', asy
   const user = userEvent.setup()
   render(<BlurHarness />)
   await user.type(screen.getByLabelText('From date'), '120')
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   await user.click(screen.getByRole('columnheader', { name: 'Mo' }))
   expect(screen.getByRole('dialog', { name: 'Choose date' })).toHaveFocus()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -542,12 +542,12 @@ it('tells the caller that the control was left when a press beside it closes the
       onBlur={(event) => { if (!event.relatedTarget) onBlur() }} />
     <button type="button">Beside</button>
   </>))
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   await user.click(document.body)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(onBlur).toHaveBeenCalledOnce()
 
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   act(() => screen.getByRole('button', { name: 'Beside' }).focus())
   fireEvent.pointerDown(document.body)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -561,8 +561,30 @@ it('gives the focus back before a pop-up around it hears of the press beside', a
   const popup = () => { focused = document.activeElement }
   document.addEventListener('pointerdown', popup)
   render(<BlurHarness />)
-  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   await user.click(document.body)
   document.removeEventListener('pointerdown', popup)
-  expect(focused).toBe(screen.getByRole('button', { name: 'Open calendar' }))
+  expect(focused).toBe(screen.getByRole('button', { name: 'Open calendar From date' }))
+})
+
+it('includes both the calendar action and the field label in each button name', () => {
+  render(inLocale('en', <>
+    <DateField label="From date" name="date_from" value="" calendarLabel="Open calendar" onChange={vi.fn()} />
+    <DateField label="Collected through" name="date_to" value="" calendarLabel="Open calendar" onChange={vi.fn()} />
+  </>))
+  expect(screen.getByRole('button', { name: 'Open calendar From date' })).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(screen.getByRole('button', { name: 'Open calendar Collected through' })).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(screen.getByText('Open calendar From date')).toHaveClass('sr-only')
+  expect(screen.queryByRole('button', { name: 'Open calendar' })).not.toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'From date' })).toHaveAttribute('name', 'date_from')
+  expect(screen.getByRole('textbox', { name: 'Collected through' })).toHaveAttribute('name', 'date_to')
+  expect(screen.getByLabelText('From date')).toBe(screen.getByRole('textbox', { name: 'From date' }))
+  expect(screen.getByLabelText('Collected through')).toBe(screen.getByRole('textbox', { name: 'Collected through' }))
+})
+
+it('names the calendar button with the Thai action and Thai field label in Thai', () => {
+  render(inLocale('th', <DateField label="วันที่เริ่ม" name="date_from" value="" calendarLabel="เปิดปฏิทิน" onChange={vi.fn()} />))
+  expect(screen.getByRole('button', { name: 'เปิดปฏิทิน วันที่เริ่ม' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'เปิดปฏิทิน' })).not.toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'วันที่เริ่ม' })).toBeVisible()
 })
