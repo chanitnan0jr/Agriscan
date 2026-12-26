@@ -94,7 +94,7 @@ frontend/
 
 - เรียก API ผ่าน relative URL `/api/v1/...` ด้วย `credentials: 'same-origin'` เก็บ transport + RFC 9457 Problem Details parser ไว้ใน `shared/api/` และเก็บ DTO/endpoint ของแต่ละโดเมนไว้ใน `features/<feature>/`
 - คุมเมนู ปุ่ม และทางลัดด้วย **`permissions[]`** จาก `GET /api/v1/auth/me` (`can(action)`) ห้ามเดาสิทธิ์จากชื่อ Role และต้องแยก UI ให้ชัดครบ 4 สถานะ: `loading`, `empty`, `error`, และ `access denied` (ไม่เด้งกลับ `/` เงียบ ๆ)
-- รักษาความเข้มข้นสารพิษเป็น **exact decimal string** (ห้ามปัดหรือแปลงผ่าน `Number`/`float64` ก่อนแสดงผล), แสดง `"<LOD"` ตาม `is_below_lod`, คงแถบตัวกรอง Dashboard ไว้เสมอเมื่อผลเป็น `0` รายการ, และรองรับ `null` / อาร์เรย์ว่างสำหรับกลุ่มที่ถูกปกปิดใน Public Snapshot v2
+- รักษาความเข้มข้นสารพิษเป็น **exact decimal string** (ห้ามปัดหรือแปลงผ่าน `Number`/`float64` ก่อนแสดงผล), แสดง `"<LOD"` ตาม `is_below_lod`, คงแถบตัวกรอง Dashboard ไว้เสมอเมื่อผลเป็น `0` รายการ, และรองรับ `null` / อาร์เรย์ว่างใน Public Snapshot v2
 - ตัวแปร `VITE_*` ถือเป็นข้อมูลสาธารณะฝั่ง client ห้ามใส่ secret ใด ๆ ลง `VITE_*`
 
 ---

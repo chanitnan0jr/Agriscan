@@ -73,7 +73,7 @@ description: Workspace design system for every AgriScan frontend page — shell 
   - h1 2rem น้ำหนัก 650 (มือถือ 1.75rem), h2 1rem น้ำหนัก 650
   - label ขนาด 0.8125rem สี muted, หัวตาราง `.ws-table thead` ใช้ sentence case (ไม่ใช้ `text-transform`, `letter-spacing: normal`) ขนาด 0.8125rem น้ำหนัก 500 สี muted เหมือนกันทุกตาราง (label ของ KPI card ยังเป็นตัวพิมพ์ใหญ่ตามดีไซน์)
   - ตัวเลขทุกตัวใช้ `tabular-nums`
-- **ข้อมูล**: ค่าความเข้มข้นแสดงเป็น string ตามที่ API ส่งมา, `<LOD` แสดงเป็นข้อความ และกลุ่มที่ถูกปกปิด (`null`) แสดงเป็น `—` พร้อมคำอธิบาย ไม่แสดงเป็น `0`
+- **ข้อมูล**: ค่าความเข้มข้นแสดงเป็น string ตามที่ API ส่งมา, `<LOD` แสดงเป็นข้อความ และค่า `null` แสดงเป็น `—` พร้อมคำอธิบาย ไม่แสดงเป็น `0`
 
 ## 5. สถานะที่ทุกหน้าต้องมี
 
