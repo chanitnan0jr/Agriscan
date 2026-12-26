@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -221,6 +222,14 @@ func TestPGStoreIntegration(t *testing.T) {
 				t.Errorf("sort=%q pos %d = %s, want %s", tc.sort, i, rows[i].SampleID, want)
 			}
 		}
+		// The second page holds the third and fourth row of the whole order, not of the rows as they are stored. The same
+		// rows are asked for by their owner here, because a query without a search runs another way.
+		second, _, _, err := store.List(ctx, ListFilter{
+			QueryFilter: QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: userColID}, Sort: tc.sort}, Page: 2, PageSize: 2,
+		})
+		if err != nil || len(second) != 2 || second[0].SampleID != rows[2].SampleID || second[1].SampleID != rows[3].SampleID {
+			t.Errorf("sort=%q page 2 = %+v err=%v, want %s and %s", tc.sort, second, err, rows[2].SampleID, rows[3].SampleID)
+		}
 	}
 
 	// 5. Pagination OFFSET multiplication ((Page-1)*PageSize = 2).
@@ -425,6 +434,8 @@ func (r *queryRecorder) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data p
 
 func (r *queryRecorder) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
+var pageCutByID = regexp.MustCompile(`page AS \(\s*SELECT s\.id FROM matched s WHERE .+ ORDER BY .+ LIMIT \$\d+ OFFSET \$\d+\s*\)`)
+
 // A text search costs much per row, so the list query must run it once. Without one the CTE stays inline, so that
 // the count and the page can each use their own index of samples.
 func TestPGStoreListRunsATextSearchOnce(t *testing.T) {
@@ -456,8 +467,13 @@ func TestPGStoreListRunsATextSearchOnce(t *testing.T) {
 		if err != nil {
 			t.Fatalf("list with search %q: %v", tc.search, err)
 		}
-		if sent := strings.Join(recorder.sql, "\n"); !strings.Contains(sent, tc.want) {
+		sent := strings.Join(recorder.sql, "\n")
+		if !strings.Contains(sent, tc.want) {
 			t.Errorf("search %q: want %q in the query, got:\n%s", tc.search, tc.want, sent)
+		}
+		// Whole rows, or a LIMIT after the ROW_NUMBER, make a sorted page two to eight times as slow on 50,000 samples.
+		if strings.Contains(sent, "SELECT s.* FROM samples s") || !pageCutByID.MatchString(sent) {
+			t.Errorf("search %q: want the page cut by id alone before its rows are read, got:\n%s", tc.search, sent)
 		}
 	}
 }

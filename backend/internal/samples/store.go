@@ -197,19 +197,19 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleListItem, int
 	if strings.TrimSpace(f.Search) != "" {
 		materialize = "MATERIALIZED"
 	}
+	// matched holds only what is counted and sorted, and the page is cut by id alone: a ROW_NUMBER beside the LIMIT would
+	// sort every match in full, and whole rows are more to copy and to sort.
 	// #nosec G201 -- WHERE clauses and ORDER BY use static SQL fragments with parameterized $N arguments.
 	query := fmt.Sprintf(`
 		WITH matched AS %s (
-			SELECT s.* FROM samples s WHERE %s
+			SELECT s.id, s.sample_id, s.status, s.received_at, s.collection_date, s.region, s.province, s.district, s.food_feed_type
+			FROM samples s WHERE %s
+		),
+		page AS (
+			SELECT s.id FROM matched s WHERE %s ORDER BY %s LIMIT $%d OFFSET $%d
 		),
 		paged AS (
-			SELECT
-				ROW_NUMBER() OVER (ORDER BY %s) AS ord,
-				s.*
-			FROM matched s
-			WHERE %s
-			ORDER BY %s
-			LIMIT $%d OFFSET $%d
+			SELECT ROW_NUMBER() OVER (ORDER BY %s) AS ord, s.* FROM page JOIN samples s USING (id)
 		)
 		SELECT
 			c.total, c.pending, c.in_progress, c.completed, c.flagged,
@@ -268,7 +268,7 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleListItem, int
 				COUNT(*) FILTER (WHERE status = 'flagged') AS flagged
 			FROM matched s
 		) c
-	`, materialize, where, orderExpr, statusWhere, orderExpr, limitPos, offsetPos, statusWhere)
+	`, materialize, where, statusWhere, orderExpr, limitPos, offsetPos, orderExpr, statusWhere)
 
 	var (
 		total  int64
