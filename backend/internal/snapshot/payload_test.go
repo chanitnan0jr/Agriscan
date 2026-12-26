@@ -3,10 +3,12 @@ package snapshot
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 )
 
 func TestPayloadAndManifestJSONShape(t *testing.T) {
-	payload := Payload{SchemaVersion: 2, SnapshotID: "id", GeneratedAt: "g", ExpiresAt: "e", Sections: emptySections()}
+	payload := Payload{SchemaVersion: 2, SnapshotID: "id", GeneratedAt: "g", ExpiresAt: "e", Sections: dashboard.BuildSections(nil, dashboard.FilterOptions{})}
 	var decoded map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(mustJSON(t, payload)), &decoded); err != nil {
 		t.Fatal(err)
@@ -23,4 +25,13 @@ func TestPayloadAndManifestJSONShape(t *testing.T) {
 		`{"schema_version":2,"snapshot_id":"i","generated_at":"g","expires_at":"e","snapshot_url":"/v2/versions/i.json","checksum_sha256":"c"}` {
 		t.Errorf("manifest = %s", got)
 	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return string(b)
 }

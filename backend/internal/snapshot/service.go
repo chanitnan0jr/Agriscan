@@ -45,7 +45,7 @@ type Config struct {
 	Now func() time.Time
 }
 
-// Service builds a privacy-suppressed snapshot from PostgreSQL and hands it to a Publisher.
+// Service builds a lab-wide dashboard snapshot from PostgreSQL and hands it to a Publisher.
 type Service struct {
 	source    Source
 	weather   WeatherSource
@@ -111,26 +111,29 @@ func (s *Service) Publish(ctx context.Context) (Release, error) {
 	return rel, nil
 }
 
-func (s *Service) sections(ctx context.Context) (Sections, error) {
+func (s *Service) sections(ctx context.Context) (dashboard.Sections, error) {
 	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
 	rows, err := s.source.LoadSamples(ctx, samples.QueryFilter{Scope: scope})
 	if err != nil {
-		return Sections{}, fmt.Errorf("load samples: %w", err)
+		return dashboard.Sections{}, fmt.Errorf("load samples: %w", err)
 	}
 	options, err := s.source.LoadFilterOptions(ctx, scope)
 	if err != nil {
-		return Sections{}, fmt.Errorf("load filter options: %w", err)
+		return dashboard.Sections{}, fmt.Errorf("load filter options: %w", err)
 	}
-	return Build(dashboard.BuildSections(rows, options)), nil
+	return dashboard.BuildSections(rows, options), nil
 }
 
-// dataThrough is the end of the published (month-coarsened) collection_date range as a UTC midnight,
-// capped at today, or nil when no range is published.
-func dataThrough(r *DateRange, now time.Time) *time.Time {
+// dataThrough is the UTC midnight at the end of the latest collection month, capped at today.
+func dataThrough(r *dashboard.DateRange, now time.Time) *time.Time {
 	if r == nil {
 		return nil
 	}
-	end, _ := time.Parse(time.DateOnly, r.To)
+	end, err := time.Parse(time.DateOnly, r.To)
+	if err != nil {
+		return nil
+	}
+	end = end.AddDate(0, 1, -end.Day())
 	if today := platform.Today(now); end.After(today) {
 		end = today
 	}
@@ -139,7 +142,7 @@ func dataThrough(r *DateRange, now time.Time) *time.Time {
 
 // publicWeather resolves weather for the published province with the most samples. A weather failure
 // never blocks publishing; it degrades to the "unavailable" envelope.
-func (s *Service) publicWeather(ctx context.Context, provinces []Province, through *time.Time) json.RawMessage {
+func (s *Service) publicWeather(ctx context.Context, provinces []dashboard.ProvinceStat, through *time.Time) json.RawMessage {
 	if s.weather == nil || len(provinces) == 0 {
 		return nil
 	}
