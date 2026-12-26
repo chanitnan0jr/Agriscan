@@ -213,7 +213,7 @@ flowchart TD
 | `GET /openapi.json` | ไม่มี limiter | ต้องมี identity |
 | `GET /health` | ไม่มี | public (`Ping` timeout 2s) |
 
-รวม 33 route (method+path) ที่ลงทะเบียนใน `mux`: auth 9, samples 8, users 6, ingestion 4, audit 1, export 1, dashboard 1, weather 1, apidoc 1, health 1 (นับจาก `Register` ทุกโมดูล) รายละเอียดอยู่ใน [APIContract](../APIContract/README.md)
+จำนวนและรายการ route (method+path) ที่ลงทะเบียนใน `mux` อยู่ใน [APIContract](../APIContract/README.md)
 
 ### 3.3 สถานะโมดูลและ Data adapters
 
@@ -229,7 +229,7 @@ flowchart TD
 
 | รหัส | การตัดสินใจ | ผลได้และข้อแลกเปลี่ยน |
 |---|---|---|
-| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย (36 routes ในโค้ดปัจจุบัน) |
+| **ADR-001** (IMPLEMENTED) | **Go Single Binary (Stdlib-first: `net/http` + `pgx/v5`)** ไม่มี `chi`/`Huma`/`sqlc`/`cmd/worker` แยก | **ได้:** dependency น้อยมาก, compile เร็ว, กิน RAM ~20–50 MB บน single EC2, ไม่มี codegen pipeline ที่ต้องคอยซิงก์ · **แลก:** เขียน DTO/SQL scan มือเล็กน้อย ([รายการ route](../APIContract/README.md)) |
 | **ADR-002** (โค้ด IMPLEMENTED) | **Static Public Snapshot v2 (Private S3 + CloudFront OAC)** สำหรับ `Guest` | Guest เปิด snapshot ที่เผยแพร่แล้วระหว่าง EC2 ล่มได้ ข้อมูลสาธารณะอัปเดตรายชั่วโมงและแสดงเวลาของชุดที่เปิด [การสลับ v1/v2](../TechStack/Infrastructure.md#snapshot-cutover) |
 | **ADR-003** (IMPLEMENTED, แก้ 25 ธันวาคม 2026) | **Stateless Preview และบันทึกเบื้องหลัง** | Browser ส่งไฟล์เดิมพร้อมการยืนยันชุดรหัสซ้ำ Backend ตรวจ token ก่อนเขียนและใช้ unique constraint จัดการการชนที่เกิดพร้อมกัน แต่ละแถวบันทึก Sample ผลตรวจ และประวัติพร้อมกัน ครั้งละ 50 แถวต่อ transaction · **เหตุที่เปลี่ยนจาก Sync Commit:** ไฟล์ 5,000 แถวใช้ราว 70 วินาที เกิน `WriteTimeout 60s` ข้อมูลถูกบันทึกแต่ผู้ใช้ไม่ได้คำตอบ จึงตอบ `202` แล้วให้ goroutine เดียวใน API ทำต่อจากตาราง `import_jobs` · **แลก:** ทำได้ครั้งละหนึ่งไฟล์ทั้งระบบ และแบ่ง CPU กับ API [สัญญา Import](../APIContract/README.md#import-confirmation) |
 | **ADR-004** (โค้ด IMPLEMENTED) | **2 Containers บน EC2 และ timer สำรองใน process** | ตั้งเวลา 5 นาทีหลัง commit ล่าสุด ครบกำหนดภายใน 15 นาทีจาก commit แรกของชุด แล้วเขียน marker ให้ host รัน `pg_dump` หาก timer สูญหายหรือ dump ยังส่งไม่สำเร็จให้กู้จากสำเนาที่ใช้ได้ล่าสุด |
