@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -66,41 +67,41 @@ func TestPGStoreIntegration(t *testing.T) {
 	store := NewPGStore(pool)
 
 	// 1. Fail-closed scope checks.
-	if _, err := store.LoadFilterOptions(ctx, rbac.ScopeFilter{ActorID: 0, Scope: rbac.ScopeOwnSamples}); !errors.Is(err, samples.ErrScopeForbidden) {
-		t.Fatalf("LoadFilterOptions invalid scope err = %v", err)
-	}
-	if _, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: 0, Scope: rbac.ScopeOwnSamples}}); !errors.Is(err, samples.ErrScopeForbidden) {
-		t.Fatalf("LoadSamples invalid scope err = %v", err)
+	noActor := samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: 0, Scope: rbac.ScopeOwnSamples}}
+	if rows, _, err := store.Load(ctx, noActor); !errors.Is(err, samples.ErrScopeForbidden) || rows != nil {
+		t.Fatalf("Load invalid scope = (%+v, %v)", rows, err)
 	}
 
 	// 2. Researcher A (own_samples): 1 sample, 1 positive (100.0%), 3 tested toxins, 1 positive toxin (AFB1).
 	scopeA := rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}
-	foA, err := store.LoadFilterOptions(ctx, scopeA)
+	rowsA, foA, err := store.Load(ctx, samples.QueryFilter{Scope: scopeA})
 	if err != nil || len(foA.Commodities) != 1 || foA.Commodities[0] != "Corn" ||
 		foA.DateRange == nil || foA.DateRange.From != "2026-03-10" || foA.DateRange.To != "2026-03-10" {
-		t.Fatalf("LoadFilterOptions A = (%+v, %v)", foA, err)
+		t.Fatalf("options A = (%+v, %v)", foA, err)
 	}
-	rowsA, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scopeA})
-	if err != nil || len(rowsA) != 1 || !slices.Equal(rowsA[0].TestedToxins, []string{"AFB1", "DON", "OTA"}) || !slices.Equal(rowsA[0].PositiveToxins, []string{"AFB1"}) {
-		t.Fatalf("LoadSamples A = (%+v, %v)", rowsA, err)
+	if len(rowsA) != 1 || !slices.Equal(rowsA[0].TestedToxins, []string{"AFB1", "DON", "OTA"}) || !slices.Equal(rowsA[0].PositiveToxins, []string{"AFB1"}) {
+		t.Fatalf("rows A = %+v", rowsA)
 	}
 
 	// 3. Researcher B (own_samples): 1 sample with NULL collection_date -> DateRange is nil, 0 positive (0.0%).
 	scopeB := rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples}
-	foB, err := store.LoadFilterOptions(ctx, scopeB)
+	rowsB, foB, err := store.Load(ctx, samples.QueryFilter{Scope: scopeB})
 	if err != nil || foB.DateRange != nil || len(foB.Commodities) != 1 || foB.Commodities[0] != "Rice" {
-		t.Fatalf("LoadFilterOptions B = (%+v, %v)", foB, err)
+		t.Fatalf("options B = (%+v, %v)", foB, err)
 	}
-	rowsB, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scopeB})
-	if err != nil || len(rowsB) != 1 || !slices.Equal(rowsB[0].TestedToxins, []string{"OTA"}) || len(rowsB[0].PositiveToxins) != 0 {
-		t.Fatalf("LoadSamples B = (%+v, %v)", rowsB, err)
+	if len(rowsB) != 1 || !slices.Equal(rowsB[0].TestedToxins, []string{"OTA"}) || len(rowsB[0].PositiveToxins) != 0 {
+		t.Fatalf("rows B = %+v", rowsB)
 	}
 
 	// 4. Administrator (lab_all_samples, filtered to our test namespace via Search): sees both samples (1/2 = 50.0%).
 	scopeAdmin := rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}
-	rowsAdmin, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scopeAdmin, Search: ns})
+	rowsAdmin, _, err := store.Load(ctx, samples.QueryFilter{Scope: scopeAdmin, Search: ns})
 	if err != nil || len(rowsAdmin) != 2 {
-		t.Fatalf("LoadSamples Admin = (%+v, %v)", rowsAdmin, err)
+		t.Fatalf("rows Admin = (%+v, %v)", rowsAdmin, err)
+	}
+	noRows, allOptions, err := store.Load(ctx, samples.QueryFilter{Scope: scopeAdmin, Search: ns, Region: []string{"nowhere"}})
+	if err != nil || len(noRows) != 0 || !slices.Equal(allOptions.Regions, []string{"Central", "North"}) {
+		t.Fatalf("a filter without a match = (%+v, %+v, %v), want no rows and the options of the whole scope", noRows, allOptions, err)
 	}
 	secAdmin := BuildSections(rowsAdmin, foA)
 	if secAdmin.KPIs.TotalSamples != 2 || secAdmin.KPIs.PositiveSamples != 1 || secAdmin.KPIs.PositivePct != 50.0 {
@@ -126,7 +127,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"sample_type own A not widened", samples.QueryFilter{Scope: scopeA, SampleType: []string{"field", "market"}}, 1},
 		{"sample_type storage empty", samples.QueryFilter{Scope: scopeAdmin, Search: ns, SampleType: []string{"storage"}}, 0},
 	} {
-		rows, err := store.LoadSamples(ctx, tc.filter)
+		rows, _, err := store.Load(ctx, tc.filter)
 		if err != nil || len(rows) != tc.want {
 			t.Errorf("%s: got %d rows err=%v, want %d", tc.name, len(rows), err, tc.want)
 		}
@@ -142,10 +143,88 @@ func TestPGStoreIntegration(t *testing.T) {
 	// 5. Cancelled context errors.
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := store.LoadFilterOptions(canceledCtx, scopeA); err == nil {
-		t.Fatal("expected canceled context error on LoadFilterOptions")
+	if _, _, err := store.Load(canceledCtx, samples.QueryFilter{Scope: scopeA}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Load with a canceled context: %v", err)
 	}
-	if _, err := store.LoadSamples(canceledCtx, samples.QueryFilter{Scope: scopeA}); err == nil {
-		t.Fatal("expected canceled context error on LoadSamples")
+}
+
+// statements keeps the SQL that a pool runs and calls after when one is done.
+type statements struct {
+	sql   []string
+	after func(sql string)
+}
+
+func (s *statements) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	s.sql = append(s.sql, data.SQL)
+	return ctx
+}
+
+func (s *statements) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {
+	s.after(s.sql[len(s.sql)-1])
+}
+
+const beginMoment = "begin isolation level repeatable read read only"
+
+// tracedStore gives a store on the schema of pool that calls after with each statement that is done.
+func tracedStore(t *testing.T, pool *pgxpool.Pool, after func(sql string)) (*PGStore, *statements) {
+	t.Helper()
+	trace := &statements{after: after}
+	cfg := pool.Config()
+	cfg.ConnConfig.Tracer = trace
+	traced, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(traced.Close)
+	return NewPGStore(traced), trace
+}
+
+func TestLoadReadsOneMoment(t *testing.T) {
+	pool := openDashboardTestPool(t)
+	insert := func(id, region, date string) {
+		if _, err := pool.Exec(t.Context(), `
+			INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, sample_type, status)
+			VALUES ($1, 'food', 'Corn', $2, 'Rayong', $3, 'field', 'completed')`, id, region, date); err != nil {
+			t.Error(err)
+		}
+	}
+	insert("IT-MOMENT-1", "East", "2026-03-10")
+
+	saved := false
+	store, trace := tracedStore(t, pool, func(sql string) {
+		if !saved && sql != beginMoment { // the first of the two queries is done
+			saved = true
+			insert("IT-MOMENT-2", "North", "2026-04-20")
+		}
+	})
+	everything := samples.QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}}
+	rows, options, err := store.Load(t.Context(), everything)
+	if err != nil || len(trace.sql) != 4 || trace.sql[0] != beginMoment || trace.sql[3] != "commit" {
+		t.Fatalf("Load: %v, statements = %q, want two queries in one read-only transaction", err, trace.sql)
+	}
+	if len(rows) != 1 || !slices.Equal(options.Regions, []string{"East"}) || options.DateRange == nil || options.DateRange.To != "2026-03-10" {
+		t.Fatalf("rows = %+v, options = %+v: want both without the sample saved in between", rows, options)
+	}
+	rows, options, err = store.Load(t.Context(), everything)
+	if err != nil || len(rows) != 2 || !slices.Equal(options.Regions, []string{"East", "North"}) || options.DateRange.To != "2026-04-20" {
+		t.Fatalf("second Load = (%+v, %+v, %v): want both samples in both", rows, options, err)
+	}
+}
+
+func TestLoadErrors(t *testing.T) {
+	pool := openDashboardTestPool(t)
+	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+	// The options have the scope only, so a broken search text stops the second query alone.
+	if rows, options, err := NewPGStore(pool).Load(t.Context(), samples.QueryFilter{Scope: scope, Search: "\xff"}); err == nil || rows != nil || options.Regions != nil {
+		t.Fatalf("Load with invalid UTF-8 = (%+v, %+v, %v), want an error and nothing else", rows, options, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store, trace := tracedStore(t, pool, func(string) { cancel() })
+	if _, _, err := store.Load(ctx, samples.QueryFilter{Scope: scope}); !errors.Is(err, context.Canceled) || trace.sql[0] != beginMoment {
+		t.Fatalf("Load canceled after %q: %v", trace.sql, err)
+	}
+	if _, _, err := store.Load(t.Context(), samples.QueryFilter{Scope: scope}); err != nil {
+		t.Fatalf("Load after a canceled one: %v", err)
 	}
 }
