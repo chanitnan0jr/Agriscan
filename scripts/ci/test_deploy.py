@@ -69,12 +69,12 @@ class DeployTest(unittest.TestCase):
         self.env = self.root / ".env.ec2"
         self.env.write_text(f"API_IMAGE=ecr/repo@{OLD}\nSCHEMA_VERSION=2\n")
 
-    def deploy(self, failure=""):
+    def deploy(self, failure="", restored=False):
         original = self.env.read_text() if self.env.exists() else None
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL=failure)
         result = subprocess.run(["bash", "deploy", NEW], cwd=self.root, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, not failure, result.stderr)
-        if failure:
+        if failure and not restored:
             self.assertEqual(self.env.read_text() if self.env.exists() else None, original)
         self.assertFalse(list(self.root.glob(".release.*")))
         return (self.root / "events").read_text().splitlines()
@@ -125,17 +125,25 @@ class DeployTest(unittest.TestCase):
                 self.assertEqual(self.env.read_text(), content)
 
     def test_health_failure(self):
-        self.assertEqual(self.deploy("health")[-3:], ["rollback", "restored", "protect"])
+        self.assertEqual(self.deploy("health", restored=True)[-3:], ["rollback", "restored", "protect"])
 
     def test_rollback_uses_current_secrets_and_old_image(self):
         (self.root / "secrets").write_text("BACKUP_PASSWORD=" + "a"*32 + "\nMIGRATOR_PASSWORD=" + "b"*32 + "\nJWT_SECRET=rotated\n")
         self.env.write_text(f"JWT_SECRET=stale\nAPI_IMAGE=ecr/repo@{OLD}\nSCHEMA_VERSION=2\n")
-        self.deploy("health")
+        self.deploy("health", restored=True)
         seen = (self.root / "rollback-seen").read_text().splitlines()
         self.assertIn("JWT_SECRET=rotated", seen)
         self.assertNotIn("JWT_SECRET=stale", seen)
         self.assertEqual([line for line in seen if line.startswith("API_IMAGE=")], [f"API_IMAGE=ecr/repo@{OLD}"])
         self.assertIn("SCHEMA_VERSION=2", seen)
+
+    def test_healthy_rollback_persists_rotated_backup_password(self):
+        self.env.write_text(self.env.read_text() + "BACKUP_PASSWORD=" + "c"*32 + "\n")
+        self.env.chmod(0o600)
+        self.deploy("health", restored=True)
+        self.assertEqual(self.env.read_text(), (self.root / "rollback-seen").read_text())
+        self.assertIn("BACKUP_PASSWORD=" + "a"*32, self.env.read_text().splitlines())
+        self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
 
     def test_rollback_failure(self):
         self.assertEqual(self.deploy("switch,rollback")[-1], "rollback")
