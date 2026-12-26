@@ -66,7 +66,7 @@ flowchart LR
 flowchart TB
   browser["Browser SPA React 19"]
   subgraph compose["docker-compose local"]
-    caddy["frontend container Caddy 2.10 port 8080"]
+    caddy["frontend container Caddy port 8080"]
     api["api container Go single binary port 8080"]
     db[("db container PostgreSQL 16")]
   end
