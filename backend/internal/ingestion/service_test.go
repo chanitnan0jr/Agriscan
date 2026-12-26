@@ -3,7 +3,6 @@ package ingestion
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -375,8 +374,8 @@ func TestServicePreview(t *testing.T) {
 			len(prevCreate.FailedRows) != 1 || prevCreate.FailedRows[0].Code != "RESERVED_SAMPLE_ID" {
 			t.Fatalf("unexpected create preview: %+v err=%v", prevCreate, err)
 		}
-		if err := verifyPreviewToken(signer, prevCreate.PreviewToken, researcher.UserID, ModeCreate, sha256.Sum256([]byte(createCSV)), []string{"LAB-A"}, time.Now()); err != nil {
-			t.Fatalf("PreviewToken verification failed: %v", err)
+		if rows, err := verifyPreviewToken(signer, prevCreate.PreviewToken, researcher.UserID, ModeCreate, csvFile(createCSV), []string{"LAB-A"}, time.Now()); err != nil || rows != prevCreate.TotalRows || rows != 3 {
+			t.Fatalf("PreviewToken verification = %d, %v; want total rows %d", rows, err, prevCreate.TotalRows)
 		}
 
 		// Update preview separates matched (LAB-A), scope_forbidden (LAB-B), unmatched (LAB-MISS), and keeps empty PreviewToken.

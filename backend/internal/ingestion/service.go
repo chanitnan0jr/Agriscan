@@ -243,7 +243,7 @@ func (s *Service) Preview(ctx context.Context, actor rbac.Identity, authenticate
 	}
 	resp.FailedRows = append(resp.FailedRows, scopeFailures...)
 	if mode == ModeCreate {
-		resp.PreviewToken = issuePreviewToken(s.signer, s.previewTTL, actor.UserID, mode, upload.sha256, resp.DuplicateSampleIDs, time.Now())
+		resp.PreviewToken = issuePreviewToken(s.signer, s.previewTTL, actor.UserID, mode, upload, resp.DuplicateSampleIDs, resp.TotalRows, time.Now())
 	}
 	return resp, nil
 }

@@ -12,7 +12,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | ตรวจตัวตนและจำนวนงานพร้อมกันก่อนอ่าน multipart จำกัดขนาดคำขอ และส่ง JSON ของแถวผิดทีละรายการ |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสิทธิ์ตามโหมด (`requireModeScope`) แม่แบบ และ Preview ที่ค้นรหัสซ้ำเป็นชุด |
-| Import Jobs | [`job.go`](./job.go) | [`job_test.go`](./job_test.go) | `Start` ตรวจทั้งไฟล์และการยืนยันแล้วเข้าคิว, `Jobs`/`Job` อ่านประวัติและผลตามขอบเขต, นิยาม `JobStore` |
+| Import Jobs | [`job.go`](./job.go) | [`job_test.go`](./job_test.go) | `Start` ตรวจการยืนยัน (`create`) หรือทั้งไฟล์ (`update`) แล้วเข้าคิว, `Jobs`/`Job` อ่านประวัติและผลตามขอบเขต, นิยาม `JobStore` |
 | Worker | [`runner.go`](./runner.go) | [`runner_test.go`](./runner_test.go) | `RunJobs` ทำงานทีละงาน บันทึกครั้งละชุด ทำต่อหลังหยุด ตรวจสิทธิ์ปัจจุบัน และสั่งสำรองข้อมูล |
 | Report | [`report.go`](./report.go) | [`report_test.go`](./report_test.go) | เก็บแถวที่ไม่ได้บันทึกเป็น gzip JSON และส่งออกแบบสตรีม |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `SaveRows` เขียนหลายแถวพร้อม `audit_logs` ใน transaction เดียว ผ่าน `InsertSamples` และ `SaveChanges` ของ [`internal/samples`](../samples/README.md) |
@@ -32,7 +32,7 @@
 | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | — | คืนชื่อคอลัมน์ผลตรวจสำหรับตัวเลือกของแม่แบบ XLSX |
 | `POST /api/v1/import-templates` | `sample:view_list_detail` และ `sample:import_results` รายรหัส | `2 req/s, burst 5` | สร้างแม่แบบ Update XLSX จาก `sample_ids` สูงสุด 100 รายการและ `columns` ที่เลือก |
 | `POST /api/v1/imports/preview` | `sample:import_create` หรือ `sample:import_results` ตามโหมด | `2 req/s, burst 5` | รับ multipart `mode` และ `file` คืน `total_rows`, `valid_rows`, `blank_toxin_cells`, `duplicate_sample_ids`, `unmatched_sample_ids`, `ignored_columns`, `failed_rows` และ `preview_token` สำหรับ `create` |
-| `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | ตรวจทั้งไฟล์ เข้าคิว แล้วตอบ `202` พร้อมเลขงานก่อนบันทึกแถวแรก |
+| `POST /api/v1/imports` | ตามโหมด และ `sample:import_results` ตามขอบเขตเมื่อ `overwrite` | `2 req/s, burst 5` | ตรวจการยืนยัน (`create`) หรือทั้งไฟล์ (`update`) เข้าคิว แล้วตอบ `202` พร้อมเลขงานก่อนบันทึกแถวแรก |
 | `GET /api/v1/imports` | `sample:import_results` (`own`/`lab`) | — | ประวัติการนำเข้า ใหม่ไปเก่า (`before`, `limit`) |
 | `GET /api/v1/imports/{id}` | `sample:import_results` (`own`/`lab`) | — | ความคืบหน้า และเมื่อจบแล้วมี `unmatched_sample_ids` กับ `failed_rows` |
 
@@ -87,8 +87,7 @@ flowchart TD
     C -->|"mode = create"| D["Return duplicate_sample_ids + failed_rows + preview_token"]
     C -->|"mode = update"| E["Return unmatched_sample_ids + scope-checked failed_rows"]
     D --> F["POST /api/v1/imports (file + preview_token + confirmed_duplicate_ids + duplicate_policy)"]
-    F --> P["ตรวจไฟล์และประมาณขนาดรายงานทั้งชุด"]
-    P --> G{"ยืนยัน Preview สำเร็จหรือไม่"}
+    F --> G{"ยืนยัน Preview สำเร็จหรือไม่"}
     G -->|"Mismatch / Expired"| H["422 PREVIEW_INVALID"]
     G -->|"Valid"| JOB["CreateJob ใน import_jobs แล้วตอบ 202"]
     JOB --> I["RunJobs: อ่านไฟล์จากงาน ข้ามแถวที่บันทึกแล้ว รวมแถวที่เหลือเป็นชุดให้ SaveRows"]
@@ -110,7 +109,7 @@ flowchart TD
 ### ตัวทำงานเบื้องหลัง ([`runner.go`](./runner.go))
 
 - `runServe` เริ่ม `RunJobs` ในหนึ่ง goroutine ของ API งานใหม่ปลุกตัวทำงานทันที และตัวทำงานมองหางานเองทุก `Config.PollEvery` (`10s`) advisory lock ของตาราง `import_jobs` กันสอง process ทำพร้อมกัน
-- `Start` อ่านทั้งไฟล์ก่อนรับงาน ข้อผิดพลาดระดับไฟล์จึงตอบเป็น `4xx` ทันทีเหมือนเดิม
+- ข้อผิดพลาดระดับไฟล์ตอบเป็น `4xx` ก่อนรับงานเสมอ: โหมด `update` ตรวจทั้งไฟล์ใน `Start` ส่วนโหมด `create` ตรวจไปแล้วใน Preview `Start` จึงตรวจเพียง preview token และใช้จำนวนแถวจากในนั้น ถ้าตัวทำงานรุ่นใหม่กว่าอ่านไฟล์ที่รับไว้ไม่ได้ งานจบเป็น `failed` พร้อม `INVALID_FILE_FORMAT`
 - ตัวทำงานบันทึกครั้งละ `Config.ChunkRows` (`50`) แถวใน transaction เดียว แถวที่รหัสชนกัน ไม่พบ หรือนอกขอบเขตถูกปฏิเสธเฉพาะแถวนั้น ถ้าฐานข้อมูลคืน error ทั้งชุดจะย้อนกลับและถูกบันทึกใหม่ทีละแถว แถวเสียจึงถูกรายงานแถวเดียวและแถวอื่นยังถูกบันทึก
 - ทุก `Config.ProgressEvery` (`1s`) ตัวทำงานบันทึกความคืบหน้าและอ่าน role ปัจจุบันของบัญชี role ที่เปลี่ยนมีผลกับแถวถัดไป บัญชีที่ถูกปิดหรือหมดสิทธิ์ทำให้งานจบเป็น `failed` โดยแถวที่บันทึกแล้วยังอยู่
 - เมื่อ process หยุดหรือฐานข้อมูลขัดข้อง งานคงสถานะ `processing` และถูกหยิบมาทำต่อ `WrittenRows` อ่าน `row_number` ที่บันทึกแล้วจาก `audit_logs` แถวเหล่านั้นถูกนับแต่ไม่เขียนซ้ำ
@@ -129,7 +128,7 @@ flowchart TD
   - ปฏิเสธค่าติดลบ (`-0`, `-1`), `NaN`, `Inf` และข้อความที่ขึ้นต้นด้วย `<` แต่ตามด้วยค่าที่อ่านไม่ได้ ทั้งหมดรายงานเป็น `INVALID_TOXIN_VALUE`
 - **ขีดจำกัดการอ่านไฟล์** ([`parser.go`](./parser.go) · [`service.go`](./service.go))
   - `MaxFileBytes` มีค่าเริ่มต้น `20 MiB` และ handler เผื่ออีก `2 MiB` สำหรับ multipart ทั้งคำขอ เมื่อเสร็จงาน handler ปิดไฟล์และลบไฟล์ multipart ชั่วคราว
-  - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ `Start` คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
+  - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ `Start` ของโหมด `update` คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
   - `MaxConcurrentUploads` มีค่าเริ่มต้นหนึ่งคำขอต่อ instance รวม Preview และ `POST /imports` หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนช่องหลังส่งผลตอบกลับ
   - CSV อ่านทีละ record และจำกัด `16,384` คอลัมน์ต่อ record ส่วน XLSX อ่านค่าดิบจากชีตแรก โดยจำกัดขนาดรวมหลังคลาย ZIP ที่ `50 MiB` และใช้ไฟล์ชั่วคราวเมื่อ XML ของ worksheet หรือ shared strings เกินเกณฑ์ `32 MiB`
 - **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
@@ -147,7 +146,7 @@ flowchart TD
   - `collection_date` รับข้อความ `YYYY-MM-DD` หรือเซลล์วันที่จริงของ Excel ทั้งระบบวันที่ 1900 และ 1904 ช่องว่างบันทึกเป็น `NULL` สำหรับแถวที่สร้างหรือเขียนทับ [ตัวอ่านวันที่ XLSX](./xlsx.go)
   - `overwrite` และ `update` คง `recorded_by_id`, `received_at` และสถานะ `flagged` ผลของสารที่มีคอลัมน์ในไฟล์จะถูกเขียน ส่วนผลของสารที่ไม่มีคอลัมน์จะคงค่าเดิม
 - **Preview token** ([`token.go`](./token.go))
-  - Token อายุ 15 นาทีผูกกับผู้ใช้ โหมด SHA-256 ของไฟล์เดิม และ SHA-256 ของชุดรหัสซ้ำ ระบบตัดช่องว่างรอบรหัส ทิ้งรหัสว่าง และรวมรหัสซ้ำก่อนตรวจชุดโดยไม่ขึ้นกับลำดับ
+  - Token อายุ 15 นาทีผูกกับผู้ใช้ โหมด SHA-256 และนามสกุลของไฟล์เดิม และ SHA-256 ของชุดรหัสซ้ำ พร้อมจำนวนแถวที่ Preview นับได้ ระบบตัดช่องว่างรอบรหัส ทิ้งรหัสว่าง และรวมรหัสซ้ำก่อนตรวจชุดโดยไม่ขึ้นกับลำดับ
 
 ---
 

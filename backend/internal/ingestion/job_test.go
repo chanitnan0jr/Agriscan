@@ -1,6 +1,7 @@
 package ingestion
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -145,8 +146,16 @@ func testSigner(t *testing.T) *platform.HMACSigner {
 func createRequest(signer *platform.HMACSigner, userID int64, file string, policy DuplicatePolicy, ids ...string) CommitRequest {
 	return CommitRequest{
 		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), ConfirmedDuplicateIDs: ids, DuplicatePolicy: policy,
-		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, sha256.Sum256([]byte(file)), ids, time.Now()),
+		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, csvFile(file), ids, previewRows(file), time.Now()),
 	}
+}
+
+func csvFile(data string) importFile {
+	return importFile{ext: ".csv", data: []byte(data), sha256: sha256.Sum256([]byte(data))}
+}
+
+func previewRows(file string) int {
+	return strings.Count(strings.TrimSuffix(file, "\n"), "\n")
 }
 
 func updateRequest(file string) CommitRequest {
@@ -180,6 +189,80 @@ func TestServiceStartQueuesACheckedFile(t *testing.T) {
 	}
 }
 
+func TestServiceStartUsesPreviewRowsWithoutParsingFile(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nLAB-1,Rice,Central,Bangkok,1\n"
+	store := &stubStore{}
+	svc := NewService(store, signer, Config{})
+	req := CommitRequest{
+		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+		PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, csvFile(file), nil, 7, time.Now()),
+	}
+	job, err := svc.Start(t.Context(), researcher10, true, req)
+	if err != nil || job.TotalRows != 7 || store.jobs[0].TotalRows != 7 {
+		t.Fatalf("Start with token rows = %+v, %v; queued total = %d", job, err, store.jobs[0].TotalRows)
+	}
+
+	const broken = "sample_id,sub_type,region,province\nLAB-1,Rice,Central,Bangkok\nLAB-2,\""
+	req = CommitRequest{
+		Mode: ModeCreate, Filename: "broken.csv", File: strings.NewReader(broken), DuplicatePolicy: PolicySkip,
+		PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, csvFile(broken), nil, 1, time.Now()),
+	}
+	if job, err := svc.Start(t.Context(), researcher10, true, req); err != nil || job.TotalRows != 1 {
+		t.Fatalf("Start did not take a signed token for a file the reader refuses: %+v, %v", job, err)
+	}
+}
+
+func TestServiceStartKeepsHeaderOnlyPreviewToken(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	for _, tc := range []struct {
+		name, filename string
+		data           []byte
+	}{
+		{name: "csv", filename: "header.csv", data: []byte("sample_id,sub_type,region,province\n")},
+		{name: "xlsx", filename: "header.xlsx", data: func() []byte {
+			var buf bytes.Buffer
+			if err := writeTemplate(&buf, ModeCreate, FormatXLSX); err != nil {
+				t.Fatal(err)
+			}
+			return buf.Bytes()
+		}()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &stubStore{}
+			svc := NewService(store, signer, Config{})
+			prev, err := svc.Preview(t.Context(), researcher10, true, ModeCreate, tc.filename, bytes.NewReader(tc.data))
+			if err != nil || prev.TotalRows != 0 || prev.PreviewToken == "" {
+				t.Fatalf("header-only preview = %+v, %v", prev, err)
+			}
+			job, err := svc.Start(t.Context(), researcher10, true, CommitRequest{
+				Mode: ModeCreate, Filename: tc.filename, File: bytes.NewReader(tc.data), DuplicatePolicy: PolicySkip, PreviewToken: prev.PreviewToken,
+			})
+			if err != nil || job.TotalRows != 0 || store.jobs[0].TotalRows != 0 {
+				t.Fatalf("header-only Start = %+v, %v; queued total = %d", job, err, store.jobs[0].TotalRows)
+			}
+		})
+	}
+}
+
+func TestCreateJobWhoseFileTheWorkerRefusesEndsFailed(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province\nOK,Rice,Central,Bangkok\nBAD,\""
+	store := &stubStore{createFn: func(context.Context, ParsedRow, int64) error { return nil }}
+	svc := NewService(store, signer, Config{})
+	start(t, svc, researcher10, createRequest(signer, 10, file, PolicySkip))
+	if err := svc.runPending(t.Context()); err != nil {
+		t.Fatalf("runPending: %v", err)
+	}
+	outcome, _ := ended(t, store, 1)
+	if outcome.ErrorCode != jobErrFile || outcome.Counts != (JobCounts{ProcessedRows: 1, CreatedCount: 1}) {
+		t.Fatalf("outcome = %+v, want failed with %s after the saved row", outcome, jobErrFile)
+	}
+}
+
 func TestServiceStartRefusesBeforeQueueing(t *testing.T) {
 	t.Parallel()
 	signer := testSigner(t)
@@ -201,8 +284,17 @@ func TestServiceStartRefusesBeforeQueueing(t *testing.T) {
 		{name: "not a spreadsheet", actor: researcher10, req: with(func(r *CommitRequest) { r.Filename = "a.txt" }), want: ErrInvalidFileFormat},
 		{name: "syntax error in the last row", actor: researcher10, req: updateRequest("sample_id,AFB1\nLAB-1,1\nLAB-2,\""), want: ErrInvalidFileFormat},
 		{name: "report could be too large", actor: researcher10, req: updateRequest("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"), budget: 500, want: ErrReportTooLarge},
+		{name: "missing preview", actor: researcher10, req: with(func(r *CommitRequest) { r.PreviewToken = "" }), want: ErrPreviewInvalid},
 		{name: "forged preview", actor: researcher10, req: with(func(r *CommitRequest) { r.PreviewToken = "bad" }), want: ErrPreviewInvalid},
 		{name: "duplicates changed", actor: researcher10, req: with(func(r *CommitRequest) { r.ConfirmedDuplicateIDs = []string{"LAB-1"} }), want: ErrPreviewInvalid},
+		{name: "file kind changed", actor: researcher10, req: with(func(r *CommitRequest) { r.Filename = "new.xlsx" }), want: ErrPreviewInvalid},
+		{name: "preview from before deployment", actor: researcher10, req: with(func(r *CommitRequest) {
+			r.PreviewToken = legacyPreviewToken(signer, 10, ModeCreate, csvFile(file), nil, time.Now())
+		}), want: ErrPreviewInvalid},
+		{name: "broken file and forged preview", actor: researcher10, req: with(func(r *CommitRequest) {
+			r.File = strings.NewReader("sample_id,sub_type,region,province\nLAB-1,Rice,Central,Bangkok\nLAB-2,\"")
+			r.PreviewToken = "bad"
+		}), want: ErrPreviewInvalid},
 		{name: "another import is running", actor: researcher10, req: valid(), queue: ErrImportInProgress, want: ErrImportInProgress},
 	} {
 		store := &stubStore{stubJobs: stubJobs{errs: map[string][]error{"create": {tc.queue}}}}
