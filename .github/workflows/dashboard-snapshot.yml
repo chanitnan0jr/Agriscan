@@ -9,7 +9,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main' && vars.SNAPSHOT_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30 # ssm.sh asks 125 times, 10 s apart, before it gives up and says so
     environment: production-snapshot
     permissions:
       contents: read
