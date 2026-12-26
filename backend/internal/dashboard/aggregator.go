@@ -585,7 +585,11 @@ func sortedKeys(set map[string]struct{}) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
+// uniqueSorted returns items itself when there is nothing to change, so callers must only read the result.
 func uniqueSorted(items []string) []string {
+	if len(items) > 0 && isUniqueSorted(items) {
+		return items
+	}
 	out := make([]string, 0, len(items))
 	for _, raw := range items {
 		if v := strings.ToUpper(strings.TrimSpace(raw)); v != "" {
@@ -594,6 +598,18 @@ func uniqueSorted(items []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// isUniqueSorted checks the order because the database sorts by its own collation, not by Go's.
+func isUniqueSorted(items []string) bool {
+	previous := ""
+	for _, item := range items {
+		if item <= previous || item != strings.ToUpper(strings.TrimSpace(item)) {
+			return false
+		}
+		previous = item
+	}
+	return true
 }
 
 func topKey(counts map[string]int, fallback string) string {
