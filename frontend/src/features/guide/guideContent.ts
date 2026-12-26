@@ -293,8 +293,8 @@ function importing(context: Context): GuideSection {
       h(say('Step by step', 'ทีละขั้น')),
       importSteps(context),
       note(say(
-        `A column whose name is misspelled or unknown is not imported, nor is a second column for the same toxin. ${q(i.stepReview)} lists such columns under ${q(i.ignoredColumns)}. Check that no toxin you tested is among them.`,
-        `คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น ${q(i.stepReview)} แสดงคอลัมน์เหล่านี้ที่ ${q(i.ignoredColumns)} ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น`,
+        `A column whose name is misspelled or unknown is not imported, nor is a second column for the same detail or toxin. ${q(i.stepReview)} lists such columns under ${q(i.ignoredColumns)}. Check that no toxin you tested is among them.`,
+        `คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของรายละเอียดหรือสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น ${q(i.stepReview)} แสดงคอลัมน์เหล่านี้ที่ ${q(i.ignoredColumns)} ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น`,
       )),
       note(say(
         'An import can replace a saved toxin result, but cannot remove one. Remove it on the edit form.',

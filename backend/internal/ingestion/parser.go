@@ -389,10 +389,11 @@ const (
 )
 
 type columnDef struct {
-	name          string
-	kind          colKind
-	repeatedToxin bool
-	toxinCode     string
+	name      string
+	title     string // of a sample detail: the header cell that named it, in either row
+	kind      colKind
+	repeated  bool // an earlier column holds the same field or toxin, and that one counts
+	toxinCode string
 }
 
 type headerSpec struct {
@@ -449,11 +450,15 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		}
 		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
 		def.name = diagnosticColumnName(usedNames, def.name, i+1)
-		seen[def.kind] = true
-		if def.kind == colToxin {
-			_, def.repeatedToxin = seenToxins[def.toxinCode]
+		switch def.kind {
+		case colIgnore, colSampleID: // the last sample ID column counts, see findIgnored
+		case colToxin:
+			_, def.repeated = seenToxins[def.toxinCode]
 			seenToxins[def.toxinCode] = struct{}{}
+		default:
+			def.repeated = seen[def.kind]
 		}
+		seen[def.kind] = true
 		spec.cols[i] = def
 		if def.kind == colSampleID {
 			spec.sampleColumn = i
@@ -479,26 +484,32 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 }
 
 // findIgnored returns the titles, as written and in file order, that hold values this mode does not import: nothing under
-// the title is used, or a toxin or sample ID is there again and only one column of it counts. In a two-row machine file a
+// the title is used, or a field, toxin or sample ID is there again and only one column of it counts. In a two-row machine file a
 // title covers several columns; the retention time beside an imported concentration and the run details under the sample
 // title are left out, because no result is lost with them.
 func findIgnored(spec headerSpec, titles []string, twoRow bool, mode Mode) []string {
 	ignored := []string{}
-	title, used, repeated := "", false, false
+	title, used, repeated, place := "", false, false, 0
 	report := func() {
 		if title != "" && (!used || repeated) {
-			ignored = append(ignored, title)
+			ignored = slices.Insert(ignored, place, title)
 		}
 	}
 	for i, def := range spec.cols {
 		if label := cellAt(titles, i); !twoRow || (label != "" && label != title) {
 			report()
-			title, repeated = label, false
+			title, repeated, place = label, false, len(ignored)
 			used = twoRow && isSampleHeaderGroup(label)
+		}
+		if def.repeated && def.kind != colToxin && def.importedIn(mode) {
+			// Named by itself: in a two-row file the title above it also covers columns that are used.
+			ignored = append(ignored, def.title)
+			used = used || def.title == title
+			continue
 		}
 		// The last sample ID column is the one in use; an earlier one is lost with its title, like a toxin that is there again.
 		lostID := def.kind == colSampleID && i != spec.sampleColumn
-		if def.repeatedToxin || lostID && isSampleHeaderGroup(title) {
+		if def.repeated && def.kind == colToxin || lostID && isSampleHeaderGroup(title) {
 			repeated = true
 			continue
 		}
@@ -550,7 +561,7 @@ func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *i
 		*sampleIDFallback = idx
 	}
 	if kind, ok := metadataAliases[n1]; ok {
-		return columnDef{name: displayName, kind: kind}
+		return columnDef{name: displayName, title: r1, kind: kind}
 	}
 	if code, ok := samples.ResolveToxinCode(r1); ok {
 		return columnDef{name: displayName, kind: colToxin, toxinCode: code}
@@ -565,7 +576,7 @@ func resolveTwoRowColumnDef(r1, r2, n2, displayName, groupCode string) (columnDe
 		return columnDef{name: displayName, kind: colIgnore}, true
 	}
 	if kind, ok := metadataAliases[n2]; ok {
-		return columnDef{name: displayName, kind: kind}, true
+		return columnDef{name: displayName, title: r2, kind: kind}, true
 	}
 	if n2 == "name" && isSampleHeaderGroup(r1) {
 		return columnDef{name: displayName, kind: colSampleID}, true
@@ -653,7 +664,7 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 	for i, def := range spec.cols {
 		val := cellAt(rec, i)
 		rawRow[def.name] = val
-		if !def.importedIn(mode) {
+		if !def.importedIn(mode) || def.repeated && def.kind != colToxin {
 			continue
 		}
 		applyColumnCell(def, val, rowNum, i+1, workbook, &out, spec.toxinCount, setErr)
@@ -732,7 +743,7 @@ func appendParsedToxin(def columnDef, val string, out *ParsedRow, toxinCount int
 		return
 	}
 	// Repeated columns must still pass validation, but only the first contributes a result.
-	if def.repeatedToxin {
+	if def.repeated {
 		return
 	}
 	if out.Results == nil {
