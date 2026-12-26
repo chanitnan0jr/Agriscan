@@ -325,7 +325,7 @@ var goTypes = map[string]any{
 	"User": users.User{}, "UserList": users.ListResult{}, "UserResponse": users.UserResponse{}, "IssuedUser": users.Issued{},
 	"CreateUserRequest": users.CreateRequest{}, "PatchUserRequest": users.PatchRequest{},
 	"AuditPerson": audit.Person{}, "AuditItem": audit.Item{}, "AuditPage": audit.Page{},
-	"SampleSummary": samples.SampleSummary{}, "SampleDetail": samples.SampleDetail{}, "MycotoxinResult": samples.MycotoxinResult{},
+	"SampleListItem": samples.SampleListItem{}, "SampleDetail": samples.SampleDetail{}, "MycotoxinResult": samples.MycotoxinResult{},
 	"ProcessLog": samples.ProcessLog{}, "SampleList": samples.ListResult{}, "StatusCounts": samples.StatusCounts{},
 	"SampleLocation": samples.SampleLocation{}, "Toxin": samples.Toxin{}, "ProvinceOption": samples.ProvinceOption{},
 	"SampleFilterOptions": samples.FilterOptions{}, "CreateSampleRequest": samples.CreateRequest{},

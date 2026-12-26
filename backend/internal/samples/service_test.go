@@ -13,7 +13,7 @@ import (
 )
 
 type stubStore struct {
-	listFn    func(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
+	listFn    func(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error)
 	getFn     func(ctx context.Context, sampleID string) (SampleDetail, error)
 	optionsFn func(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
 	createFn  func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
@@ -42,7 +42,7 @@ func (s *stubStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilte
 	return s.optionsFn(ctx, scope)
 }
 
-func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+func (s *stubStore) List(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 	return s.listFn(ctx, f)
 }
 
@@ -57,15 +57,15 @@ func TestServiceList(t *testing.T) {
 	t.Run("normalizes pagination, trims enums, accepts valid filters & From==To, and passes results", func(t *testing.T) {
 		t.Parallel()
 		var gotFilter ListFilter
-		wantRow := SampleSummary{ID: 7, SampleID: "LAB-2026-007"}
+		wantRow := SampleListItem{SampleSummary: SampleSummary{ID: 7, SampleID: "LAB-2026-007"}, ProcessState: new("registered")}
 		wantCounts := StatusCounts{Pending: 1, InProgress: 2, Completed: 3, Flagged: 4}
 		svc := NewService(&stubStore{
-			listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+			listFn: func(_ context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 				gotFilter = f
 				if f.PageSize == 25 {
 					return nil, 0, StatusCounts{}, nil
 				}
-				return []SampleSummary{wantRow}, 1, wantCounts, nil
+				return []SampleListItem{wantRow}, 1, wantCounts, nil
 			},
 		}, 20)
 
@@ -96,7 +96,7 @@ func TestServiceList(t *testing.T) {
 	t.Run("rejects overflowing offset but allows the last supported offset", func(t *testing.T) {
 		t.Parallel()
 		var called int
-		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 			called++
 			if f.Page != math.MaxInt/100+1 || f.PageSize != 100 {
 				t.Fatalf("unexpected offset boundary filter: %+v", f)
@@ -136,7 +136,7 @@ func TestServiceList(t *testing.T) {
 		t.Parallel()
 		dbErr := errors.New("connection lost")
 		svc := NewService(&stubStore{
-			listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+			listFn: func(context.Context, ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 				return nil, 0, StatusCounts{}, dbErr
 			},
 		}, 20)
@@ -265,7 +265,7 @@ func TestServiceListFilterOptions(t *testing.T) {
 func TestServiceListRejectsTooManyFilterValues(t *testing.T) {
 	t.Parallel()
 	called := 0
-	svc := NewService(&stubStore{listFn: func(context.Context, ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+	svc := NewService(&stubStore{listFn: func(context.Context, ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 		called++
 		return nil, 0, StatusCounts{}, nil
 	}}, 2)

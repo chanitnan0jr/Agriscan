@@ -35,11 +35,11 @@ func TestPGStoreIntegration(t *testing.T) {
 	}
 
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, status, recorded_by_id)
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, sample_type, status, recorded_by_id)
 		VALUES
-			($1, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-01', 'completed', $4),
-			($2, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-15', 'completed', $4),
-			($3, 'food', 'Rice', 'Central', 'Bangkok', '2026-03-20', 'completed', $5)
+			($1, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-01', 'field', 'completed', $4),
+			($2, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-15', 'field', 'completed', $4),
+			($3, 'food', 'Rice', 'Central', 'Bangkok', '2026-03-20', 'market', 'completed', $5)
 	`, ns+"-1", ns+"-2", ns+"-3", userAID, userBID); err != nil {
 		t.Fatalf("seed samples: %v", err)
 	}
@@ -81,6 +81,9 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"single of two", samples.QueryFilter{Scope: adminScope, Search: ns, Province: []string{"Bangkok", "Nowhere"}}, "Bangkok", "2026-03-20"},
 		{"own scope not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Province: []string{"Bangkok", "Chiang Mai"}}, "Chiang Mai", "2026-03-15"},
 		{"own scope other owner only", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples}, Region: []string{"North", "Central"}}, "Bangkok", "2026-03-20"},
+		{"sample_type field", samples.QueryFilter{Scope: adminScope, Search: ns, SampleType: []string{"field"}}, "Chiang Mai", "2026-03-15"},
+		{"sample_type OR", samples.QueryFilter{Scope: adminScope, Search: ns, SampleType: []string{"market", "field"}}, "Chiang Mai", "2026-03-20"},
+		{"sample_type own B", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples}, SampleType: []string{"field", "market"}}, "Bangkok", "2026-03-20"},
 	} {
 		prov, maxD, err := store.ResolveScopeStats(ctx, tc.filter)
 		if err != nil || prov != tc.wantProv || maxD == nil || maxD.Format(time.DateOnly) != tc.wantMax {

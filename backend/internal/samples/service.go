@@ -46,7 +46,7 @@ func (s *Service) List(ctx context.Context, f ListFilter) (ListResult, error) {
 		return ListResult{}, err
 	}
 	if rows == nil {
-		rows = []SampleSummary{}
+		rows = []SampleListItem{}
 	}
 	return ListResult{
 		Data:         rows,

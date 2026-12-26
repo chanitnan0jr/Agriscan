@@ -135,12 +135,13 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 			Region:       []string{"Central"},
 			Province:     []string{"Bangkok"},
 			SubType:      []string{"Rice"},
+			SampleType:   []string{"field"},
 			FoodFeedType: "food",
 			Status:       "completed",
 			From:         &from,
 			To:           &to,
 		}, []string{"S1", "S2"})
-		if !ok || len(args) != 10 || !strings.Contains(where, "s.recorded_by_id = $1") ||
+		if !ok || len(args) != 11 || !strings.Contains(where, "s.sample_type = ANY($7") || !slices.Equal(args[6].([]string), []string{"field"}) || !strings.Contains(where, "s.recorded_by_id = $1") ||
 			!strings.Contains(where, "s.sample_id = ANY($2)") || !strings.Contains(where, "ESCAPE '\\'") ||
 			args[2] != `%a\%b\_c\\d%` || !slices.Equal(args[1].([]string), []string{"S1", "S2"}) {
 			t.Fatalf("BuildWhere own unexpected: ok=%v where=%q args=%#v", ok, where, args)
@@ -189,6 +190,46 @@ func TestParseQueryFilterMultiValue(t *testing.T) {
 	// Parsing itself applies no count limit.
 	if got, err := ParseQueryFilter(url.Values{"region": {"A", "B", "C", "D"}}, sf); err != nil || len(got.Region) != 4 {
 		t.Fatalf("parse must not limit counts: %+v %v", got, err)
+	}
+}
+
+func TestQueryFilterSampleType(t *testing.T) {
+	t.Parallel()
+	sf := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}
+
+	got, err := ParseQueryFilter(url.Values{"sample_type": {" field ", "market", "", "field", "  ", "export"}}, sf)
+	if err != nil || !slices.Equal(got.SampleType, []string{"field", "market", "export"}) {
+		t.Fatalf("ParseQueryFilter sample_type got %+v err=%v", got.SampleType, err)
+	}
+	if _, err := ParseQueryFilter(url.Values{"sample_type": {"field", "bad\xff"}}, sf); !errors.Is(err, ErrValidation) ||
+		!strings.Contains(err.Error(), "sample_type must be valid UTF-8") {
+		t.Fatalf("sample_type invalid UTF-8 err = %v", err)
+	}
+
+	f := QueryFilter{SampleType: []string{" field ", "field", "", " market "}}
+	if err := f.NormalizeAndValidate(); err != nil || !slices.Equal(f.SampleType, []string{"field", "market"}) {
+		t.Fatalf("NormalizeAndValidate sample_type got %+v err=%v", f.SampleType, err)
+	}
+	for _, bad := range []string{"bogus", "FIELD", "field2"} {
+		badFilter := QueryFilter{SampleType: []string{"field", bad}}
+		err := badFilter.NormalizeAndValidate()
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "sample_type") {
+			t.Errorf("sample_type %q err = %v, want ErrValidation for sample_type", bad, err)
+		}
+	}
+
+	where, args, ok := BuildWhere(QueryFilter{
+		Scope:      sf,
+		SampleType: []string{"field", " market ", "field", ""},
+	}, nil)
+	want := "s.recorded_by_id = $1 AND s.sample_type = ANY($2::text[])"
+	if !ok || where != want || len(args) != 2 || args[0] != int64(7) || !slices.Equal(args[1].([]string), []string{"field", "market"}) {
+		t.Fatalf("BuildWhere sample_type where=%q args=%#v ok=%v", where, args, ok)
+	}
+
+	// sample_type has only four valid values and no count limit.
+	if err := ValidateFilterLimits(QueryFilter{SampleType: []string{"field", "market", "storage", "export"}}, 1); err != nil {
+		t.Fatalf("ValidateFilterLimits must not cap sample_type: %v", err)
 	}
 }
 

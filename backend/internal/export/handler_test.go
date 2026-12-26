@@ -70,6 +70,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export?format=csv&to=bad",
 		"/api/v1/samples/export?format=csv&from=2026-05-20&to=2026-05-01",
 		"/api/v1/samples/export?format=csv&region=%FF",
+		"/api/v1/samples/export?format=csv&sample_type=bogus",
 		overLimitQuery("/api/v1/samples/export?format=csv", "region"),
 		overLimitQuery("/api/v1/samples/export?format=csv", "province"),
 		overLimitQuery("/api/v1/samples/export?format=csv", "sub_type"),
@@ -137,7 +138,7 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 	recCSV := httptest.NewRecorder()
 	withIdentity(researcher, okMux).ServeHTTP(recCSV, httptest.NewRequest(
 		http.MethodGet,
-		"/api/v1/samples/export?format=csv&sample_ids=S1,S2&sample_ids=S3&region=Central&region=%20North&region=Central&from=2026-05-01&to=2026-05-31",
+		"/api/v1/samples/export?format=csv&sample_ids=S1,S2&sample_ids=S3&region=Central&region=%20North&region=Central&sample_type=%20field%20&sample_type=market&sample_type=field&from=2026-05-01&to=2026-05-31",
 		nil,
 	))
 	if recCSV.Code != http.StatusOK || recCSV.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
@@ -145,7 +146,8 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		recCSV.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(recCSV.Body.Bytes(), utf8BOM) {
 		t.Fatalf("unexpected CSV response: code=%d headers=%v", recCSV.Code, recCSV.Header())
 	}
-	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || !slices.Equal(capturedFilter.Region, []string{"Central", "North"}) || capturedFilter.From == nil || capturedFilter.To == nil {
+	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || !slices.Equal(capturedFilter.Region, []string{"Central", "North"}) ||
+		!slices.Equal(capturedFilter.SampleType, []string{"field", "market"}) || capturedFilter.From == nil || capturedFilter.To == nil {
 		t.Fatalf("capturedFilter mismatch: %+v", capturedFilter)
 	}
 

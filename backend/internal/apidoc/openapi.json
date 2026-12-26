@@ -1457,6 +1457,7 @@
           {"$ref": "#/components/parameters/region"},
           {"$ref": "#/components/parameters/province"},
           {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/sample_type"},
           {"$ref": "#/components/parameters/food_feed_type"},
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
@@ -1495,7 +1496,8 @@
                       "received_at": "2026-03-02T03:00:00Z",
                       "updated_at": "2026-03-02T03:00:00Z",
                       "tested_toxin_count": 2,
-                      "positive_toxin_count": 1
+                      "positive_toxin_count": 1,
+                      "process_state": "completed"
                     }
                   ],
                   "total": 1,
@@ -2892,6 +2894,7 @@
           {"$ref": "#/components/parameters/region"},
           {"$ref": "#/components/parameters/province"},
           {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/sample_type"},
           {"$ref": "#/components/parameters/food_feed_type"},
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
@@ -2977,6 +2980,7 @@
           {"$ref": "#/components/parameters/region"},
           {"$ref": "#/components/parameters/province"},
           {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/sample_type"},
           {"$ref": "#/components/parameters/food_feed_type"},
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
@@ -3075,6 +3079,7 @@
           {"$ref": "#/components/parameters/region"},
           {"$ref": "#/components/parameters/province"},
           {"$ref": "#/components/parameters/sub_type"},
+          {"$ref": "#/components/parameters/sample_type"},
           {"$ref": "#/components/parameters/food_feed_type"},
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
@@ -3261,6 +3266,16 @@
         "description": "Commodity. Repeat the parameter for several values (any of them matches). At most 20 distinct values unless the server is configured otherwise.",
         "x-description-th": "ชนิดสินค้า / ชนิดย่อย ส่งซ้ำได้หลายค่า (ตรงค่าใดก็ได้) ไม่เกิน 20 ค่า เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น",
         "example": ["Maize"],
+        "style": "form",
+        "explode": true
+      },
+      "sample_type": {
+        "name": "sample_type",
+        "in": "query",
+        "schema": {"type": "array", "items": {"type": "string", "enum": ["field", "market", "storage", "export"]}},
+        "description": "Sample type. Repeat the parameter for several values (any of them matches).",
+        "x-description-th": "ประเภทตัวอย่าง (แหล่งเก็บ) ส่งซ้ำได้หลายค่า (ตรงค่าใดก็ได้)",
+        "example": ["field", "market"],
         "style": "form",
         "explode": true
       },
@@ -3640,7 +3655,7 @@
         },
         "required": ["data", "next_before"]
       },
-      "SampleSummary": {
+      "SampleListItem": {
         "type": "object",
         "properties": {
           "id": {
@@ -3668,6 +3683,12 @@
             "enum": ["pending", "in_progress", "completed", "flagged"],
             "description": "completed once a result is recorded or the last process step is approved; flagged marks a sample to check and stays until it is cleared.",
             "x-description-th": "เป็น completed เมื่อบันทึกผลแล้วหรืออนุมัติขั้นตอนสุดท้าย flagged คือต้องตรวจสอบและคงอยู่จนกว่าจะเอาธงออก"
+          },
+          "process_state": {
+            "type": ["string", "null"],
+            "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed", null],
+            "description": "State of the newest process step; null when the sample has none.",
+            "x-description-th": "สถานะของขั้นตอนล่าสุด เป็น null เมื่อยังไม่มีขั้นตอน"
           },
           "screening_result": {
             "type": ["string", "null"],
@@ -3723,6 +3744,7 @@
           "sample_type",
           "processing_type",
           "status",
+          "process_state",
           "screening_result",
           "collected_by",
           "recorded_by_id",
@@ -3888,7 +3910,7 @@
       "SampleList": {
         "type": "object",
         "properties": {
-          "data": {"type": "array", "items": {"$ref": "#/components/schemas/SampleSummary"}},
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/SampleListItem"}},
           "total": {
             "type": "integer",
             "description": "Matching samples across all pages.",

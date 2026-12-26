@@ -69,6 +69,7 @@ func TestServiceValidationAndErrors(t *testing.T) {
 		{"zero actor on lab", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: 0, Scope: rbac.ScopeLabAllSamples}}}, ErrScopeForbidden},
 		{"invalid format", Format("pdf"), Filter{QueryFilter: samples.QueryFilter{Scope: validScope}}, ErrValidation},
 		{"invalid food_feed_type", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, FoodFeedType: "pet"}}, ErrValidation},
+		{"invalid sample_type", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, SampleType: []string{"field", "lab"}}}, ErrValidation},
 		{"invalid status", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, Status: "deleted"}}, ErrValidation},
 		{"invalid sort", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, Sort: "evil;drop"}}, ErrValidation},
 		{"from > to", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, From: &from, To: &to}}, ErrValidation},
@@ -227,7 +228,7 @@ func TestServiceValidationAndErrors(t *testing.T) {
 	defer cancel()
 	err := xlsxAuditFail.Export(cctx, FormatXLSX,
 		Filter{
-			QueryFilter: samples.QueryFilter{Scope: validScope, From: &to, To: &from},
+			QueryFilter: samples.QueryFilter{Scope: validScope, From: &to, To: &from, SampleType: []string{" field ", "market", "field"}},
 			SampleIDs:   []string{" S1 ", "S1"},
 		},
 		func(filename, contentType string) io.Writer {
@@ -238,7 +239,8 @@ func TestServiceValidationAndErrors(t *testing.T) {
 			return &bytes.Buffer{}
 		},
 	)
-	if !errors.Is(err, ErrAuditLog) || gotAuditMeta.RowCount != 1 || gotAuditMeta.ToxinColumns != 2 || gotAuditMeta.Aborted || auditCtxErr != nil {
+	if !errors.Is(err, ErrAuditLog) || gotAuditMeta.RowCount != 1 || gotAuditMeta.ToxinColumns != 2 || gotAuditMeta.Aborted || auditCtxErr != nil ||
+		!slices.Equal(gotAuditMeta.Filters.SampleType, []string{"field", "market"}) {
 		t.Fatalf("audit error path mismatch: meta=%+v err=%v auditCtxErr=%v", gotAuditMeta, err, auditCtxErr)
 	}
 }

@@ -42,20 +42,20 @@ flowchart LR
 - `researcher` ใช้ `own_samples` ซึ่งกรองด้วย `recorded_by_id` ของผู้ใช้ ส่วน `administrator` ใช้ `lab_all_samples` ซึ่งค้นได้ทุก Sample ในฐานข้อมูล
 - `page` เริ่มที่ `1` และ `page_size` มีค่าเริ่มต้น `25` ทั้งสอง parameter ต้องเป็นจำนวนเต็มบวก และระบบลด `page_size` ที่เกิน `100` ลงเป็น `100`
 - `search` ค้นหาข้อความใน `sample_id`, `sub_type` และ `province` โดยไม่แยกตัวพิมพ์เล็กใหญ่ และมอง `\`, `%`, `_` เป็นอักขระตามตัว
-- `region`, `province`, `sub_type` ซ้ำได้ (`?region=Central&region=Northern`): ตัดช่องว่าง ตัดค่าว่างและค่าซ้ำโดยคงลำดับแรกที่พบ ค่าในฟิลด์เดียวกันเป็น OR (`= ANY($n::text[])`) ต่างฟิลด์เป็น AND และ AND กับ scope `own_samples` เสมอ `QueryFilter.Region/Province/SubType` เป็น `[]string` จำนวนค่าไม่ซ้ำต่อฟิลด์ถูกจำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`, ฉีดผ่าน `NewService(store, maxFilterValues)` และตรวจด้วย `ValidateFilterLimits` ใน service) เกินหรือไม่ใช่ UTF-8 ได้ `400 VALIDATION_ERROR`
+- `region`, `province`, `sub_type`, `sample_type` ซ้ำได้ (`?region=Central&region=Northern`): ตัดช่องว่าง ตัดค่าว่างและค่าซ้ำโดยคงลำดับแรกที่พบ ค่าในฟิลด์เดียวกันเป็น OR (`= ANY($n::text[])`) ต่างฟิลด์เป็น AND และ AND กับ scope `own_samples` เสมอ `QueryFilter.Region/Province/SubType/SampleType` เป็น `[]string` จำนวนค่าไม่ซ้ำของ `region`/`province`/`sub_type` ถูกจำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (ค่าเริ่มต้น `20`, ฉีดผ่าน `NewService(store, maxFilterValues)` และตรวจด้วย `ValidateFilterLimits` ใน service) เกินหรือไม่ใช่ UTF-8 ได้ `400 VALIDATION_ERROR` ส่วน `sample_type` รับได้เฉพาะ `field`, `market`, `storage`, `export` (ค่าอื่นหรือไม่ใช่ UTF-8 ได้ `400 VALIDATION_ERROR`) และไม่มีเพดานจำนวนค่าเพราะมีเพียงสี่ค่า
 - ตัวกรองแบบตรงค่ารองรับ `food_feed_type` (`food` หรือ `feed`) และ `status` (`pending`, `in_progress`, `completed`, `flagged` หรือ `in_analysis` ซึ่งเลือกทั้ง `pending` และ `in_progress`)
 - `from` และ `to` กรอง `collection_date` แบบรวมวันขอบเขต รับ `YYYY-MM-DD` และระบุด้านใดด้านหนึ่งได้ เมื่อระบุช่วงเวลา Sample ที่ `collection_date` เป็น `null` จะไม่อยู่ในผลลัพธ์
 - `sort` มีค่าเริ่มต้น `received_at_desc` และรองรับ `received_at_asc`, `collection_date_desc`, `collection_date_asc`, `sample_id_asc`, `sample_id_desc` และ `region`, `province`, `district`, `food_feed_type`, `status` แต่ละตัวต่อท้ายด้วย `_asc` หรือ `_desc` เมื่อวันที่เรียงเท่ากันจะใช้ `id` ตัดสิน การเรียงตาม `collection_date` และ `food_feed_type` วางค่า `null` ไว้ท้ายรายการ
 - ค่า pagination (รวม `page` ที่ทำให้ offset ล้น `math.MaxInt`), วัน, enum และ sort ที่ผิดรูปแบบ รวมถึง `from` หลัง `to` จะได้ `400 VALIDATION_ERROR`
 
-ผลลัพธ์มี `data`, `total`, `status_counts`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วน `status_counts` (`pending`, `in_progress`, `completed`, `flagged`) นับใน query เดียวกันตาม filter และ scope เดียวกันยกเว้น `status` ครบสี่คีย์เสมอ ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []`
+ผลลัพธ์มี `data`, `total`, `status_counts`, `page` และ `page_size` โดย `total` นับทั้งหมดตาม filter และ scope ส่วน `status_counts` (`pending`, `in_progress`, `completed`, `flagged`) นับใน query เดียวกันตาม filter และ scope เดียวกันยกเว้น `status` ครบสี่คีย์เสมอ ส่วนหน้าที่ไม่มีข้อมูลคืน `data: []` แต่ละแถวใน `data[]` เป็น `SampleListItem` คือ `SampleSummary` กับ `process_state` ซึ่งเป็น `state` ของแถวล่าสุดใน `sample_process_logs` (เรียงตาม `id` สูงสุด) หรือ `null` เมื่อไม่มี และค้นเฉพาะแถวของหน้าปัจจุบัน
 
 ### `GET /api/v1/sample-details?sample_id=...` และ `GET /api/v1/samples/{sample_id}` (สิทธิ์ `sample:view_list_detail`)
 
 - ใช้ `GET /api/v1/sample-details?sample_id=...` สำหรับรหัสที่มีอักขระพิเศษ (`/`, `+`, `%`, `..`) หรือชน path ของ Export โดยต้องส่งพารามิเตอร์ `sample_id` ครบ 1 ค่าที่ parse ได้ และไม่ว่างหลัง `strings.TrimSpace` (`400 VALIDATION_ERROR`)
 - หากไม่พบใน DB คืน `404 RESOURCE_NOT_FOUND`
 - ตรวจความเป็นเจ้าของด้วย `scope.CanAccessOwner(detail.RecordedByID)` หากอยู่นอกขอบเขตคืน `403 SCOPE_FORBIDDEN`
-- ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []` ส่วน `process_logs` เรียงจากขั้นแรกไปล่าสุด
+- ผลลัพธ์เพิ่ม `additional_info`, `created_at` และ `mycotoxin_results` จากข้อมูลสรุป (ไม่มี `process_state`) แต่ละผลตรวจมี `toxin_code`, `label`, `value`, `is_below_lod`, `unit` และ `updated_at` ตัวอย่างที่ยังไม่มีผลตรวจคืน `mycotoxin_results: []` ส่วน `process_logs` เรียงจากขั้นแรกไปล่าสุด
 
 ---
 

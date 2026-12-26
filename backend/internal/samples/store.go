@@ -29,7 +29,7 @@ type ListFilter struct {
 	PageSize int
 }
 
-// SampleSummary represents one sample row returned by GET /api/v1/samples.
+// SampleSummary holds the shared sample fields returned by the list and detail endpoints.
 type SampleSummary struct {
 	ID                 int64     `json:"id"`
 	SampleID           string    `json:"sample_id"`
@@ -54,6 +54,12 @@ type SampleSummary struct {
 	PositiveToxinCount int       `json:"positive_toxin_count"`
 }
 
+// SampleListItem is one row of GET /api/v1/samples: its summary and the latest process state, or null when none.
+type SampleListItem struct {
+	SampleSummary
+	ProcessState *string `json:"process_state"`
+}
+
 // MycotoxinResult represents one persisted mycotoxin result for a sample,
 // keeping the exact decimal representation as a string.
 type MycotoxinResult struct {
@@ -76,8 +82,8 @@ type SampleDetail struct {
 
 // ListResult represents the paginated sample listing payload.
 type ListResult struct {
-	Data  []SampleSummary `json:"data"`
-	Total int64           `json:"total"`
+	Data  []SampleListItem `json:"data"`
+	Total int64            `json:"total"`
 	// StatusCounts counts every status under the other filters; Total keeps the status filter.
 	StatusCounts StatusCounts `json:"status_counts"`
 	Page         int          `json:"page"`
@@ -118,7 +124,7 @@ type SampleLocation struct {
 
 // Store defines the persistence operations required by the samples service.
 type Store interface {
-	List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error)
+	List(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error)
 	ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
 	GetBySampleID(ctx context.Context, sampleID string) (SampleDetail, error)
 	CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
@@ -169,12 +175,12 @@ func (s *PGStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter)
 
 // List returns scoped, filtered, sorted sample summaries and the total matching row count. The per-status
 // breakdown ignores the status filter, so choosing one status does not turn the others into zero.
-func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 	anyStatus := f.QueryFilter
 	anyStatus.Status = ""
 	where, args, ok := BuildWhere(anyStatus, nil)
 	if !ok {
-		return []SampleSummary{}, 0, StatusCounts{}, nil
+		return []SampleListItem{}, 0, StatusCounts{}, nil
 	}
 	statusWhere := cmp.Or(statusClause(f.Status, &args), "TRUE")
 
@@ -231,9 +237,17 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 						TO_CHAR(p.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS received_at,
 						TO_CHAR(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
 						agg.tested_toxin_count,
-						agg.positive_toxin_count
+						agg.positive_toxin_count,
+						pstep.state AS process_state
 					FROM paged p
 					LEFT JOIN users u ON u.id = p.recorded_by_id
+					LEFT JOIN LATERAL (
+						SELECT pl.state
+						FROM sample_process_logs pl
+						WHERE pl.sample_id = p.id
+						ORDER BY pl.id DESC
+						LIMIT 1
+					) pstep ON TRUE
 					LEFT JOIN LATERAL (
 						SELECT
 							COUNT(*) AS tested_toxin_count,
@@ -258,7 +272,7 @@ func (s *PGStore) List(ctx context.Context, f ListFilter) ([]SampleSummary, int6
 	var (
 		total  int64
 		counts StatusCounts
-		items  []SampleSummary
+		items  []SampleListItem
 	)
 	if err := s.pool.QueryRow(ctx, query, args...).Scan(&total, &counts.Pending, &counts.InProgress, &counts.Completed, &counts.Flagged, &items); err != nil {
 		return nil, 0, StatusCounts{}, fmt.Errorf("list samples: %w", err)

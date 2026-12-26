@@ -461,3 +461,103 @@ func TestPGStoreListRunsATextSearchOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPGStoreListProcessStateAndSampleType(t *testing.T) {
+	pool, _ := testdb.New(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	ns := fmt.Sprintf("IT-SMP-PS-%d", time.Now().UnixNano())
+	mustID := func(q string, args ...any) int64 {
+		var id int64
+		if err := pool.QueryRow(ctx, q, args...).Scan(&id); err != nil {
+			t.Fatalf("seed row (%s): %v", q, err)
+		}
+		return id
+	}
+	ownerA := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher PS A', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-a@lab.th"))
+	ownerB := mustID(`INSERT INTO users (email, name, role, is_active) VALUES ($1, 'Researcher PS B', 'researcher', TRUE) RETURNING id`, strings.ToLower(ns+"-b@lab.th"))
+
+	insertSample := func(suffix string, sampleType any, status string, owner int64) int64 {
+		return mustID(`
+			INSERT INTO samples (sample_id, sub_type, region, province, sample_type, status, recorded_by_id)
+			VALUES ($1, 'Rice', 'Central', 'Bangkok', $2, $3, $4)
+			RETURNING id`, ns+"-"+suffix, sampleType, status, owner)
+	}
+	sampleA := insertSample("field", "field", "completed", ownerA)
+	_ = insertSample("market", "market", "pending", ownerB)
+	sampleC := insertSample("null", nil, "flagged", ownerA)
+	sampleD := insertSample("storage", "storage", "completed", ownerB)
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sample_process_logs (sample_id, state, created_at) VALUES
+			($1, 'registered', NOW()),
+			($1, 'completed', NOW() - INTERVAL '1 day'),
+			($2, 'registered', NOW()),
+			($3, 'preparing', NOW())
+	`, sampleA, sampleC, sampleD); err != nil {
+		t.Fatalf("insert process logs: %v", err)
+	}
+
+	store := NewPGStore(pool)
+	lab := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
+	ownA := rbac.ScopeFilter{ActorID: ownerA, Scope: rbac.ScopeOwnSamples}
+
+	list := func(scope rbac.ScopeFilter, f QueryFilter) ([]SampleListItem, int64, StatusCounts) {
+		t.Helper()
+		f.Scope, f.Search, f.Sort = scope, ns, "sample_id_asc"
+		rows, total, counts, err := store.List(ctx, ListFilter{QueryFilter: f, Page: 1, PageSize: 10})
+		if err != nil {
+			t.Fatalf("List(%+v): %v", f, err)
+		}
+		return rows, total, counts
+	}
+	state := func(r SampleListItem) string {
+		if r.ProcessState == nil {
+			return "<nil>"
+		}
+		return *r.ProcessState
+	}
+
+	allRows, allTotal, allCounts := list(lab, QueryFilter{})
+	if allTotal != 4 || len(allRows) != 4 ||
+		allRows[0].SampleID != ns+"-field" || state(allRows[0]) != "completed" ||
+		allRows[1].SampleID != ns+"-market" || allRows[1].ProcessState != nil ||
+		allRows[2].SampleID != ns+"-null" || state(allRows[2]) != "registered" ||
+		allRows[3].SampleID != ns+"-storage" || state(allRows[3]) != "preparing" {
+		t.Fatalf("process states mismatch: total=%d rows=%+v counts=%+v", allTotal, allRows, allCounts)
+	}
+	if allCounts != (StatusCounts{Pending: 1, Completed: 2, Flagged: 1}) {
+		t.Fatalf("unfiltered counts = %+v", allCounts)
+	}
+
+	fieldRows, fieldTotal, fieldCounts := list(lab, QueryFilter{SampleType: []string{"field", "field", " "}})
+	if fieldTotal != 1 || len(fieldRows) != 1 || fieldRows[0].SampleID != ns+"-field" || state(fieldRows[0]) != "completed" ||
+		fieldCounts != (StatusCounts{Completed: 1}) {
+		t.Fatalf("field filter: total=%d rows=%+v counts=%+v", fieldTotal, fieldRows, fieldCounts)
+	}
+	// NULL sample_type is excluded by a sample_type filter; two values are OR within the field.
+	fieldMarket, fmTotal, fmCounts := list(lab, QueryFilter{SampleType: []string{"market", "field"}})
+	if fmTotal != 2 || len(fieldMarket) != 2 ||
+		fieldMarket[0].SampleID != ns+"-field" || fieldMarket[1].SampleID != ns+"-market" ||
+		fmCounts != (StatusCounts{Pending: 1, Completed: 1}) {
+		t.Fatalf("field+market filter: total=%d rows=%+v counts=%+v", fmTotal, fieldMarket, fmCounts)
+	}
+	// status narrows total/rows, while status_counts still follows sample_type and ignores status.
+	doneRows, doneTotal, doneCounts := list(lab, QueryFilter{SampleType: []string{"field", "market"}, Status: "completed"})
+	if doneTotal != 1 || len(doneRows) != 1 || doneRows[0].SampleID != ns+"-field" ||
+		doneCounts != (StatusCounts{Pending: 1, Completed: 1}) {
+		t.Fatalf("sample_type + status: total=%d rows=%+v counts=%+v", doneTotal, doneRows, doneCounts)
+	}
+	// Own scope still applies with the sample_type filter and never includes another owner's row.
+	ownRows, ownTotal, ownCounts := list(ownA, QueryFilter{SampleType: []string{"field", "market"}})
+	if ownTotal != 1 || len(ownRows) != 1 || ownRows[0].SampleID != ns+"-field" ||
+		ownCounts != (StatusCounts{Completed: 1}) {
+		t.Fatalf("own sample_type filter: total=%d rows=%+v counts=%+v", ownTotal, ownRows, ownCounts)
+	}
+	ownAll, ownAllTotal, ownAllCounts := list(ownA, QueryFilter{})
+	if ownAllTotal != 2 || len(ownAll) != 2 || ownAll[0].SampleID != ns+"-field" || ownAll[1].SampleID != ns+"-null" ||
+		ownAllCounts != (StatusCounts{Completed: 1, Flagged: 1}) {
+		t.Fatalf("own all rows: total=%d rows=%+v counts=%+v", ownAllTotal, ownAll, ownAllCounts)
+	}
+}
