@@ -232,6 +232,11 @@ export async function deleteSample(id: string, token: string): Promise<void> {
   await apiRequest(samplePath(id), { method: 'DELETE', accessToken: token })
 }
 
+/** POST /sample-deletions: all listed IDs are deleted in one transaction, or none of them. */
+export async function deleteSamples(ids: readonly string[], token: string): Promise<void> {
+  await apiRequest('/api/v1/sample-deletions', { method: 'POST', body: { sample_ids: ids }, accessToken: token })
+}
+
 /** POST /samples/{id}/process-steps: state is the next step; updated_at is the version the page was loaded with. */
 export async function advanceProcess(id: string, body: SampleWriteBody, token: string): Promise<SampleDetail> {
   return readWrittenSample(await apiRequest(samplePath(id) + '/process-steps', { method: 'POST', body, accessToken: token }))

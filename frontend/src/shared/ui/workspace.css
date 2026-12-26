@@ -158,7 +158,7 @@
 .ws-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; text-align: start; }
 .ws-table thead { background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)); color: color-mix(in srgb, var(--color-brand) 28%, var(--color-muted)); font-size: 0.8125rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
 .ws-table th, .ws-table td { text-align: start; border-bottom: 1px solid var(--ws-border); padding: 0.45rem 0.85rem; }
-.ws-table thead th { white-space: nowrap; font-weight: 600; border-bottom-color: color-mix(in srgb, var(--color-brand) 14%, var(--ws-border)); }
+.ws-table thead :is(th, td) { white-space: nowrap; font-weight: 600; border-bottom-color: color-mix(in srgb, var(--color-brand) 14%, var(--ws-border)); }
 .ws-table tbody tr { height: 3rem; }
 .ws-table tbody tr:hover, .ws-table tbody tr:focus-within { background: var(--color-canvas); }
 .ws-table tbody th { padding-block: 0; }
@@ -167,9 +167,9 @@
 .ws-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.75rem; color: var(--color-muted); font-size: 0.8125rem; }
 .ws-current-page { color: var(--color-body); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (width < 1024px) {
-  .ws-table tr > th:first-child { position: sticky; z-index: 1; inset-inline-start: 0; min-width: 9.25rem; max-width: 12rem; background: var(--color-surface); border-inline-end: 1px solid var(--ws-border); }
-  .ws-table thead tr > th:first-child { background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)); }
-  .ws-table tbody tr:is(:hover, :focus-within) > th:first-child { background: var(--color-canvas); }
+  .ws-table tr > th:first-of-type { position: sticky; z-index: 1; inset-inline-start: 0; min-width: 9.25rem; max-width: 12rem; background: var(--color-surface); border-inline-end: 1px solid var(--ws-border); }
+  .ws-table thead tr > th:first-of-type { background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)); }
+  .ws-table tbody tr:is(:hover, :focus-within) > th:first-of-type { background: var(--color-canvas); }
 }
 @media (width < 640px) {
   .ws-page-heading h1 { font-size: 1.75rem; }

@@ -4,12 +4,14 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
  * Accessible modal confirmation (native <dialog>): labelled by its title, closed with Escape or Cancel,
  * focus starts on Cancel and returns to the opener. `open` is controlled; `pending` blocks every way out.
  */
-export function ConfirmDialog({ open, tone = 'danger', title, description, confirmLabel, cancelLabel, pending = false, error, onConfirm, onCancel }: {
+export function ConfirmDialog({ open, tone = 'danger', title, description, children, confirmLabel, cancelLabel, pending = false, error, onConfirm, onCancel }: {
   open: boolean
   /** `danger` (default) for destructive actions, `primary` for a routine confirmation. */
   tone?: 'danger' | 'primary'
   title: string
   description: ReactNode
+  /** More to read before deciding; not part of what a screen reader announces with the dialog. */
+  children?: ReactNode
   confirmLabel: string
   cancelLabel: string
   pending?: boolean
@@ -51,6 +53,7 @@ export function ConfirmDialog({ open, tone = 'danger', title, description, confi
     >
       <h2 id={titleId} className="ws-section-title">{title}</h2>
       <p id={descriptionId} className="ws-section-note">{description}</p>
+      {children}
       {error && <p role="alert" className="ws-alert ws-alert-title">{error}</p>}
       <div className="ws-dialog-actions">
         <button ref={cancel} type="button" className="ws-control" disabled={pending} onClick={onCancel}>{cancelLabel}</button>

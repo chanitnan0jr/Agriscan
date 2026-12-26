@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  advanceProcess, createSample, deleteSample, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, toxinFamilies,
+  advanceProcess, createSample, deleteSample, deleteSamples, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, toxinFamilies,
   updateSample,
 } from './samplesApi'
 
@@ -247,6 +247,23 @@ describe('sample writes', () => {
     expect(request.mock.calls[0]?.[0]).toBe('/api/v1/samples/A%2BB')
     expect(request.mock.calls[0]?.[1]).toMatchObject({ method: 'DELETE' })
     await expect(deleteSample('A+B', 'token')).rejects.toMatchObject({ status: 403, code: 'INSUFFICIENT_PERMISSION' })
+  })
+
+  it('POSTs bulk sample deletions and resolves on 204, surfacing problem field errors otherwise', async () => {
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({
+        code: 'RESOURCE_NOT_FOUND',
+        errors: [{ field: 'sample_ids', code: 'NOT_FOUND', message: 'A-2' }],
+      }, { status: 404 }))
+    await expect(deleteSamples(['A-1', 'B/2+'], 'token')).resolves.toBeUndefined()
+    const [url, init] = request.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/sample-deletions')
+    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' } })
+    expect(init?.body).toBe(JSON.stringify({ sample_ids: ['A-1', 'B/2+'] }))
+    await expect(deleteSamples(['A-2'], 'token')).rejects.toMatchObject({
+      status: 404, code: 'RESOURCE_NOT_FOUND', fieldErrors: [{ field: 'sample_ids', code: 'NOT_FOUND', message: 'A-2' }],
+    })
   })
 
   it('POSTs the next step to the encoded process-steps path, returns the refreshed detail and rejects a malformed or conflicting reply', async () => {

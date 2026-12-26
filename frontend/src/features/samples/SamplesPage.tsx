@@ -14,6 +14,7 @@ import { SampleError } from './SampleError'
 import { SampleFilters } from './SampleFilters'
 import { SampleKpis, type SampleKpiStats } from './SampleKpis'
 import { SampleNotice } from './SampleNotice'
+import { BulkDeleteHeadCell, BulkDeleteNotice, BulkDeleteProvider, BulkDeleteRowCell, BulkDeleteTools } from './BulkDeleteSamples'
 import { ImportStatus } from './ImportStatus'
 import { SampleExportDialog } from './SampleExportDialog'
 import type { SamplesOutletContext } from './SamplesBoundary'
@@ -252,9 +253,9 @@ function RowOverflowMenu({ sampleId, criteria, canEdit, canExport }: {
   )
 }
 
-function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, canExport }: {
+function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, canExport, canSelect }: {
   row: SampleSummary; criteria: URLSearchParams; updating: boolean; columns: readonly Column[]; regionHidden: boolean
-  canEdit: boolean; canExport: boolean
+  canEdit: boolean; canExport: boolean; canSelect: boolean
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -282,6 +283,7 @@ function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, ca
 
   return (
     <tr data-risk={tone === 'positive' ? 'positive' : undefined}>
+      {canSelect && <BulkDeleteRowCell id={row.sample_id} />}
       {columns.map(({ label }) => label === 'id'
         ? (
           <th key={label} scope="row">
@@ -361,9 +363,10 @@ function SamplesPagination({ criteria, page, pages, pageSize, total, shown, upda
   )
 }
 
-function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, canEdit, canExport, onSize }: {
+function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, canEdit, canExport, canSelect, onSize }: {
   rows: SampleSummary[]; criteria: URLSearchParams; total: number; page: number; pages: number; pageSize: number
-  updating: boolean; columns: readonly Column[]; regionHidden: boolean; canEdit: boolean; canExport: boolean; onSize: (size: string) => void
+  updating: boolean; columns: readonly Column[]; regionHidden: boolean; canEdit: boolean; canExport: boolean; canSelect: boolean
+  onSize: (size: string) => void
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -375,6 +378,7 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
           <caption className="sr-only">{t.title}</caption>
           <thead>
             <tr>
+              {canSelect && <BulkDeleteHeadCell />}
               {columns.map(({ label, sortable }) => sortable
                 ? <SortHeader key={label} column={label} criteria={criteria} />
                 : <th key={label} scope="col" className={label === 'tested' || label === 'positive' ? 'samples-num-col' : undefined}>{t[label]}</th>)}
@@ -382,7 +386,7 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} />)}
+            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} canSelect={canSelect} />)}
           </tbody>
         </table>
       </section>
@@ -469,7 +473,7 @@ function ExportPopup({ search, criteria, onClose }: { search: URLSearchParams; c
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample, editScope } = useOutletContext<SamplesOutletContext>()
+  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample, canDelete, editScope } = useOutletContext<SamplesOutletContext>()
   const canEdit = Boolean(editScope)
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
@@ -546,11 +550,19 @@ export default function SamplesPage() {
       body = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
     } else {
       body = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
-        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} onSize={changePageSize} />
+        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} canSelect={canDelete} onSize={changePageSize} />
     }
   }
 
+  const tools = (
+    <div className="samples-results-tools">
+      {count && <p className="samples-count">{`${t.showing} ${count.shown} ${t.rangeOf} ${count.total} ${t.samplesUnit}`}</p>}
+      <CustomizeColumns hidden={hiddenColumns} onChange={customizeColumns} />
+    </div>
+  )
+
   return (
+    <BulkDeleteProvider token={token} updating={result.isPlaceholderData} rowIds={result.data?.data.map((row) => row.sample_id) ?? []} onSignIn={signInAgain}>
     <section className="ws-page">
       <PageHeading
         title={t.title}
@@ -566,6 +578,7 @@ export default function SamplesPage() {
         }
       />
       <SampleNotice />
+      <BulkDeleteNotice />
       <SampleKpis stats={stats} criteria={criteria ?? emptyCriteria} />
       <SampleFilters
         criteria={criteria ?? emptyCriteria}
@@ -574,10 +587,7 @@ export default function SamplesPage() {
       />
       <div className="samples-results-bar">
         <StatusTabs criteria={criteria ?? emptyCriteria} stats={stats} />
-        <div className="samples-results-tools">
-          {count && <p className="samples-count">{`${t.showing} ${count.shown} ${t.rangeOf} ${count.total} ${t.samplesUnit}`}</p>}
-          <CustomizeColumns hidden={hiddenColumns} onChange={customizeColumns} />
-        </div>
+        {canDelete ? <BulkDeleteTools>{tools}</BulkDeleteTools> : tools}
       </div>
       {jobId !== null && (
         <ImportStatus key={jobId} id={jobId} token={token} signInAgain={signInAgain} search={popup.search} onDismiss={() => setJobId(null)} />
@@ -590,5 +600,6 @@ export default function SamplesPage() {
         </Suspense>
       )}
     </section>
+    </BulkDeleteProvider>
   )
 }

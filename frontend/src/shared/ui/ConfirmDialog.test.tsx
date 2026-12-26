@@ -88,3 +88,25 @@ it('comes back and asks the owner to cancel when the browser closes it anyway', 
   fireEvent(dialog, new Event('close'))
   expect(onCancel).toHaveBeenCalledOnce()
 })
+
+it('renders extra content between the description and the error without putting it in the accessible description', () => {
+  renderDialog({
+    open: true,
+    description: 'Delete 2 samples and their results.',
+    error: 'Could not delete.',
+    children: (
+      <ul aria-label="Chosen IDs">
+        <li>ID-ONE-LONG</li>
+        <li>ID-TWO-LONG</li>
+      </ul>
+    ),
+  })
+  const dialog = screen.getByRole('dialog', { name: 'Delete this sample?' })
+  expect(dialog).toHaveAccessibleDescription('Delete 2 samples and their results.')
+  const description = screen.getByText('Delete 2 samples and their results.')
+  const list = screen.getByRole('list', { name: 'Chosen IDs' })
+  const alert = screen.getByRole('alert')
+  expect(description.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  expect(list.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  expect(list.parentElement).toBe(dialog)
+})
