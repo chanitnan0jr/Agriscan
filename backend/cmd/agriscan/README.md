@@ -38,7 +38,7 @@
 | `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
 | `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
-| `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศต่อคำขอ (จำนวนเต็ม `1`–`366`) ค่าผิดทำให้เริ่มระบบไม่ได้ ส่งเข้า `weather.Config{MaxWindow}` และคืนใน `data.window.max_days` |
+| `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศ (จำนวนเต็ม `1`–`366`) ทั้ง `serve` และ `snapshot publish` ตรวจค่าก่อนเชื่อมต่อฐานข้อมูล แม้ใช้ `--weather=false` เมื่อมีข้อมูลอากาศ ค่า `data.window.max_days` จะแสดงจำนวนวันที่ตั้งไว้ |
 | `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`Config.MaxFilterValues`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` · เมนูตัวกรองบนหน้าเว็บจำกัดไว้ที่ 20 ค่าต่อฟิลด์แยกจากตัวแปรนี้ ตั้งสูงกว่า 20 เมนูก็ยังเลือกได้ 20 ค่า ตั้งต่ำกว่า 20 เมนูเลือกได้เกินที่ API รับจนได้ `400` |
 | `SAMPLES_MAX_DELETE` | ไม่ | `100` | จำนวนรหัสตัวอย่างไม่ซ้ำสูงสุดต่อคำขอ `POST /api/v1/sample-deletions` (จำนวนเต็ม `1`–`250`) เกินได้ `400` ส่งเข้า `samples.NewService(store, samples.Config{MaxDelete})` ค่าผิดทำให้เริ่มระบบไม่ได้ |
 | `SNAPSHOT_TTL` | ไม่ | `2h` | อายุของ snapshot ที่เขียนใน `expires_at` (Go duration ที่เป็นบวก) |
@@ -57,7 +57,8 @@ flowchart LR
     LOG --> SEC["SecurityHeaders (nosniff / DENY / no-referrer)"]
     SEC --> REC["Recover (500 INTERNAL_ERROR)"]
     REC --> ORG["OriginVerify (X-Origin-Verify)"]
-    ORG --> AUTH["auth.Middleware (Bearer Token)"]
+    ORG --> QUERY["StrictQuery (400 VALIDATION_ERROR)"]
+    QUERY --> AUTH["auth.Middleware (Bearer Token)"]
     AUTH --> MUX["http.ServeMux (/health + Feature Routes)"]
 ```
 

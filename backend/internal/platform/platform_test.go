@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +21,45 @@ import (
 var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
+
+func TestStrictQuery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, raw, detail string
+		values            url.Values
+	}{
+		{name: "empty", values: url.Values{}},
+		{name: "repeated and encoded", raw: "region=เหนือ&region=Central&search=A%2BB%3B%25ZZ",
+			values: url.Values{"region": {"เหนือ", "Central"}, "search": {"A+B;%ZZ"}}},
+		{name: "bad escape", raw: "from=2026-01-01&region=%ZZ", detail: `invalid URL escape "%ZZ"`},
+		{name: "semicolon", raw: "from=2026-01-01&region=a;b", detail: "invalid semicolon separator in query"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			called := false
+			h := platform.StrictQuery(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				if r.URL.RawQuery != tc.raw || !reflect.DeepEqual(r.URL.Query(), tc.values) {
+					t.Errorf("forwarded query %q (%v), want %q (%v)", r.URL.RawQuery, r.URL.Query(), tc.raw, tc.values)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?"+tc.raw, nil))
+			if tc.detail == "" {
+				if !called || rec.Code != http.StatusNoContent {
+					t.Fatalf("called = %t, response = %d %s", called, rec.Code, rec.Body.String())
+				}
+				return
+			}
+			var prob platform.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &prob); called || err != nil || rec.Code != http.StatusBadRequest ||
+				rec.Header().Get("Content-Type") != platform.ProblemContentType || prob.Code != "VALIDATION_ERROR" || prob.Detail != tc.detail {
+				t.Fatalf("called = %t, response = %d %s, err = %v", called, rec.Code, rec.Body.String(), err)
+			}
+		})
+	}
+}
 
 func TestToday(t *testing.T) {
 	t.Parallel()

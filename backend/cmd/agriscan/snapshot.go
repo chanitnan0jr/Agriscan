@@ -64,6 +64,10 @@ func runSnapshot(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	weatherWindow, err := resolveWeatherWindow()
+	if err != nil {
+		return err
+	}
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
@@ -80,7 +84,7 @@ func runSnapshot(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	var weatherSource snapshot.WeatherSource
 	if opts.weather {
-		weatherSource = weatherAdapter{svc: weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{})}
+		weatherSource = weatherAdapter{svc: weather.NewService(weather.NewPGStore(pool), weather.NewHTTPClient(os.Getenv("NASA_POWER_BASE_URL"), 0), weather.Config{MaxWindow: weatherWindow})}
 	}
 	svc := snapshot.NewService(dashboard.NewPGStore(pool), weatherSource, publisher, snapshot.Config{TTL: opts.ttl, Prefix: opts.prefix})
 	rel, err := svc.Publish(ctx)

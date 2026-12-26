@@ -69,7 +69,6 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export?format=csv&sample_id=",
 		"/api/v1/samples/export?format=csv&sample_id=S1&sample_id=%20",
 		"/api/v1/samples/export?format=csv&sample_id=S1&sample_ids=",
-		"/api/v1/samples/export?format=csv&sample_id=%ZZ",
 		"/api/v1/samples/export?format=csv&sample_id=%FF",
 		"/api/v1/samples/export?format=csv&sample_id=S%001",
 		"/api/v1/samples/export?format=csv&from=2026-99-99",
