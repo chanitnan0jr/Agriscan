@@ -75,9 +75,8 @@ func (h *Handler) getDetailByPath(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getDetailByQuery(w http.ResponseWriter, r *http.Request) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	ids := query["sample_id"]
-	if err != nil || len(ids) != 1 {
+	ids := r.URL.Query()["sample_id"]
+	if len(ids) != 1 {
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "send one sample_id query parameter")
 		return
 	}

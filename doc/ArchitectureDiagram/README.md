@@ -105,7 +105,7 @@ flowchart TB
 | `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น start ไม่ขึ้น (`init token signer`) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) |
 | `COOKIE_SECURE` | `true` เท่านั้นจึงตั้ง `Secure` บน cookie | `main.go` `runServe` |
 | `ORIGIN_VERIFY_SECRET` | ว่าง = ปิดตรวจ; มีค่า = ตรวจทุก request และเชื่อ `X-Forwarded-For` 1 hop สำหรับ rate limit | `newMux`, `newHandler` |
-| `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ผิด = start ไม่ขึ้น | `main.go` `runServe` |
+| `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ค่าผิดทำให้คำสั่งหยุดก่อนเชื่อมต่อฐานข้อมูล | `serve` และ `snapshot publish` ใช้ `resolveWeatherWindow` ใน `main.go` |
 | `SAMPLES_MAX_FILTER_VALUES` | ค่าเริ่มต้น 20, ช่วง 1..1000, ใช้ร่วม samples/export/dashboard/weather | `main.go` `runServe` |
 | `SAMPLES_MAX_DELETE` | ค่าเริ่มต้น 100, ช่วง 1..250, จำนวน Sample สูงสุดต่อคำขอลบหนึ่งครั้ง | `main.go` `runServe` |
 | `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = `/google/start` ตอบ `302 /?signin_error=SERVICE_UNAVAILABLE` (NASA ใช้ endpoint เริ่มต้น) | `main.go` `runServe` |
@@ -195,7 +195,7 @@ flowchart TD
 
 ### 3.2 HTTP edge (ลำดับ middleware จริง)
 
-ห่อจากนอกเข้าใน: `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route: `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
+ลำดับจากนอกเข้าในคือ `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `StrictQuery` (query ผิดรูปแบบได้ `400 VALIDATION_ERROR`) → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route ใช้ `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
 
 | Route group | Rate limit (rps / burst, ต่อ IP) | RBAC Action |
 |---|---|---|

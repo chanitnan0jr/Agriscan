@@ -80,10 +80,7 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 }
 
 func parseRequest(r *http.Request, sf rbac.ScopeFilter) (Format, Filter, error) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return "", Filter{}, err
-	}
+	q := r.URL.Query()
 	qf, err := samples.ParseQueryFilter(q, sf)
 	if err != nil {
 		return "", Filter{}, err

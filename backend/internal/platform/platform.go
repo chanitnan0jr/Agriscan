@@ -17,6 +17,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,6 +177,17 @@ func OriginVerify(secret string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// StrictQuery rejects malformed query strings before routing the request.
+func StrictQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // NoStore sets Cache-Control: no-store on responses.

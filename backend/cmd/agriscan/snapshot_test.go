@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,6 +114,7 @@ func TestParseSnapshotOptions(t *testing.T) {
 }
 
 func TestRunSnapshotValidation(t *testing.T) {
+	t.Setenv("WEATHER_MAX_WINDOW_DAYS", "")
 	var out bytes.Buffer
 	for _, args := range [][]string{nil, {"verify"}} {
 		if err := runSnapshot(t.Context(), args, &out); err == nil || !strings.Contains(err.Error(), "usage: agriscan snapshot publish") {
@@ -131,6 +135,17 @@ func TestRunSnapshotValidation(t *testing.T) {
 	if err := runSnapshot(t.Context(), []string{"publish", "--stdout"}, &out); err == nil || !strings.Contains(err.Error(), "connect db") {
 		t.Fatalf("err = %v", err)
 	}
+	for _, raw := range []string{"abc", "0", "367"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Setenv("WEATHER_MAX_WINDOW_DAYS", raw)
+			for _, weatherFlag := range []string{"--weather=true", "--weather=false"} {
+				want := `invalid WEATHER_MAX_WINDOW_DAYS "` + raw + `": must be an integer between 1 and 366`
+				if err := runSnapshot(t.Context(), []string{"publish", "--stdout", weatherFlag}, &out); err == nil || err.Error() != want {
+					t.Errorf("%s: got %v, want %q before DB setup", weatherFlag, err, want)
+				}
+			}
+		})
+	}
 	if out.Len() != 0 {
 		t.Fatalf("stdout must stay empty on failure, got %q", out.String())
 	}
@@ -144,6 +159,7 @@ func requireSnapshotDB(t *testing.T) {
 
 func TestRunSnapshotPublishesToDirectoryAndStdout(t *testing.T) {
 	requireSnapshotDB(t)
+	t.Setenv("WEATHER_MAX_WINDOW_DAYS", "")
 	t.Setenv("SNAPSHOT_TTL", "")
 	t.Setenv("SNAPSHOT_PREFIX", "")
 	// An unreachable weather endpoint must degrade, never fail the publish.
@@ -187,5 +203,63 @@ func TestRunSnapshotPublishesToDirectoryAndStdout(t *testing.T) {
 	out.Reset()
 	if err := runSnapshot(t.Context(), []string{"publish", "--out-dir", blocker, "--weather=false"}, &out); err == nil || !strings.Contains(err.Error(), "publish snapshot") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRunSnapshotPublishesWeatherWindow(t *testing.T) {
+	pool, dsn := testdb.New(t)
+	t.Setenv("DATABASE_URL", dsn)
+	t.Setenv("SNAPSHOT_TTL", "")
+	t.Setenv("SNAPSHOT_PREFIX", "")
+	t.Setenv("WEATHER_MAX_WINDOW_DAYS", "")
+	if err := os.Unsetenv("WEATHER_MAX_WINDOW_DAYS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO samples (sample_id, sub_type, region, province, collection_date)
+		SELECT 'LAB-' || n, 'Rice', 'Central', 'Bangkok', DATE '2020-03-10' FROM generate_series(1, 5) n`); err != nil {
+		t.Fatal(err)
+	}
+	nasa := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"properties":{"parameter":{"T2M":{"2020033100":25}}}}`)
+	}))
+	t.Cleanup(nasa.Close)
+	t.Setenv("NASA_POWER_BASE_URL", nasa.URL)
+
+	for _, tc := range []struct {
+		name, setting, start string
+		maxDays              int
+	}{
+		{"unset", "", "2020-03-02", 30},
+		{"configured", "14", "2020-03-18", 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.setting != "" {
+				t.Setenv("WEATHER_MAX_WINDOW_DAYS", tc.setting)
+			}
+			assertPublishedWeatherWindow(t, weather.Window{Start: tc.start, End: "2020-03-31", MaxDays: tc.maxDays})
+		})
+	}
+}
+
+func assertPublishedWeatherWindow(t *testing.T, want weather.Window) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := runSnapshot(t.Context(), []string{"publish", "--out-dir", dir}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "versions", "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("published files = %v, %v", files, err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Weather weather.Response `json:"weather"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.Weather.Status != weather.StatusFresh ||
+		payload.Weather.Data == nil || payload.Weather.Data.Window != want {
+		t.Fatalf("published weather = %+v (data %+v), %v; want fresh window %+v", payload.Weather, payload.Weather.Data, err, want)
 	}
 }

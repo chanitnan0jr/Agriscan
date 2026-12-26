@@ -178,6 +178,81 @@ func TestHealthAndWiring(t *testing.T) {
 	}
 }
 
+func TestStrictQueryThroughMiddleware(t *testing.T) {
+	t.Parallel()
+	for _, route := range []struct {
+		path, escapeQuery, semicolonQuery string
+		role                              rbac.Role
+	}{
+		{"/api/v1/audit-logs", "action=%ZZ", "action=a;b", rbac.RoleAdministrator},
+		{"/api/v1/dashboard", "region=%ZZ", "region=a;b", rbac.RoleResearcher},
+		{"/api/v1/dashboard/weather", "region=%ZZ", "region=a;b", rbac.RoleResearcher},
+		{"/api/v1/samples", "from=2026-01-01&region=%ZZ", "from=2026-01-01&region=a;b", rbac.RoleResearcher},
+		{"/api/v1/sample-details", "sample_id=%ZZ", "sample_id=S1&sample_id=a;b", rbac.RoleAdministrator},
+		{"/api/v1/samples/export", "format=csv&sample_id=%ZZ", "format=csv&sample_id=a;b", rbac.RoleResearcher},
+		{"/api/v1/users", "search=%ZZ", "search=a;b", rbac.RoleAdministrator},
+		{"/api/v1/import-templates", "mode=create&format=csv&sub_type=%ZZ", "mode=create&format=csv&sub_type=a;b", rbac.RoleResearcher},
+		{"/api/v1/imports", "status=%ZZ", "status=a;b", rbac.RoleResearcher},
+		{"/api/v1/auth/google/start", "redirect_to=%ZZ", "redirect_to=a;b", rbac.RoleGuest},
+		{"/api/v1/auth/google/callback", "state=state&code=code&extra=%ZZ", "state=state&code=code&extra=a;b", rbac.RoleGuest},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			for _, query := range []string{route.escapeQuery, route.semicolonQuery} {
+				req := httptest.NewRequest(http.MethodGet, route.path+"?"+query, nil)
+				req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: route.role}))
+				req.Header.Set(platform.HeaderOriginVerify, "test-origin")
+				assertQueryProblemThroughMiddleware(t, req, http.StatusBadRequest, "VALIDATION_ERROR")
+			}
+		})
+	}
+	t.Run("origin before query before authentication", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/health?filter=%ZZ", nil)
+		req.Header.Set("Authorization", "malformed")
+		assertQueryProblemThroughMiddleware(t, req, http.StatusForbidden, "ORIGIN_VERIFY_FAILED")
+		req.Header.Set(platform.HeaderOriginVerify, "test-origin")
+		assertQueryProblemThroughMiddleware(t, req, http.StatusBadRequest, "VALIDATION_ERROR")
+	})
+	t.Run("valid samples query", func(t *testing.T) {
+		h := newHandler(func(context.Context) error { return nil }, "test-origin", slog.New(slog.NewJSONHandler(io.Discard, nil)), testHandlers(t))
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/samples?region=เหนือ&region=Central&search=A%2BB", nil)
+		req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
+		req.Header.Set(platform.HeaderOriginVerify, "test-origin")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("valid query got %d %s", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func assertQueryProblemThroughMiddleware(t *testing.T, req *http.Request, status int, code string) {
+	t.Helper()
+	var logs bytes.Buffer
+	h := newHandler(func(context.Context) error { return nil }, "test-origin", slog.New(slog.NewJSONHandler(&logs, nil)), testHandlers(t))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var prob platform.Problem
+	requestID := rec.Header().Get(platform.HeaderRequestID)
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || rec.Code != status || prob.Status != status || prob.Code != code ||
+		requestID == "" || prob.RequestID != requestID || rec.Header().Get("Content-Type") != platform.ProblemContentType ||
+		rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("Referrer-Policy") != "no-referrer" ||
+		rec.Header().Get("Location") != "" || len(rec.Result().Cookies()) != 0 {
+		t.Errorf("%s: got %d %s, headers %v; want %d %s with request ID and security headers, no redirect or cookies",
+			req.URL, rec.Code, rec.Body.String(), rec.Header(), status, code)
+	}
+	var access struct {
+		Message   string `json:"msg"`
+		Status    int    `json:"status"`
+		RequestID string `json:"request_id"`
+		Path      string `json:"path"`
+	}
+	if err := json.Unmarshal(logs.Bytes(), &access); err != nil || access.Message != "http_request" || access.Status != status ||
+		access.RequestID != requestID || access.Path != req.URL.Path {
+		t.Errorf("%s: unexpected access log %s", req.URL, logs.String())
+	}
+}
+
 func TestResolvePort(t *testing.T) {
 	t.Parallel()
 

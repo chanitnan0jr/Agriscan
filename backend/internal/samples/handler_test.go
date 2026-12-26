@@ -156,7 +156,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 
 	t.Run("query detail validates and preserves encoded IDs", func(t *testing.T) {
 		t.Parallel()
-		for _, query := range []string{"", "?sample_id=", "?sample_id=one&sample_id=two", "?sample_id=%ZZ"} {
+		for _, query := range []string{"", "?sample_id=", "?sample_id=one&sample_id=two"} {
 			assertSampleProblem(t, do("/api/v1/sample-details"+query, &admin), http.StatusBadRequest, "VALIDATION_ERROR")
 		}
 		for _, id := range []string{"import", "export", ".", "..", "A/B", "A+B", "A%B", "A,B", "ตัวอย่าง"} {

@@ -480,6 +480,12 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed query string.",
+            "x-description-th": "query string ผิดรูปแบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
           "401": {
             "description": "Not signed in.",
             "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
@@ -514,8 +520,8 @@
         "operationId": "finishGoogleSignIn",
         "summary": "Google sign-in callback",
         "x-summary-th": "รับผลจาก Google",
-        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Every answer clears the ag_oauth_state cookie. A failed sign-in redirects to /?signin_error=CODE, where CODE is ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (the state is wrong or expired), SERVICE_UNAVAILABLE or INTERNAL_ERROR.",
-        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว ทุกคำตอบจะล้างคุกกี้ ag_oauth_state ถ้าไม่สำเร็จจะไป /?signin_error=CODE โดย CODE คือ ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (state ผิดหรือหมดอายุ), SERVICE_UNAVAILABLE หรือ INTERNAL_ERROR",
+        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Redirects clear the ag_oauth_state cookie. A failed sign-in redirects to /?signin_error=CODE, where CODE is ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (the state is wrong or expired), SERVICE_UNAVAILABLE or INTERNAL_ERROR.",
+        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว คำตอบแบบ redirect จะล้างคุกกี้ ag_oauth_state ถ้าไม่สำเร็จจะไป /?signin_error=CODE โดย CODE คือ ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (state ผิดหรือหมดอายุ), SERVICE_UNAVAILABLE หรือ INTERNAL_ERROR",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [],
@@ -548,6 +554,12 @@
                 "x-description-th": "ล้าง ag_oauth_state และเมื่อสำเร็จจะตั้งคุกกี้ ag_refresh"
               }
             }
+          },
+          "400": {
+            "description": "Malformed query string.",
+            "x-description-th": "query string ผิดรูปแบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
           },
           "401": {
             "description": "Not signed in.",

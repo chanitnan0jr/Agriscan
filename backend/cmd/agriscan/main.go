@@ -92,6 +92,11 @@ func resolveBoundedInt(name, raw string, def, lo, hi int) (int, error) {
 	return n, nil
 }
 
+func resolveWeatherWindow() (int, error) {
+	const name = "WEATHER_MAX_WINDOW_DAYS"
+	return resolveBoundedInt(name, os.Getenv(name), 30, 1, 366)
+}
+
 func runServe(ctx context.Context) error {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
@@ -101,7 +106,7 @@ func runServe(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	weatherWindow, err := resolveBoundedInt("WEATHER_MAX_WINDOW_DAYS", os.Getenv("WEATHER_MAX_WINDOW_DAYS"), 30, 1, 366)
+	weatherWindow, err := resolveWeatherWindow()
 	if err != nil {
 		return err
 	}
@@ -204,6 +209,7 @@ func newHandler(ping func(context.Context) error, originSecret string, logger *s
 	mux := newMux(ping, originSecret, logger, handlers)
 
 	h := handlers.auth.Middleware(mux)
+	h = platform.StrictQuery(h)
 	h = platform.OriginVerify(originSecret)(h)
 	h = platform.Recover(logger)(h)
 	h = platform.SecurityHeaders(h)
