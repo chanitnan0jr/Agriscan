@@ -32,3 +32,7 @@ for status in Failed Cancelled TimedOut; do
   fi
   grep -Fq "SSM failed ($status)" "$work/result"
 done
+if RESULT=InProgress bash ssm.sh > "$work/result" 2>&1; then
+  exit 1
+fi
+grep -Fq 'SSM timed out' "$work/result"
