@@ -1,14 +1,14 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 9 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00008)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 9 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00009)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
 ## 1. Entity-Relationship Diagram (9 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งแปดตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`, `00009_legacy_roles.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งเก้าตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00008` เมื่อ 25 ธันวาคม 2026 หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00008` เมื่อ 25 ธันวาคม 2026 หลัง `00009` ขยาย `users.role` ฉลาก `administrator / researcher` ในข้อความของ `erd.svg` และในตาราง `users` (cell `tbl-users`) ของ `AgriScan-Database-ERD.drawio` จึงล้าสมัย (CHECK สุดท้ายมี 5 ค่าตาม Mermaid/`schema.sql` ส่วน `00001` ที่ยังเห็นใน `schema.sql` ถูก `ALTER TABLE` ใน `00009` ท้ายไฟล์แทนที่) หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
@@ -27,7 +27,7 @@ erDiagram
         varchar email "unique on LOWER(email)"
         varchar name
         text password_hash "NULL for Google-only"
-        varchar role "administrator or researcher"
+        varchar role "administrator, head_researcher, researcher, research_assistant, user (no guest)"
         int token_version "default 1"
         boolean is_active
         timestamptz created_at
@@ -152,13 +152,13 @@ erDiagram
 | `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
 | `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | แทนด้วย `import_jobs` ตารางเดียว หนึ่งแถวต่อหนึ่งไฟล์ เก็บว่าใครนำเข้าและได้ผลอย่างไร Preview ยังเป็นแบบ Stateless และไม่มีตาราง staging รายแถว ตัวไฟล์อยู่ในแถวเฉพาะระหว่างที่งานยังไม่จบ จึงไม่ต้องมี cleanup job |
 | `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วย `user_sessions` ตารางเดียว: เก็บเฉพาะ session ที่ยังเปิดอยู่ ลบแถว = ออกจากระบบเครื่องนั้นทันที จึงไม่ต้องเก็บรายการ token ที่ถูกยกเลิก · `users.token_version` จบทุก session พร้อมกันเมื่อเปลี่ยนรหัสผ่านหรือสิทธิ์ |
-| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 2 MVP roles + 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
+| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 5 บทบาทบัญชี + `guest` ผู้ที่ไม่เข้าสู่ระบบ รวม 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
 
 ### 2.2 คอลัมน์เดิมที่ปรับเพื่อลดหนี้ทางเทคนิค
 
 | ตารางใหม่ | คอลัมน์ที่ตัด / ปรับปรุง |
 |---|---|
-| `users` | ตัด `username`, `first_name`/`last_name`, `is_staff`, `is_superuser` → ล็อกอินด้วย `LOWER(email)` unique + `role` (`administrator`/`researcher`) + `token_version` |
+| `users` | ตัด `username`, `first_name`/`last_name`, `is_staff`, `is_superuser` → ล็อกอินด้วย `LOWER(email)` unique + `role` (`administrator`/`head_researcher`/`researcher`/`research_assistant`/`user` ตาม `00009`) + `token_version` |
 | `samples` | ตัด `vegetation_variety` (ยุบเข้า `sub_type` เดียว) และ `sequence_number` · คง `collection_date NULL` · เพิ่ม `CHECK (sample_id !~* '^TEST-')` |
 | `mycotoxin_results` | ใช้ `NUMERIC` แบบไม่ระบุ scale เก็บทศนิยมไม่ติดลบที่มีค่าจำกัด จึงเก็บ `0.00001` ได้ครบ `is_below_lod` แยก `<LOD` จากเลขศูนย์จริง ใช้ partial index `WHERE value > 0` สำหรับค้นผลบวกของแต่ละ Sample |
 
@@ -191,7 +191,7 @@ erDiagram
 
 1. ใช้การยืนยันตัวตนแบบ Greenfield ตามกติกาวิศวกรรมของโปรเจกต์ — **ไม่มีการย้ายรหัสผ่าน `pbkdf2_sha256` หรือ auto-upgrade จาก Django เดิม** ([`internal/auth`](../../backend/internal/auth/README.md))
 2. บัญชีที่ใช้ email/password ใช้ **Argon2id** (`$argon2id$v=19$m=65536,t=3,p=4`) เท่านั้น ส่วนบัญชีที่เข้าสู่ระบบด้วย **Google OIDC** แบบ invite-only ตั้ง `password_hash = NULL` และผูก `user_auth_providers` กับ `provider_user_id` ที่ยืนยันแล้ว
-3. แปลงบทบาทผู้ใช้เดิมให้เหลือ 2 บทบาทที่ล็อกอินได้ใน MVP (`administrator`, `researcher`) ตรวจสถานะ `is_active` และทดสอบวันเปิดระบบด้วยบัญชี email/password, Google-only และบัญชีที่ถูกปิดใช้งาน (`is_active = false`)
+3. ค่า `role` ในตาราง `users` ต้องเป็นหนึ่งใน 5 บทบาทบัญชีที่ `00009_legacy_roles.sql` อนุญาต (`administrator`, `head_researcher`, `researcher`, `research_assistant`, `user` — ไม่รับ `guest` และ `guest` ไม่ใช่บทบาทบัญชี) บัญชี `researcher` ที่มีอยู่แล้วคงเป็น `researcher` เพราะ `00009` ขยาย `CHECK` อย่างเดียว ไม่แปลงค่าเดิม ส่วนการสร้างบัญชีใหม่ให้เลือกจาก 5 ค่านี้เท่านั้น ตรวจสถานะ `is_active` และทดสอบวันเปิดระบบด้วยบัญชี email/password, Google-only และบัญชีที่ถูกปิดใช้งาน (`is_active = false`)
 
 ### Sample และผลตรวจ
 

@@ -1,6 +1,6 @@
 # Security ของ AgriScan Pro รุ่น Rewrite (MVP)
 
-เอกสารนี้สรุปมาตรการความปลอดภัย **ตามที่มีในโค้ดจริง** (ตรวจที่ commit `8929e77`) แยกจากแผนที่ยังไม่ทำ ทุกข้ออ้างอิง path ในโค้ด ไม่ใช่รายงาน compliance และ **ไม่ได้อ้างว่าผ่าน OWASP ASVS** การโยงหัวข้อกับ ASVS ในตารางท้ายเอกสารเป็น *reference only* [Architecture](../ArchitectureDiagram/README.md) · [Sequence](../SequenceDiagram/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix) · [Backend Tech Stack](../TechStack/Backend.md)
+เอกสารนี้สรุปมาตรการความปลอดภัย **ตามที่มีในโค้ดจริง** (ตรวจเดิมที่ commit `8929e77`; หัวข้อ RBAC, สิทธิ์ผู้ใช้ และ Public Snapshot ตรวจซ้ำกับ `policy.go`, migration `00009` และ `internal/snapshot` ตามมติ 26–27 ธันวาคม 2026) แยกจากแผนที่ยังไม่ทำ ทุกข้ออ้างอิง path ในโค้ด ไม่ใช่รายงาน compliance และ **ไม่ได้อ้างว่าผ่าน OWASP ASVS** การโยงหัวข้อกับ ASVS ในตารางท้ายเอกสารเป็น *reference only* [Architecture](../ArchitectureDiagram/README.md) · [Sequence](../SequenceDiagram/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix) · [Backend Tech Stack](../TechStack/Backend.md)
 
 สถานะ: **IMPLEMENTED** = มีโค้ดและต่อ route แล้ว · **PLANNED** = ยังไม่มีโค้ดหรือยังไม่ deploy · **GAP** = ตรวจแล้วไม่พบมาตรการ
 
@@ -48,10 +48,10 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 ## 3. Authorization (RBAC + DataScope)
 
-- 3 Role × 13 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
-- `rbac.Require(action)` ตัดสิน Guest (ไม่มี Bearer) ด้วย `401 MISSING_TOKEN` และผู้ล็อกอินที่ไม่มีสิทธิ์ด้วย `403 INSUFFICIENT_PERMISSION` แล้วใส่ `DataScope` ใน context; Role ไม่อยู่ใน DB เป็น `guest` (DB `CHECK` อนุญาตเฉพาะ `administrator`, `researcher`: [`00001_initial_schema.sql` L17](../../backend/db/migrations/00001_initial_schema.sql))
-- `own_samples` บังคับที่ SQL (`recorded_by_id = actor.UserID`) ผ่าน `samples.QueryFilter` ใช้ร่วมกันใน list/detail, dashboard, weather, export และ import (`ScopeFilter.CanAccessOwner`) ตัวกรองซ้ำ `region/province/sub_type` เป็น AND กับ scope เสมอ
-- Export ระบุ `sample_id` นอก scope = `403 SCOPE_FORBIDDEN` ก่อนส่ง byte แรก ([`export/store.go` `checkOwnSampleScope`](../../backend/internal/export/store.go))
+- 5 บทบาทบัญชี (`administrator`, `head_researcher`, `researcher`, `research_assistant`, `user`) บวก `guest` รวม 6 Role × 13 Action → DataScope อยู่ในตาราง Go เดียว [`rbac/policy.go`](../../backend/internal/rbac/policy.go) (`policy` map) และ **ไม่ทำซ้ำที่นี่** ดูตารางสิทธิ์ที่ [Permission Matrix](../PermissionMatrix/README.md#matrix)
+- `rbac.Require(action)` ตัดสิน Guest (ไม่มี Bearer) ด้วย `401 MISSING_TOKEN` และผู้ล็อกอินที่ไม่มีสิทธิ์ด้วย `403 INSUFFICIENT_PERMISSION` แล้วใส่ `DataScope` ใน context รองรับ alternative actions (`import_create` หรือ `import_results` บน guard ของ Import) ทุก route Import ผ่าน `rbac.Require` ใน [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) ก่อนอ่าน upload/body เมื่อบทบาทนั้นนำเข้าอะไรไม่ได้เลย (เช่น `user`) โดย POST มี `IPRateLimiter` ครอบก่อน guard จึงได้ `429 RATE_LIMIT_EXCEEDED` ก่อนได้หาก IP เกินโควตา · Role `guest` ไม่อยู่ใน DB เป็นแถวบัญชี; DB `users_role_check` หลัง [`00009_legacy_roles.sql`](../../backend/db/migrations/00009_legacy_roles.sql) อนุญาต 5 บทบาทบัญชี (`administrator`, `head_researcher`, `researcher`, `research_assistant`, `user` ขยายจาก 2 ค่าใน `00001`) ไม่รวม `guest`
+- งานอ่าน (`list`, `detail`, `export`, `dashboard` ภายใน และ `weather`) ใช้ `lab_all_samples` สำหรับทั้ง 4 บทบาทแล็บตาม `policy.go` ส่วน `own_samples` ยังถูกบังคับที่โค้ด/SQL (`BuildWhere` เติม `s.recorded_by_id = actor` เมื่อ scope เป็น `own_samples` และ `ScopeFilter.CanAccessOwner` ใน `LockSample` ตอนแก้ไข) และใช้จริงกับ `sample:edit` และ `sample:import_results` ของ `research_assistant` (แก้ Sample คนอื่นได้ `403 SCOPE_FORBIDDEN` และแถว Import `update`/`overwrite` ของคนอื่นได้ `SCOPE_FORBIDDEN` ใน `failed_rows`) ส่วน `sample:create`/`import_create` เป็น `own_samples` ในความหมายบันทึกในชื่อตน ตัวกรองซ้ำ `region/province/sub_type` เป็น AND กับ scope เสมอ
+- Export มีการตรวจ scope ก่อนส่ง byte แรกใน `validateAndNormalize` และ `checkOwnSampleScope` ([`export/service.go`](../../backend/internal/export/service.go), [`export/store.go`](../../backend/internal/export/store.go)) ซึ่งคืน `403 SCOPE_FORBIDDEN` หาก scope ไม่ถูกต้อง (fail-closed) หรือหาก scope เป็น `own_samples` และมี `sample_id` นอก scope แต่เนื่องจาก policy ปัจจุบันให้ `lab_all_samples` แก่ทั้ง 4 บทบาทแล็บ การขอ `sample_id` ของผู้อื่นจึงส่งออกได้ตามสิทธิ์
 - สถานะ: IMPLEMENTED; ทดสอบด้วย `_test.go` คู่ไฟล์ (coverage 100% ตามกติกา `scripts/verify.sh`: ไม่ได้รันซ้ำในการเขียนเอกสารนี้)
 
 ---
@@ -155,11 +155,11 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 
 | เรื่อง | สถานะ | หลักฐาน |
 |---|---|---|
-| ข้อมูล Sample/ผลตรวจ เป็นข้อมูลภายใน เข้าถึงได้เฉพาะ Researcher/Administrator ตาม DataScope | IMPLEMENTED | ข้อ 3 |
+| ข้อมูล Sample/ผลตรวจรายตัวอย่าง เป็นข้อมูลภายใน เข้าถึงได้เฉพาะ 4 บทบาทแล็บ (`administrator`, `head_researcher`, `researcher`, `research_assistant`) ตาม DataScope (list/export/detail ใช้ `lab_all_samples`); `user` และ Guest เรียก API ข้อมูล Sample ไม่ได้ | IMPLEMENTED | ข้อ 3 |
 | PII ที่เก็บ: `email`, `name`, `provider_user_id` (Google sub), `password_hash` (Argon2id) ไม่ส่ง hash ออก API | IMPLEMENTED | `auth/store.go`, `Session` |
-| Public Snapshot v2 ปกปิดกลุ่ม `sample_count < 5` + complementary suppression | **IMPLEMENTED** (publisher ใน `internal/snapshot` + CLI `snapshot publish`); ยังไม่ได้ยืนยันว่าเผยแพร่ขึ้น production แล้ว | [`snapshot/README.md`](../../backend/internal/snapshot/README.md) |
-| ฝั่ง frontend อ่าน snapshot พร้อมตรวจ schema | IMPLEMENTED (consumer) | [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) |
-| Dashboard ภายในไม่ปกปิดกลุ่มเล็ก (ใช้ DataScope แทน) | IMPLEMENTED โดยออกแบบ | `dashboard/service.go` |
+| Public Snapshot v2 เผยแพร่ยอดสรุปทุกขนาดกลุ่มโดยไม่ปกปิดกลุ่ม `< 5` และไม่มี complementary suppression (`suppressed_count` = 0, heatmap มี `positive_count`, ไม่มี sample ID/บัญชี/ผลตรวจรายตัวอย่าง) | **IMPLEMENTED** ในส่วนผู้ผลิตและตัวตรวจ (publisher ใน `internal/snapshot` + CLI `snapshot publish` และ `scripts/ci/snapshot.py` ที่ปฏิเสธ `suppressed_count != 0` หรือ `kpis`/`summary` เป็น `null`); ตามมติ 27 ธันวาคม 2026 ที่แทนกติกาปกปิดกลุ่มเล็กเดิม; ยังไม่ได้ยืนยันว่าเผยแพร่ขึ้น production แล้ว | [`snapshot/README.md`](../../backend/internal/snapshot/README.md), [`snapshot.py`](../../scripts/ci/snapshot.py) |
+| ฝั่ง frontend อ่าน snapshot พร้อมตรวจ SHA-256 และ schema | IMPLEMENTED (`z.strictObject` ปฏิเสธฟิลด์ที่ไม่รู้จัก และค่าที่มีเสมอเป็น `null` ไม่ได้) | [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) |
+| Dashboard ภายในไม่ปกปิดกลุ่มเล็ก (`suppressed_count` = 0) ใช้ DataScope ของ `dashboard:view_internal` แทน (`lab_all_samples` ทั้ง 4 บทบาทแล็บ); ป้าย `n<5` เป็นเพียงการทำให้กลุ่มเล็กจางลงและไม่อยู่ในอันดับฝั่ง UI ไม่ซ่อนค่า | IMPLEMENTED โดยออกแบบ | `dashboard/service.go`, `features/dashboard/riskSummary.ts` |
 | นโยบายเก็บรักษา/ลบข้อมูลส่วนบุคคล, PDPA | UNKNOWN: ไม่มีเอกสาร/โค้ดในขอบเขตที่ตรวจ | `NEEDS CONFIRMATION` |
 
 ---
@@ -172,20 +172,20 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | 2 | **S** ปลอม/แก้ token | HMAC-SHA256 + `hmac.Equal`, ตรวจ `typ`/`exp`/`tv` (`platform/signer.go`, `auth/token.go`) | IMPLEMENTED | คีย์เดียวทุกชนิด token ไม่มี key rotation |
 | 3 | **S** ใช้ Google account ที่ไม่ได้รับเชิญ | invite-only `SignInWithGoogle`, `email_verified`, state cookie (`auth/service.go`, `store.go`) | IMPLEMENTED | ไม่ตรวจ ID token/nonce/PKCE |
 | 4 | **S** ข้าม edge โดยยิง API ตรง | `OriginVerify` constant-time (`platform.go`) | IMPLEMENTED (เมื่อตั้ง secret) | ว่าง = ปิด; AWS/SG ที่จำกัด CloudFront เป็น PLANNED |
-| 5 | **T** แก้ข้อมูลข้ามเจ้าของ | `own_samples` ใน SQL + `CanAccessOwner`, ตรวจใน transaction ของแถว (`rbac/policy.go`, `ingestion/service.go`) | IMPLEMENTED | Administrator ยก scope ทั้งแล็บโดยออกแบบ |
+| 5 | **T** แก้ข้อมูลข้ามเจ้าของ | การตรวจ `ScopeFilter.CanAccessOwner` ใน transaction ของแถว (`samples/store_write.go` `LockSample`, `ingestion/store.go` `lockSampleForMutation` เรียก `samples.LockSample` ใต้ `FOR UPDATE`) บังคับขอบเขต `own_samples` ของ `research_assistant` ทั้งตอน `PATCH` (`403 SCOPE_FORBIDDEN`) และ Import (`SCOPE_FORBIDDEN` ใน `failed_rows`) | IMPLEMENTED (ตามขอบเขตที่ policy มอบให้) | `administrator`, `head_researcher` และ `researcher` ได้ `sample:edit` และ `sample:import_results` ขอบเขต `lab_all_samples` ตามมติ 26–27 ธันวาคม 2026 จึงแก้ Sample ที่บัญชีอื่นลงทะเบียนได้โดยออกแบบ (คง `recorded_by_id` และบันทึก `updated_by_id` + audit) |
 | 6 | **T** แก้ไฟล์หลัง Preview / สลับรายการซ้ำ | `preview_token` ผูก uid, mode, sha256 ไฟล์, นามสกุล, จำนวนแถว, ชุดรหัสซ้ำพร้อม `samples.id`, exp 15m (`ingestion/token.go`) | IMPLEMENTED | token ไม่ one-time (ใช้ซ้ำได้ภายใน 15 นาที กับไฟล์เดิม) |
 | 7 | **T** SQL injection | parameterized pgx; DB CHECK/constraints (`00001_initial_schema.sql`) | IMPLEMENTED | ยังไม่ audit ทุก store ด้วยมือ |
 | 8 | **T** CSV/XLSX formula injection ในไฟล์ export | escape เซลล์ CSV ด้วย `'` (`platform/spreadsheet.go`); XLSX เป็นข้อความ | IMPLEMENTED | ดูข้อ 6.3 |
 | 9 | **R** ปฏิเสธการกระทำ | `audit_logs` ของ import/export/sample/บัญชี/การเข้าสู่ระบบ พร้อม actor (`internal/audit`); role ของแอปแก้หรือลบแถวไม่ได้ | IMPLEMENTED (บางส่วน) | ไม่มี audit ของการปฏิเสธสิทธิ์; เจ้าของฐานข้อมูลยังแก้ได้; ไม่เก็บ IP |
-| 10 | **I** อ่านข้อมูลเกินสิทธิ์ | `rbac.Require` + DataScope ทุก route ข้อมูล; export preflight `SCOPE_FORBIDDEN` | IMPLEMENTED | ไม่ได้ทดสอบ penetration |
+| 10 | **I** อ่านข้อมูลเกินสิทธิ์ | `rbac.Require` + DataScope ทุก route ข้อมูล; `BuildWhere` fail-closed; Export preflight ตรวจ scope | IMPLEMENTED | ทั้ง 4 บทบาทแล็บอ่าน Sample ข้ามเจ้าของได้ตาม `lab_all_samples` โดยมติใหม่ (ไม่ใช่ช่องโหว่); `user`/Guest ถูก `rbac.Require` ปฏิเสธ; ไม่ได้ทดสอบ penetration |
 | 11 | **I** เปิดเผยข้อมูลผ่าน error/log | RFC 9457 `WriteProblem` ข้อความทั่วไป, `Recover` ไม่ส่ง panic; ข้อผิดพลาด DB ถูก log ไม่ส่ง client | IMPLEMENTED | `ErrValidation` ส่ง `err.Error()` ให้ client |
-| 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | suppression `< 5` + complementary | **IMPLEMENTED** | ฝั่ง publisher (`internal/snapshot`) ในไฟล์ JSON สาธารณะ |
+| 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | ไฟล์มีเฉพาะยอดสรุป ไม่มี `sample_id` บัญชี หรือผลตรวจรายตัวอย่าง ([`internal/snapshot`](../../backend/internal/snapshot/README.md) สร้าง และ `snapshot.py` ตรวจก่อนเผยแพร่) | ยอมรับความเสี่ยงตามมติเจ้าของ 27 ธันวาคม 2026 | ไม่มีการปกปิดกลุ่ม `< 5` แล้ว กลุ่มเล็กจึงอยู่ในไฟล์พร้อมจำนวนตัวอย่างและสัดส่วน ควรดูชื่อสินค้า (`sub_type` เป็นข้อความที่ผู้ใช้พิมพ์เอง) ก่อนเผยแพร่ครั้งแรก |
 | 13 | **I** token/refresh ถูกขโมย | access ในหน่วยความจำ, refresh `HttpOnly`, `no-store`, CSP บน static | IMPLEMENTED | `Secure` ต้องตั้ง `COOKIE_SECURE=true`; ไม่มี HSTS; refresh ไม่หมุน/ไม่มี reuse detection |
 | 14 | **D** ท่วม request | rate limit ต่อ route, timeout server, `MaxBytesReader`, จำกัด upload/export พร้อมกัน, `MaxHeaderBytes` | IMPLEMENTED | `GET /samples*` และ `/auth/me` ไม่มี limiter; ตาราง limiter ล้างทั้งหมดที่ 4096 IP |
 | 15 | **D** Zip bomb / ไฟล์ใหญ่ | unzip limit 50/32 MiB, 20 MiB upload, report cost cap (`ingestion/parser.go`, `service.go`) | IMPLEMENTED | |
 | 16 | **D** Argon2 exhaustion | `argonSem` 2 งาน + เพดานพารามิเตอร์ | IMPLEMENTED | คิวรอเพิ่มความหน่วงภายใต้โจมตี |
 | 17 | **D** NASA POWER ล่ม | timeout 8s, cache 6h, stale/unavailable (`weather/service.go`) | IMPLEMENTED | |
-| 18 | **E** ยกระดับสิทธิ์ผ่าน role/บัญชี | role มาจาก DB ทุก request (ไม่ใช่ใน token), `is_active`, `tv` | IMPLEMENTED | ไม่มี UI/endpoint จัดการ role (ทำนอก API) |
+| 18 | **E** ยกระดับสิทธิ์ผ่าน role/บัญชี | role มาจาก DB ทุก request (`auth/store.go` `GetSessionUser` อ่าน `u.role` ไม่ใช่ claim ใน token), `is_active`, `token_version` (`tv`), และการเปลี่ยน role ผ่าน `POST`/`PATCH /api/v1/users` ต้องผ่าน `user:manage` (Administrator เท่านั้น) | IMPLEMENTED | จัดการ role ได้ผ่าน endpoint/UI (`/users`) โดยมี row lock ตรวจซ้ำว่าผู้ทำยังเป็น Administrator (`401 INVALID_TOKEN` ถ้าถูกเพิกถอน), ห้ามแก้ role ของตนเอง (`409 SELF_CHANGE_FORBIDDEN`) และเปลี่ยน role แล้วเพิ่ม `token_version` จบ session เดิม · `role` รับได้ 5 ค่าตาม `users/validate.go` |
 | 19 | **E** Container breakout | non-root, `cap_drop ALL`, `no-new-privileges`, `read_only` (api/frontend) | IMPLEMENTED | `db` ไม่ read-only; image ไม่ pin digest |
 | 20 | **E** Supply chain | `govulncheck`, `golangci-lint` ใน verify/CI; dependency น้อยตามปรัชญา stdlib-first | IMPLEMENTED | `ci.yml` pin `golangci-lint v2.16.0` และ `govulncheck v1.11.0` (build ด้วย Go จาก `go.mod`) |
 

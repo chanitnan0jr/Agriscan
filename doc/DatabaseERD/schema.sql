@@ -2,7 +2,7 @@
 -- DOC COPY (read-only mirror) of backend/db/migrations/ — do NOT edit here.
 -- Source of truth: 00001_initial_schema.sql + 00002_samples_received_at_indexes.sql + 00003_sample_process_logs.sql
 --   + 00004_users_temporary_password.sql + 00005_audit_log_indexes.sql + 00006_process_log_performed_by.sql
---   + 00007_import_jobs.sql + 00008_user_sessions.sql
+--   + 00007_import_jobs.sql + 00008_user_sessions.sql + 00009_legacy_roles.sql
 -- This file is the byte-for-byte concatenation of all goose files (each with its own
 -- "+goose Up/Down" markers), in order. Run migrations with:
 --   goose -dir backend/db/migrations postgres "$DATABASE_URL" up
@@ -284,3 +284,17 @@ CREATE INDEX idx_user_sessions_user ON user_sessions (user_id);
 
 -- +goose Down
 DROP TABLE user_sessions;
+
+-- ##### 00009_legacy_roles.sql #####
+-- +goose Up
+ALTER TABLE users
+    DROP CONSTRAINT users_role_check,
+    ADD CONSTRAINT users_role_check CHECK (role IN (
+        'administrator', 'head_researcher', 'researcher', 'research_assistant', 'user'
+    ));
+
+-- +goose Down
+-- Existing accounts must satisfy the old role check before this migration can be rolled back.
+ALTER TABLE users
+    DROP CONSTRAINT users_role_check,
+    ADD CONSTRAINT users_role_check CHECK (role IN ('administrator', 'researcher'));
