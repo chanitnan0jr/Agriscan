@@ -30,3 +30,22 @@ it('maps API unit codes to display labels and falls back to the raw code', () =>
   expect(unitLabel('ug_kg')).toBe('µg/kg')
   expect(unitLabel('mg_l')).toBe('mg_l')
 })
+
+it('labels sample_type chips from choiceCopy in both languages and falls back for unknown codes', () => {
+  expect(sampleCopy.en.sampleType).toBe('Sample type')
+  expect(sampleCopy.th.sampleType).toBe('ประเภทตัวอย่าง')
+  expect(sampleCopy.en.allSampleTypes).toBe('All sample types')
+  expect(sampleCopy.th.allSampleTypes).toBe('ทุกประเภทตัวอย่าง')
+  const params = new URLSearchParams('sample_type=field&sample_type=market')
+  expect(sampleFilterChips(params, 'en')).toEqual([
+    { field: 'sample_type', raw: 'field', label: 'Sample type', value: 'Field' },
+    { field: 'sample_type', raw: 'market', label: 'Sample type', value: 'Market' },
+  ])
+  expect(sampleFilterChips(params, 'th')).toEqual([
+    { field: 'sample_type', raw: 'field', label: 'ประเภทตัวอย่าง', value: 'แปลงเพาะปลูก' },
+    { field: 'sample_type', raw: 'market', label: 'ประเภทตัวอย่าง', value: 'ตลาด' },
+  ])
+  expect(sampleFilterChips(new URLSearchParams('sample_type=other'), 'th')).toEqual([
+    { field: 'sample_type', raw: 'other', label: 'ประเภทตัวอย่าง', value: 'other' },
+  ])
+})

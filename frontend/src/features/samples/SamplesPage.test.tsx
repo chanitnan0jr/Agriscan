@@ -793,3 +793,143 @@ it('returns to the same filtered list after exporting one row', async () => {
   expect(address().textContent).toBe('/samples?province=Bangkok&status=completed')
   expect(list).toHaveBeenLastCalledWith('/api/v1/samples?province=Bangkok&status=completed', expect.any(Object))
 })
+
+it('shows the current step below the status pill for every status but completed, skipping null and naming unknown steps', async () => {
+  listOf(
+    { ...sample, sample_id: 'ST-1', status: 'in_progress', process_state: 'preparing' },
+    { ...sample, sample_id: 'ST-2', status: 'pending', process_state: 'registered' },
+    { ...sample, sample_id: 'ST-3', status: 'in_progress', process_state: 'prepared' },
+    { ...sample, sample_id: 'ST-4', status: 'flagged', process_state: 'analyzing' },
+    { ...sample, sample_id: 'ST-5', status: 'in_progress', process_state: 'recorded' },
+    { ...sample, sample_id: 'ST-6', status: 'completed', process_state: 'completed' },
+    { ...sample, sample_id: 'ST-7', status: 'pending', process_state: null },
+    { ...sample, sample_id: 'ST-8', status: 'in_progress', process_state: 'future_state' },
+    { ...sample, sample_id: 'ST-9', status: 'in_progress' },
+    { ...sample, sample_id: 'ST-0', status: 'in_progress', process_state: '', positive_toxin_count: 0 },
+  )
+  open('/samples')
+  const pairs: [string, string, string][] = [
+    ['ST-1', 'In progress', 'Preparing'],
+    ['ST-2', 'Pending', 'Registered'],
+    ['ST-3', 'In progress', 'Prepared'],
+    ['ST-4', 'Flagged', 'Analyzing'],
+    ['ST-5', 'In progress', 'Recorded'],
+    ['ST-8', 'In progress', 'future_state'],
+  ]
+  await screen.findByRole('row', { name: /ST-0/ })
+  for (const [id, statusLabel, stepLabel] of pairs) {
+    const tr = within(screen.getByRole('row', { name: new RegExp(id) }))
+    const pillText = tr.getByText(statusLabel)
+    const pill = pillText.closest('.samples-status-pill')
+    const step = tr.getByText(stepLabel)
+    expect(step).toBeVisible()
+    expect(step.closest('td')).toHaveClass('samples-status-cell')
+    expect(step.parentElement).toHaveTextContent(`Current step: ${stepLabel}`)
+    expect(step.previousElementSibling).toHaveClass('sr-only')
+    expect(pill?.nextElementSibling).toBe(step.parentElement)
+  }
+  for (const [id, statusLabel] of [['ST-6', 'Completed'], ['ST-7', 'Pending'], ['ST-9', 'In progress'], ['ST-0', 'In progress']] as const) {
+    const tr = within(screen.getByRole('row', { name: new RegExp(id) }))
+    expect(tr.getAllByText(statusLabel)).toHaveLength(1)
+    expect(tr.queryByText(/Current step/)).not.toBeInTheDocument()
+    expect(tr.getByText(statusLabel).closest('td')).toHaveClass('samples-status-cell')
+  }
+  await userEvent.click(screen.getByLabelText('Customize view'))
+  await userEvent.click(screen.getByRole('switch', { name: 'Toxins tested' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Toxins detected' }))
+  const firstCells = within(screen.getByRole('row', { name: /ST-1/ }))
+  expect(firstCells.getByRole('cell', { name: '3' }).closest('td')).toHaveClass('samples-num-col')
+  expect(firstCells.getByRole('cell', { name: '1' }).closest('td')).toHaveClass('samples-num-col')
+  expect(firstCells.getByRole('cell', { name: '1' }).firstElementChild).toHaveClass('samples-positive-count')
+  expect(within(screen.getByRole('row', { name: /ST-0/ })).getByRole('cell', { name: '0' }).firstElementChild).not.toHaveClass('samples-positive-count')
+})
+
+it('shows the current step in Thai with Thai screen-reader context and keeps process_state completed under a non-completed status', async () => {
+  listOf(
+    { ...sample, sample_id: 'TH-1', status: 'in_progress', process_state: 'preparing' },
+    { ...sample, sample_id: 'TH-2', status: 'flagged', process_state: 'completed' },
+  )
+  open('/samples', 'own_samples', false, false, 'th')
+  const first = within(await screen.findByRole('row', { name: /TH-1/ }))
+  expect(first.getByText('กำลังดำเนินการ')).toBeVisible()
+  const step = first.getByText('กำลังเตรียม')
+  expect(step).toBeVisible()
+  expect(step.parentElement).toHaveTextContent('ขั้นตอนปัจจุบัน: กำลังเตรียม')
+  const second = within(screen.getByRole('row', { name: /TH-2/ }))
+  expect(second.getByText('ต้องตรวจสอบ')).toBeVisible()
+  expect(second.getByText('เสร็จสิ้น')).toBeVisible()
+})
+
+it('filters by Sample type with translated controls, raw URL codes, chips and links, and keeps it across opening a sample', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  list.mockImplementation(async () => Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  open('/samples?sample_type=field&sample_type=market', 'own_samples', true, true)
+  await screen.findByRole('link', { name: 'A+B' })
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?sample_type=field&sample_type=market', expect.any(Object))
+  expect(screen.getByLabelText('Sample type 2: Field, Market')).toHaveAccessibleName('Sample type 2: Field, Market')
+  expect(screen.getByLabelText('Sample type 2: Field, Market')).toHaveTextContent(/^Sample type 2$/)
+  expect(screen.getByText('Sample type: Field')).toBeVisible()
+  expect(screen.getByText('Sample type: Market')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'A+B' })).toHaveAttribute('href', '/samples/detail?sample_id=A%2BB&sample_type=field&sample_type=market')
+  expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute('href', '/samples/export?sample_type=field&sample_type=market')
+  expect(screen.getByRole('link', { name: 'Import Data' })).toHaveAttribute('href', '/samples/import?sample_type=field&sample_type=market')
+
+  await user.click(screen.getByRole('link', { name: 'A+B' }))
+  expect(address()).toHaveTextContent('/samples/detail?sample_id=A%2BB&sample_type=field&sample_type=market')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(address()).toHaveTextContent(/^\/samples\?sample_type=field&sample_type=market$/)
+  expect(await screen.findByLabelText('Sample type 2: Field, Market')).toBeInTheDocument()
+  expect(screen.getByText('Sample type: Field')).toBeVisible()
+  expect(screen.getByText('Sample type: Market')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Sample type Market' }))
+  await waitFor(() => expect(address()).toHaveTextContent(/^\/samples\?sample_type=field$/))
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?sample_type=field', expect.any(Object))
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+  await waitFor(() => expect(address()).toHaveTextContent(/^\/samples$/))
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples', expect.any(Object))
+
+  await user.click(await screen.findByLabelText('Sample type: All sample types'))
+  await user.click(screen.getByRole('checkbox', { name: 'Field', hidden: true }))
+  await user.click(screen.getByRole('checkbox', { name: 'Market', hidden: true }))
+  await waitFor(() => expect(address()).toHaveTextContent(/^\/samples\?sample_type=field&sample_type=market$/))
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?sample_type=field&sample_type=market', expect.any(Object))
+  expect(screen.queryByText(/แปลงเพาะปลูก/)).not.toBeInTheDocument()
+})
+
+it('labels the Sample type filter and its chips in Thai, also in the Export pop-up, and sends codes to the API', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  list.mockImplementation(async () => Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  open('/samples?sample_type=field', 'own_samples', true, false, 'th')
+  await screen.findByRole('link', { name: 'A+B' })
+  expect(screen.getByLabelText('ประเภทตัวอย่าง: แปลงเพาะปลูก')).toHaveTextContent(/^แปลงเพาะปลูก$/)
+  expect(screen.getByText('ประเภทตัวอย่าง: แปลงเพาะปลูก')).toBeVisible()
+  expect(list).toHaveBeenLastCalledWith('/api/v1/samples?sample_type=field', expect.any(Object))
+  await user.click(screen.getByRole('link', { name: 'ส่งออก' }))
+  expect(within(await screen.findByRole('dialog', { name: 'ส่งออกตัวอย่าง' })).getByText('ประเภทตัวอย่าง · แปลงเพาะปลูก')).toBeVisible()
+})
+
+it('treats an unknown sample_type in the address like an unknown status and still filters Sample type when locations fail', async () => {
+  const { list, locations } = mockList()
+  list.mockResolvedValue(Response.json({ data: [sample], total: 1, page: 1, page_size: 25, status_counts }))
+  const bad = open('/samples?sample_type=bogus')
+  expect(screen.getByRole('alert')).toHaveTextContent('Check the filters')
+  expect(list).not.toHaveBeenCalled()
+  bad.unmount()
+
+  const badExport = open('/samples/export?sample_type=bogus', 'own_samples', true)
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('The export filters are invalid.')
+  badExport.unmount()
+  list.mockClear()
+
+  locations.mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+  const user = userEvent.setup()
+  open('/samples')
+  await screen.findByRole('link', { name: 'A+B' })
+  expect(await screen.findByRole('button', { name: 'Retry loading locations' })).toBeVisible()
+  await user.click(screen.getByLabelText('Sample type: All sample types'))
+  await user.click(screen.getByRole('checkbox', { name: 'Market', hidden: true }))
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith('/api/v1/samples?sample_type=market', expect.any(Object)))
+})

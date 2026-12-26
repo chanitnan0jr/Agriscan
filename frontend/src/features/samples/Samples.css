@@ -5,14 +5,14 @@
 .samples-date-disclosure > .ws-popover { width: 23rem; inset-inline: 0 auto; }
 .samples-date-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); min-width: 0; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
 .samples-date-error { grid-column: 1 / -1; color: var(--color-danger); font-size: 0.8125rem; }
-.samples-filter-field { display: grid; align-content: start; gap: 0.25rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
+.samples-filter-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.25rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
 .samples-filter-field input, .samples-filter-field select { color: var(--color-body); font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-bar .samples-filter-field select { width: auto; min-height: 2.25rem; }
 .samples-filter-bar .ws-field-search { min-height: 2.25rem; }
 .samples-filter-bar .ws-control { min-height: 2.25rem; }
 .samples-filter-field select { cursor: pointer; }
 .samples-filter-bar .samples-filter-field .ws-field { min-height: 2.25rem; }
-.samples-filter-bar .samples-filter-field summary.ws-field, .samples-filter-bar .samples-filter-field button.ws-field { justify-content: flex-start; max-width: 14rem; font-size: 0.8125rem; font-weight: 400; }
+.samples-filter-bar .samples-filter-field summary.ws-field, .samples-filter-bar .samples-filter-field button.ws-field { justify-content: flex-start; max-width: min(14rem, 100%); font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-field .ws-field:disabled { opacity: 0.65; cursor: default; }
 .samples-filter-field .ws-chevron { flex-shrink: 0; margin-inline-start: auto; }
 .samples-filter-field .ws-popover { inset-inline: 0 auto; color: var(--color-body); font-size: 0.875rem; font-weight: 400; }
@@ -70,6 +70,9 @@
 .app-dark .samples-food-pill[data-kind="feed"] { border-color: color-mix(in srgb, var(--color-warning) 38%, transparent); background: color-mix(in srgb, var(--color-warning) 14%, var(--color-surface)); color: var(--color-warning); }
 .samples-status-pill, .samples-risk-pill { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.625rem; padding-inline: 0.625rem; border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent); border-radius: 9999px; background: color-mix(in srgb, var(--tone) 11%, var(--color-surface)); color: var(--tone); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .samples-status-pill[data-tone="pending"], .samples-risk-pill[data-tone="pending"] { border-color: var(--ws-border); background: var(--ws-surface-subtle); color: var(--color-muted); }
+.ws-table.samples-table td.samples-status-cell { padding-block: 0.25rem; }
+.samples-status-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; }
+.samples-step { max-width: 10rem; overflow: hidden; color: var(--color-muted); font-size: 0.71875rem; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .ws-table.samples-table .samples-num-col { text-align: center; font-variant-numeric: tabular-nums; }
 .samples-positive-count { color: var(--color-danger); font-weight: 700; }
 .ws-table .samples-actions-head { text-align: end; }
@@ -85,10 +88,12 @@
 .samples-menu-item:hover, .samples-menu-item:focus-visible { background: var(--ws-surface-subtle); color: var(--color-brand); }
 .samples-results-frame { margin-top: 0.75rem; border: 1px solid var(--ws-border); border-radius: 10px; overflow: hidden; }
 .samples-results-frame .ws-pagination { border-top: 1px solid var(--ws-border); padding: 0.875rem 1rem; }
-/* One row, whatever is chosen: variety, the fifth child, is always the multi-choice nearest the right edge. */
+/* One row, whatever is chosen: the search box and the food select give way first (a smaller factor takes a fraction of a pixel from the triggers, enough for an ellipsis), then the triggers cut their text. Variety and sample type stand nearest the right edge, so their pop-ups open leftwards. */
 @media (width >= 1280px) {
   .samples-filter-bar { flex-wrap: nowrap; }
-  .samples-filter-bar > :nth-child(5) .ws-popover { inset-inline: auto 0; }
+  .samples-filter-bar > .samples-search { flex-shrink: 99999; min-width: 9rem; }
+  .samples-filter-bar > :last-child { flex-shrink: 99999; min-width: 7rem; }
+  .samples-filter-bar > :nth-child(5) .ws-popover, .samples-filter-bar > :nth-child(6) .ws-popover { inset-inline: auto 0; }
 }
 /* How the bar breaks into rows depends on what is chosen: every pop-up takes its width and opens below it. */
 @media (width < 1280px) {

@@ -784,3 +784,8 @@ it('drops a check that is under way when an earlier import is opened', async () 
   await user.click(await screen.findByRole('button', { name: 'View batch.csv (12)' }))
   expect(mockPreview.mock.calls[0]?.[3].aborted).toBe(true)
 })
+
+it('passes sample_type filters to the template query for prefilled Sample IDs', () => {
+  renderImport({ entry: '/samples/import?province=Bangkok&sample_type=market&sample_type=field' })
+  expect(screen.getByText('list query: [province=Bangkok&sample_type=field&sample_type=market]')).toBeVisible()
+})

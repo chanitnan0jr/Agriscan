@@ -8,14 +8,14 @@ const maxChoices = 20
 const searchFrom = 11
 
 /** Holds the text the trigger shows (WCAG 2.5.3) and every chosen value, which a count alone would hide. */
-function nameTrigger(triggerLabel: string, placeholder: string, value: readonly string[]) {
-  if (value.length > 1) return `${triggerLabel} ${value.length}: ${value.join(', ')}`
-  if (value.length === 1) return `${triggerLabel}: ${value[0]}`
+function nameTrigger(triggerLabel: string, placeholder: string, texts: readonly string[]) {
+  if (texts.length > 1) return `${triggerLabel} ${texts.length}: ${texts.join(', ')}`
+  if (texts.length === 1) return `${triggerLabel}: ${texts[0]}`
   return triggerLabel.includes(placeholder) ? triggerLabel : `${triggerLabel}: ${placeholder}`
 }
 
 /** Checkboxes plus an All action; every tick applies at once and the popover stays open. */
-export function MultiChoice({ name, label, triggerLabel, placeholder = label, allLabel, limitNote, searchLabel, noMatch, value, options, disabled = false, triggerClassName = '', onChange }: {
+export function MultiChoice({ name, label, triggerLabel, placeholder = label, allLabel, limitNote, searchLabel, noMatch, value, options, labels, disabled = false, triggerClassName = '', onChange }: {
   name: string
   label: string
   /** Start of the trigger's accessible name; the choice follows. */
@@ -28,21 +28,25 @@ export function MultiChoice({ name, label, triggerLabel, placeholder = label, al
   noMatch: string
   value: readonly string[]
   options: readonly string[]
+  /** Words for values in the trigger, list, accessible names and search; values themselves stay raw. */
+  labels?: Readonly<Record<string, string>> | undefined
   disabled?: boolean
   triggerClassName?: string
   /** Receives an update so the owner applies it to its latest value, not to the one last rendered. */
   onChange: (update: (current: readonly string[]) => string[]) => void
 }) {
   const [search, setSearch] = useState('')
+  const textOf = (item: string) => labels?.[item] ?? item
+  const texts = value.map(textOf)
   const choices = [...value.filter((item) => !options.includes(item)), ...options]
   const wanted = choices.length < searchFrom ? '' : search.trim().toLowerCase()
-  const shown = choices.filter((item) => item.toLowerCase().includes(wanted))
+  const shown = choices.filter((item) => textOf(item).toLowerCase().includes(wanted))
   const full = value.length >= maxChoices
   const toggle = (item: string, on: boolean) => onChange((current) => on ? [...current, item] : current.filter((chosen) => chosen !== item))
-  const triggerName = nameTrigger(triggerLabel, placeholder, value)
+  const triggerName = nameTrigger(triggerLabel, placeholder, texts)
   const content = <>
-    <span className="ws-choice-value">{value.length === 1 ? value[0] : value.length ? label : placeholder}</span>{' '}
-    {value.length > 1 && <span className="ws-choice-count">{value.length}</span>}
+    <span className="ws-choice-value">{texts.length === 1 ? texts[0] : texts.length ? label : placeholder}</span>{' '}
+    {texts.length > 1 && <span className="ws-choice-count">{texts.length}</span>}
     <span aria-hidden="true" className="ws-chevron" />
   </>
   if (disabled) {
@@ -64,7 +68,7 @@ export function MultiChoice({ name, label, triggerLabel, placeholder = label, al
             <label key={item}>
               <input type="checkbox" name={name} value={item} checked={checked} disabled={full && !checked}
                 onChange={(event) => toggle(item, event.currentTarget.checked)} />
-              {item}
+              {textOf(item)}
             </label>
           )
         })}
