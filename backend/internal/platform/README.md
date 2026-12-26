@@ -28,7 +28,7 @@
 | `JSONStream` | รับ `func(io.Writer) error` ที่จัดโครง JSON เอง Ingestion ใช้เขียน `failed_rows` ทีละรายการ |
 | `RequestID(next)` | ตัดช่องว่างรอบค่า `X-Request-ID` และใช้ `crypto/rand.Text()` สร้างค่าใหม่เมื่อค่าว่างหรือยาวเกิน `128` ไบต์ เก็บค่าใน context และส่งจาก response header |
 | `OriginVerify(secret)` | ตรวจ `X-Origin-Verify` ด้วย `subtle.ConstantTimeCompare` เมื่อมี secret หาก header ขาดหรือไม่ตรงจะได้ `403 ORIGIN_VERIFY_FAILED` |
-| `StrictQuery(next)` | ตรวจ query ด้วย `url.ParseQuery` หากอ่านไม่ได้จะตอบ `400 VALIDATION_ERROR` พร้อมรายละเอียดจาก parser |
+| `StrictURL(next)` | ตรวจ query ด้วย `url.ParseQuery` หากอ่านไม่ได้จะตอบ `400 VALIDATION_ERROR` พร้อมรายละเอียดจาก parser และตอบรหัสเดียวกันเมื่อ path หรือ query มีข้อความที่ไม่ใช่ UTF-8 หรือมี NUL |
 | `SecurityHeaders(next)` | แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` |
 | `NoStore(next)` | ตั้งค่า `Cache-Control: no-store` |
 | `Recover(logger)` | จับ panic (ส่งต่อ `http.ErrAbortHandler` โดยไม่กลืน, early-return เมื่อ `rec == nil`) และบันทึก structured error log พร้อม `request_id`, `method` และ `path` เมื่อยังไม่ได้ส่ง status จะตอบ `500 INTERNAL_ERROR` |
@@ -43,7 +43,7 @@ flowchart LR
     LOG --> SEC["SecurityHeaders (nosniff / DENY / no-referrer)"]
     SEC --> REC["Recover (panic -> 500 INTERNAL_ERROR)"]
     REC --> ORG["OriginVerify"]
-    ORG --> QUERY["StrictQuery (400 VALIDATION_ERROR)"]
+    ORG --> QUERY["StrictURL (400 VALIDATION_ERROR)"]
     QUERY --> AUTH["Auth middleware ตรวจ Bearer token เมื่อส่งมา"]
     AUTH --> MUX["ServeMux เลือก route"]
     MUX --> ROUTE["Middleware ของ route เช่น NoStore, RBAC หรือ IPRateLimiter"]

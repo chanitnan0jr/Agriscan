@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/time/rate"
 )
@@ -179,12 +180,20 @@ func OriginVerify(secret string) func(http.Handler) http.Handler {
 	}
 }
 
-// StrictQuery rejects malformed query strings before routing the request.
-func StrictQuery(next http.Handler) http.Handler {
+// StrictURL rejects a malformed query, and text in the path or the query that PostgreSQL cannot take, before routing the
+// request.
+func StrictURL(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
 			WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
+		}
+		query, _ := url.QueryUnescape(r.URL.RawQuery) // every escape was read just now
+		for _, text := range []string{r.URL.Path, query} {
+			if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+				WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "the URL must be UTF-8 text without NUL")
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

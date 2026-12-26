@@ -195,7 +195,7 @@ flowchart TD
 
 ### 3.2 HTTP edge (ลำดับ middleware จริง)
 
-ลำดับจากนอกเข้าในคือ `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `StrictQuery` (query ผิดรูปแบบได้ `400 VALIDATION_ERROR`) → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route ใช้ `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
+ลำดับจากนอกเข้าในคือ `RequestID` → `Logger` (slog JSON) → `SecurityHeaders` (`nosniff`, `DENY`, `no-referrer`) → `Recover` → `OriginVerify` → `StrictURL` (query ผิดรูปแบบ หรือข้อความใน URL ที่ไม่ใช่ UTF-8 หรือมี NUL ได้ `400 VALIDATION_ERROR`) → `auth.Middleware` (แกะ Bearer + ตรวจ session และ `token_version` กับ DB และปฏิเสธ session รหัสชั่วคราวนอก `/api/v1/auth/`) → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) ระดับ route ใช้ `NoStore` + `IPRateLimiter.Wrap` + `rbac.Require(action)`
 
 | Route group | Rate limit (rps / burst, ต่อ IP) | RBAC Action |
 |---|---|---|

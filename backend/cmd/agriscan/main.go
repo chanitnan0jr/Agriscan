@@ -223,7 +223,7 @@ func newHandler(ping func(context.Context) error, originSecret string, logger *s
 	mux := newMux(ping, originSecret, logger, handlers)
 
 	h := handlers.auth.Middleware(mux)
-	h = platform.StrictQuery(h)
+	h = platform.StrictURL(h)
 	h = platform.OriginVerify(originSecret)(h)
 	h = platform.Recover(logger)(h)
 	h = platform.SecurityHeaders(h)
