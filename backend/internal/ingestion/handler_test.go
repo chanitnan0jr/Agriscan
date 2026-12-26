@@ -3,7 +3,6 @@ package ingestion
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,6 +134,12 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
 			"mode": "create", "preview_token": "tampered", "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
 		}))), http.StatusUnprocessableEntity, "PREVIEW_INVALID")
+		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.xlsx", csvBody, map[string]string{
+			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
+		}))), http.StatusUnprocessableEntity, "PREVIEW_INVALID")
+		if len(store.jobs) != 0 {
+			t.Fatalf("a refused start queued %d jobs", len(store.jobs))
+		}
 
 		// The answer comes before any row is saved: the job carries the choices the person confirmed.
 		started := func(rec *httptest.ResponseRecorder) NewJob {
@@ -148,15 +153,15 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 		}
 		if got := started(do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
 			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
-		})))); got.Mode != ModeCreate || got.DuplicatePolicy != PolicySkip || len(got.ConfirmedIDs) != 0 || string(got.File) != csvBody || got.Filename != "ok.csv" {
+		})))); got.Mode != ModeCreate || got.DuplicatePolicy != PolicySkip || len(got.ConfirmedIDs) != 0 || string(got.File) != csvBody || got.Filename != "ok.csv" || got.TotalRows != 1 {
 			t.Fatalf("create job = %+v", got)
 		}
 
 		ovCSV := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,2\n"
-		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, sha256.Sum256([]byte(ovCSV)), []string{"LAB-HTTP-1"}, time.Now())
+		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, csvFile(ovCSV), []string{"LAB-HTTP-1"}, 1, time.Now())
 		if got := started(do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ov.csv", ovCSV, map[string]string{
 			"mode": "create", "preview_token": tokOV, "confirmed_duplicate_ids": `["LAB-HTTP-1"]`, "duplicate_policy": "overwrite",
-		})))); got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"LAB-HTTP-1"}) {
+		})))); got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"LAB-HTTP-1"}) || got.TotalRows != 1 {
 			t.Fatalf("overwrite job = %+v", got)
 		}
 

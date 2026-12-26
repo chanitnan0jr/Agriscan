@@ -127,7 +127,7 @@ type JobPage struct {
 	NextBefore *int64 `json:"next_before"`
 }
 
-// Start checks the whole file and its confirmation proof (for create), then queues it for the worker.
+// Start checks the confirmation proof (for create) or the whole file (for update), then queues it for the worker.
 func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated bool, req CommitRequest) (Job, error) {
 	if _, err := s.requireModeScope(actor, authenticated, req.Mode); err != nil {
 		return Job{}, err
@@ -139,20 +139,19 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 	if err != nil {
 		return Job{}, err
 	}
-	// Everything that refuses a file as a whole is found here, while the person is still waiting for the answer.
-	total, _, err := s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
-	if err != nil {
-		return Job{}, err
-	}
 	in := NewJob{
 		UserID: actor.UserID, Filename: jobFilename(req.Filename), FileSHA256: hex.EncodeToString(upload.sha256[:]),
-		Mode: req.Mode, File: upload.data, TotalRows: total,
+		Mode: req.Mode, File: upload.data,
 	}
-	if req.Mode == ModeCreate {
-		if err := verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload.sha256, req.ConfirmedDuplicateIDs, time.Now()); err != nil {
-			return Job{}, err
-		}
+	// Everything that refuses a file as a whole is found here, while the person is still waiting for the answer.
+	if req.Mode == ModeCreate { // by the preview, which read these very bytes
+		in.TotalRows, err = verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload, req.ConfirmedDuplicateIDs, time.Now())
 		in.DuplicatePolicy, in.ConfirmedIDs = req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
+	} else {
+		in.TotalRows, _, err = s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
+	}
+	if err != nil {
+		return Job{}, err
 	}
 	job, err := s.store.CreateJob(ctx, in)
 	if err != nil {
