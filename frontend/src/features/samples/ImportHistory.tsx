@@ -48,7 +48,7 @@ function JobTable({ jobs, ...row }: RowProps & { jobs: ImportJob[] }) {
   )
 }
 
-/** Earlier imports, newest first: the account's own, or everyone's for an administrator (`showPerson`). It takes the focus when it opens. */
+/** Earlier imports, newest first: the account's own, or the whole lab's for those who may import results for it (`showPerson`). It takes the focus when it opens. */
 export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token: string; signInAgain: () => void }) {
   const { locale } = useLocale()
   const t = importCopy[locale]

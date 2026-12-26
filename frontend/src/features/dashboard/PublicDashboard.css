@@ -21,6 +21,9 @@
 .public-dashboard .ws-surface .ws-stats { border: 0; border-radius: 0; background: none; }
 .public-dashboard .ws-surface .ws-stats dl { padding-block: 0; }
 .public-dashboard .ws-surface .ws-stats dl > div:first-child { padding-inline-start: 0; }
+@media (width < 640px) {
+  .public-dashboard .ws-surface .ws-stats dl > div:nth-child(odd) { padding-inline-start: 0; }
+}
 .public-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem; margin-top: 0.5rem; }
 .public-buckets dt { color: var(--color-muted); font-size: 0.8125rem; }
 .public-buckets dd { font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }

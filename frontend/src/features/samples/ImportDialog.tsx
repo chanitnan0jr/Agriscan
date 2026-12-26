@@ -344,7 +344,7 @@ export default function ImportDialog({ jobId, onJob, onClose }: {
 }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const { token, scope, canCreate, canUpdate, updateScope, userId, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { token, canCreate, canUpdate, updateScope, userId, signInAgain } = useOutletContext<SamplesOutletContext>()
   const client = useQueryClient()
   const [params] = useSearchParams()
   const listQuery = parseSampleCriteria(params)?.toString() ?? ''
@@ -469,7 +469,7 @@ export default function ImportDialog({ jobId, onJob, onClose }: {
           {recent && (
             <>
               <button type="button" className="ws-control" onClick={() => setRecent(false)}>{t.backToForm}</button>
-              <ImportHistory token={token} showPerson={scope === 'lab_all_samples'} onOpen={openJob} signInAgain={signInAgain} />
+              <ImportHistory token={token} showPerson={updateScope === 'lab_all_samples'} onOpen={openJob} signInAgain={signInAgain} />
             </>
           )}
           {!recent && (flow.status === 'ready' || flow.status === 'previewing') && (

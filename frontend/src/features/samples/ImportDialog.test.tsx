@@ -769,9 +769,9 @@ it('opens an earlier import from recent imports, or goes back to the form as it 
 it.each([
   ['lab_all_samples', 'No. 12 · Register new samples · Ann'],
   ['own_samples', 'No. 12 · Register new samples'],
-])('names who imported each file only for an account that sees the whole lab (%s)', async (scope, about) => {
+])('names who imported each file only for an account whose history is the whole lab (%s)', async (updateScope, about) => {
   mockHistory.mockResolvedValue({ items: [job], next_before: null })
-  const { user } = renderImport({ scope })
+  const { user } = renderImport({ updateScope })
   await user.click(recentButton())
   expect((await screen.findByRole('rowheader')).textContent).toBe(`batch.csv${about}`)
 })
