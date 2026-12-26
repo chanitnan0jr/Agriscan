@@ -130,19 +130,19 @@ func (s *PGStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	return s.queryUser(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
 }
 
-// GetSessionUser looks up the owner of an open session.
+// GetSessionUser looks up the owner of an open session that has not expired.
 func (s *PGStore) GetSessionUser(ctx context.Context, userID, sessionID int64) (User, error) {
 	return s.queryUser(ctx, `
 		SELECT `+userColumns+` FROM users
-		WHERE id = $1 AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = $2 AND s.user_id = users.id)
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = $2 AND s.user_id = users.id AND s.expires_at > NOW())
 	`, userID, sessionID)
 }
 
-// RenewSession moves the end of an open session and returns its owner.
+// RenewSession moves the end of an open session that has not expired and returns its owner.
 func (s *PGStore) RenewSession(ctx context.Context, userID, sessionID int64, expiresAt time.Time) (User, error) {
 	return s.queryUser(ctx, `
 		WITH renewed AS (
-			UPDATE user_sessions SET expires_at = $3 WHERE id = $2 AND user_id = $1 RETURNING user_id
+			UPDATE user_sessions SET expires_at = $3 WHERE id = $2 AND user_id = $1 AND expires_at > NOW() RETURNING user_id
 		)
 		SELECT `+userColumns+` FROM users WHERE id = (SELECT user_id FROM renewed)
 	`, userID, sessionID, expiresAt)

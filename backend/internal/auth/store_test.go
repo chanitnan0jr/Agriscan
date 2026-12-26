@@ -402,8 +402,18 @@ func TestPGStoreSessions(t *testing.T) {
 		t.Errorf("account after a sign-out = %+v err=%v", u, err)
 	}
 
-	// Signing in removes the account's own expired sessions.
+	// An expired session is over: it finds nobody and cannot be renewed.
 	stale, theirStale := start(me, time.Now().Add(-time.Minute)), start(other, time.Now().Add(-time.Minute))
+	if _, err := store.GetSessionUser(ctx, other, theirStale); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("expired session = %v", err)
+	}
+	for range 2 {
+		if _, err := store.RenewSession(ctx, other, theirStale, inAWeek()); !errors.Is(err, ErrUserNotFound) {
+			t.Errorf("renewing the expired session = %v", err)
+		}
+	}
+
+	// Signing in removes the account's own expired sessions.
 	tablet := start(me, inAWeek())
 	wantOpen("after a sign-in", me, laptop, tablet)
 	wantOpen("someone else", other, theirs, theirStale)

@@ -18,6 +18,12 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
+func loginRequest(body string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
 func findCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
 	t.Helper()
 	for _, c := range rec.Result().Cookies() {
@@ -70,13 +76,13 @@ func TestAuthHandlersFlow(t *testing.T) {
 
 	// Secure=true cookie flag is forwarded by Handler.
 	recSec := httptest.NewRecorder()
-	NewHandler(svc, true).Login(recSec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"a@lab.th","password":"researcherPass"}`)))
+	NewHandler(svc, true).Login(recSec, loginRequest(`{"email":"a@lab.th","password":"researcherPass"}`))
 	if secCookie := findCookie(t, recSec, RefreshCookieName); !secCookie.Secure {
 		t.Fatalf("expected Secure=true cookie when secureCookies=true, got %+v", secCookie)
 	}
 
 	// 1. Login with Argon2id password.
-	reqLogin := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"A@lab.th","password":"researcherPass"}`))
+	reqLogin := loginRequest(`{"email":"A@lab.th","password":"researcherPass"}`)
 	recLogin := httptest.NewRecorder()
 	srv.ServeHTTP(recLogin, reqLogin)
 	if recLogin.Code != http.StatusOK || recLogin.Header().Get("Cache-Control") != "no-store" {
@@ -174,16 +180,35 @@ func TestAuthHandlersFlow(t *testing.T) {
 	} {
 		t.Run(nc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(nc.body)))
+			srv.ServeHTTP(rec, loginRequest(nc.body))
 			assertProblem(t, rec, nc.wantStatus, nc.wantCode)
 		})
+	}
+
+	// Only JSON signs in: a refused request neither opens a session nor changes a cookie.
+	for contentType, wantStatus := range map[string]int{
+		"application/json": 200, "Application/JSON; charset=utf-8": 200,
+		"": 400, "text/plain;charset=UTF-8": 400, "application/x-www-form-urlencoded": 400, "text/plain; application/json": 400,
+	} {
+		req := loginRequest(`{"email":"a@lab.th","password":"researcherPass"}`)
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		sessions := len(store.sessions)
+		srv.ServeHTTP(rec, req)
+		signedIn := wantStatus == 200
+		if rec.Code != wantStatus || (len(store.sessions) > sessions) != signedIn || (len(rec.Result().Cookies()) > 0) != signedIn {
+			t.Errorf("login as %q = %d cookies %v sessions %d to %d, want %d", contentType, rec.Code, rec.Result().Cookies(), sessions, len(store.sessions), wantStatus)
+		}
+		if !signedIn {
+			assertProblem(t, rec, wantStatus, "VALIDATION_ERROR")
+		}
 	}
 
 	// 6. Rate limiting triggers 429 RATE_LIMIT_EXCEEDED on both /login and /refresh.
 	rlMux := http.NewServeMux()
 	h.Register(rlMux, platform.NewIPRateLimiter(0.001, 1, 0), platform.NewIPRateLimiter(0.001, 1, 0))
 	for i := range 2 {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"a@lab.th","password":"researcherPass"}`))
+		req := loginRequest(`{"email":"a@lab.th","password":"researcherPass"}`)
 		req.RemoteAddr = "198.51.100.55:9999"
 		rec := httptest.NewRecorder()
 		rlMux.ServeHTTP(rec, req)
@@ -238,6 +263,13 @@ func TestAuthHandlersFlow(t *testing.T) {
 		})
 	}
 
+	// Logout without a cookie or a token has nobody to sign out and leaves the cookies of the browser alone.
+	recNobody := httptest.NewRecorder()
+	srv.ServeHTTP(recNobody, httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil))
+	if recNobody.Code != http.StatusNoContent || len(recNobody.Result().Cookies()) != 0 {
+		t.Fatalf("logout of nobody = %d cookies %v, want 204 and none", recNobody.Code, recNobody.Result().Cookies())
+	}
+
 	// 8. Bearer-authenticated logout ends that session even without the refresh cookie.
 	adminSess, err := svc.Login(t.Context(), "admin@lab.th", "researcherPass")
 	if err != nil {
@@ -249,6 +281,9 @@ func TestAuthHandlersFlow(t *testing.T) {
 	srv.ServeHTTP(recOutBearer, reqOutBearer)
 	if recOutBearer.Code != http.StatusNoContent {
 		t.Fatalf("expected 204 on bearer logout, got %d", recOutBearer.Code)
+	}
+	if cleared := findCookie(t, recOutBearer, RefreshCookieName); cleared.MaxAge != -1 {
+		t.Fatalf("bearer logout left the cookie: %+v", cleared)
 	}
 	reqAdminMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
 	reqAdminMe.Header.Set("Authorization", "Bearer "+adminSess.AccessToken)
@@ -361,6 +396,7 @@ func TestOwnAccountHandlers(t *testing.T) {
 
 	do := func(method, target, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -485,7 +521,7 @@ func TestLoginThatCannotBeRecorded(t *testing.T) {
 	store.signInErr = errors.New("audit broken")
 	svc, _ := newTestService(t, store)
 	rec := httptest.NewRecorder()
-	NewHandler(svc, false).Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"ok@lab.th","password":"right-password"}`)))
+	NewHandler(svc, false).Login(rec, loginRequest(`{"email":"ok@lab.th","password":"right-password"}`))
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "SERVICE_UNAVAILABLE") || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("got %d %s cookies=%v", rec.Code, rec.Body.String(), rec.Result().Cookies())
 	}
@@ -524,6 +560,7 @@ func TestAuthOutageAnswers503(t *testing.T) {
 	do := func(method, target, requestID, bearer, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Header.Set("X-Request-ID", requestID)
+		req.Header.Set("Content-Type", "application/json")
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
@@ -620,7 +657,7 @@ func TestRefusedSignInsAnswerAlike(t *testing.T) {
 		for _, email := range []string{"ok@lab.th", "off@lab.th", "google@lab.th", "nobody@lab.th"} {
 			rec := httptest.NewRecorder()
 			body := `{"email":"` + email + `","password":"wrong-password"}`
-			h.Login(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body)))
+			h.Login(rec, loginRequest(body))
 			answers[fmt.Sprintf("%d %v %s", rec.Code, rec.Header(), rec.Body.String())] = true
 		}
 	}
