@@ -16,6 +16,9 @@ func TestGoogleHTTPExchanger(t *testing.T) {
 		{},
 		{ClientID: "c", RedirectURI: "r"},
 		{ClientID: "c", ClientSecret: "s"},
+		{ClientID: " \n", ClientSecret: "s", RedirectURI: "r"},
+		{ClientID: "c", ClientSecret: " \n", RedirectURI: "r"},
+		{ClientID: "c", ClientSecret: "s", RedirectURI: " \n"},
 	} {
 		if g := NewGoogleOAuth(cfg); g != nil {
 			t.Fatalf("expected nil exchanger for incomplete config %+v", cfg)
@@ -73,9 +76,9 @@ func TestGoogleHTTPExchanger(t *testing.T) {
 	defer mockGoogle.Close()
 
 	ex := NewGoogleOAuth(GoogleOAuthConfig{
-		ClientID:     "cid",
-		ClientSecret: "csecret",
-		RedirectURI:  "http://localhost/cb",
+		ClientID:     " cid\n", // the spaces of a pasted value must not reach Google
+		ClientSecret: "\tcsecret ",
+		RedirectURI:  " http://localhost/cb\n",
 		AuthURL:      mockGoogle.URL + "/auth",
 		TokenURL:     mockGoogle.URL + "/token",
 		UserInfoURL:  mockGoogle.URL + "/userinfo",
@@ -83,7 +86,7 @@ func TestGoogleHTTPExchanger(t *testing.T) {
 	})
 
 	parsedAuthURL, err := url.Parse(ex.AuthCodeURL("st-1"))
-	if err != nil || parsedAuthURL.Path != "/auth" || parsedAuthURL.Query().Get("state") != "st-1" || parsedAuthURL.Query().Get("redirect_uri") != "http://localhost/cb" {
+	if err != nil || parsedAuthURL.Path != "/auth" || parsedAuthURL.Query().Get("state") != "st-1" || parsedAuthURL.Query().Get("client_id") != "cid" || parsedAuthURL.Query().Get("redirect_uri") != "http://localhost/cb" {
 		t.Fatalf("AuthCodeURL mismatch: %s (%v)", parsedAuthURL, err)
 	}
 

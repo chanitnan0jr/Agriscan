@@ -96,6 +96,17 @@ func resolveWeatherWindow() (int, error) {
 	return resolveBoundedInt("WEATHER_MAX_WINDOW_DAYS", os.Getenv("WEATHER_MAX_WINDOW_DAYS"), 30, 1, 366)
 }
 
+// resolveOriginSecret trims the secret, since HTTP drops the spaces at both ends of the header that it is compared with.
+// Nothing but spaces is refused: read as empty it would switch the check off without a word.
+func resolveOriginSecret() (string, error) {
+	raw := os.Getenv("ORIGIN_VERIFY_SECRET")
+	secret := strings.TrimSpace(raw)
+	if secret == "" && raw != "" {
+		return "", errors.New("invalid ORIGIN_VERIFY_SECRET: it holds only spaces")
+	}
+	return secret, nil
+}
+
 func runServe(ctx context.Context) error {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
@@ -115,6 +126,10 @@ func runServe(ctx context.Context) error {
 	}
 	// 250 of the longest IDs (64 characters of 4 bytes) still fit in the 64 KiB body.
 	maxDelete, err := resolveBoundedInt("SAMPLES_MAX_DELETE", os.Getenv("SAMPLES_MAX_DELETE"), samples.DefaultMaxDelete, 1, 250)
+	if err != nil {
+		return err
+	}
+	originSecret, err := resolveOriginSecret()
 	if err != nil {
 		return err
 	}
@@ -162,7 +177,7 @@ func runServe(ctx context.Context) error {
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", portNum),
-		Handler:           newHandler(pool.Ping, os.Getenv("ORIGIN_VERIFY_SECRET"), logger, handlers),
+		Handler:           newHandler(pool.Ping, originSecret, logger, handlers),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -222,14 +237,18 @@ func runHealthcheck(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	originSecret, err := resolveOriginSecret()
+	if err != nil {
+		return err
+	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
 	// #nosec G704 -- loopback healthcheck against validated integer TCP port.
 	req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", portNum), nil)
-	if secret := os.Getenv("ORIGIN_VERIFY_SECRET"); secret != "" {
-		req.Header.Set(platform.HeaderOriginVerify, secret)
+	if originSecret != "" {
+		req.Header.Set(platform.HeaderOriginVerify, originSecret)
 	}
 	// #nosec G704 -- loopback healthcheck request.
 	resp, err := http.DefaultClient.Do(req)
@@ -259,7 +278,7 @@ func newMux(ping func(context.Context) error, originSecret string, logger *slog.
 	})
 
 	trustedHops := 0
-	if strings.TrimSpace(originSecret) != "" {
+	if originSecret != "" {
 		trustedHops = 1
 	}
 

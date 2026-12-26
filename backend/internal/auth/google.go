@@ -40,7 +40,8 @@ type GoogleOAuthConfig struct {
 
 // NewGoogleOAuth constructs a production GoogleExchanger or returns nil if ClientID, ClientSecret, or RedirectURI is empty.
 func NewGoogleOAuth(cfg GoogleOAuthConfig) GoogleExchanger {
-	if strings.TrimSpace(cfg.ClientID) == "" || strings.TrimSpace(cfg.ClientSecret) == "" || strings.TrimSpace(cfg.RedirectURI) == "" {
+	cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI = strings.TrimSpace(cfg.ClientID), strings.TrimSpace(cfg.ClientSecret), strings.TrimSpace(cfg.RedirectURI)
+	if cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.RedirectURI == "" {
 		return nil
 	}
 	cfg.AuthURL = cmp.Or(cfg.AuthURL, "https://accounts.google.com/o/oauth2/v2/auth")

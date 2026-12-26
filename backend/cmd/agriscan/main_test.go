@@ -362,15 +362,21 @@ func TestRunHealthcheck(t *testing.T) {
 
 	_, srvPort, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	t.Setenv("PORT", srvPort)
-	t.Setenv("ORIGIN_VERIFY_SECRET", "hc-secret")
-
-	if err := run(ctx, []string{"healthcheck"}); err != nil {
-		t.Fatalf("expected healthy check to pass, got %v", err)
+	for _, secret := range []string{"hc-secret", " hc-secret\n"} {
+		t.Setenv("ORIGIN_VERIFY_SECRET", secret)
+		if err := run(ctx, []string{"healthcheck"}); err != nil {
+			t.Fatalf("expected healthy check with secret %q to pass, got %v", secret, err)
+		}
 	}
 
 	status = http.StatusServiceUnavailable
 	if err := runHealthcheck(ctx); err == nil || !strings.Contains(err.Error(), "status 503") {
 		t.Fatalf("expected status 503 error, got %v", err)
+	}
+
+	t.Setenv("ORIGIN_VERIFY_SECRET", " \n")
+	if err := runHealthcheck(ctx); err == nil || !strings.Contains(err.Error(), "invalid ORIGIN_VERIFY_SECRET") {
+		t.Fatalf("expected a refused blank secret, got %v", err)
 	}
 }
 
@@ -396,6 +402,7 @@ func TestRunServe(t *testing.T) {
 		{"SAMPLES_MAX_DELETE", "0"},
 		{"SAMPLES_MAX_DELETE", "251"},
 		{"SAMPLES_MAX_DELETE", "x"},
+		{"ORIGIN_VERIFY_SECRET", "  "},
 	} {
 		t.Setenv(tc.name, tc.value)
 		if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid "+tc.name) {
@@ -451,6 +458,7 @@ func TestRunServe(t *testing.T) {
 	_ = freeLn.Close()
 
 	t.Setenv("PORT", freePort)
+	t.Setenv("ORIGIN_VERIFY_SECRET", " edge\n")
 	srvCtx, cancel := context.WithCancel(t.Context())
 	doneCh := make(chan error, 1)
 	go func() {
@@ -458,19 +466,29 @@ func TestRunServe(t *testing.T) {
 	}()
 
 	// Poll health endpoint up to 2s instead of fixed blind sleep so race/CI runs are deterministic.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	health := func(secret string) int {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+freePort+"/health", nil)
+		req.Header.Set(platform.HeaderOriginVerify, secret)
 		resp, err := http.DefaultClient.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			break
+		if err != nil {
+			return 0
 		}
-		time.Sleep(10 * time.Millisecond)
+		_ = resp.Body.Close()
+		return resp.StatusCode
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	status := 0
+	for status == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		status = health("edge")
+	}
+	wrongSecret := health("other")
 	cancel()
 	if err := <-doneCh; err != nil {
 		t.Fatalf("expected clean graceful shutdown, got %v", err)
+	}
+	if status == 0 || status == http.StatusForbidden || wrongSecret != http.StatusForbidden {
+		t.Fatalf("health with the trimmed secret = %d, with another one = %d; want only the second refused", status, wrongSecret)
 	}
 }
 
