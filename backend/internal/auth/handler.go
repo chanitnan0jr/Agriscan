@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -110,6 +111,11 @@ type ChangePasswordRequest struct {
 
 // Login handles POST /api/v1/auth/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	// Only JSON signs in: a browser asks this server before it sends JSON for another site.
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/json" {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "the body must be sent as application/json")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	var req LoginRequest
 	dec := json.NewDecoder(r.Body)
@@ -165,7 +171,11 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(RefreshCookieName); err == nil {
 		rawRefresh = cookie.Value
 	}
-	id, _ := rbac.IdentityFromContext(r.Context())
+	id, signedIn := rbac.IdentityFromContext(r.Context())
+	if rawRefresh == "" && !signedIn {
+		w.WriteHeader(http.StatusNoContent) // nobody to sign out, so no cookie changes
+		return
+	}
 	sessionID, _ := r.Context().Value(sessionIDKey{}).(int64)
 	h.finishLogout(w, r, h.svc.Logout(r.Context(), rawRefresh, id.UserID, sessionID))
 }

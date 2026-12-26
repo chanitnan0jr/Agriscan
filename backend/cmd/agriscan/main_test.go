@@ -551,6 +551,7 @@ func TestAccountFlowThroughRealMux(t *testing.T) {
 	call := func(method, target, token, body string, wantStatus int, wantCode string) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		requests++
 		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1000", requests) // one login rate-limit bucket per request
 		if token != "" {
@@ -979,6 +980,7 @@ func (api *roleAPI) send(t *testing.T, req *http.Request, status int) *httptest.
 func (api *roleAPI) json(t *testing.T, method, path, body string, status int, out any) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	rec := api.send(t, req, status)
 	if out != nil {
 		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
