@@ -178,7 +178,7 @@ func TestHealthAndWiring(t *testing.T) {
 	}
 }
 
-func TestStrictQueryThroughMiddleware(t *testing.T) {
+func TestStrictURLThroughMiddleware(t *testing.T) {
 	t.Parallel()
 	for _, route := range []struct {
 		path, escapeQuery, semicolonQuery string
@@ -211,6 +211,13 @@ func TestStrictQueryThroughMiddleware(t *testing.T) {
 		assertQueryProblemThroughMiddleware(t, req, http.StatusForbidden, "ORIGIN_VERIFY_FAILED")
 		req.Header.Set(platform.HeaderOriginVerify, "test-origin")
 		assertQueryProblemThroughMiddleware(t, req, http.StatusBadRequest, "VALIDATION_ERROR")
+	})
+	t.Run("text that the database cannot take", func(t *testing.T) {
+		for _, target := range []string{"/api/v1/samples?search=a%00", "/api/v1/samples/A%00", "/api/v1/dashboard?province=%FF"} {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req.Header.Set(platform.HeaderOriginVerify, "test-origin")
+			assertQueryProblemThroughMiddleware(t, req, http.StatusBadRequest, "VALIDATION_ERROR")
+		}
 	})
 	t.Run("valid samples query", func(t *testing.T) {
 		h := newHandler(func(context.Context) error { return nil }, "test-origin", slog.New(slog.NewJSONHandler(io.Discard, nil)), testHandlers(t))

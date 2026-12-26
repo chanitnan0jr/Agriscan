@@ -57,7 +57,7 @@ flowchart LR
     LOG --> SEC["SecurityHeaders (nosniff / DENY / no-referrer)"]
     SEC --> REC["Recover (500 INTERNAL_ERROR)"]
     REC --> ORG["OriginVerify (X-Origin-Verify)"]
-    ORG --> QUERY["StrictQuery (400 VALIDATION_ERROR)"]
+    ORG --> QUERY["StrictURL (400 VALIDATION_ERROR)"]
     QUERY --> AUTH["auth.Middleware (Bearer Token)"]
     AUTH --> MUX["http.ServeMux (/health + Feature Routes)"]
 ```

@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,22 +23,29 @@ var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 })
 
-func TestStrictQuery(t *testing.T) {
+func TestStrictURL(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, raw, detail string
-		values            url.Values
+		name, path, raw, detail string
+		values                  url.Values
 	}{
 		{name: "empty", values: url.Values{}},
 		{name: "repeated and encoded", raw: "region=เหนือ&region=Central&search=A%2BB%3B%25ZZ",
 			values: url.Values{"region": {"เหนือ", "Central"}, "search": {"A+B;%ZZ"}}},
+		{name: "written escapes", path: "/%E0%B8%82%2500", raw: "search=%2500%25FF", values: url.Values{"search": {"%00%FF"}}},
 		{name: "bad escape", raw: "from=2026-01-01&region=%ZZ", detail: `invalid URL escape "%ZZ"`},
 		{name: "semicolon", raw: "from=2026-01-01&region=a;b", detail: "invalid semicolon separator in query"},
+		{name: "NUL in a value", raw: "region=Central&search=a%00", detail: "the URL must be UTF-8 text without NUL"},
+		{name: "NUL in a name", raw: "a%00=1", detail: "the URL must be UTF-8 text without NUL"},
+		{name: "value that is not UTF-8", raw: "search=%FF", detail: "the URL must be UTF-8 text without NUL"},
+		{name: "NUL in the path", path: "/samples/A%00", detail: "the URL must be UTF-8 text without NUL"},
+		{name: "path that is not UTF-8", path: "/samples/%FF", detail: "the URL must be UTF-8 text without NUL"},
+		{name: "character cut in two", path: "/%C3", raw: "%A9", detail: "the URL must be UTF-8 text without NUL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			called := false
-			h := platform.StrictQuery(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := platform.StrictURL(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called = true
 				if r.URL.RawQuery != tc.raw || !reflect.DeepEqual(r.URL.Query(), tc.values) {
 					t.Errorf("forwarded query %q (%v), want %q (%v)", r.URL.RawQuery, r.URL.Query(), tc.raw, tc.values)
@@ -45,7 +53,7 @@ func TestStrictQuery(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?"+tc.raw, nil))
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, cmp.Or(tc.path, "/")+"?"+tc.raw, nil))
 			if tc.detail == "" {
 				if !called || rec.Code != http.StatusNoContent {
 					t.Fatalf("called = %t, response = %d %s", called, rec.Code, rec.Body.String())

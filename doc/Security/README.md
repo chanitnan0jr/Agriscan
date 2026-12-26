@@ -16,7 +16,7 @@ flowchart LR
   A -->|"HTTPS timeout 8s"| X["Google OAuth and NASA POWER"]
 ```
 
-ลำดับ middleware จากนอกเข้าในคือ `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` → `StrictQuery` → `auth.Middleware` → route (`NoStore` → `IPRateLimiter` → `rbac.Require`) Handler รับเฉพาะ service ตามสถาปัตยกรรม 3 ชั้น [การประกอบ middleware](../../backend/cmd/agriscan/main.go) · [AGENTS.md §1](../../AGENTS.md)
+ลำดับ middleware จากนอกเข้าในคือ `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` → `StrictURL` → `auth.Middleware` → route (`NoStore` → `IPRateLimiter` → `rbac.Require`) Handler รับเฉพาะ service ตามสถาปัตยกรรม 3 ชั้น [การประกอบ middleware](../../backend/cmd/agriscan/main.go) · [AGENTS.md §1](../../AGENTS.md)
 
 TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบุว่าต้องเพิ่ม TLS ที่ origin ก่อนเปิด traffic ([L73](../../infra/aws/README.md)) และ CloudFront/AWS **PLANNED ไม่ deploy** ในเครื่อง Compose bind ทุกพอร์ตที่ `127.0.0.1` และ `sslmode=disable` ระหว่าง `api` กับ `db` (เครือข่าย Docker ภายใน)
 

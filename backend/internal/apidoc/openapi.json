@@ -481,8 +481,8 @@
             }
           },
           "400": {
-            "description": "Malformed query string.",
-            "x-description-th": "query string ผิดรูปแบบ",
+            "description": "Malformed query string, or text in it that is not UTF-8 or holds a NUL.",
+            "x-description-th": "query string ผิดรูปแบบ หรือมีข้อความที่ไม่ใช่ UTF-8 หรือมี NUL",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["VALIDATION_ERROR"]
           },
@@ -556,8 +556,8 @@
             }
           },
           "400": {
-            "description": "Malformed query string.",
-            "x-description-th": "query string ผิดรูปแบบ",
+            "description": "Malformed query string, or text in it that is not UTF-8 or holds a NUL.",
+            "x-description-th": "query string ผิดรูปแบบ หรือมีข้อความที่ไม่ใช่ UTF-8 หรือมี NUL",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["VALIDATION_ERROR"]
           },
