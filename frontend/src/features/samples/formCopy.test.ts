@@ -32,3 +32,22 @@ it('substitutes the sample id into notices', () => {
   expect(fillId(formCopy.th.deleted, 'X-1')).toBe('ลบตัวอย่าง X-1 แล้ว')
   expect(formCopy.en.toxinsHint).toContain('<LOD')
 })
+
+it('has the reworded region hint and placeholder plus bilingual toxin toolbar and save bar copy', () => {
+  expect(formCopy.en.regionHint).toBe('The region is set automatically from the province.')
+  expect(formCopy.th.regionHint).not.toBe(formCopy.en.regionHint)
+  expect(formCopy.en.toxinPlaceholder).toBe('e.g. 0.00001')
+  expect(formCopy.th.toxinPlaceholder).toBe('เช่น 0.00001')
+  expect(formCopy.en.toxinSearchPlaceholder).toContain('{count}')
+  expect(formCopy.th.toxinSearchPlaceholder).toContain('{count}')
+  expect(formCopy.en.toxinsEnteredCount).toBe('{entered} / {total} toxins entered')
+  expect(formCopy.th.toxinsEnteredCount).toContain('{entered}')
+  expect(formCopy.th.toxinsEnteredCount).toContain('{total}')
+  for (const key of [
+    'toxinSearchLabel', 'toxinFilterLegend', 'filterAll', 'familyAflatoxin', 'familyTrichothecene', 'familyFumonisin', 'familyOchratoxin',
+    'familyOther', 'filterEntered', 'toxinNoMatches', 'toxinClearFilters', 'saveBarLabel', 'lodMarker',
+  ] as const) {
+    expect(formCopy.en[key].trim().length).toBeGreaterThan(0)
+    expect(formCopy.th[key].trim().length).toBeGreaterThan(0)
+  }
+})

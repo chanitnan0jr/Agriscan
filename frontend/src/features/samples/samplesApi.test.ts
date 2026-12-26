@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { advanceProcess, createSample, deleteSample, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, updateSample } from './samplesApi'
+import {
+  advanceProcess, createSample, deleteSample, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, toxinFamilies,
+  updateSample,
+} from './samplesApi'
 
 const row = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
@@ -67,7 +70,9 @@ describe('Samples API', () => {
 
 it('reads the scoped filter options with an abort signal and accepts empty and partial pairs', async () => {
   const locations = [{ region: '', province: 'Bangkok' }, { region: 'Northern', province: '' }]
-  const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }, { code: 'DON', label: 'Deoxynivalenol' }]
+  const toxins = [
+    { code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' }, { code: 'DON', label: 'Deoxynivalenol', family: 'trichothecene' },
+  ]
   const provinces = [
     { province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Chatuchak'] },
     { province: 'Trat', province_th: 'ตราด', region: 'Eastern', districts: [] },
@@ -89,6 +94,7 @@ it.each([
   { locations: [] }, { ...valid, sub_types: 'Rice' }, { ...valid, sub_types: [1] }, { ...valid, sub_types: null },
   { locations: [], sub_types: [] }, { ...valid, toxins: {} }, { ...valid, toxins: [null] },
   { ...valid, toxins: [{ code: 'AFB1' }] }, { ...valid, toxins: [{ code: 1, label: 'x' }] },
+  { ...valid, toxins: [{ code: 'AFB1', label: false }] }, { ...valid, toxins: [{ code: null, label: 'Aflatoxin B1' }] },
   { locations: [], sub_types: [], toxins: [] }, { ...valid, provinces: {} }, { ...valid, provinces: [null] },
   { ...valid, provinces: [{ ...trat, province: 1 }] }, { ...valid, provinces: [{ ...trat, province_th: undefined }] },
   { ...valid, provinces: [{ ...trat, region: null }] }, { ...valid, provinces: [{ ...trat, districts: 'Laem Ngop' }] },
@@ -96,6 +102,30 @@ it.each([
 ])('rejects an invalid filter options body', async (body) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body))
   await expect(listSampleFilterOptions('token', signal)).rejects.toThrow('Invalid sample filter options response')
+})
+
+it('exports the five toxin families in catalog order and turns missing or unknown families into other', async () => {
+  expect(toxinFamilies).toEqual(['aflatoxin', 'trichothecene', 'fumonisin', 'ochratoxin', 'other'])
+  const raw = [
+    { code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' },
+    { code: 'DON', label: 'Deoxynivalenol', family: 'trichothecene' },
+    { code: 'FB1', label: 'Fumonisin B1', family: 'fumonisin' },
+    { code: 'OTA', label: 'Ochratoxin A', family: 'ochratoxin' },
+    { code: 'ZEA', label: 'Zearalenone', family: 'other' },
+    { code: 'HT2', label: 'HT2' },
+    { code: 'T2', label: 'T-2', family: 'new-family' },
+    { code: 'PAT', label: 'Patulin', family: null },
+    { code: 'CIT', label: 'Citrinin', family: 7 },
+  ]
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ...valid, toxins: raw }))
+  const result = await listSampleFilterOptions('token', signal)
+  expect(result.toxins).toEqual([
+    ...raw.slice(0, 5),
+    { code: 'HT2', label: 'HT2', family: 'other' },
+    { code: 'T2', label: 'T-2', family: 'other' },
+    { code: 'PAT', label: 'Patulin', family: 'other' },
+    { code: 'CIT', label: 'Citrinin', family: 'other' },
+  ])
 })
 
 it('exports the current criteria as CSV without pagination and validates file headers', async () => {

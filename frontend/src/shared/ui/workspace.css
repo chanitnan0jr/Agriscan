@@ -303,6 +303,7 @@
 .ws-notice { display: block; padding: 0.75rem 1rem; border: 1px solid var(--ws-border); border-inline-start: 3px solid var(--color-success); border-radius: 8px; background: var(--color-surface); color: var(--color-body); font-weight: 600; overflow-wrap: anywhere; }
 /* Labelled form field (FormField): label, control, hint and inline error */
 .ws-form-field { display: grid; align-content: start; gap: 0.25rem; min-width: 0; }
+.ws-form-label-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; }
 .ws-form-field label { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
 .ws-form-field [aria-invalid="true"] { border-color: var(--color-danger); }
 .ws-form-field textarea.ws-field { resize: vertical; }

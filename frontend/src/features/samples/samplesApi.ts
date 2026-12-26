@@ -122,10 +122,17 @@ function isSampleLocation(value: unknown): value is SampleLocation {
   return isRecord(value) && typeof value['region'] === 'string' && typeof value['province'] === 'string'
 }
 
-/** One writable toxin from the backend catalog (the add/edit form renders one input per entry). */
-export type ToxinOption = { code: string; label: string }
+export const toxinFamilies = ['aflatoxin', 'trichothecene', 'fumonisin', 'ochratoxin', 'other'] as const
+export type ToxinFamily = (typeof toxinFamilies)[number]
 
-function isToxinOption(value: unknown): value is ToxinOption {
+/** One writable toxin from the backend catalog (the add/edit form renders one input per entry). */
+export type ToxinOption = { code: string; label: string; family: ToxinFamily }
+
+function isToxinFamily(value: unknown): value is ToxinFamily {
+  return toxinFamilies.some((family) => family === value)
+}
+
+function isToxinOptionFields(value: unknown): value is Record<string, unknown> & { code: string; label: string } {
   return isRecord(value) && typeof value['code'] === 'string' && typeof value['label'] === 'string'
 }
 
@@ -142,9 +149,13 @@ export type SampleFilterOptions = { locations: SampleLocation[]; sub_types: stri
 export async function listSampleFilterOptions(token: string, signal: AbortSignal): Promise<SampleFilterOptions> {
   const result = await apiRequest('/api/v1/sample-filter-options', { accessToken: token, signal })
   if (isRecord(result) && Array.isArray(result['locations']) && result['locations'].every(isSampleLocation)
-    && isStringList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOption)
+    && isStringList(result['sub_types']) && Array.isArray(result['toxins']) && result['toxins'].every(isToxinOptionFields)
     && Array.isArray(result['provinces']) && result['provinces'].every(isProvinceOption)) {
-    return { locations: result['locations'], sub_types: result['sub_types'], toxins: result['toxins'], provinces: result['provinces'] }
+    // Deployments can race the API adding family, and new families can arrive later: fall back to 'other' instead of rejecting.
+    const toxins = result['toxins'].map((item) => ({
+      code: item.code, label: item.label, family: isToxinFamily(item['family']) ? item['family'] : 'other',
+    }))
+    return { locations: result['locations'], sub_types: result['sub_types'], toxins, provinces: result['provinces'] }
   }
   throw new Error('Invalid sample filter options response')
 }
