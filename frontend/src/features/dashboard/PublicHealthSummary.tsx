@@ -2,7 +2,7 @@ import { useLocale } from '../../shared/i18n/locale'
 import type { DashboardSections } from './dashboardApi'
 import { dashboardCopy } from './copy'
 import { DashboardCard } from './DashboardCard'
-import { isSmallGroup, riskDrivers, riskLevel } from './riskSummary'
+import { isSmallGroup, riskDrivers, riskLevel, smallGroupLast } from './riskSummary'
 
 type Commodity = DashboardSections['commodities']['distribution'][number]
 const maxCommodities = 4
@@ -16,7 +16,7 @@ export default function PublicHealthSummary({ sections }: { sections: DashboardS
   const number = new Intl.NumberFormat(locale)
   // Groups of 5 or more first, as in topMycotoxins().
   const affectedCommodities = sections.commodities.distribution
-    .toSorted((a, b) => Number(isSmallGroup(a.sample_count)) - Number(isSmallGroup(b.sample_count)) || byRate(a, b))
+    .toSorted((a, b) => smallGroupLast(a.sample_count, b.sample_count) || byRate(a, b))
     .slice(0, maxCommodities)
   const shownRegions = sections.regional.regions.slice(0, maxRegions)
   const hasSmallGroup = affectedCommodities.some((row) => isSmallGroup(row.sample_count))

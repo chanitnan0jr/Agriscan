@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
-import { highestRiskCommodity, isSmallGroup, MIN_GROUP_SIZE, riskDrivers, riskLevel, riskLevels, topMycotoxins } from './riskSummary'
+import { highestRiskCommodity, isSmallGroup, MIN_GROUP_SIZE, riskDrivers, riskLevel, riskLevels, smallGroupLast, topMycotoxins } from './riskSummary'
 import fixture from './__fixtures__/response.json'
 
 const sections = fixture.sections as DashboardSections
@@ -20,6 +20,15 @@ it('lists every level from none to critical and sets the minimum group size to 5
   expect(MIN_GROUP_SIZE).toBe(5)
   expect(isSmallGroup(4)).toBe(true)
   expect(isSmallGroup(5)).toBe(false)
+})
+
+it('orders small groups after groups of at least 5 without ordering inside either group', () => {
+  expect(smallGroupLast(4, 5)).toBeGreaterThan(0)
+  expect(smallGroupLast(5, 4)).toBeLessThan(0)
+  expect(smallGroupLast(4, 1)).toBe(0)
+  expect(smallGroupLast(1, 4)).toBe(0)
+  expect(smallGroupLast(5, 100)).toBe(0)
+  expect(smallGroupLast(100, 5)).toBe(0)
 })
 
 const commodity = (name: string, sample_count: number, positive_pct: number) =>

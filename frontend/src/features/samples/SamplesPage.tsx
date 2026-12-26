@@ -287,7 +287,7 @@ function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, ca
       {columns.map(({ label }) => label === 'id'
         ? (
           <th key={label} scope="row">
-            {updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}
+            <div className="samples-id">{updating ? values.id : <Link to={detail} className="samples-record">{values.id}</Link>}</div>
           </th>
         )
         : <td key={label} className={cellClasses[label]}>{values[label]}</td>)}
