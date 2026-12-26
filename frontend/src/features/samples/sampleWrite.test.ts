@@ -248,6 +248,15 @@ describe('notice state', () => {
   })
 })
 
+it('marks the import-template-samples query stale on delete without marking the template columns', () => {
+  const client = new QueryClient()
+  client.setQueryData(['import-template-samples', 'province=Bangkok'], 1)
+  client.setQueryData(['import-template-columns'], 1)
+  invalidateSampleQueries(client, 'active')
+  expect(client.getQueryState(['import-template-samples', 'province=Bangkok'])?.isInvalidated).toBe(true)
+  expect(client.getQueryState(['import-template-columns'])?.isInvalidated).toBe(false)
+})
+
 it('marks every cached sample query stale without refetching', () => {
   const client = new QueryClient()
   const keys = ['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count', 'dashboard']
@@ -260,7 +269,8 @@ it('refetches the sample queries on screen when asked to', async () => {
   const client = new QueryClient()
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   invalidateSampleQueries(client, 'active')
-  expect(invalidate.mock.calls.map(([filters]) => filters?.refetchType)).toEqual(['active', 'active', 'active', 'active'])
+  expect(invalidate.mock.calls.map(([filters]) => filters?.refetchType)).toEqual(['active', 'active', 'active', 'active', 'active'])
+  expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey?.[0])).toEqual(['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count', 'import-template-samples'])
 })
 
 it('lets administrators edit everything and researchers only their own samples', () => {

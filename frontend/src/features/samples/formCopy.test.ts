@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { fillTemplate } from '../../shared/i18n/locale'
 import { choiceCopy, errorCodeKeys, fillId, formCopy, regionNames } from './formCopy'
 
 it('keeps every form label available and non-empty in both languages', () => {
@@ -50,4 +51,20 @@ it('has the reworded region hint and placeholder plus bilingual toxin toolbar an
     expect(formCopy.en[key].trim().length).toBeGreaterThan(0)
     expect(formCopy.th[key].trim().length).toBeGreaterThan(0)
   }
+})
+
+it('fills the texts of deleting several samples in both languages, with an English singular', () => {
+  for (const locale of ['en', 'th'] as const) {
+    const t = formCopy[locale]
+    for (const template of [t.selectedCount, t.deleteBulkTitleOne, t.deleteBulkTitleMany, t.deleteBulkBodyOne, t.deleteBulkBodyMany, t.deleteBulkDeletedOne, t.deleteBulkDeletedMany]) {
+      expect(fillTemplate(template, { count: '7' })).toMatch(/^[^{]*7[^{]*$/)
+    }
+    expect(fillTemplate(t.selectSample, { id: 'A-1' })).toMatch(/ A-1$/)
+    expect(fillTemplate(t.deleteBulkMissing, { ids: 'A-1, A-2' })).toMatch(/: A-1, A-2$/)
+  }
+  expect(fillTemplate(formCopy.en.deleteBulkTitleOne, { count: '1' })).toBe('Delete 1 sample?')
+  expect(fillTemplate(formCopy.en.deleteBulkTitleMany, { count: '3' })).toBe('Delete 3 samples?')
+  expect(fillTemplate(formCopy.en.deleteBulkBodyOne, { count: '1' })).toMatch(/^1 sample will .* along with its /)
+  expect(fillTemplate(formCopy.en.deleteBulkDeletedOne, { count: '1' })).toBe('1 sample was deleted.')
+  expect(formCopy.en.deleteBulkBodyMany).toMatch(/mycotoxin results and the history of steps\. This cannot be undone/)
 })

@@ -189,7 +189,7 @@ export function readSampleNotice(state: unknown): SampleNotice | null {
   return kind === 'created' || kind === 'saved' || kind === 'deleted' ? { kind, id: notice['id'] } : null
 }
 
-const sampleQueryKeys = ['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count'] as const
+const sampleQueryKeys = ['sample-list', 'sample-detail', 'sample-filter-options', 'sample-export-count', 'import-template-samples'] as const
 
 /**
  * Marks every cached sample query stale; pages that show them refetch the next time they mount. `active` also refetches the

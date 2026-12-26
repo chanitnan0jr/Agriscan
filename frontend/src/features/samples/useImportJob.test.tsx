@@ -48,6 +48,7 @@ it('refreshes what is on screen and the history once when a watched job ends, ho
     { queryKey: ['sample-detail'], refetchType: 'active' },
     { queryKey: ['sample-filter-options'], refetchType: 'active' },
     { queryKey: ['sample-export-count'], refetchType: 'active' },
+    { queryKey: ['import-template-samples'], refetchType: 'active' },
     { queryKey: ['import-jobs', 'list'] },
   ])
   const calls = mockJob.mock.calls.length

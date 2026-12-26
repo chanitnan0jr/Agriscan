@@ -14,7 +14,7 @@ export type GuideLabels = {
   >
   readonly form: Text<
     | 'addSample' | 'sampleId' | 'subType' | 'province' | 'region' | 'district' | 'collectionDate' | 'create' | 'edit' | 'saveChanges'
-    | 'flag' | 'deleteSample' | 'reload' | 'toxinsHint' | 'toxinsHintEdit' | 'collectionDateHint' | 'sectionResults' | 'removeResult'
+    | 'flag' | 'deleteSample' | 'deleteSelected' | 'reload' | 'toxinsHint' | 'toxinsHintEdit' | 'collectionDateHint' | 'sectionResults' | 'removeResult'
   >
   readonly imports: Text<
     | 'stepMode' | 'stepFile' | 'stepReview' | 'stepResult' | 'create' | 'update' | 'template' | 'prefilled' | 'prefilledFields' | 'prefilledDownload'
@@ -215,7 +215,10 @@ function sampleForm(context: Context): GuideSection {
         `To take back a toxin result saved by mistake, press ${q(t.form.removeResult)} next to it, then ${q(t.form.saveChanges)}. The toxin then counts as not tested. The status of the sample does not change.`,
         `หากบันทึกผลสารพิษผิด ให้กด ${q(t.form.removeResult)} ข้างผลนั้น แล้วกด ${q(t.form.saveChanges)} สารนั้นจะกลับเป็นไม่ได้ตรวจ โดยสถานะของตัวอย่างไม่เปลี่ยน`,
       )),
-      note(say(`Only an administrator can delete a sample (${q(t.form.deleteSample)}). A deleted sample cannot be brought back.`, `เฉพาะผู้ดูแลระบบที่ลบตัวอย่างได้ (${q(t.form.deleteSample)}) ลบแล้วกู้คืนไม่ได้`)),
+      note(say(
+        `Only an administrator can delete samples: one on its page (${q(t.form.deleteSample)}), or several chosen with the checkboxes in the list and confirmed with ${q(t.form.deleteSelected)}. Mycotoxin results and the history of steps are deleted too, and this cannot be undone.`,
+        `เฉพาะผู้ดูแลระบบที่ลบตัวอย่างได้ จะลบทีละรายการในหน้าตัวอย่าง (${q(t.form.deleteSample)}) หรือเลือกหลายรายการด้วยช่องทำเครื่องหมายในรายการแล้วยืนยันด้วย ${q(t.form.deleteSelected)} ผลตรวจสารพิษและประวัติขั้นตอนถูกลบไปด้วย และไม่สามารถย้อนกลับได้`,
+      )),
       link('/samples/new', t.form.addSample, ['sample:create']),
     ],
   }

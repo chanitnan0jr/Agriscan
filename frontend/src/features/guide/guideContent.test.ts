@@ -89,6 +89,17 @@ describe('guideSections', () => {
     expect(english('admin')).toContain('On your own account you can change only the name.')
   })
 
+  it('explains deleting one sample or several chosen in the list, in English and Thai', () => {
+    expect(english('samples')).toContain('“form.deleteSample”')
+    expect(english('samples')).toContain('“form.deleteSelected”')
+    expect(english('samples')).toContain('checkboxes')
+    expect(english('samples')).toContain('history of steps')
+    expect(english('samples')).toContain('cannot be undone')
+    const thai = text(th.find(({ id }) => id === 'samples')?.blocks ?? [])
+    expect(thai).toContain('“form.deleteSelected”')
+    expect(thai).toContain('ช่องทำเครื่องหมาย')
+  })
+
   it('does not promise more than the pages do', () => {
     expect(english('workflow')).toContain('changes the status to “Completed” by itself, unless it is “Flagged”')
     expect(english('samples')).toContain('“samples.clear” removes them all')
