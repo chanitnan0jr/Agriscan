@@ -34,7 +34,7 @@ var (
 		"status_desc":          "s.status DESC, s.id DESC",
 	}
 
-	multiValueKeys = [...]string{"region", "province", "sub_type"}
+	multiValueKeys = [...]string{"region", "province", "sub_type", "sample_type"}
 )
 
 // DefaultMaxFilterValues is the per-field cap on repeated region/province/sub_type values
@@ -48,6 +48,7 @@ type QueryFilter struct {
 	Region       []string         `json:"region,omitempty"`
 	Province     []string         `json:"province,omitempty"`
 	SubType      []string         `json:"sub_type,omitempty"`
+	SampleType   []string         `json:"sample_type,omitempty"`
 	FoodFeedType string           `json:"food_feed_type,omitempty"`
 	Status       string           `json:"status,omitempty"`
 	From         *time.Time       `json:"-"`
@@ -56,8 +57,9 @@ type QueryFilter struct {
 }
 
 // ParseQueryFilter extracts shared sample filter parameters and YYYY-MM-DD bounds from q.
-// region, province and sub_type may repeat; each is trimmed, deduplicated (first-seen order),
-// stripped of blanks and UTF-8 validated. The per-field count limit is a business rule: see ValidateFilterLimits.
+// region, province, sub_type and sample_type may repeat; each is trimmed, deduplicated (first-seen order),
+// stripped of blanks and UTF-8 validated. The per-field count limit for region/province/sub_type is a
+// business rule: see ValidateFilterLimits.
 func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 	var multi [len(multiValueKeys)][]string
 	for i, key := range multiValueKeys {
@@ -81,6 +83,7 @@ func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 		Region:       multi[0],
 		Province:     multi[1],
 		SubType:      multi[2],
+		SampleType:   multi[3],
 		FoodFeedType: q.Get("food_feed_type"),
 		Status:       q.Get("status"),
 		From:         from,
@@ -143,10 +146,16 @@ func (f *QueryFilter) NormalizeAndValidate() error {
 	f.Region = normalizeValues(f.Region)
 	f.Province = normalizeValues(f.Province)
 	f.SubType = normalizeValues(f.SubType)
+	f.SampleType = normalizeValues(f.SampleType)
 	f.FoodFeedType = strings.TrimSpace(f.FoodFeedType)
 	f.Status = strings.TrimSpace(f.Status)
 	f.Sort = strings.TrimSpace(f.Sort)
 
+	for _, v := range f.SampleType {
+		if !slices.Contains(ValidSampleType, v) {
+			return fmt.Errorf("%w: invalid sample_type", ErrValidation)
+		}
+	}
 	switch f.FoodFeedType {
 	case "", "food", "feed":
 	default:
@@ -221,6 +230,7 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 		{"s.region", normalizeValues(f.Region)},
 		{"s.province", normalizeValues(f.Province)},
 		{"s.sub_type", normalizeValues(f.SubType)},
+		{"s.sample_type", normalizeValues(f.SampleType)},
 	} {
 		if len(flt.vals) > 0 {
 			args = append(args, flt.vals)

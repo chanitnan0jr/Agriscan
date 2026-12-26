@@ -49,8 +49,8 @@ func TestPGStoreIntegration(t *testing.T) {
 		VALUES ($1, 'food', 'Rice', 'Central', 'Bangkok', 'Chatuchak', '2026-05-20', 'research', 'field', 'raw', 'completed', 'positive', 'Collector A', 'ข้าวหอม, "ตัวอย่างแรก"', $2, $3, NOW() - INTERVAL '1 hour')
 		RETURNING id`, sidA, userAID, adminID)
 	sampleBDB := mustID(`
-		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, status, recorded_by_id, updated_by_id, received_at)
-		VALUES ($1, 'feed', 'Maize', 'North', 'Chiang Mai', 'Mueang', '2026-05-10', 'pending', $2, $2, NOW())
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, sample_type, status, recorded_by_id, updated_by_id, received_at)
+		VALUES ($1, 'feed', 'Maize', 'North', 'Chiang Mai', 'Mueang', '2026-05-10', 'market', 'pending', $2, $2, NOW())
 		RETURNING id`, sidB, userBID)
 	_ = mustID(`
 		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, district, collection_date, status, recorded_by_id, updated_by_id, received_at)
@@ -183,6 +183,9 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"region OR", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, Region: []string{"Central", "Northeast"}, Sort: "sample_id_asc"}, []string{sidA, sidUnowned}},
 		{"province and sub_type AND", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, Province: []string{"Bangkok", "Chiang Mai"}, SubType: []string{"Maize", "Sorghum"}}, []string{sidB}},
 		{"own A not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, Region: []string{"Central", "North", "Northeast"}}, []string{sidA}},
+		{"sample_type single", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"field"}, Sort: "sample_id_asc"}, []string{sidA}},
+		{"sample_type OR two values", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"market", "field"}, Sort: "sample_id_asc"}, []string{sidA, sidB}},
+		{"sample_type own not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, SampleType: []string{"field", "market"}}, []string{sidA}},
 	} {
 		var got []string
 		if err := store.StreamSamples(ctx, Filter{QueryFilter: tc.filter}, func([]string) error { return nil }, func(r Row) error {
@@ -191,6 +194,25 @@ func TestPGStoreIntegration(t *testing.T) {
 		}); err != nil || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v err=%v, want %v", tc.name, got, err, tc.want)
 		}
+	}
+
+	// Preflight reads only the filtered rows and their stored toxins; a filter matching no rows is ErrNoRecordsToExport.
+	var marketToxins, marketIDs []string
+	if err := store.StreamSamples(ctx, Filter{
+		QueryFilter: samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"market"}},
+	}, func(toxins []string) error {
+		marketToxins = append([]string(nil), toxins...)
+		return nil
+	}, func(r Row) error {
+		marketIDs = append(marketIDs, r.Meta[0])
+		return nil
+	}); err != nil || !slices.Equal(marketToxins, []string{"ZEA"}) || !slices.Equal(marketIDs, []string{sidB}) {
+		t.Fatalf("sample_type preflight/rows: toxins=%v ids=%v err=%v", marketToxins, marketIDs, err)
+	}
+	if err := store.StreamSamples(ctx, Filter{
+		QueryFilter: samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"storage"}},
+	}, func([]string) error { return nil }, func(Row) error { return nil }); !errors.Is(err, ErrNoRecordsToExport) {
+		t.Fatalf("sample_type no match err = %v, want ErrNoRecordsToExport", err)
 	}
 
 	// Exporting a sample with zero mycotoxins produces empty toxin header and 1 row with 0 results.
@@ -271,11 +293,11 @@ func TestPGStoreIntegration(t *testing.T) {
 		RowCount:     1,
 		ToxinColumns: 5,
 		Aborted:      true,
-		Filters:      AuditFilters{QueryFilter: samples.QueryFilter{Province: []string{"Bangkok"}}, SampleIDsCount: 1, From: "2026-05-01"},
+		Filters:      AuditFilters{QueryFilter: samples.QueryFilter{Province: []string{"Bangkok"}, SampleType: []string{"field", "market"}}, SampleIDsCount: 1, From: "2026-05-01"},
 	}); err != nil {
 		t.Fatalf("WriteAuditLog: %v", err)
 	}
-	var auditFormat, auditScope, auditProvince, auditFrom string
+	var auditFormat, auditScope, auditProvince, auditSampleTypes, auditFrom string
 	var auditRows, auditCols int
 	var auditAborted bool
 	if err := pool.QueryRow(ctx, `
@@ -286,14 +308,16 @@ func TestPGStoreIntegration(t *testing.T) {
 			(metadata->>'toxin_columns')::int,
 			COALESCE((metadata->>'aborted')::boolean, FALSE),
 			metadata->'filters'->'province'->>0,
+			metadata->'filters'->>'sample_type',
 			metadata->'filters'->>'from'
 		FROM audit_logs
 		WHERE actor_id = $1 AND action = 'sample.export_records' AND resource_type = 'sample'
 		ORDER BY id DESC LIMIT 1
-	`, userAID).Scan(&auditFormat, &auditScope, &auditRows, &auditCols, &auditAborted, &auditProvince, &auditFrom); err != nil ||
-		auditFormat != "csv" || auditScope != "own_samples" || auditRows != 1 || auditCols != 5 || !auditAborted || auditProvince != "Bangkok" || auditFrom != "2026-05-01" {
-		t.Fatalf("audit_logs mismatch: format=%q scope=%q rows=%d cols=%d aborted=%v prov=%q from=%q err=%v",
-			auditFormat, auditScope, auditRows, auditCols, auditAborted, auditProvince, auditFrom, err)
+	`, userAID).Scan(&auditFormat, &auditScope, &auditRows, &auditCols, &auditAborted, &auditProvince, &auditSampleTypes, &auditFrom); err != nil ||
+		auditFormat != "csv" || auditScope != "own_samples" || auditRows != 1 || auditCols != 5 || !auditAborted || auditProvince != "Bangkok" ||
+		auditSampleTypes != `["field", "market"]` || auditFrom != "2026-05-01" {
+		t.Fatalf("audit_logs mismatch: format=%q scope=%q rows=%d cols=%d aborted=%v prov=%q sample_type=%s from=%q err=%v",
+			auditFormat, auditScope, auditRows, auditCols, auditAborted, auditProvince, auditSampleTypes, auditFrom, err)
 	}
 
 	// 8. Real PG error branches (canceled ctx on BeginTx, NUL byte in scope check / preflight, canceled ctx during ForEachRow, FK violation in WriteAuditLog).

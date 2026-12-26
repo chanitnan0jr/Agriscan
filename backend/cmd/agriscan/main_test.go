@@ -42,7 +42,7 @@ const testSyntheticDSN = "postgres://agriscan:agriscan@127.0.0.1:5436/agriscan?s
 
 type stubSamplesStore struct{}
 
-func (stubSamplesStore) List(context.Context, samples.ListFilter) ([]samples.SampleSummary, int64, samples.StatusCounts, error) {
+func (stubSamplesStore) List(context.Context, samples.ListFilter) ([]samples.SampleListItem, int64, samples.StatusCounts, error) {
 	return nil, 0, samples.StatusCounts{}, nil
 }
 

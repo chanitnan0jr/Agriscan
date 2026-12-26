@@ -43,12 +43,12 @@ func TestPGStoreIntegration(t *testing.T) {
 	// - Sample A1 (Researcher A): Corn, Chiang Mai, dated 2026-03-10, AFB1=12.50 (positive), OTA=0 (<LOD), DON=0 (exact 0).
 	// - Sample B1 (Researcher B): Rice, Bangkok, collection_date=NULL, OTA=0 (<LOD).
 	sA1 := mustID(`
-		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, status, recorded_by_id)
-		VALUES ($1, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-10', 'completed', $2)
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, sample_type, status, recorded_by_id)
+		VALUES ($1, 'food', 'Corn', 'North', 'Chiang Mai', '2026-03-10', 'field', 'completed', $2)
 		RETURNING id`, ns+"-LAB-2026-001", userAID)
 	sB1 := mustID(`
-		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, status, recorded_by_id)
-		VALUES ($1, 'food', 'Rice', 'Central', 'Bangkok', NULL, 'completed', $2)
+		INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, collection_date, sample_type, status, recorded_by_id)
+		VALUES ($1, 'food', 'Rice', 'Central', 'Bangkok', NULL, 'market', 'completed', $2)
 		RETURNING id`, ns+"-LAB-2026-002", userBID)
 
 	if _, err := pool.Exec(ctx, `
@@ -121,6 +121,10 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"own A not widened", samples.QueryFilter{Scope: scopeA, Region: []string{"North", "Central"}}, 1},
 		{"own B not widened", samples.QueryFilter{Scope: scopeB, Province: []string{"Chiang Mai", "Bangkok"}}, 1},
 		{"own B excludes A region", samples.QueryFilter{Scope: scopeB, Region: []string{"North"}}, 0},
+		{"sample_type OR", samples.QueryFilter{Scope: scopeAdmin, Search: ns, SampleType: []string{"market", "field"}}, 2},
+		{"sample_type single", samples.QueryFilter{Scope: scopeAdmin, Search: ns, SampleType: []string{"field"}}, 1},
+		{"sample_type own A not widened", samples.QueryFilter{Scope: scopeA, SampleType: []string{"field", "market"}}, 1},
+		{"sample_type storage empty", samples.QueryFilter{Scope: scopeAdmin, Search: ns, SampleType: []string{"storage"}}, 0},
 	} {
 		rows, err := store.LoadSamples(ctx, tc.filter)
 		if err != nil || len(rows) != tc.want {

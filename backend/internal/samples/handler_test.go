@@ -34,12 +34,12 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	var lastFilter ListFilter
 
 	store := &stubStore{
-		listFn: func(_ context.Context, f ListFilter) ([]SampleSummary, int64, StatusCounts, error) {
+		listFn: func(_ context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 			lastFilter = f
 			if f.Search == "dbfail" {
 				return nil, 0, StatusCounts{}, errors.New("db down")
 			}
-			return []SampleSummary{{ID: 1, SampleID: "LAB-2026-001", RecordedByID: &ownerA}}, 1, StatusCounts{Completed: 1}, nil
+			return []SampleListItem{{SampleSummary: SampleSummary{ID: 1, SampleID: "LAB-2026-001", RecordedByID: &ownerA}, ProcessState: new("completed")}, {SampleSummary: SampleSummary{ID: 2, SampleID: "LAB-2026-002"}}}, 2, StatusCounts{Pending: 1, Completed: 1}, nil
 		},
 		getFn: func(_ context.Context, sampleID string) (SampleDetail, error) {
 			switch sampleID {
@@ -92,6 +92,9 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			"/api/v1/samples?from=2026/05/01",
 			"/api/v1/samples?to=bad-date",
 			"/api/v1/samples?status=bogus",
+			"/api/v1/samples?sample_type=bogus",
+			"/api/v1/samples?sample_type=FIELD",
+			"/api/v1/samples?sample_type=%FF",
 			"/api/v1/samples?region=bad%FF",
 			overLimitQuery("/api/v1/samples?page=1", "region"),
 			overLimitQuery("/api/v1/samples?page=1", "province"),
@@ -113,11 +116,11 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		if recOK.Code != http.StatusOK || recOK.Header().Get("Cache-Control") != "no-store" || recOK.Header().Get("Content-Type") != "application/json" {
 			t.Fatalf("unexpected 200 list headers/code: %d %v", recOK.Code, recOK.Header())
 		}
-		if !strings.Contains(recOK.Body.String(), `"status_counts":{"pending":0,"in_progress":0,"completed":1,"flagged":0}`) {
+		if !strings.Contains(recOK.Body.String(), `"status_counts":{"pending":1,"in_progress":0,"completed":1,"flagged":0}`) {
 			t.Fatalf("status_counts missing from list JSON: %s", recOK.Body.String())
 		}
 		var out ListResult
-		if err := json.Unmarshal(recOK.Body.Bytes(), &out); err != nil || out.Total != 1 || len(out.Data) != 1 || out.Page != 2 || out.PageSize != 10 {
+		if err := json.Unmarshal(recOK.Body.Bytes(), &out); err != nil || out.Total != 2 || len(out.Data) != 2 || out.Page != 2 || out.PageSize != 10 {
 			t.Fatalf("unexpected list response: %+v err=%v", out, err)
 		}
 		if lastFilter.Scope.ActorID != 10 || lastFilter.Scope.Scope != rbac.ScopeOwnSamples ||
@@ -130,9 +133,10 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 	})
 
 	t.Run("repeated filter values reach the service deduplicated and capped at the injected limit", func(t *testing.T) {
-		rec := do("/api/v1/samples?region=Central&region=%20North%20&region=Central&province=Bangkok&sub_type=Rice&sub_type=Maize", &researcher)
+		rec := do("/api/v1/samples?region=Central&region=%20North%20&region=Central&province=Bangkok&sub_type=Rice&sub_type=Maize&sample_type=%20field%20&sample_type=market&sample_type=field&sample_type=", &researcher)
 		if rec.Code != http.StatusOK || !slices.Equal(lastFilter.Region, []string{"Central", "North"}) ||
 			!slices.Equal(lastFilter.Province, []string{"Bangkok"}) || !slices.Equal(lastFilter.SubType, []string{"Rice", "Maize"}) ||
+			!slices.Equal(lastFilter.SampleType, []string{"field", "market"}) ||
 			lastFilter.Scope.Scope != rbac.ScopeOwnSamples || lastFilter.Scope.ActorID != 10 {
 			t.Fatalf("multi-value forwarding: code=%d filter=%+v", rec.Code, lastFilter)
 		}
@@ -188,6 +192,56 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		if err := json.Unmarshal(rec200.Body.Bytes(), &d); err != nil || d.SampleID != "LAB-2026-001" || len(d.MycotoxinResults) != 1 ||
 			d.MycotoxinResults[0].Value != "0.00001" || d.MycotoxinResults[0].Label != "Aflatoxin B1" {
 			t.Fatalf("unexpected detail: %+v err=%v", d, err)
+		}
+	})
+
+	t.Run("list rows carry process_state; detail and write answers do not", func(t *testing.T) {
+		listRec := do("/api/v1/samples", &researcher)
+		var listBody struct {
+			Data []map[string]any `json:"data"`
+		}
+		if listRec.Code != http.StatusOK || json.Unmarshal(listRec.Body.Bytes(), &listBody) != nil || len(listBody.Data) != 2 {
+			t.Fatalf("list body: %d %s", listRec.Code, listRec.Body.String())
+		}
+		if listBody.Data[0]["process_state"] != "completed" {
+			t.Fatalf("list process_state = %v", listBody.Data[0]["process_state"])
+		}
+		if state, sent := listBody.Data[1]["process_state"]; !sent || state != nil {
+			t.Fatalf("a sample without steps must say null: %v, sent %v", state, sent)
+		}
+		listKeys := make([]string, 0, len(listBody.Data[0]))
+		for k := range listBody.Data[0] {
+			listKeys = append(listKeys, k)
+		}
+		slices.Sort(listKeys)
+		wantListKeys := []string{
+			"collected_by", "collection_date", "district", "food_feed_type", "id", "positive_toxin_count",
+			"process_state", "processing_type", "province", "purpose", "received_at", "recorded_by_id",
+			"recorded_by_name", "region", "sample_id", "sample_type", "screening_result", "status", "sub_type",
+			"tested_toxin_count", "updated_at", "updated_by_id",
+		}
+		if !slices.Equal(listKeys, wantListKeys) {
+			t.Fatalf("list row keys = %v, want %v", listKeys, wantListKeys)
+		}
+
+		detailRec := do("/api/v1/samples/LAB-2026-001", &researcher)
+		var detailBody map[string]any
+		if detailRec.Code != http.StatusOK || json.Unmarshal(detailRec.Body.Bytes(), &detailBody) != nil {
+			t.Fatalf("detail body: %d %s", detailRec.Code, detailRec.Body.String())
+		}
+		if _, ok := detailBody["process_state"]; ok {
+			t.Fatalf("detail must not include process_state: %s", detailRec.Body.String())
+		}
+		detailKeys := make([]string, 0, len(detailBody))
+		for k := range detailBody {
+			detailKeys = append(detailKeys, k)
+		}
+		slices.Sort(detailKeys)
+		wantDetailKeys := append(slices.Clone(wantListKeys), "additional_info", "created_at", "mycotoxin_results", "process_logs")
+		slices.Sort(wantDetailKeys)
+		wantDetailKeys = slices.DeleteFunc(wantDetailKeys, func(k string) bool { return k == "process_state" })
+		if !slices.Equal(detailKeys, wantDetailKeys) {
+			t.Fatalf("detail keys = %v, want %v", detailKeys, wantDetailKeys)
 		}
 	})
 }
@@ -332,7 +386,7 @@ func TestHandlerWrites(t *testing.T) {
 	t.Run("process step is admin-only, maps the body and every domain error", func(t *testing.T) {
 		stepBody := `{"state":"preparing","test_id":"T-9","notes":"ok","performed_by":"Nok","updated_at":"2026-01-02T03:04:05Z"}`
 		rec := do("POST", "/api/v1/samples/OK-1/process-steps", stepBody, admin)
-		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || !strings.Contains(rec.Body.String(), `"process_logs":[]`) {
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || !strings.Contains(rec.Body.String(), `"process_logs":[]`) || strings.Contains(rec.Body.String(), `"process_state"`) {
 			t.Fatalf("advance: %d %s", rec.Code, rec.Body.String())
 		}
 		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || gotStep.State != "preparing" || gotStep.TestID != "T-9" || gotStep.Notes != "ok" || gotStep.PerformedBy != "Nok" || !gotStep.ExpectedUpdatedAt.Equal(stamp) {
@@ -352,7 +406,7 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("create returns 201 with Location, owner from the token, and exact decimals", func(t *testing.T) {
 		rec := do("POST", "/api/v1/samples", createBody, researcher)
-		if rec.Code != http.StatusCreated || rec.Header().Get("Location") != "/api/v1/sample-details?sample_id=RIC%2F2026+001" || rec.Header().Get("Cache-Control") != "no-store" {
+		if rec.Code != http.StatusCreated || rec.Header().Get("Location") != "/api/v1/sample-details?sample_id=RIC%2F2026+001" || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), `"process_state"`) {
 			t.Fatalf("create: %d %v %s", rec.Code, rec.Header(), rec.Body.String())
 		}
 		if gotActor != 10 || len(gotCreate.Results) != 1 || gotCreate.Results[0].Value != "0.00001" {
@@ -377,7 +431,7 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("update maps patch, scope and every domain error", func(t *testing.T) {
 		rec := do("PATCH", "/api/v1/samples/OK-1", patchBody, admin)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || strings.Contains(rec.Body.String(), `"process_state"`) {
 			t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
 		}
 		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || !gotPatch.ExpectedUpdatedAt.Equal(stamp) || *gotPatch.Region.Value != "Southern" {
