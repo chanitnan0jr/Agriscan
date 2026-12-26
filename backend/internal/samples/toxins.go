@@ -8,52 +8,60 @@ import (
 	"strings"
 )
 
+const (
+	familyAflatoxin     = "aflatoxin"
+	familyTrichothecene = "trichothecene"
+	familyFumonisin     = "fumonisin"
+	familyOchratoxin    = "ochratoxin"
+	familyOther         = "other"
+)
+
 type toxinEntry struct {
-	code, label string
+	code, label, family string
 }
 
 var catalog = []toxinEntry{
-	{"AFB1", "Aflatoxin B1"},
-	{"AFB2", "Aflatoxin B2"},
-	{"DON", "Deoxynivalenol"},
-	{"FB1", "Fumonisin B1"},
-	{"FB2", "Fumonisin B2"},
-	{"ZEA", "Zearalenone"},
-	{"OTA", "Ochratoxin A"},
-	{"T-2", "T-2 Toxin"},
-	{"AFG1", "Aflatoxin G1"},
-	{"AFG2", "Aflatoxin G2"},
-	{"AFM1", "Aflatoxin M1"},
-	{"15ADON", "15-Acetyl-Deoxynivalenol"},
-	{"3ADON", "3-Acetyl-Deoxynivalenol"},
-	{"ALT", "Alternariol"},
-	{"AME", "Alternariol monomethyl ether"},
-	{"BEA", "Beauvericin"},
-	{"CIT", "Citrinin"},
-	{"CPA", "Cyclopiazonic acid"},
-	{"DAS", "Diacetoxyscirpenol"},
-	{"D3G", "Deoxynivalenol-3-glucoside"},
-	{"EMO", "Emodin"},
-	{"ENNA", "Enniatin A"},
-	{"ENNA1", "Enniatin A1"},
-	{"ENNB", "Enniatin B"},
-	{"ENNB1", "Enniatin B1"},
-	{"FUSA", "Fusaric acid"},
-	{"HT2", "HT-2 toxin"},
-	{"MON", "Moniliformin"},
-	{"MPA", "Mycophenolic acid"},
-	{"NEOS", "Neosolaniol"},
-	{"NIV", "Nivalenol"},
-	{"OTB", "Ochratoxin B"},
-	{"PAT", "Patulin"},
-	{"PAX", "Paxiline"},
-	{"PEN", "Penitrem A"},
-	{"STC", "Sterigmatocystin"},
-	{"TEN", "Tentoxin"},
-	{"TEA", "Tenuazonic acid"},
-	{"TMP", "Trimethoprim"},
-	{"TRY", "Tryptophol"},
-	{"UNKNOWN", "Unknown toxin"},
+	{"AFB1", "Aflatoxin B1", familyAflatoxin},
+	{"AFB2", "Aflatoxin B2", familyAflatoxin},
+	{"DON", "Deoxynivalenol", familyTrichothecene},
+	{"FB1", "Fumonisin B1", familyFumonisin},
+	{"FB2", "Fumonisin B2", familyFumonisin},
+	{"ZEA", "Zearalenone", familyOther},
+	{"OTA", "Ochratoxin A", familyOchratoxin},
+	{"T-2", "T-2 Toxin", familyTrichothecene},
+	{"AFG1", "Aflatoxin G1", familyAflatoxin},
+	{"AFG2", "Aflatoxin G2", familyAflatoxin},
+	{"AFM1", "Aflatoxin M1", familyAflatoxin},
+	{"15ADON", "15-Acetyl-Deoxynivalenol", familyTrichothecene},
+	{"3ADON", "3-Acetyl-Deoxynivalenol", familyTrichothecene},
+	{"ALT", "Alternariol", familyOther},
+	{"AME", "Alternariol monomethyl ether", familyOther},
+	{"BEA", "Beauvericin", familyOther},
+	{"CIT", "Citrinin", familyOther},
+	{"CPA", "Cyclopiazonic acid", familyOther},
+	{"DAS", "Diacetoxyscirpenol", familyTrichothecene},
+	{"D3G", "Deoxynivalenol-3-glucoside", familyTrichothecene},
+	{"EMO", "Emodin", familyOther},
+	{"ENNA", "Enniatin A", familyOther},
+	{"ENNA1", "Enniatin A1", familyOther},
+	{"ENNB", "Enniatin B", familyOther},
+	{"ENNB1", "Enniatin B1", familyOther},
+	{"FUSA", "Fusaric acid", familyOther},
+	{"HT2", "HT-2 toxin", familyTrichothecene},
+	{"MON", "Moniliformin", familyOther},
+	{"MPA", "Mycophenolic acid", familyOther},
+	{"NEOS", "Neosolaniol", familyTrichothecene},
+	{"NIV", "Nivalenol", familyTrichothecene},
+	{"OTB", "Ochratoxin B", familyOchratoxin},
+	{"PAT", "Patulin", familyOther},
+	{"PAX", "Paxiline", familyOther},
+	{"PEN", "Penitrem A", familyOther},
+	{"STC", "Sterigmatocystin", familyOther},
+	{"TEN", "Tentoxin", familyOther},
+	{"TEA", "Tenuazonic acid", familyOther},
+	{"TMP", "Trimethoprim", familyOther},
+	{"TRY", "Tryptophol", familyOther},
+	{"UNKNOWN", "Unknown toxin", familyOther},
 }
 
 var (
@@ -77,7 +85,7 @@ func init() {
 		toxinLookup[NormalizeHeaderToken(spec.label)] = spec.code
 		if spec.code != "UNKNOWN" {
 			templateCode = append(templateCode, spec.code)
-			writable = append(writable, Toxin{Code: spec.code, Label: spec.label})
+			writable = append(writable, Toxin{Code: spec.code, Label: spec.label, Family: spec.family})
 		}
 	}
 }
@@ -99,8 +107,9 @@ func OrderToxinCodes(codes []string) []string {
 
 // Toxin is a catalog entry as exposed to API clients.
 type Toxin struct {
-	Code  string `json:"code"`
-	Label string `json:"label"`
+	Code   string `json:"code"`
+	Label  string `json:"label"`
+	Family string `json:"family"`
 }
 
 // WritableToxins returns the toxins a sample write accepts (every catalog entry except UNKNOWN) in catalog order.
