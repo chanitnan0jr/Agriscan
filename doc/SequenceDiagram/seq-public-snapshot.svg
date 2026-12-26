@@ -21,7 +21,7 @@
   <text x="102.0" y="111" font-size="10.5" fill="#a86b18" text-anchor="middle">รายชั่วโมง → SSM</text>
   <rect x="253.0" y="74" width="176" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
   <text x="341.0" y="95" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">SnapshotService</text>
-  <text x="341.0" y="111" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Privacy + SHA-256</text>
+  <text x="341.0" y="111" font-size="10.5" fill="#1d7a5f" text-anchor="middle">ยอดสรุป + SHA-256</text>
   <rect x="492.0" y="74" width="176" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
   <text x="580.0" y="95" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
   <text x="580.0" y="111" font-size="10.5" fill="#6b4ca8" text-anchor="middle">pgx/v5 + PG 16</text>
@@ -36,7 +36,7 @@
   <text x="102.0" y="617" font-size="10.5" fill="#a86b18" text-anchor="middle">รายชั่วโมง → SSM</text>
   <rect x="253.0" y="580" width="176" height="48" rx="7" fill="#eaf6f1" stroke="#1d7a5f" stroke-width="1.7" />
   <text x="341.0" y="601" font-size="13" fill="#103e30" font-weight="700" text-anchor="middle">SnapshotService</text>
-  <text x="341.0" y="617" font-size="10.5" fill="#1d7a5f" text-anchor="middle">Privacy + SHA-256</text>
+  <text x="341.0" y="617" font-size="10.5" fill="#1d7a5f" text-anchor="middle">ยอดสรุป + SHA-256</text>
   <rect x="492.0" y="580" width="176" height="48" rx="7" fill="#f2eefb" stroke="#6b4ca8" stroke-width="1.7" />
   <text x="580.0" y="601" font-size="13" fill="#2d1d4f" font-weight="700" text-anchor="middle">Repository</text>
   <text x="580.0" y="617" font-size="10.5" fill="#6b4ca8" text-anchor="middle">pgx/v5 + PG 16</text>
@@ -57,7 +57,7 @@
   <text x="460.5" y="222" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">2. นับทุก Sample และจำนวน Positive + แคชอากาศ</text>
   <path d="M 341.0 272 L 373.0 272 L 373.0 294 L 343.0 294" fill="none" stroke="#1d7a5f" stroke-width="1.6" marker-end="url(#arr)" />
   <rect x="379.0" y="274" width="331.2" height="18" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="385.0" y="287" font-size="11.5" fill="#1d7a5f" font-weight="600" text-anchor="start">ปกปิดกลุ่มเล็ก รวม filter_options และกราฟ</text>
+  <text x="385.0" y="287" font-size="11.5" fill="#1d7a5f" font-weight="600" text-anchor="start">สรุปทุกขนาดกลุ่ม รวม filter_options และกราฟ</text>
   <line x1="341.0" y1="322" x2="819.0" y2="322" stroke="#a86b18" stroke-width="1.7" marker-end="url(#arr-aws)" />
   <rect x="426.6" y="302" width="306.8" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
   <text x="580.0" y="314" font-size="12" fill="#a86b18" font-weight="600" text-anchor="middle">3. host publish-snapshot: put-object v2/versions/&lt;id&gt;.json</text>

@@ -43,8 +43,8 @@
     <circle cx="123" cy="318" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />
     <path d="M 123 326 V 349 M 100 332.5 H 146 M 123 349 L 107 374 M 123 349 L 139 374" fill="none" stroke="#17343d" stroke-width="2.3" stroke-linecap="round" />
     <text x="123.0" y="397" font-size="15" fill="#17343d" font-weight="650" text-anchor="middle">ผู้ใช้ที่เข้าสู่ระบบ</text>
-    <text x="123.0" y="417" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Researcher · Administrator</text>
-    <text x="123.0" y="437" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">Custom Role (Future)</text>
+    <text x="123.0" y="417" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">ทุกบทบาท</text>
+    <text x="123.0" y="437" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">รวม General user</text>
   </g>
   <g id="admin">
     <circle cx="123" cy="674" r="8" fill="#fff" stroke="#17343d" stroke-width="2.2" />

@@ -94,7 +94,7 @@
   <text x="938.5" y="738" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">10. worker: ≤ 50 แถวต่อ transaction (ผล + audit)</text>
   <path d="M 580.0 750 L 612.0 750 L 612.0 772 L 582.0 772" fill="none" stroke="#1d7a5f" stroke-width="1.6" marker-end="url(#arr)" />
   <rect x="618.0" y="774" width="337.3" height="18" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="624.0" y="787" font-size="11.5" fill="#1d7a5f" font-weight="600" text-anchor="start">11. backup.Request() — debounce (time.AfterFunc) แล้วเขียน marker</text>
+  <text x="624.0" y="787" font-size="11.5" fill="#1d7a5f" font-weight="600" text-anchor="start">11. backup.Request(): debounce (time.AfterFunc) แล้วเขียน marker</text>
   <line x1="580.0" y1="838" x2="102.0" y2="838" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
   <rect x="150" y="818" width="382" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
   <text x="341.0" y="830" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">12. GET /imports/{id} → 200 ความคืบหน้า และ failed_rows[]</text>

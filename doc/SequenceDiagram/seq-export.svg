@@ -16,7 +16,7 @@
   <text x="49.0" y="202.5" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">alt</text>
   <text x="82" y="202.5" font-size="12" fill="#b03253" font-weight="700">RBAC ตรวจ sample:export_records ฝั่งเซิร์ฟเวอร์ (Q3)</text>
   <line x1="26" y1="264" x2="1134" y2="264" stroke="#b03253" stroke-width="1.2" stroke-dasharray="5 4" />
-  <text x="38" y="280" font-size="11.5" fill="#b03253" font-weight="700">ผ่านสิทธิ์ → ฉีด DataScope (Researcher = own_samples / Admin = lab_all_samples)</text>
+  <text x="38" y="280" font-size="11.5" fill="#b03253" font-weight="700">ผ่านสิทธิ์ → ฉีด DataScope (4 บทบาทแล็บ = lab_all_samples)</text>
   <line x1="102.0" y1="122" x2="102.0" y2="632" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="341.0" y1="122" x2="341.0" y2="632" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
   <line x1="580.0" y1="122" x2="580.0" y2="632" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 5" />
@@ -78,5 +78,5 @@
   <text x="699.5" y="512" font-size="12" fill="#1e293b" font-weight="600" text-anchor="middle">4. WriteAuditLog(actor, filters, row_count)</text>
   <line x1="341.0" y1="562" x2="102.0" y2="562" stroke="#64748b" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr-open)" />
   <rect x="71.2" y="542" width="300.7" height="16" rx="3" fill="#ffffff" fill-opacity="0.95" />
-  <text x="221.5" y="554" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">5. 200 OK (Attachment stream — กัน 30s timeout)</text>
+  <text x="221.5" y="554" font-size="12" fill="#64748b" font-weight="600" text-anchor="middle">5. 200 OK (Attachment stream กัน 30s timeout)</text>
 </svg>

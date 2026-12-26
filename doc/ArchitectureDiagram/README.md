@@ -29,7 +29,7 @@
 
 ![สถาปัตยกรรมระบบและโครงสร้าง AWS แบบ 2 Containers ของ AgriScan Pro รุ่น Rewrite](./system-architecture.svg)
 
-> **TARGET:** `system-architecture.svg` และ `AgriScan-System-Architecture.drawio` แสดงสถาปัตยกรรม AWS ตามเทมเพลตใน [`infra/aws`](../../infra/aws/README.md) ซึ่งยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`) ฉลากในภาพวาดบางส่วนล้าสมัย: ใน drawio มี cell `actor-guest` (ข้อความ `Public Dashboard (≥ 5)`), `actor-lab` (`Researcher / Admin`) และ `ec2-api` (`RBAC Map (own/lab) · Sync Import`) ส่วน `system-architecture.svg` มีข้อความ `Public Dashboard (≥ 5)`, `Researcher / Admin` และ `RBAC Map (own/lab) · Sync Import` ตรงตำแหน่งเดียวกัน ให้ยึด Mermaid และ `policy.go` แทน
+> **TARGET:** `system-architecture.svg` และ `AgriScan-System-Architecture.drawio` แสดงสถาปัตยกรรม AWS ตามเทมเพลตใน [`infra/aws`](../../infra/aws/README.md) ซึ่งยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`) ลูกศร `S3 Put` จากกล่อง Go API คือไฟล์ที่ `agriscan snapshot publish` สร้าง ผู้อัปโหลดคือสคริปต์บน host
 
 1. **เส้นทางสาธารณะ (`Guest` — Zero Load บน EC2):** หน้าแรกผ่าน **Main CloudFront → Frontend S3 (OAC)** และ Public Dashboard (ใช้ได้ทั้ง `Guest` และบัญชี `user` ที่ไม่มี `dashboard:view_internal`) อ่าน `manifest.json` + `versions/<id>.json` (`schema_version: 2`, ตรวจ SHA-256 และ Zod ฝั่งอ่าน) จาก **Snapshot CloudFront → Private Snapshot S3 (OAC)** โดยตรง
 2. **เส้นทางงานแล็บภายใน (4 บทบาทแล็บ: `administrator`, `head_researcher`, `researcher`, `research_assistant`):** `/api/v1/*` ผ่าน **Main CloudFront (`CachingDisabled` + `X-Origin-Verify`) → Go API (`cmd/agriscan`) → PostgreSQL 16 (9 ตาราง)** โดย Go middleware ตรวจ `X-Origin-Verify`, จำกัดไฟล์อัปโหลด `20 MB` และเผื่อ multipart metadata ที่ชั้น HTTP, บังคับ RBAC (`lab_all_samples` ในงานอ่าน/ส่งออก/Dashboard ของทั้ง 4 บทบาทแล็บ และ `own_samples` ตาม policy ของ Action เช่นการแก้ไขของ `research_assistant`; บัญชี `user` ไม่มีสิทธิ์งานแล็บจึงได้ `403 INSUFFICIENT_PERMISSION`), สตรีม Export และยิง NASA POWER พร้อม Stale Cache Fallback
@@ -118,7 +118,7 @@ flowchart TB
 
 ![โครงสร้างภายในของ Go Single Binary แบบ Stdlib-first](./backend-architecture.svg)
 
-> `backend-architecture.svg` จัดกลุ่มแพ็กเกจเพื่อให้อ่านง่าย (ไม่แสดง `platform`) ฉลาก `List/Detail กรองตาม own/lab` (ส่วน `samples`) และ `ปกปิดกลุ่มเล็กก่อนเผยแพร่ v2` (ส่วน `snapshot`) ในภาพนี้และใน cell `m-samp`, `m-snap` ของ `.drawio` ล้าสมัย ให้ยึด Mermaid 3.1 และ `policy.go` การอัปโหลดขึ้น S3 ทำโดยสคริปต์บน host ไม่ใช่ Go (ไม่มี AWS SDK ใน [`go.mod`](../../backend/go.mod)) เส้นพึ่งพาจริงอยู่ใน Mermaid 3.1
+> `backend-architecture.svg` จัดกลุ่มแพ็กเกจเพื่อให้อ่านง่าย (ไม่แสดง `platform`) การอัปโหลดขึ้น S3 ทำโดยสคริปต์บน host ไม่ใช่ Go (ไม่มี AWS SDK ใน [`go.mod`](../../backend/go.mod)) เส้นพึ่งพาจริงอยู่ใน Mermaid 3.1
 
 ### 3.1 Module dependency (จาก `import` จริงในไฟล์ non-test)
 
