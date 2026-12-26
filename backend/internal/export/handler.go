@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -102,7 +101,7 @@ func parseExportIDs(q url.Values) ([]string, error) {
 			return nil, errors.New("use only one of sample_id or sample_ids")
 		}
 		for _, id := range ids {
-			if strings.TrimSpace(id) == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+			if strings.TrimSpace(id) == "" || !validIDText(id) {
 				return nil, errors.New("sample_id must be non-blank UTF-8 text without NUL")
 			}
 		}
@@ -111,7 +110,17 @@ func parseExportIDs(q url.Values) ([]string, error) {
 
 	var ids []string
 	for _, raw := range q["sample_ids"] {
-		ids = slices.AppendSeq(ids, strings.SplitSeq(raw, ","))
+		for id := range strings.SplitSeq(raw, ",") {
+			if !validIDText(id) {
+				return nil, errors.New("sample_ids must be UTF-8 text without NUL")
+			}
+			ids = append(ids, id)
+		}
 	}
 	return ids, nil
+}
+
+// validIDText reports whether PostgreSQL can take id as text.
+func validIDText(id string) bool {
+	return utf8.ValidString(id) && !strings.ContainsRune(id, 0)
 }

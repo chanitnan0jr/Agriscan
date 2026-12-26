@@ -37,7 +37,11 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 
 	// 1. Guest -> 401 MISSING_TOKEN; unknown role without export permission -> 403 INSUFFICIENT_PERMISSION.
 	baseMux := http.NewServeMux()
-	NewHandler(NewService(&stubStore{}, Config{})).Register(baseMux, nil)
+	NewHandler(NewService(&stubStore{
+		streamFn: func(_ context.Context, _ Filter, onToxins func([]string) error, _ func(Row) error) error {
+			return onToxins(nil)
+		},
+	}, Config{})).Register(baseMux, nil)
 
 	recGuest := httptest.NewRecorder()
 	baseMux.ServeHTTP(recGuest, httptest.NewRequest(http.MethodGet, "/api/v1/samples/export?format=csv", nil))
@@ -60,6 +64,8 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export",
 		"/api/v1/samples/export?format=pdf",
 		"/api/v1/samples/export?format=csv&sample_ids=,",
+		"/api/v1/samples/export?format=csv&sample_ids=A%00B",
+		"/api/v1/samples/export?format=csv&sample_ids=A%FFB",
 		"/api/v1/samples/export?format=csv&sample_id=",
 		"/api/v1/samples/export?format=csv&sample_id=S1&sample_id=%20",
 		"/api/v1/samples/export?format=csv&sample_id=S1&sample_ids=",
@@ -149,6 +155,14 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 	if !slices.Equal(capturedFilter.SampleIDs, []string{"S1", "S2", "S3"}) || !slices.Equal(capturedFilter.Region, []string{"Central", "North"}) ||
 		!slices.Equal(capturedFilter.SampleType, []string{"field", "market"}) || capturedFilter.From == nil || capturedFilter.To == nil {
 		t.Fatalf("capturedFilter mismatch: %+v", capturedFilter)
+	}
+
+	recBlankParts := httptest.NewRecorder()
+	withIdentity(researcher, okMux).ServeHTTP(recBlankParts, httptest.NewRequest(
+		http.MethodGet, "/api/v1/samples/export?format=csv&sample_ids=A,,B,", nil,
+	))
+	if recBlankParts.Code != http.StatusOK || !slices.Equal(capturedFilter.SampleIDs, []string{"A", "B"}) {
+		t.Fatalf("blank parts of sample_ids got status %d and IDs %q", recBlankParts.Code, capturedFilter.SampleIDs)
 	}
 
 	const exactID = "ข้าว/A+B,2569"

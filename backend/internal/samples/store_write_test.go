@@ -634,7 +634,7 @@ func TestPGStoreDeleteSamples(t *testing.T) {
 		if err := store.DeleteSamples(ctx, []string{id}, scopeB); !errors.Is(err, ErrScopeForbidden) || !exists(id) || len(audits(id)) != 0 {
 			t.Fatalf("foreign scope err = %v exists=%v audits=%v", err, exists(id), audits(id))
 		}
-		if err := store.DeleteSamples(ctx, []string{"bad\x00id"}, scopeAdmin); err == nil || !strings.Contains(err.Error(), "list delete samples") || !exists(id) {
+		if err := store.DeleteSamples(ctx, []string{"bad\x00id"}, scopeAdmin); err == nil || !strings.Contains(err.Error(), "lock samples") || !exists(id) {
 			t.Fatalf("NUL ID err = %v", err)
 		}
 		canceled, stop := context.WithCancel(ctx)

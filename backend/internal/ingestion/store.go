@@ -91,6 +91,9 @@ func (s *PGStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int64
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := lockChangedSamples(ctx, tx, writes); err != nil {
+		return nil, err
+	}
 	created, err := createSamples(ctx, tx, writes, actorID)
 	if err != nil {
 		return nil, err
@@ -132,6 +135,21 @@ func (s *PGStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int64
 // isRefusal reports whether err is about one row and leaves the transaction usable for the others.
 func isRefusal(err error) bool {
 	return errors.Is(err, ErrDuplicateRace) || errors.Is(err, ErrSampleNotFound) || errors.Is(err, ErrScopeForbidden)
+}
+
+// lockChangedSamples locks every existing sample among the rows that change one, in order of id, before any is changed.
+func lockChangedSamples(ctx context.Context, tx pgx.Tx, writes []RowWrite) error {
+	ids := make([]string, 0, len(writes))
+	for _, w := range writes {
+		if w.Action != audit.ImportCreate {
+			ids = append(ids, w.Row.SampleID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := samples.LockSamples(ctx, tx, ids)
+	return err
 }
 
 // createSamples writes the new samples among writes and returns the sample_ids it wrote; the others exist already.

@@ -156,17 +156,13 @@ func (s *PGStore) DeleteSamples(ctx context.Context, sampleIDs []string, scope r
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	rows, _ := tx.Query(ctx, `SELECT sample_id FROM samples WHERE sample_id = ANY($1::varchar[]) ORDER BY id`, sampleIDs)
-	ordered, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ordered, err := LockSamples(ctx, tx, sampleIDs)
 	if err != nil {
-		return fmt.Errorf("list delete samples: %w", err)
+		return err
 	}
 	locked := make([]LockedSample, 0, len(ordered))
 	for _, id := range ordered {
 		cur, err := LockSample(ctx, tx, id, scope)
-		if errors.Is(err, ErrNotFound) {
-			continue // deleted since the read above: reported with the other missing IDs
-		}
 		if err != nil {
 			return err
 		}
@@ -321,6 +317,23 @@ func nextSampleID(ctx context.Context, tx pgx.Tx, prefix string) (string, error)
 		return "", fmt.Errorf("read max sample sequence: %w", err)
 	}
 	return fmt.Sprintf("%s%03d", prefix, maxSeq+1), nil
+}
+
+// LockSamples locks every existing sample among sampleIDs FOR UPDATE, in order of id, and returns their sample_ids.
+func LockSamples(ctx context.Context, tx pgx.Tx, sampleIDs []string) ([]string, error) {
+	const q = `
+		SELECT sample_id
+		FROM samples
+		WHERE sample_id = ANY($1::varchar[])
+		ORDER BY id
+		FOR UPDATE
+	`
+	rows, _ := tx.Query(ctx, q, sampleIDs)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("lock samples: %w", err)
+	}
+	return ids, nil
 }
 
 // LockSample reads one sample FOR UPDATE and refuses it (ErrNotFound, ErrScopeForbidden) before anything is written.
