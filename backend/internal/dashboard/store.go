@@ -87,11 +87,11 @@ func (s *PGStore) LoadSamples(ctx context.Context, f samples.QueryFilter) ([]Sam
 		FROM samples s
 		LEFT JOIN LATERAL (
 			SELECT
-				ARRAY_AGG(DISTINCT UPPER(BTRIM(mr.toxin_code)) ORDER BY UPPER(BTRIM(mr.toxin_code))) AS tested,
-				ARRAY_AGG(DISTINCT UPPER(BTRIM(mr.toxin_code)) ORDER BY UPPER(BTRIM(mr.toxin_code)))
+				ARRAY_AGG(mr.toxin_code ORDER BY mr.toxin_code) AS tested,
+				ARRAY_AGG(mr.toxin_code ORDER BY mr.toxin_code)
 					FILTER (WHERE mr.value > 0 AND NOT mr.is_below_lod) AS positive
 			FROM mycotoxin_results mr
-			WHERE mr.sample_id = s.id AND BTRIM(mr.toxin_code) <> ''
+			WHERE mr.sample_id = s.id
 		) tox ON TRUE
 		WHERE ` + whereSQL + `
 		ORDER BY s.id ASC
@@ -104,6 +104,8 @@ func (s *PGStore) LoadSamples(ctx context.Context, f samples.QueryFilter) ([]Sam
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SampleRow, error) {
 		var r SampleRow
 		err := row.Scan(&r.Region, &r.Province, &r.SubType, &r.CollectionDate, &r.TestedToxins, &r.PositiveToxins)
+		// Normalised here: 100,000 sorts of trimmed codes in SQL take longer than the rest of the query. The order there is the one of the index.
+		r.TestedToxins, r.PositiveToxins = uniqueSorted(r.TestedToxins), uniqueSorted(r.PositiveToxins)
 		return r, err
 	})
 }
