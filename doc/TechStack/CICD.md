@@ -74,7 +74,7 @@ Mutation ฝั่ง frontend ใช้ Stryker incremental (`reports/stryker-i
 
 ## เตรียม EC2 ก่อน deploy ครั้งแรก
 
-1. ใช้ [CloudFormation รุ่นนี้](../../infra/aws/production.yml) และทำขั้นตอน mount EBS ในคู่มือ AWS ตรวจว่าเครื่องมี Docker Compose v2 ที่รองรับ `--wait`, AWS CLI v2, flock และ SSM Agent ที่รองรับ `interpolationType: ENV_VAR`
+1. ใช้ [CloudFormation รุ่นนี้](../../infra/aws/production.yml) และทำขั้นตอน mount EBS ในคู่มือ AWS ตรวจว่าเครื่องมี Docker Compose v2 ที่รองรับ `--wait`, AWS CLI v2 ([วิธีติดตั้ง](../../infra/aws/README.md#ติดตั้ง-aws-cli-v2-บน-ec2)), flock และ SSM Agent ที่รองรับ `interpolationType: ENV_VAR`
 2. ให้ผู้ดูแลนำไฟล์จาก release ที่ตรวจแล้วไปยัง EC2 ผ่านช่องทางจัดการเครื่องที่ทีมใช้ รันจาก root ของชุดไฟล์บน EC2 เมื่อเปลี่ยน Compose หรือสคริปต์ให้ติดตั้งซ้ำก่อน deploy
 
 ```bash

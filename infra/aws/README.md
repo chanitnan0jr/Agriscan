@@ -85,6 +85,27 @@ aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outp
 - สคริปต์ผูก mount ผ่าน UUID และเพิ่มเงื่อนไขให้ Docker ตรวจ mount ตอนเริ่ม service ทุกครั้ง ใช้ bind mount `/srv/agriscan-db/postgres` ไปที่ `/var/lib/postgresql/data` ใน production Compose ด้วย `bind.create_host_path: false` รัน DB ด้วย UID 10001 ตรวจด้วย `findmnt --mountpoint /srv/agriscan-db` และทดสอบ reboot ก่อนนำข้อมูลจริงเข้า
 - ถ้าเคยใช้ดิสก์ระบบเก็บฐานข้อมูล ให้หยุดการเขียนและสำรองก่อน ย้ายฐานด้วยขั้นตอนกู้คืนด้านล่าง ตรวจยอดและ owner ก่อนสลับ mount
 
+### ติดตั้ง AWS CLI v2 บน EC2
+
+`deploy`, `backup-db` และ `publish-snapshot` เรียก `aws` แต่ Ubuntu 24.04 ไม่มีโปรแกรมนี้และเทมเพลตไม่ได้ติดตั้งให้ ให้คัดลอก public key ของ AWS CLI Team จาก [คู่มือติดตั้งของ AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) ลงไฟล์ `aws-cli.asc` ในโฟลเดอร์ว่าง แล้วรันที่โฟลเดอร์นั้น
+
+```bash
+sudo apt-get update && sudo apt-get install -y curl gpg unzip
+gpg --show-keys aws-cli.asc
+```
+
+หยุดถ้าลายนิ้วมือไม่ตรงกับ `FB5DB77FD5C118B80511ADA8A6310ACC4672475C` หรือกับที่พิมพ์ในคู่มือของ AWS ถ้าตรงให้ทำต่อ `gpgv` รู้จักเฉพาะกุญแจในไฟล์นี้ ไฟล์ที่เซ็นด้วยกุญแจอื่นจึงไม่ถูกติดตั้ง
+
+```bash
+gpg --dearmor -o aws-cli.gpg aws-cli.asc
+curl -fsS -o awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+curl -fsS -o awscliv2.sig https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip.sig
+gpgv --keyring ./aws-cli.gpg awscliv2.sig awscliv2.zip && unzip -q awscliv2.zip && sudo ./aws/install
+/usr/local/bin/aws --version
+```
+
+เมื่อเห็นเลขรุ่นแล้วลบโฟลเดอร์นี้ได้ ครั้งต่อไปที่อัปเดตให้ใช้ `sudo ./aws/install --update` แทน ใช้วิธีนี้แทน snap เพราะ snap สร้างโฟลเดอร์ใน home ของผู้รัน ส่วน unit สำรองข้อมูลปิดทางเข้า home ไว้ (`ProtectHome=true`)
+
 ## เชื่อมงานแอปหลังสร้าง stack
 
 1. ตรวจ cloud-init และ SSM Session Manager บน EC2 เทมเพลตติดตั้ง Docker และ Compose บน Ubuntu เก็บ env ใน SSM SecureString ชื่อ `/<stack-name>/production-env` และตั้ง `COOKIE_SECURE=true` PostgreSQL อยู่ในเครือข่าย Compose ภายในเครื่อง
