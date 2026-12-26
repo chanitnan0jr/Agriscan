@@ -35,6 +35,13 @@ export function SampleExportButton({ criteria, token, signInAgain, format, disab
   const ongoing = useRef<AbortController | null>(null)
   const [state, setState] = useState<ExportState>({ status: 'idle' })
   useEffect(() => () => ongoing.current?.abort(), [])
+  const query = criteria.toString()
+  const [seen, setSeen] = useState({ format, query })
+  // A result belongs to the choice it was about. A running download is not a result yet: it goes on and still reports at its end.
+  if (seen.format !== format || seen.query !== query) {
+    setSeen({ format, query })
+    if (state.status !== 'pending') setState({ status: 'idle' })
+  }
 
   async function download() {
     if (ongoing.current) return
