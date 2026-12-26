@@ -265,3 +265,65 @@ func TestMarkerTriggerReportsWriteFailure(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// blockingDebouncer has a trigger that says when it starts and ends only once it is released.
+func blockingDebouncer() (d *Debouncer, started, release chan struct{}) {
+	started, release = make(chan struct{}, 2), make(chan struct{})
+	d = NewDebouncer(Config{}, func() error {
+		started <- struct{}{}
+		<-release
+		return nil
+	}, func(error) {})
+	return d, started, release
+}
+
+func TestCloseWaitsForRunningTrigger(t *testing.T) {
+	for name, startTrigger := range map[string]func(*Debouncer){
+		"started by the timer":        func(*Debouncer) {},
+		"started by an earlier Close": func(d *Debouncer) { go d.Close() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, started, release := blockingDebouncer()
+				d.Request()
+				startTrigger(d)
+				<-started
+				var closed atomic.Bool
+				go func() {
+					d.Close()
+					closed.Store(true)
+				}()
+				synctest.Wait()
+				early := closed.Load()
+				close(release)
+				synctest.Wait()
+				if early || !closed.Load() {
+					t.Fatalf("Close returned: before the trigger ended = %v, after = %v; want false, true", early, closed.Load())
+				}
+			})
+		})
+	}
+}
+
+func TestRequestDoesNotWaitForRunningTrigger(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, started, release := blockingDebouncer()
+		d.Request()
+		<-started
+		var requested atomic.Bool
+		go func() {
+			d.Request()
+			requested.Store(true)
+		}()
+		synctest.Wait()
+		early := requested.Load()
+		close(release)
+		d.Close()
+		if !early {
+			t.Fatal("Request waited for the trigger")
+		}
+		if len(started) != 1 {
+			t.Fatalf("triggers for the second request = %d, want 1", len(started))
+		}
+	})
+}

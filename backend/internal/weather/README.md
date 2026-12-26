@@ -51,7 +51,7 @@ flowchart TD
 ## 3. Domain & Hot-Path Performance Guarantees
 
 - **Graceful Degradation:** ความล้มเหลวของ NASA POWER หรือผล JSON เสียไม่ทำให้หน้า Dashboard พัง — ระบบคืน `200 OK` พร้อม `status: "stale"` (เมื่อมีแคชเก่า) หรือ `status: "unavailable"` (เมื่อไม่มีแคช)
-- **Sentinel Filtering (`-999`):** ตัดค่า missing sentinel ของ NASA POWER (`<= -998.5`) ออกจากค่าเฉลี่ยรายวันและภาพรวมอัตโนมัติ
+- **Sentinel Filtering (`-999`):** ตัดค่า missing sentinel ของ NASA POWER (`-999` พอดี) ออกจากค่าเฉลี่ยรายวันและภาพรวมอัตโนมัติ
 - **Zero Intermediate Slices & ~24x Fewer `time.Parse` Calls ([`coords.go`](./coords.go)):**
   - `AggregateDailyPoints()` ใช้ stack value struct `runningMean` และ `collectDays()` แทนการจอง intermediate heap slice 4 ตัวต่อวัน
   - `accumulateDaily()` แคชการตรวจวันที่ 8 หลักใน map ต่อวัน (`if !seen && !isValidDayStamp(day)`) ลดการเรียก `time.Parse` จากทุกชั่วโมงเหลือวันละ 1 ครั้ง

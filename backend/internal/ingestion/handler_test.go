@@ -181,7 +181,7 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 	t.Run("Rate limiter enforces 429 RATE_LIMIT_EXCEEDED on preview upload", func(t *testing.T) {
 		t.Parallel()
 		rlMux := http.NewServeMux()
-		h.Register(rlMux, platform.NewIPRateLimiter(0.5, 1, 0))
+		h.Register(rlMux, platform.NewIPRateLimiter(0.001, 1, 0))
 		for i := range 2 {
 			req := withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "ok.csv", "sample_id,AFB1\nLAB-RL-1,1\n", map[string]string{"mode": "update"}))
 			req.RemoteAddr = "198.51.100.77:1234"

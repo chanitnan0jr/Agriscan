@@ -48,7 +48,8 @@ type Debouncer struct {
 	first   time.Time
 	pending bool
 	closed  bool
-	gen     uint64 // bumped by Request and Close; a timer callback from an older gen is stale
+	gen     uint64         // bumped by Request and Close; a timer callback from an older gen is stale
+	running sync.WaitGroup // triggers under way; added to under mu and never after Close, which waits for them
 }
 
 // NewDebouncer builds a Debouncer. onError receives Trigger failures and must not block.
@@ -92,8 +93,8 @@ func (d *Debouncer) Request() {
 	d.timer = time.AfterFunc(deadline.Sub(now), func() { d.fire(gen) })
 }
 
-// Close flushes a pending request immediately so a shutdown does not lose it. Request calls that
-// arrive after Close are ignored.
+// Close flushes a pending request immediately and waits for a trigger that is under way, so a shutdown
+// loses neither. Request calls that arrive after Close are ignored.
 func (d *Debouncer) Close() {
 	d.mu.Lock()
 	d.closed = true
@@ -102,6 +103,7 @@ func (d *Debouncer) Close() {
 		d.timer.Stop()
 	}
 	d.run(d.take())
+	d.running.Wait()
 }
 
 // fire is the timer callback. A callback from a superseded timer must not clear the live timer.
@@ -123,10 +125,13 @@ func (d *Debouncer) take() bool {
 
 // run releases d.mu, then triggers once if a request was pending.
 func (d *Debouncer) run(wasPending bool) {
-	d.mu.Unlock()
 	if !wasPending {
+		d.mu.Unlock()
 		return
 	}
+	d.running.Add(1)
+	d.mu.Unlock()
+	defer d.running.Done()
 	if err := d.trigger(); err != nil {
 		d.onError(err)
 	}
