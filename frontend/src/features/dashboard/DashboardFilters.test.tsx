@@ -409,3 +409,174 @@ it('applies other filters beside dates in the address that cannot be used', asyn
   expect(address()).toBe('region=Northern&from=2026-05-31&to=2026-05-01')
   expect(check('Northern')).toBeChecked()
 })
+
+const quarterRadio = (name: string) =>
+  within(screen.getByRole('group', { name: 'Quarter', hidden: true })).getByRole('radio', { name, hidden: true })
+
+it('steps through quarters with arrow keys while open and focused on the checked radio, closing only on Enter or Escape', async () => {
+  const { onApply, address } = open('region=Central&from=2026-01-01&to=2026-03-31', { options: withQuarters })
+  const user = userEvent.setup()
+  const quarter = pill('Filter by Quarter: 2026 Q1')
+  await user.click(quarter)
+  const details = quarter.closest('details')
+  expect(details).toHaveAttribute('open')
+
+  act(() => quarterRadio('2026 Q1').focus())
+  expect(quarterRadio('2026 Q1')).toHaveFocus()
+
+  await user.keyboard('{ArrowDown}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q2')).toBeChecked()
+  expect(quarterRadio('2026 Q2')).toHaveFocus()
+  expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2026-04-01&to=2026-06-30')
+  expect(address()).toBe('region=Central&from=2026-04-01&to=2026-06-30')
+
+  await user.keyboard('{ArrowDown}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2025 Q4')).toBeChecked()
+  expect(quarterRadio('2025 Q4')).toHaveFocus()
+  expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
+
+  await user.keyboard('{ArrowUp}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q2')).toBeChecked()
+  expect(quarterRadio('2026 Q2')).toHaveFocus()
+
+  await user.keyboard('{ArrowLeft}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q1')).toBeChecked()
+  expect(quarterRadio('2026 Q1')).toHaveFocus()
+
+  await user.keyboard('{ArrowUp}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('All')).toBeChecked()
+  expect(quarterRadio('All')).toHaveFocus()
+  expect(onApply).toHaveBeenLastCalledWith('region=Central')
+
+  const callsBeforeEnter = onApply.mock.calls.length
+  expect(fireEvent.keyDown(quarterRadio('All'), { key: 'Enter' })).toBe(false)
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+
+  // Enter through user-event also closes without applying or submitting anything.
+  await user.click(quarter)
+  act(() => quarterRadio('All').focus())
+  await user.keyboard('{Enter}')
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+  expect(onApply).toHaveBeenCalledTimes(callsBeforeEnter)
+  expect(address()).toBe('region=Central')
+  expect(quarter).toHaveAccessibleName('Filter by Quarter')
+
+  await user.click(quarter)
+  act(() => quarterRadio('2026 Q1').focus())
+  await user.keyboard('{ArrowDown}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q2')).toBeChecked()
+  const callsBeforeEscape = onApply.mock.calls.length
+  await user.keyboard('{Escape}')
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+  expect(onApply).toHaveBeenCalledTimes(callsBeforeEscape)
+})
+
+it('closes the quarter popover on a pointer pick of the input, label text, chosen quarter or touch and focuses the trigger', async () => {
+  const { onApply } = open('from=2026-01-01&to=2026-03-31', { options: withQuarters })
+  const user = userEvent.setup()
+  const quarter = pill('Filter by Quarter: 2026 Q1')
+  const details = quarter.closest('details')
+
+  await user.click(quarter)
+  await user.click(screen.getByText('2025 Q4', { selector: 'label' }))
+  expect(onApply).toHaveBeenCalledExactlyOnceWith('from=2025-10-01&to=2025-12-31')
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+  expect(quarter).toHaveAccessibleName('Filter by Quarter: 2025 Q4')
+
+  onApply.mockClear()
+  await user.click(quarter)
+  await user.click(quarterRadio('2025 Q4'))
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+
+  await user.click(quarter)
+  await user.click(screen.getByText('2025 Q4', { selector: 'label' }))
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+
+  await user.click(quarter)
+  await user.pointer({ keys: '[TouchA]', target: quarterRadio('2026 Q2') })
+  expect(onApply).toHaveBeenCalledWith('from=2026-04-01&to=2026-06-30')
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+
+  await user.click(quarter)
+  await user.pointer({ keys: '[TouchA]', target: screen.getByText('2026 Q2', { selector: 'label' }) })
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+})
+
+it('keeps the quarter list open for a click without a pointer, as assistive technology sends it', async () => {
+  const { onApply } = open('from=2026-01-01&to=2026-03-31', { options: withQuarters })
+  const quarter = pill('Filter by Quarter: 2026 Q1')
+  const user = userEvent.setup()
+  await user.click(quarter)
+  fireEvent.click(quarterRadio('2026 Q2'))
+  expect(onApply).toHaveBeenCalledExactlyOnceWith('from=2026-04-01&to=2026-06-30')
+  expect(quarter.closest('details')).toHaveAttribute('open')
+
+  // Also after a pick with the pointer, which closed it.
+  await user.click(quarterRadio('2026 Q1'))
+  expect(quarter.closest('details')).not.toHaveAttribute('open')
+  await user.click(quarter)
+  fireEvent.click(quarterRadio('2025 Q4'))
+  expect(onApply).toHaveBeenLastCalledWith('from=2025-10-01&to=2025-12-31')
+  expect(quarter.closest('details')).toHaveAttribute('open')
+})
+
+it('does not treat an arrow key after an uncompleted pointer press on the quarter list as a pointer pick', async () => {
+  open('from=2026-01-01&to=2026-03-31', { options: withQuarters })
+  const user = userEvent.setup()
+  const quarter = pill('Filter by Quarter: 2026 Q1')
+  const details = quarter.closest('details')
+  await user.click(quarter)
+
+  fireEvent.pointerDown(quarterRadio('2026 Q2'))
+  act(() => quarterRadio('2026 Q1').focus())
+  await user.keyboard('{ArrowDown}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q2')).toBeChecked()
+  expect(quarterRadio('2026 Q2')).toHaveFocus()
+})
+
+it('applies consecutive quarter arrow steps while a navigation is still on its way, then closes on Enter', async () => {
+  const { onApply, address } = open('region=Central&from=2026-01-01&to=2026-03-31', { options: withQuarters })
+  const user = userEvent.setup()
+  const quarter = pill('Filter by Quarter: 2026 Q1')
+  await user.click(quarter)
+  const details = quarter.closest('details')
+  const finish = slowPage()
+  act(() => quarterRadio('2026 Q1').focus())
+
+  await user.keyboard('{ArrowDown}')
+  expect(address()).toBe('region=Central&from=2026-01-01&to=2026-03-31')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2026 Q2')).toBeChecked()
+  expect(quarterRadio('2026 Q2')).toHaveFocus()
+
+  await user.keyboard('{ArrowDown}')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2025 Q4')).toBeChecked()
+  expect(quarterRadio('2025 Q4')).toHaveFocus()
+  expect(onApply).toHaveBeenLastCalledWith('region=Central&from=2025-10-01&to=2025-12-31')
+
+  await finish()
+  expect(address()).toBe('region=Central&from=2025-10-01&to=2025-12-31')
+  expect(details).toHaveAttribute('open')
+  expect(quarterRadio('2025 Q4')).toHaveFocus()
+
+  await user.keyboard('{Enter}')
+  expect(details).not.toHaveAttribute('open')
+  expect(quarter).toHaveFocus()
+  expect(address()).toBe('region=Central&from=2025-10-01&to=2025-12-31')
+})

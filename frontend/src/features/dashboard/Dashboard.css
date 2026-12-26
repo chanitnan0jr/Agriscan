@@ -101,11 +101,14 @@
 .db-bar > i[data-rank="1"] { background: linear-gradient(to right, var(--db-ramp-1-from), var(--db-ramp-1-to)); }
 .db-bar > i[data-rank="2"] { background: linear-gradient(to right, var(--db-ramp-2-from), var(--db-ramp-2-to)); }
 .db-bar > i[data-rank="3"] { background: linear-gradient(to right, var(--db-ramp-3-from), var(--db-ramp-3-to)); }
+.db-bar-label > .dash-rank-hint { margin-inline-end: auto; }
+.db-bar > i[data-small] { opacity: 0.4; }
 .db-regions li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-block: 0.625rem; font-size: 0.875rem; }
 .db-regions li + li { border-top: 1px solid var(--db-divider); }
 .db-regions li:first-child { padding-top: 0; }
 .db-region-name { font-weight: 600; }
-.db-region-meta { display: inline-flex; align-items: center; gap: 0.625rem; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
+.db-region-meta { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.25rem 0.625rem; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
+.db-region-meta > * { white-space: nowrap; }
 .db-level { --tone: var(--color-success); padding: 0.125rem 0.75rem; border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: color-mix(in srgb, var(--tone) 55%, var(--color-body)); font-size: 0.625rem; font-weight: 700; white-space: nowrap; }
 .db-level[data-small] { border-style: dashed; }
 .dash-rank-hint { color: var(--color-muted); font-size: 0.625rem; font-weight: 700; }
