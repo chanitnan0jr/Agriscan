@@ -22,33 +22,36 @@
 |---|---|---|
 | **HTTP Router & JSON** | **Go 1.22+ stdlib `net/http.ServeMux`** + `encoding/json` | รองรับ method routing และ path params (`"GET /api/v1/samples/{sample_id}"`) ในตัวแล้ว — 0 external router deps สำหรับ route ตาม [API Contract](../APIContract/README.md); ตรวจ `X-Origin-Verify` และจำกัดขนาด multipart request โดยเผื่อ metadata จากเพดานไฟล์ 20 MB |
 | **PostgreSQL Driver** | **`jackc/pgx/v5` v5.13.0** (`pgxpool`) | เขียน SQL จริงโดยตรงและ scan ด้วย `rows.Scan` / `pgx.CollectRows` (`RowToStructByPos` ใน `ingestion/store.go`) โดยไม่ต้องเพิ่ม `sqlc` codegen pipeline |
-| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00009`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ตาม [README](../../README.md) และ [`ci.yml`](../../.github/workflows/ci.yml) ไม่ถูกเรียกจาก Go code หรือ image |
+| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00009`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ในเครื่องตาม [README](../../README.md) ส่วน [`ci.yml`](../../.github/workflows/ci.yml) และ[สคริปต์ deploy](../../infra/aws/deploy) เรียก `goose` ที่ติดตั้งใน image กับ `/app/db/migrations` Go code ไม่เรียกเอง |
 | **Excel & CSV Processing** | **`encoding/csv`** + **`github.com/xuri/excelize/v2` v2.11.1** (ตรงกับ `go.mod`) | ล็อกเวอร์ชันใน `go.mod` และ `go.sum` รุ่นนี้กำหนด Go ขั้นต่ำ 1.26.0 ใช้ตัวอ่านและรายการ 41 สารชุดเดียวกันสำหรับ Preview และ Commit [Excelize go.mod](https://github.com/xuri/excelize/blob/v2.11.1/go.mod) |
 | **Auth & Security** | **`crypto/hmac` (`platform.HMACSigner`)** · `golang.org/x/crypto` v0.62.0 (`argon2`) · stdlib `net/http` Google OAuth code flow (token + userinfo endpoint) · `golang.org/x/time` v0.16.0 (`rate`) | Access (`15m`) / Refresh (`7d`) / OAuth state (`10m`) tokens ด้วย HMAC-SHA256 stdlib (`user_sessions` เพิกถอนทีละอุปกรณ์, `users.token_version` เพิกถอนทั้งบัญชี), Greenfield Argon2id, Google OIDC (invite-only) และ rate limit |
 | **Object Storage (S3)** | AWS CLI ในสคริปต์บน host ([`publish-snapshot`](../../infra/aws/publish-snapshot), [`backup-db`](../../infra/aws/backup-db)) Go ไม่ใช้ AWS SDK | อัปโหลด Public Dashboard Snapshot JSON (version-first / `manifest.json`-last) และไฟล์ `pg_dump` ขึ้น S3 (ยังไม่มีหลักฐานการ deploy) |
 | **Logging & Health** | **`log/slog`** (stdlib) + `GET /health` | JSON access log พร้อม `X-Request-ID`; `/health` ตรวจ `pgxpool.Ping()` timeout 2s ตอบ 503 ถ้า DB ล่ม และ `agriscan healthcheck` ใช้เป็น Docker HEALTHCHECK |
-| **Testing** | `testing` (stdlib) + PostgreSQL 16 จริงผ่าน `DATABASE_URL` | `store_test.go` ต่อ DB จริง (ค่าเริ่มต้น `127.0.0.1:5436`) CI ใช้ PostgreSQL service ไม่ใช้ `testcontainers-go` (ไม่อยู่ใน `go.mod`) มี Fuzz test ใน `ingestion`/`export` |
+| **Testing** | `testing` (stdlib) + PostgreSQL 16 จริงผ่าน `DATABASE_URL` | `store_test.go` ต่อ DB จริง (ค่าเริ่มต้น `127.0.0.1:5436`) CI ใช้ PostgreSQL service ไม่ใช้ `testcontainers-go` (ไม่อยู่ใน `go.mod`) มี Fuzz test ใน `samples`/`ingestion`/`export` |
 
 ---
 
 ## 3. สถาปัตยกรรม Backend: Lean Modular Monolith (Single Binary)
 
-แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 3 คำสั่ง (IMPLEMENTED):
+แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 4 คำสั่ง (IMPLEMENTED):
 - `agriscan serve` — HTTP API server (มี debounce timer ของ On-Demand Backup ใน process)
 - `agriscan healthcheck` — GET `/health` บน loopback
 - `agriscan snapshot publish (--stdout | --out-dir DIR)` — สร้าง Public Snapshot v2 (ยอดสรุปของทุกกลุ่มทั้งแล็บ) เป็น `versions/<id>.json` (+ `manifest.json` ในโหมด `--out-dir`); การอัปโหลด S3 ทำโดย `infra/aws/publish-snapshot`
+- `agriscan create-admin -email EMAIL -name NAME`: สร้าง Administrator คนแรกของระบบ
 
 ส่วน `pg_dump -Fc` + `pg_restore --list` + S3 ทำโดยสคริปต์ host `infra/aws/backup-db` ไม่มี CLI `backup` ใน binary เพราะ container ไม่เข้าถึง instance metadata
 
 ```text
 backend/
-├── cmd/agriscan/            # Single entrypoint: serve | healthcheck | snapshot publish (IMPLEMENTED)
+├── cmd/agriscan/            # Single entrypoint: serve | healthcheck | snapshot publish | create-admin (IMPLEMENTED)
 ├── internal/
 │   ├── platform/            # [IMPLEMENTED] RFC 9457, slog, SecurityHeaders, OriginVerify, IPRateLimiter, HMACSigner
 │   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie, session ต่ออุปกรณ์ (user_sessions), /me
 │   ├── rbac/                # [IMPLEMENTED] Action + DataScope policy map & Require(action) middleware
 │   ├── apidoc/              # [IMPLEMENTED] GET /api/v1/openapi.json: OpenAPI 3.1 เขียนมือ embed ใน binary, ETag, เทสเทียบ route/DTO
 │   ├── audit/               # [IMPLEMENTED] Activity log: action catalog, audit_logs writer, GET /api/v1/audit-logs
+│   ├── users/               # [IMPLEMENTED] บัญชีผู้ใช้: รายการ สร้าง แก้ไข ลบ, รหัสผ่านชั่วคราว, Administrator คนแรก
+│   ├── locations/           # [IMPLEMENTED] จังหวัด อำเภอ ภูมิภาค และชื่อที่ไฟล์นำเข้ารับ
 │   ├── samples/             # [IMPLEMENTED] List/Detail (own/lab scope), embedded 41-toxin catalog (toxins.go)
 │   ├── ingestion/           # [IMPLEMENTED] Templates CSV/XLSX + Stateless preview + Streaming commit (Overwrite/Skip + <LOD)
 │   ├── export/              # [IMPLEMENTED] Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX พร้อม "<LOD" + AuditLog
@@ -56,7 +59,7 @@ backend/
 │   ├── weather/             # [IMPLEMENTED] NASA POWER client (timeout 8s) + DB cache (TTL 6h) + stale fallback + window cap
 │   ├── snapshot/            # [IMPLEMENTED] Public Snapshot publisher (ยอดสรุปของทุกกลุ่ม) + SHA-256; อัปโหลด S3 โดย infra/aws/publish-snapshot
 │   └── backup/              # [IMPLEMENTED] Debounced (+5m/15m cap, sync.Mutex + time.AfterFunc) marker file; pg_dump -> S3 ทำโดย infra/aws/backup-db
-└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions, 00009_legacy_roles); รันด้วย goose CLI ภายนอก
+└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions, 00009_legacy_roles); Go code ไม่รันเอง
 ```
 
 ### 3.1 การบังคับสิทธิ์ Action + Data Scope (Q3)

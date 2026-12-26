@@ -98,21 +98,26 @@ Mutation ไม่อยู่ใน CI รายคอมมิตและ rel
 
 ## 7. แผนที่ Module → ไฟล์เทส
 
-Backend (`backend/`) ทุกแพ็กเกจมีคู่ 1:1 ตามไฟล์ต้นทาง
+Backend (`backend/`) ทุกไฟล์ `<file>.go` มี `<file>_test.go` คู่กันในโฟลเดอร์เดียวกัน (`verify.sh` ตรวจ) ตารางนี้จึงบอกแค่ว่าแต่ละแพ็กเกจทดสอบเรื่องอะไร "PG" คือแพ็กเกจที่เทสกับ PostgreSQL จริง
 
-| Module | ไฟล์เทส | แหล่งข้อมูลหลัก |
+| Module | PG | เรื่องที่ทดสอบ |
 |---|---|---|
-| `cmd/agriscan` | `main_test.go` | wiring, env validation, healthcheck |
-| `internal/platform` | `platform_test.go`, `signer_test.go` | middleware, rate limiter, HMAC |
-| `internal/rbac` | `policy_test.go` | policy table, `Require` |
-| `internal/auth` | `google_test.go`, `handler_test.go`, `password_test.go`, `service_test.go`, `store_test.go` (PG), `token_test.go` | login, refresh, OIDC |
-| `internal/samples` | `handler_test.go`, `query_test.go`, `service_test.go`, `store_test.go` (PG), `toxins_test.go` | filter, scope, catalog |
-| `internal/ingestion` | `decimal_test.go`, `handler_test.go`, `parser_test.go`, `service_test.go`, `store_test.go` (PG), `token_test.go`, `xlsx_test.go` | parser, `<LOD`, preview/commit |
-| `internal/export` | `handler_test.go`, `service_test.go`, `store_test.go` (PG), `writer_test.go` | CSV/XLSX stream, audit |
-| `internal/dashboard` | `aggregator_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | KPI, heatmap, co-contamination |
-| `internal/weather` | `client_test.go`, `coords_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | NASA POWER, cache, window |
-| `internal/snapshot` | `payload_test.go`, `publisher_test.go`, `service_test.go` | Public Snapshot v2 ที่แสดงทุกกลุ่มและไม่มีข้อมูลรายตัวอย่างหรือบัญชี, publisher |
-| `internal/backup` | `debouncer_test.go` | On-Demand Backup debounce +5m / สูงสุด 15m, marker file (`testing/synctest`) |
+| `cmd/agriscan` | ใช่ | wiring, env validation, healthcheck, snapshot, `create-admin` |
+| `internal/platform` | | middleware, rate limiter, HMAC |
+| `internal/rbac` | | policy table, `Require` |
+| `internal/apidoc` | | OpenAPI ตรงกับ route และ DTO |
+| `internal/auth` | ใช่ | login, refresh, OIDC, รหัสผ่าน |
+| `internal/users` | ใช่ | บัญชีผู้ใช้, Administrator คนแรก |
+| `internal/audit` | ใช่ | รายการ action, บันทึกและค้นกิจกรรม |
+| `internal/locations` | | จังหวัด อำเภอ ภูมิภาค |
+| `internal/samples` | ใช่ | filter, scope, catalog สารพิษ, `<LOD`, บันทึกการแปรรูป |
+| `internal/ingestion` | ใช่ | parser, preview/commit, งานนำเข้า |
+| `internal/export` | ใช่ | CSV/XLSX stream, audit |
+| `internal/dashboard` | ใช่ | KPI, heatmap, co-contamination |
+| `internal/weather` | ใช่ | NASA POWER, cache, window |
+| `internal/snapshot` | ใช่ | Public Snapshot v2 ที่แสดงทุกกลุ่มและไม่มีข้อมูลรายตัวอย่างหรือบัญชี, publisher |
+| `internal/backup` | | On-Demand Backup debounce +5m / สูงสุด 15m, marker file (`testing/synctest`) |
+| `internal/testdb` | ใช่ | schema แยกของแต่ละเทส |
 
 Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `152`)
 
@@ -138,4 +143,4 @@ scripts/verify.sh backend --full    # ช้า: gremlins
 scripts/verify.sh frontend --full   # ช้า: Stryker
 ```
 
-ต้องมี PostgreSQL 16 พอร์ต `5436` (จาก `docker compose up -d db`) และ migration ครบก่อนรัน backend
+ฝั่ง backend ต้องมี PostgreSQL 16 พอร์ต `5436` (จาก `docker compose up -d db`)
