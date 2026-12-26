@@ -33,7 +33,7 @@
 | `JWT_SECRET` | ใช่ (`serve`) | — | secret อย่างน้อย `32` ไบต์หลังตัดช่องว่างรอบค่า ใช้ลงลายเซ็น HMAC ให้ token ของ [`auth`](../../internal/auth/README.md) และ Import Preview อายุ `15m` |
 | `PORT` | ไม่ | `8080` | พอร์ต TCP (`1..65535`) สำหรับทั้ง `serve` และ `healthcheck` |
 | `COOKIE_SECURE` | ไม่ | `false` | เมื่อเป็น `"true"` จะตั้ง flag `Secure` บน cookies (`ag_refresh`, `ag_oauth_state`) |
-| `ORIGIN_VERIFY_SECRET` | ไม่ | ว่าง | หากไม่ว่างจะบังคับ `X-Origin-Verify` และตั้ง `trustedHops = 1` ใน `IPRateLimiter` |
+| `ORIGIN_VERIFY_SECRET` | ไม่ | ว่าง | ตัดช่องว่างรอบค่าก่อนใช้ หากมีแต่ช่องว่างจะไม่เริ่มทำงาน หากไม่ว่างจะบังคับ `X-Origin-Verify` และตั้ง `trustedHops = 1` ใน `IPRateLimiter` |
 | `GOOGLE_CLIENT_ID` | เฉพาะ OIDC | ว่าง | Google OAuth Client ID |
 | `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
