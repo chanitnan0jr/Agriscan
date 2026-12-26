@@ -228,19 +228,23 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
     }
     function escape(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape') return
-      setOpen(false)
+      event.stopPropagation()
       buttonRef.current?.focus()
+      setOpen(false)
     }
     document.addEventListener('pointerdown', outside, true) // before a pop-up around the field closes: nothing in it can take the focus then
-    document.addEventListener('keydown', escape)
+    document.addEventListener('keydown', escape, true) // close the calendar before an enclosing disclosure handles Escape
     return () => {
       document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', escape)
+      document.removeEventListener('keydown', escape, true)
     }
   }, [open])
 
   function leave(event: FocusEvent<HTMLDivElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget)) setState((current) => ({ ...current, left: invalid }))
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      if (event.relatedTarget) setOpen(false)
+      setState((current) => ({ ...current, left: invalid }))
+    }
     onBlur?.(event)
   }
 

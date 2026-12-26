@@ -54,6 +54,16 @@ describe('AppLayout', () => {
     expect(screen.getByRole('dialog')).toHaveAttribute('open')
   })
 
+  it('uses a theme-independent text color on the focused skip link', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    const skip = screen.getByRole('link', { name: 'Skip to content' })
+    await user.tab()
+    expect(skip).toHaveFocus()
+    expect(skip).toHaveClass('focus:bg-accent', 'focus:text-brand-surface')
+    expect(skip).not.toHaveClass('focus:text-brand')
+  })
+
   it('renders the grouped labeled sidebar from the catalog filtered by permissions and persists collapse state', async () => {
     const user = userEvent.setup()
     renderLayout({ path: '/samples/export', can: (action) => action === 'sample:view_list_detail' })

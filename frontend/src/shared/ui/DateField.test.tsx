@@ -4,6 +4,7 @@ import { StrictMode, useState, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../i18n/locale'
 import { DateField } from './DateField'
+import { Disclosure } from './Disclosure'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -124,6 +125,156 @@ it('closes on Escape and returns focus to the calendar button', async () => {
   expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar Start date' }))
   await user.keyboard('{Escape}')
   expect(focused()).toBe(screen.getByRole('button', { name: 'Open calendar Start date' }))
+})
+
+it('closes the calendar and its enclosing date range on separate Escape presses', async () => {
+  const user = userEvent.setup()
+  const onBlur = vi.fn<(target: EventTarget, related: EventTarget | null) => void>()
+  render(inLocale('en', <Disclosure label="Date range">
+    <DateField label="From" name="from" value="2026-05-09" calendarLabel="Open calendar" onChange={vi.fn()}
+      onBlur={(event) => onBlur(event.target, event.relatedTarget)} />
+  </Disclosure>))
+  const summary = screen.getByLabelText('Date range')
+  const panel = summary.closest('details')
+  await user.click(summary)
+  expect(panel).toHaveAttribute('open')
+  const button = screen.getByRole('button', { name: 'Open calendar From' })
+  await user.click(button)
+  const selectedDay = day('Saturday, 9 May 2026')
+  expect(selectedDay).toHaveFocus()
+  onBlur.mockClear()
+
+  await user.keyboard('{Escape}')
+  expect(panel).toHaveAttribute('open')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(button).toHaveFocus()
+  expect(onBlur).toHaveBeenCalledExactlyOnceWith(selectedDay, button)
+
+  await user.keyboard('{Escape}')
+  expect(panel).not.toHaveAttribute('open')
+  expect(summary).toHaveFocus()
+  expect(onBlur.mock.calls).toEqual([[selectedDay, button], [button, summary]])
+
+  await user.click(summary)
+  expect(panel).toHaveAttribute('open')
+  expect(screen.getByRole('button', { name: 'Open calendar From' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it.each(['inside', 'outside'])('closes the calendar when tabbing to a control %s the panel', async (placement) => {
+  const user = userEvent.setup()
+  const onBlur = vi.fn<(target: EventTarget, related: EventTarget | null) => void>()
+  const onKeyDown = vi.fn<(key: string) => void>()
+  const next = <button type="button" onKeyDown={(event) => onKeyDown(event.key)}>Next control</button>
+  render(inLocale('en', <>
+    <Disclosure label="Date range">
+      <DateField label="From" name="from" value="2026-05-09" calendarLabel="Open calendar" onChange={vi.fn()}
+        onBlur={(event) => onBlur(event.target, event.relatedTarget)} />
+      {placement === 'inside' && next}
+    </Disclosure>
+    {placement === 'outside' && next}
+  </>))
+  const summary = screen.getByLabelText('Date range')
+  const panel = summary.closest('details')
+  await user.click(summary)
+  await user.type(screen.getByRole('textbox', { name: 'From' }), '{Backspace}')
+  const button = screen.getByRole('button', { name: 'Open calendar From' })
+  await user.click(button)
+  const selectedDay = day('Saturday, 9 May 2026')
+  expect(selectedDay).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  onBlur.mockClear()
+
+  const nextControl = screen.getByRole('button', { name: 'Next control' })
+  await user.tab()
+  expect(nextControl).toHaveFocus()
+  expect(panel).toHaveAttribute('open')
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(onBlur).toHaveBeenCalledExactlyOnceWith(selectedDay, nextControl)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
+
+  await user.keyboard('{Escape}')
+  expect(onKeyDown.mock.calls).toContainEqual(['Escape'])
+  expect(panel).not.toHaveAttribute('open')
+  expect(summary).toHaveFocus()
+  expect(onBlur).toHaveBeenCalledExactlyOnceWith(selectedDay, nextControl)
+
+  await user.click(summary)
+  expect(panel).toHaveAttribute('open')
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('keeps only the second calendar open when opening it by keyboard', async () => {
+  const user = userEvent.setup()
+  render(inLocale('en', <Disclosure label="Date range">
+    <DateField label="From" name="from" value="2026-05-09" calendarLabel="Open calendar" onChange={vi.fn()} />
+    <DateField label="To" name="to" value="2026-06-12" calendarLabel="Open calendar" onChange={vi.fn()} />
+  </Disclosure>))
+  const summary = screen.getByLabelText('Date range')
+  await user.click(summary)
+  const from = screen.getByRole('button', { name: 'Open calendar From' })
+  const to = screen.getByRole('button', { name: 'Open calendar To' })
+  const toField = screen.getByRole('textbox', { name: 'To' })
+  await user.tab()
+  await user.tab()
+  expect(from).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(day('Saturday, 9 May 2026')).toHaveFocus()
+
+  await user.tab()
+  expect(toField).toHaveFocus()
+  await user.tab()
+  expect(to).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(day('Friday, 12 June 2026')).toHaveFocus()
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  expect(from).toHaveAttribute('aria-expanded', 'false')
+  expect(to).toHaveAttribute('aria-expanded', 'true')
+
+  await user.keyboard('{Escape}')
+  expect(to).toHaveFocus()
+  expect(summary.closest('details')).toHaveAttribute('open')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('keeps the calendar open when focus leaves the window with no related target', async () => {
+  const user = userEvent.setup()
+  const onBlur = vi.fn<(target: EventTarget, related: EventTarget | null) => void>()
+  render(inLocale('en', <DateField label="From" name="from" value="2026-05-09" calendarLabel="Open calendar" onChange={vi.fn()}
+    onBlur={(event) => onBlur(event.target, event.relatedTarget)} />))
+  const button = screen.getByRole('button', { name: 'Open calendar From' })
+  await user.click(button)
+  const selectedDay = day('Saturday, 9 May 2026')
+  expect(selectedDay).toHaveFocus()
+  onBlur.mockClear()
+
+  fireEvent.focusOut(selectedDay, { relatedTarget: null })
+  fireEvent.blur(window)
+  expect(onBlur).toHaveBeenCalledExactlyOnceWith(selectedDay, null)
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('dialog')).toBeVisible()
+
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(button).toHaveFocus()
+  expect(onBlur.mock.calls).toEqual([[selectedDay, null], [selectedDay, button]])
+})
+
+it('does not refocus the opener on an outside press after the calendar has lost focus', async () => {
+  render(<Harness initial="2026-05-09" />)
+  await open()
+  const selectedDay = day('Saturday, 9 May 2026')
+  expect(selectedDay).toHaveFocus()
+  act(() => selectedDay.blur())
+  expect(document.body).toHaveFocus()
+  expect(screen.getByRole('dialog')).toBeVisible()
+
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(document.body).toHaveFocus()
 })
 
 it('closes on an outside click but stays open for a click inside', async () => {
@@ -534,7 +685,7 @@ it('stays quiet while someone presses beside the days of the open calendar', asy
   expect(screen.getByRole('alert')).toBeVisible()
 })
 
-it('tells the caller that the control was left when a press beside it closes the calendar, and only then', async () => {
+it('tells the caller that the control was left when a press beside it closes the calendar, and names the control that took the focus', async () => {
   const user = userEvent.setup()
   const onBlur = vi.fn()
   render(inLocale('en', <>
@@ -549,7 +700,6 @@ it('tells the caller that the control was left when a press beside it closes the
 
   await user.click(screen.getByRole('button', { name: 'Open calendar From date' }))
   act(() => screen.getByRole('button', { name: 'Beside' }).focus())
-  fireEvent.pointerDown(document.body)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Beside' })).toHaveFocus()
   expect(onBlur).toHaveBeenCalledOnce()

@@ -195,7 +195,7 @@ export function AppLayout({
     <div className={`flex min-h-screen flex-col bg-canvas text-body${workspace ? ' ws-shell' : ''}`}>
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-0 focus:left-0 focus:z-30 focus:bg-accent focus:p-3 focus:text-brand"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-0 focus:left-0 focus:z-30 focus:bg-accent focus:p-3 focus:text-brand-surface"
       >
         {t.skip}
       </a>

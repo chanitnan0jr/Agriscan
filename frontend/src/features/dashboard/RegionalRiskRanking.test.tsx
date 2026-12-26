@@ -122,6 +122,16 @@ it('marks rows under 5 samples with a faded pill and an n<5 hint after the ranke
   expect(within(smallRow).getByText('n<5')).toHaveClass('dash-rank-hint')
 })
 
+it('groups the risk pill and n<5 hint separately from the province name', () => {
+  const province = 'Phra Nakhon Si Ayutthaya'
+  render(tree([sized(province, 3, 100)]))
+  const row = within(screen.getByRole('link', { name: /Phra Nakhon Si Ayutthaya/ }))
+  const badge = row.getByText('Critical')
+  const hint = row.getByText('n<5')
+  expect(badge.parentElement).toBe(hint.parentElement)
+  expect(badge.parentElement).not.toContainElement(row.getByText(province))
+})
+
 it('ranks provinces of 5+ samples by rate, then small provinces by rate with a dash hidden from screen readers, and one note', () => {
   const input = Object.freeze([
     Object.freeze(sized('TinyHigh', 1, 100)),

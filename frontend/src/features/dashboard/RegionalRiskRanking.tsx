@@ -81,8 +81,10 @@ function RankingRow({ row, rank, byCount, query, selected, number }: {
       <span className="dash-rank-main">
         <span className="dash-rank-top">
           <strong>{row.province}</strong>
-          <span className="db-level" data-level={level} data-small={small ? '' : undefined}>{t[`levelName_${level}`]}</span>
-          {small && <span className="dash-rank-hint">{t.smallGroupHint}</span>}
+          <span className="inline-flex items-center gap-1">
+            <span className="db-level" data-level={level} data-small={small ? '' : undefined}>{t[`levelName_${level}`]}</span>
+            {small && <span className="dash-rank-hint">{t.smallGroupHint}</span>}
+          </span>
         </span>
         <dl className="dash-rank-stats">
           <div><dt>{t.rate}</dt><dd>{number.format(row.positive_pct)}%</dd></div>
