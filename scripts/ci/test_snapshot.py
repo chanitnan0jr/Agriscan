@@ -139,12 +139,15 @@ class SnapshotTest(unittest.TestCase):
             with self.subTest(cells=cells), self.assertRaisesRegex(ValueError, message):
                 build(cells, positive)
 
-    def co(self, positive, histogram, summary=None, intersections=(), total=100, toxins=()):
+    def co(self, positive, histogram, summary=None, intersections=(), total=None, toxins=()):
         self.setUp()
         sections = self.payload["sections"]
-        if positive is not None:
-            sections["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=round(100 * positive / total, 1),
-                                    provinces_covered=1, active_toxins_detected=0)
+        if positive is not None or total is not None:
+            total = 100 if total is None else total
+            pct = None if positive is None else round(100 * positive / total, 1)
+            active = sum((t["positive_count"] or 0) > 0 for t in toxins)
+            sections["kpis"] = dict(total_samples=total, positive_samples=positive, positive_pct=pct,
+                                    provinces_covered=1, active_toxins_detected=active)
         sections["co_contamination"].update(toxins_per_sample=histogram, summary=summary, intersections=list(intersections))
         sections["toxins"]["distribution"] = list(toxins)
         self.check()
@@ -157,7 +160,7 @@ class SnapshotTest(unittest.TestCase):
         full = {"1": 20, "2": 20, "3": 10, "4+": 0}  # 50 positive samples
         self.co(50, full, self.summary(two=60.0, three=20.0), [dict(toxins=["a", "b"], sample_count=20, pct=40.0)])
         self.co(50, full, self.summary(two=None, three=None), [dict(toxins=["a", "b"], sample_count=20, pct=None)])
-        self.co(None, [], self.summary(avg=None))
+        self.co(50, [], self.summary(avg=None))
         bad = ((50, full, self.summary(two=60.0, three=2.0)),              # 1 sample of 50
                (50, full, self.summary(two=99.0, three=20.0)),
                (50, full, None, [dict(toxins=["a", "b"], sample_count=20, pct=1.0)]),
@@ -216,6 +219,39 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "small or missing"):
             self.co(20, {"1": 10, "2": 10, "3": 0, "4+": 0}, None,
                     [dict(toxins=["a"], sample_count=5, pct=25.0)], total=30, toxins=[hidden])
+
+    def test_intersections_check_visible_toxin_remainders(self):
+        items = [dict(toxins=["a"], sample_count=5, pct=None),
+                 dict(toxins=["a", "b"], sample_count=5, pct=None),
+                 dict(toxins=["c"], sample_count=5, pct=None)]  # holds no "a": never part of its remainder
+        def build(n):
+            toxin = dict(toxin_code="a", label="A", tested_count=20, positive_count=n, positive_pct=5 * n)
+            self.co(20, [], intersections=items, total=20, toxins=[toxin])
+        build(10)
+        build(15)
+        for n in range(11, 15):
+            with self.subTest(n=n), self.assertRaisesRegex(ValueError, "small or missing"):
+                build(n)
+
+    def test_summary_requires_visible_positive_total(self):
+        pair = dict(toxins=["a", "b"], sample_count=5, pct=None)
+        summary = self.summary(avg=None)
+        self.co(10, [], summary, [pair], total=15)
+        self.co(None, [], None, [pair], total=10)
+        for name in (None, "a + b"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "summary"):
+                self.co(None, [], dict(summary, most_common_pair=name), [pair], total=10)
+        with self.assertRaisesRegex(ValueError, "summary"):
+            self.co(None, [], self.summary(avg=None))
+
+    def test_masked_positive_total_requires_five_unlisted_samples(self):
+        items = [dict(toxins=["a"], sample_count=5, pct=None),
+                 dict(toxins=["b"], sample_count=5, pct=None)]
+        self.co(None, [], intersections=items, total=15)
+        self.co(10, [], intersections=items, total=10)  # a visible positive total may be listed in full
+        for total in range(10, 15):
+            with self.subTest(total=total), self.assertRaisesRegex(ValueError, "small or missing"):
+                self.co(None, [], intersections=items, total=total)
 
     def test_active_toxin_kpi_ignores_hidden_counts(self):
         hidden = dict(toxin_code="a", label="A", tested_count=10, positive_count=None, positive_pct=None)

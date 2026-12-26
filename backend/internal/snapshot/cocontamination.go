@@ -52,7 +52,7 @@ func publishCoContamination(in dashboard.CoContaminationSection, k dashboard.KPI
 	}
 	out.Network.Nodes = publishNodes(in.Network.Nodes, toxins, out.Intersections)
 	out.Network.Links = publishLinks(in.Network.Links, out.Network.Nodes, out.Intersections)
-	if k.PositiveSamples >= MinGroupSize {
+	if positiveVisible != nil && k.PositiveSamples >= MinGroupSize {
 		out.Summary = publishSummary(in, k, out.Network.Links, buckets.complete())
 	}
 	return out
@@ -165,8 +165,9 @@ func publishSummary(in dashboard.CoContaminationSection, k dashboard.KPIs, links
 }
 
 // publishIntersections lists combinations of at least MinGroupSize samples, then hides more of them
-// until the unlisted positive samples, the unlisted samples of every published toxin-count bucket,
-// and the complements of hidden toxin counts are none or at least MinGroupSize. Percentages need a published positive total.
+// until the unlisted samples, the unlisted positive samples, the unlisted samples of every published
+// toxin-count bucket and those of every toxin are none or at least MinGroupSize. A toxin is measured by
+// its positive count, or by its tested count when that is hidden. Percentages need a published positive total.
 func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, buckets Buckets, positiveVisible bool, toxins []Toxin) []Intersection {
 	rows := make([]Intersection, 0, len(in))
 	for _, i := range in {
@@ -183,6 +184,7 @@ func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, bu
 	for {
 		before := len(rows)
 		rows = shrink(total, rows, always, Intersection.view)
+		rows = shrink(newChild(k.TotalSamples, nil), rows, always, Intersection.view)
 		for class := 1; class <= 4; class++ {
 			bucket := buckets.at(class)
 			if bucket == nil {
@@ -191,10 +193,11 @@ func publishIntersections(in []dashboard.ToxinIntersection, k dashboard.KPIs, bu
 			rows = shrink(newChild(*bucket, nil), rows, func(i Intersection) bool { return i.sizeClass() == class }, Intersection.view)
 		}
 		for _, toxin := range toxins {
+			count := toxin.TestedCount
 			if toxin.PositiveCount != nil {
-				continue
+				count = *toxin.PositiveCount
 			}
-			rows = shrink(newChild(toxin.TestedCount, nil), rows, func(i Intersection) bool {
+			rows = shrink(newChild(count, nil), rows, func(i Intersection) bool {
 				return slices.Contains(i.Toxins, toxin.ToxinCode)
 			}, Intersection.view)
 		}

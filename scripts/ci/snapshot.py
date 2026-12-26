@@ -160,8 +160,10 @@ def check_buckets(histogram, positive):
         raise ValueError("hidden toxin buckets can be reconstructed from the positive total")
 
 
-def check_intersections(items, histogram, positive, toxins):
-    """Listed combinations must leave no small remainder in public totals or hidden toxin rows."""
+def check_intersections(items, histogram, positive, toxins, total_samples):
+    """Listed combinations must leave no small remainder in public totals or toxin rows."""
+    if positive is None and total_samples is not None and items:
+        count(total_samples - sum(item["sample_count"] for item in items))
     parts = [(positive, items)]
     if isinstance(histogram, dict):
         for key, bucket in histogram.items():
@@ -174,9 +176,10 @@ def check_intersections(items, histogram, positive, toxins):
         if remainder:
             count(remainder)
     for toxin in toxins:
-        if toxin["positive_count"] is not None:
-            continue
-        remainder = toxin["tested_count"] - sum(
+        base = toxin["positive_count"]
+        if base is None:
+            base = toxin["tested_count"]
+        remainder = base - sum(
             item["sample_count"] for item in items if toxin["toxin_code"] in item["toxins"]
         )
         if remainder:
@@ -206,12 +209,15 @@ def check_co_contamination(co, kpis, toxins):
         fields(summary, "avg_toxins_per_sample pct_two_plus pct_three_plus most_common_pair")
         if not complete and any(summary[key] is not None for key in ("avg_toxins_per_sample", "pct_two_plus", "pct_three_plus")):
             raise ValueError("average or shares published while a toxin bucket is hidden")
+        if positive is None:
+            raise ValueError("summary requires a visible positive total")
         check_small_pct(summary["pct_two_plus"], positive)
         check_small_pct(summary["pct_three_plus"], positive)
     for item in rows(co, "intersections"):
         count(item["sample_count"])
         check_small_pct(item["pct"], positive)
-    check_intersections(rows(co, "intersections"), histogram, positive, toxins)
+    total = kpis["total_samples"] if kpis is not None else None
+    check_intersections(rows(co, "intersections"), histogram, positive, toxins, total)
     for name, field in (("nodes", "frequency"), ("links", "value")):
         for item in rows(co["network"], name):
             count(item[field])
