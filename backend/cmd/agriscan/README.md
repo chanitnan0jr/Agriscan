@@ -41,6 +41,10 @@
 | `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศต่อคำขอ (จำนวนเต็ม `1`–`366`) ค่าผิดทำให้เริ่มระบบไม่ได้ ส่งเข้า `weather.Config{MaxWindow}` และคืนใน `data.window.max_days` |
 | `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`Config.MaxFilterValues`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` |
 | `SAMPLES_MAX_DELETE` | ไม่ | `100` | จำนวนรหัสตัวอย่างไม่ซ้ำสูงสุดต่อคำขอ `POST /api/v1/sample-deletions` (จำนวนเต็ม `1`–`250`) เกินได้ `400` ส่งเข้า `samples.NewService(store, samples.Config{MaxDelete})` ค่าผิดทำให้เริ่มระบบไม่ได้ |
+| `SNAPSHOT_TTL` | ไม่ | `2h` | อายุของ snapshot ที่เขียนใน `expires_at` (Go duration ที่เป็นบวก) |
+| `SNAPSHOT_PREFIX` | ไม่ | `v2` | prefix ของไฟล์ที่เผยแพร่ ไฟล์ compose ไม่ส่งค่านี้เข้า container เพราะ [`publish-snapshot`](../../../infra/aws/publish-snapshot) เขียน manifest ที่โฟลเดอร์ `v2` เสมอ |
+| `BACKUP_DEBOUNCE` | ไม่ | `5m` | ระยะเวลารอหลัง commit ล่าสุดก่อนขอสำรองข้อมูล (Go duration ที่เป็นบวก) ใช้เมื่อตั้ง `BACKUP_REQUEST_FILE` |
+| `BACKUP_MAX_WAIT` | ไม่ | `15m` | ระยะเวลารอสูงสุดนับจาก commit แรกของชุด (Go duration ที่เป็นบวก) ใช้เมื่อตั้ง `BACKUP_REQUEST_FILE` |
 
 ---
 
