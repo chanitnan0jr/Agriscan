@@ -25,6 +25,7 @@
 | **UI Primitive** | [`ui/GateState.tsx`](./ui/GateState.tsx) | [`ui/GateState.test.tsx`](./ui/GateState.test.tsx) | หน้า loading เต็มจอและข้อความกั้นสิทธิ์ (`GateLoading`, `GateMessage`) |
 | **UI Primitive** | [`ui/ModalDialog.tsx`](./ui/ModalDialog.tsx) | [`ui/ModalDialog.test.tsx`](./ui/ModalDialog.test.tsx) | งานใน pop-up ทับหน้าเดิม: หัวอยู่กับที่ เนื้อหาเลื่อนข้างใน เริ่ม focus ที่หัวข้อ |
 | **UI Hook** | [`ui/useModalDialog.ts`](./ui/useModalDialog.ts) | [`ui/useModalDialog.test.tsx`](./ui/useModalDialog.test.tsx) | เปิด `<dialog>` ตอน mount คืน focus ตอน unmount และให้เจ้าของตัดสินการกด Escape (ใช้ใน samples, users) |
+| **UI Hook** | [`ui/useSentFilters.ts`](./ui/useSentFilters.ts) | [`ui/useSentFilters.test.tsx`](./ui/useSentFilters.test.tsx) | ตัวกรองที่ฟอร์มแสดงและเพิ่งส่งไป การแก้ครั้งถัดไปจึงต่อจากครั้งก่อนได้แม้ router ยังไม่ render ถ้าตัวกรองเปลี่ยนจากที่อื่น (Back, ลิงก์) จะเรียก `onOutside` ให้ล้างข้อความที่พิมพ์ค้าง (ใช้ใน audit, users) |
 | **Design System** | [`ui/workspace.css`](./ui/workspace.css) | — | palette `.ws-shell` และ class `ws-*` ที่ทุกหน้าใช้ร่วม ([กติกา](../../../.agents/rules/frontend-design-system.md)) |
 | **Shared Asset** | [`assets/thammasat-emblem.webp`](./assets/thammasat-emblem.webp) | — | ตราธรรมศาสตร์ `500×500` แบบ lossless WebP RGBA (`46.9 kB`, ลดจาก PNG `126.2 kB` ลง `62.8%`) ใช้ใน `AppHeader` |
 
