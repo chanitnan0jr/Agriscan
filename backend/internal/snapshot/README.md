@@ -27,7 +27,7 @@
 - `suppressed_count` เป็นจำนวนกลุ่มที่ถูกซ่อน และเป็น `null` เมื่อซ่อนเพียง 1 กลุ่ม; `provinces_covered` นับจังหวัดที่เผยแพร่ ส่วน `active_toxins_detected` นับเฉพาะสารที่มี `positive_count` ซึ่งเผยแพร่ได้และมากกว่า 0
 - ถ้ารวมทั้งหมดน้อยกว่า 5 Sample จะได้ `kpis: null`, `date_range: null`, `data_through: null`, `weather: null` ตามตัวอย่างใน API Contract
 - ไม่มีเกณฑ์ EU; นับ Positive ด้วย `EXISTS (concentration_ug_kg > 0 AND is_below_lod = FALSE)` ผ่านการ reuse `dashboard.PGStore`/`dashboard.BuildSections` (ไม่มี SQL ซ้ำในแพ็กเกจนี้)
-- Weather: ใช้จังหวัดที่เผยแพร่และมี Sample มากที่สุด เรียกผ่าน `WeatherSource` (ถ้า NASA POWER ขัดข้องจะเผยแพร่ `{"status":"unavailable","data":null}` และไม่ทำให้การเผยแพร่ล้ม)
+- Weather: ใช้จังหวัดที่เผยแพร่และมี Sample มากที่สุด เรียกผ่าน `WeatherSource` พร้อมวันที่สิ้นสุด `data_through` (เวลา UTC เที่ยงคืน ไม่เกินวันนี้) เพื่อให้ `data.window.end` ตรงกับ `data_through` ของไฟล์; ถ้าไม่มี `data_through` หรือ NASA POWER ขัดข้องจะเผยแพร่ `{"status":"unavailable","data":null}` และไม่ทำให้การเผยแพร่ล้ม
 
 ## การเผยแพร่
 

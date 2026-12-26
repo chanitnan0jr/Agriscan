@@ -214,12 +214,13 @@ func (s *Service) Preview(ctx context.Context, actor rbac.Identity, authenticate
 		FailedRows:         []FailedRow{},
 	}
 	var scopeFailures []FailedRow
+	var duplicates []ExistingSample
 	batch := make([]ParsedRow, 0, previewBatchSize)
 	flush := func() error {
 		if len(batch) == 0 {
 			return nil
 		}
-		err := s.previewBatch(ctx, mode, scope, batch, &resp, &scopeFailures)
+		err := s.previewBatch(ctx, mode, scope, batch, &resp, &scopeFailures, &duplicates)
 		clear(batch)
 		batch = batch[:0]
 		return err
@@ -243,12 +244,12 @@ func (s *Service) Preview(ctx context.Context, actor rbac.Identity, authenticate
 	}
 	resp.FailedRows = append(resp.FailedRows, scopeFailures...)
 	if mode == ModeCreate {
-		resp.PreviewToken = issuePreviewToken(s.signer, s.previewTTL, actor.UserID, mode, upload, resp.DuplicateSampleIDs, resp.TotalRows, time.Now())
+		resp.PreviewToken = issuePreviewToken(s.signer, s.previewTTL, actor.UserID, mode, upload, duplicates, resp.TotalRows, time.Now())
 	}
 	return resp, nil
 }
 
-func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeFilter, rows []ParsedRow, resp *PreviewResponse, scopeFailures *[]FailedRow) error {
+func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeFilter, rows []ParsedRow, resp *PreviewResponse, scopeFailures *[]FailedRow, duplicates *[]ExistingSample) error {
 	ids := make([]string, len(rows))
 	for i, row := range rows {
 		ids[i] = row.SampleID
@@ -263,7 +264,9 @@ func (s *Service) previewBatch(ctx context.Context, mode Mode, scope rbac.ScopeF
 			resp.ValidRows++
 			resp.BlankToxinCells += row.BlankToxinCells
 			if found {
-				resp.DuplicateSampleIDs = append(resp.DuplicateSampleIDs, strings.Clone(row.SampleID))
+				id := strings.Clone(row.SampleID)
+				resp.DuplicateSampleIDs = append(resp.DuplicateSampleIDs, id)
+				*duplicates = append(*duplicates, ExistingSample{ID: ex.ID, SampleID: id})
 			}
 			continue
 		}

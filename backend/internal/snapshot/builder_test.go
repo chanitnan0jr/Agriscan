@@ -364,13 +364,13 @@ func TestBuildDominantNamesMustBePublished(t *testing.T) {
 
 func TestDataThroughCapsAtToday(t *testing.T) {
 	r := &DateRange{From: "2026-03-01", To: "2026-03-31"}
-	if got := dataThrough(r, time.Date(2026, 3, 15, 9, 0, 0, 0, time.UTC)); *got != "2026-03-15T00:00:00Z" {
+	if got := dataThrough(r, time.Date(2026, 3, 15, 9, 0, 0, 0, time.UTC)); got.Format(time.RFC3339) != "2026-03-15T00:00:00Z" {
 		t.Fatalf("mid-month = %s", *got)
 	}
-	if got := dataThrough(r, time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC)); *got != "2026-03-31T00:00:00Z" {
+	if got := dataThrough(r, time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC)); got.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
 		t.Fatalf("past month = %s", *got)
 	}
-	if got := dataThrough(r, time.Date(2026, 3, 31, 0, 30, 0, 0, platform.Bangkok)); *got != "2026-03-31T00:00:00Z" {
+	if got := dataThrough(r, time.Date(2026, 3, 31, 0, 30, 0, 0, platform.Bangkok)); got.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
 		t.Fatalf("early Bangkok morning = %s", *got)
 	}
 	if dataThrough(nil, time.Now()) != nil {

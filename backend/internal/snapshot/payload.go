@@ -1,7 +1,10 @@
 // Package snapshot builds and publishes the Public Snapshot v2 dashboard payload.
 package snapshot
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	// SchemaVersion is the Public Snapshot contract version written to the manifest and payload.
@@ -15,7 +18,7 @@ type Payload struct {
 	SchemaVersion int             `json:"schema_version"`
 	SnapshotID    string          `json:"snapshot_id"`
 	GeneratedAt   string          `json:"generated_at"`
-	DataThrough   *string         `json:"data_through"`
+	DataThrough   *time.Time      `json:"data_through"`
 	ExpiresAt     string          `json:"expires_at"`
 	Sections      Sections        `json:"sections"`
 	Weather       json.RawMessage `json:"weather"`

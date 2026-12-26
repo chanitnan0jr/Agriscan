@@ -107,7 +107,7 @@ func (s *PGStore) ClaimJob(ctx context.Context) (*ClaimedJob, error) {
 		FROM (SELECT id, status FROM import_jobs WHERE status IN ('queued', 'processing') ORDER BY id LIMIT 1) next
 		WHERE j.id = next.id
 		RETURNING j.id, COALESCE(j.user_id, 0), ` + roleNow + `, j.filename, j.mode, COALESCE(j.duplicate_policy, ''),
-		          j.confirmed_ids, j.file_data, next.status = 'processing'`
+		          j.confirmed_ids, j.file_data, j.created_at, next.status = 'processing'`
 	rows, _ := s.pool.Query(ctx, q)
 	job, err := pgx.CollectExactlyOneRow(rows, pgx.RowToAddrOfStructByPos[ClaimedJob])
 	if errors.Is(err, pgx.ErrNoRows) {

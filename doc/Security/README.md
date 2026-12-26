@@ -173,7 +173,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | 3 | **S** ใช้ Google account ที่ไม่ได้รับเชิญ | invite-only `SignInWithGoogle`, `email_verified`, state cookie (`auth/service.go`, `store.go`) | IMPLEMENTED | ไม่ตรวจ ID token/nonce/PKCE |
 | 4 | **S** ข้าม edge โดยยิง API ตรง | `OriginVerify` constant-time (`platform.go`) | IMPLEMENTED (เมื่อตั้ง secret) | ว่าง = ปิด; AWS/SG ที่จำกัด CloudFront เป็น PLANNED |
 | 5 | **T** แก้ข้อมูลข้ามเจ้าของ | `own_samples` ใน SQL + `CanAccessOwner`, ตรวจใน transaction ของแถว (`rbac/policy.go`, `ingestion/service.go`) | IMPLEMENTED | Administrator ยก scope ทั้งแล็บโดยออกแบบ |
-| 6 | **T** แก้ไฟล์หลัง Preview / สลับรายการซ้ำ | `preview_token` ผูก uid, mode, sha256 ไฟล์, ชุดรหัสซ้ำ, exp 15m (`ingestion/token.go`) | IMPLEMENTED | token ไม่ one-time (ใช้ซ้ำได้ภายใน 15 นาที กับไฟล์เดิม) |
+| 6 | **T** แก้ไฟล์หลัง Preview / สลับรายการซ้ำ | `preview_token` ผูก uid, mode, sha256 ไฟล์, นามสกุล, จำนวนแถว, ชุดรหัสซ้ำพร้อม `samples.id`, exp 15m (`ingestion/token.go`) | IMPLEMENTED | token ไม่ one-time (ใช้ซ้ำได้ภายใน 15 นาที กับไฟล์เดิม) |
 | 7 | **T** SQL injection | parameterized pgx; DB CHECK/constraints (`00001_initial_schema.sql`) | IMPLEMENTED | ยังไม่ audit ทุก store ด้วยมือ |
 | 8 | **T** CSV/XLSX formula injection ในไฟล์ export | escape เซลล์ CSV ด้วย `'` (`platform/spreadsheet.go`); XLSX เป็นข้อความ | IMPLEMENTED | ดูข้อ 6.3 |
 | 9 | **R** ปฏิเสธการกระทำ | `audit_logs` ของ import/export/sample/บัญชี/การเข้าสู่ระบบ พร้อม actor (`internal/audit`); role ของแอปแก้หรือลบแถวไม่ได้ | IMPLEMENTED (บางส่วน) | ไม่มี audit ของการปฏิเสธสิทธิ์; เจ้าของฐานข้อมูลยังแก้ได้; ไม่เก็บ IP |

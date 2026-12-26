@@ -106,7 +106,7 @@ func (s *stubJobs) ClaimJob(context.Context) (*ClaimedJob, error) {
 		}
 		claimed := &ClaimedJob{
 			ID: int64(i + 1), UserID: j.UserID, Role: s.roleNow(), Filename: j.Filename, Mode: j.Mode,
-			DuplicatePolicy: j.DuplicatePolicy, ConfirmedIDs: j.ConfirmedIDs, File: j.File, Resumed: j.started,
+			DuplicatePolicy: j.DuplicatePolicy, ConfirmedIDs: j.ConfirmedIDs, File: j.File, CreatedAt: j.job.CreatedAt, Resumed: j.started,
 		}
 		j.started = true
 		return claimed, nil
@@ -144,9 +144,14 @@ func testSigner(t *testing.T) *platform.HMACSigner {
 
 // createRequest is a confirmed "create" import: the proof is what Preview would have issued for file and ids.
 func createRequest(signer *platform.HMACSigner, userID int64, file string, policy DuplicatePolicy, ids ...string) CommitRequest {
+	clean := normalizeIDSet(ids)
+	dups := make([]ExistingSample, len(clean))
+	for i, id := range clean {
+		dups[i] = ExistingSample{SampleID: id}
+	}
 	return CommitRequest{
 		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), ConfirmedDuplicateIDs: ids, DuplicatePolicy: policy,
-		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, csvFile(file), ids, previewRows(file), time.Now()),
+		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, csvFile(file), dups, previewRows(file), time.Now()),
 	}
 }
 
@@ -302,6 +307,155 @@ func TestServiceStartRefusesBeforeQueueing(t *testing.T) {
 		if job, err := svc.Start(t.Context(), tc.actor, !tc.guest, tc.req); !errors.Is(err, tc.want) || job != (Job{}) || len(store.jobs) != 0 {
 			t.Errorf("%s: job=%+v err=%v queued=%d, want %v and nothing queued", tc.name, job, err, len(store.jobs), tc.want)
 		}
+	}
+}
+
+func TestServiceStartChecksConfirmedDuplicateSamples(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\n"
+	lookupErr := errors.New("lookup failed")
+	for _, policy := range []DuplicatePolicy{PolicySkip, PolicyOverwrite} {
+		for _, tc := range []struct {
+			name     string
+			reply    func() (map[string]ExistingSample, error)
+			wantErr  error
+			wantJobs int
+		}{
+			{"same sample", func() (map[string]ExistingSample, error) {
+				return map[string]ExistingSample{"DUP": {ID: 41, SampleID: "DUP"}}, nil
+			}, nil, 1},
+			{"another sample with the ID", func() (map[string]ExistingSample, error) {
+				return map[string]ExistingSample{"DUP": {ID: 42, SampleID: "DUP"}}, nil
+			}, ErrPreviewInvalid, 0},
+			{"confirmed sample gone", func() (map[string]ExistingSample, error) {
+				return map[string]ExistingSample{}, nil
+			}, ErrPreviewInvalid, 0},
+			{"lookup failed", func() (map[string]ExistingSample, error) {
+				return nil, lookupErr
+			}, lookupErr, 0},
+		} {
+			t.Run(string(policy)+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				calls := 0
+				reply := func() (map[string]ExistingSample, error) {
+					return map[string]ExistingSample{"DUP": {ID: 41, SampleID: "DUP"}}, nil
+				}
+				store := &stubStore{findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
+					calls++
+					if !slices.Equal(ids, []string{"DUP"}) {
+						t.Errorf("looked up %v, want only the confirmed duplicate", ids)
+					}
+					return reply()
+				}}
+				svc := NewService(store, signer, Config{})
+				prev, err := svc.Preview(t.Context(), researcher10, true, ModeCreate, "dup.csv", strings.NewReader(file))
+				if err != nil || !slices.Equal(prev.DuplicateSampleIDs, []string{"DUP"}) || prev.PreviewToken == "" {
+					t.Fatalf("preview = %+v, %v", prev, err)
+				}
+				calls = 0
+				reply = tc.reply
+				req := CommitRequest{
+					Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: policy,
+					PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{"DUP"},
+				}
+				job, err := svc.Start(t.Context(), researcher10, true, req)
+				if !errors.Is(err, tc.wantErr) || len(store.jobs) != tc.wantJobs || calls != 1 {
+					t.Fatalf("Start = %+v, %v, jobs=%d, lookups=%d, want err=%v jobs=%d lookups=1",
+						job, err, len(store.jobs), calls, tc.wantErr, tc.wantJobs)
+				}
+				if tc.wantErr == nil && job.ID != 1 {
+					t.Fatalf("queued job = %+v", job)
+				}
+			})
+		}
+	}
+}
+
+func TestServiceStartWithoutDuplicatesDoesNotQuery(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nNEW,Rice,Central,Bangkok,1\n"
+	for _, policy := range []DuplicatePolicy{PolicySkip, PolicyOverwrite} {
+		t.Run(string(policy), func(t *testing.T) {
+			t.Parallel()
+			lookups := 0
+			store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+				lookups++
+				return map[string]ExistingSample{}, nil
+			}}
+			svc := NewService(store, signer, Config{})
+			prev, err := svc.Preview(t.Context(), researcher10, true, ModeCreate, "new.csv", strings.NewReader(file))
+			if err != nil || len(prev.DuplicateSampleIDs) != 0 || prev.PreviewToken == "" {
+				t.Fatalf("preview = %+v, %v", prev, err)
+			}
+			lookups = 0
+			job, err := svc.Start(t.Context(), researcher10, true, CommitRequest{
+				Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), DuplicatePolicy: policy,
+				PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{" "},
+			})
+			if err != nil || job.ID != 1 || lookups != 0 {
+				t.Fatalf("Start = %+v, %v, lookups=%d, want a job without a lookup", job, err, lookups)
+			}
+		})
+	}
+}
+
+func TestServiceStartChecksTokenBeforeLookingUpDuplicates(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\n"
+	upload := csvFile(file)
+	now := time.Now()
+	tamper := func(tok string) string {
+		last := byte('A')
+		if tok[len(tok)-1] == 'A' {
+			last = 'B'
+		}
+		return tok[:len(tok)-1] + string(last)
+	}
+	for _, tc := range []struct {
+		name  string
+		actor rbac.Identity
+		req   CommitRequest
+	}{
+		{"wrong user", rbac.Identity{UserID: 11, Role: rbac.RoleResearcher}, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"wrong mode", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeUpdate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"wrong file", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file + "SECOND,Rice,Central,Bangkok,2\n"), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"same bytes as another kind of file", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, importFile{ext: ".xlsx", sha256: upload.sha256}, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"expired", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now.Add(-defaultPreviewTTL-time.Minute)), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+		{"tampered", researcher10, CommitRequest{
+			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
+			PreviewToken: tamper(issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now)), ConfirmedDuplicateIDs: []string{"DUP"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lookups := 0
+			store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+				lookups++
+				return map[string]ExistingSample{"DUP": {ID: 1, SampleID: "DUP"}}, nil
+			}}
+			svc := NewService(store, signer, Config{})
+			if job, err := svc.Start(t.Context(), tc.actor, true, tc.req); !errors.Is(err, ErrPreviewInvalid) || job != (Job{}) || lookups != 0 || len(store.jobs) != 0 {
+				t.Fatalf("Start = %+v, %v, lookups=%d jobs=%d, want PREVIEW_INVALID before a lookup", job, err, lookups, len(store.jobs))
+			}
+		})
 	}
 }
 

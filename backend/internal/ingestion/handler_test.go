@@ -69,6 +69,9 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 			if len(ids) > 0 && ids[0] == "DB-FAIL" {
 				return nil, errors.New("db down")
 			}
+			if slices.Equal(ids, []string{"LAB-HTTP-OV"}) {
+				return map[string]ExistingSample{"LAB-HTTP-OV": {SampleID: "LAB-HTTP-OV"}}, nil
+			}
 			return map[string]ExistingSample{}, nil
 		},
 	}
@@ -157,11 +160,11 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 			t.Fatalf("create job = %+v", got)
 		}
 
-		ovCSV := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,2\n"
-		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, csvFile(ovCSV), []string{"LAB-HTTP-1"}, 1, time.Now())
+		ovCSV := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-OV,Rice,Central,Bangkok,2\n"
+		tokOV := issuePreviewToken(signer, 0, researcher.UserID, ModeCreate, csvFile(ovCSV), []ExistingSample{{SampleID: "LAB-HTTP-OV"}}, 1, time.Now())
 		if got := started(do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ov.csv", ovCSV, map[string]string{
-			"mode": "create", "preview_token": tokOV, "confirmed_duplicate_ids": `["LAB-HTTP-1"]`, "duplicate_policy": "overwrite",
-		})))); got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"LAB-HTTP-1"}) || got.TotalRows != 1 {
+			"mode": "create", "preview_token": tokOV, "confirmed_duplicate_ids": `["LAB-HTTP-OV"]`, "duplicate_policy": "overwrite",
+		})))); got.DuplicatePolicy != PolicyOverwrite || !slices.Equal(got.ConfirmedIDs, []string{"LAB-HTTP-OV"}) || got.TotalRows != 1 {
 			t.Fatalf("overwrite job = %+v", got)
 		}
 

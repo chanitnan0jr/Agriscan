@@ -89,6 +89,7 @@ type ClaimedJob struct {
 	DuplicatePolicy DuplicatePolicy
 	ConfirmedIDs    []string
 	File            []byte
+	CreatedAt       time.Time
 	// Resumed says that a worker started this job before and did not get to its end.
 	Resumed bool
 }
@@ -145,13 +146,26 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 	}
 	// Everything that refuses a file as a whole is found here, while the person is still waiting for the answer.
 	if req.Mode == ModeCreate { // by the preview, which read these very bytes
-		in.TotalRows, err = verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload, req.ConfirmedDuplicateIDs, time.Now())
-		in.DuplicatePolicy, in.ConfirmedIDs = req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
+		var claims previewClaims
+		claims, err = verifyPreviewToken(s.signer, req.PreviewToken, actor.UserID, ModeCreate, upload, time.Now())
+		if err != nil {
+			return Job{}, err
+		}
+		in.TotalRows, in.DuplicatePolicy, in.ConfirmedIDs = claims.Rows, req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
+		var existing map[string]ExistingSample
+		if len(in.ConfirmedIDs) > 0 {
+			if existing, err = s.store.FindExistingBySampleIDs(ctx, in.ConfirmedIDs); err != nil {
+				return Job{}, err
+			}
+		}
+		if !claims.matchesDuplicates(in.ConfirmedIDs, existing) {
+			return Job{}, ErrPreviewInvalid
+		}
 	} else {
 		in.TotalRows, _, err = s.scanValidated(ctx, upload, req.Mode, func(ParsedRow, *FailedRow) error { return nil })
-	}
-	if err != nil {
-		return Job{}, err
+		if err != nil {
+			return Job{}, err
+		}
 	}
 	job, err := s.store.CreateJob(ctx, in)
 	if err != nil {

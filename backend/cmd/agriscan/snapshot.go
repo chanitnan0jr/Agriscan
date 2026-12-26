@@ -35,10 +35,11 @@ type snapshotOptions struct {
 // weatherAdapter exposes the weather service to the snapshot package as a province-scoped lookup.
 type weatherAdapter struct{ svc *weather.Service }
 
-func (a weatherAdapter) ProvinceWeather(ctx context.Context, province string) (json.RawMessage, error) {
+func (a weatherAdapter) ProvinceWeather(ctx context.Context, province string, through time.Time) (json.RawMessage, error) {
 	resp, err := a.svc.GetWeather(ctx, samples.QueryFilter{
 		Scope:    rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples},
 		Province: []string{province},
+		To:       &through,
 	})
 	if err != nil {
 		return nil, err

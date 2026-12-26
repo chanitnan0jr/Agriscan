@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,9 +32,11 @@ type ExistingSample struct {
 }
 
 // RowWrite is one row and what to do with it: audit.ImportCreate, ImportOverwrite or ImportResults.
+// JobCreatedAt is when the job was queued, by the clock of the database; without it no sample is overwritten.
 type RowWrite struct {
-	Action audit.Action
-	Row    ParsedRow
+	Action       audit.Action
+	Row          ParsedRow
+	JobCreatedAt time.Time
 }
 
 // Store defines the persistence operations required by the ingestion service.
@@ -161,6 +164,10 @@ func changeSample(ctx context.Context, tx pgx.Tx, w RowWrite, actorID int64, sco
 	}
 	next := cur.Fields
 	if w.Action == audit.ImportOverwrite {
+		// A sample that is younger than the job is not the one that was confirmed.
+		if cur.CreatedAt.After(w.JobCreatedAt) {
+			return nil, ErrDuplicateRace
+		}
 		next = rowFields(w.Row)
 	} else if w.Row.ScreeningResult != nil {
 		next.ScreeningResult = w.Row.ScreeningResult

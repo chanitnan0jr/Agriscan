@@ -257,10 +257,18 @@ type stubStore struct {
 	overwriteFn func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	updateFn    func(ctx context.Context, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error
 	saved       [][]string // the sample_ids of every transaction that was committed
+	writes      []RowWrite // every row offered to SaveRows
 	stubJobs
 }
 
 func (s *stubStore) FindExistingBySampleIDs(ctx context.Context, ids []string) (map[string]ExistingSample, error) {
+	if s.findFn == nil {
+		found := make(map[string]ExistingSample, len(ids))
+		for _, id := range ids {
+			found[id] = ExistingSample{SampleID: id}
+		}
+		return found, nil
+	}
 	return s.findFn(ctx, ids)
 }
 
@@ -269,6 +277,7 @@ func (s *stubStore) SaveRows(ctx context.Context, writes []RowWrite, actorID int
 	refused := make([]error, len(writes))
 	var saved []string
 	for i, w := range writes {
+		s.writes = append(s.writes, w)
 		var err error
 		switch w.Action {
 		case audit.ImportCreate:
@@ -374,8 +383,9 @@ func TestServicePreview(t *testing.T) {
 			len(prevCreate.FailedRows) != 1 || prevCreate.FailedRows[0].Code != "RESERVED_SAMPLE_ID" {
 			t.Fatalf("unexpected create preview: %+v err=%v", prevCreate, err)
 		}
-		if rows, err := verifyPreviewToken(signer, prevCreate.PreviewToken, researcher.UserID, ModeCreate, csvFile(createCSV), []string{"LAB-A"}, time.Now()); err != nil || rows != prevCreate.TotalRows || rows != 3 {
-			t.Fatalf("PreviewToken verification = %d, %v; want total rows %d", rows, err, prevCreate.TotalRows)
+		if claims, err := verifyPreviewToken(signer, prevCreate.PreviewToken, researcher.UserID, ModeCreate, csvFile(createCSV), time.Now()); err != nil || claims.Rows != prevCreate.TotalRows || claims.Rows != 3 ||
+			!claims.matchesDuplicates([]string{"LAB-A"}, map[string]ExistingSample{"LAB-A": {ID: 1, SampleID: "LAB-A"}}) {
+			t.Fatalf("PreviewToken verification = %+v, %v; want total rows %d", claims, err, prevCreate.TotalRows)
 		}
 
 		// Update preview separates matched (LAB-A), scope_forbidden (LAB-B), unmatched (LAB-MISS), and keeps empty PreviewToken.
