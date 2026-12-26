@@ -72,7 +72,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 
 ### 3.2 ผลกระทบต่อผู้ใช้ระหว่าง EC2 ล่ม (Graceful Degradation)
 - **`Guest`** ยังเปิด Homepage และ snapshot ที่เผยแพร่แล้วผ่าน S3/CloudFront เมื่อ EC2 หยุดทำงาน หน้า Dashboard แสดงสถานะล่าช้าเมื่อเลย `expires_at` หรือแจ้งว่าไม่มีข้อมูลพร้อมแสดงเมื่อโหลด snapshot ไม่ได้
-- **`Researcher` / `Administrator` (`/api/*`):** CloudFront คืน `502`/`503`/`504` → Frontend แสดงแบนเนอร์แจ้งระบบกำลังกู้คืนพร้อมปุ่มลองใหม่โดยไม่เด้งหน้าขาว
+- **บัญชีที่เข้าสู่ระบบ (`/api/*`):** CloudFront คืน `502`/`503`/`504` → Frontend แสดงแบนเนอร์แจ้งระบบกำลังกู้คืนพร้อมปุ่มลองใหม่โดยไม่เด้งหน้าขาว
 
 ### 3.3 กรณี EC2 หรือ EBS เสียหายถาวร (Disaster Recovery Runbook)
 1. สร้าง EC2 ใหม่จาก AMI/CloudFormation และผูก **Elastic IP** เดิม
@@ -104,7 +104,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 | ประเด็น | แนวทางในรุ่น Rewrite |
 |---|---|
 | **Origin Security & TLS** | EC2 Security Group เปิดรับเฉพาะ CloudFront Origin-Facing Prefix List + CloudFront แนบ `X-Origin-Verify` ให้ Go middleware ตรวจ (5 บรรทัด) + จำกัดไฟล์ 20 MB และใช้ `http.MaxBytesReader` คุมขนาด multipart รวมตามสัญญา Import (และเปิด Go `autocert` / origin TLS `:443` เมื่อผูก domain) |
-| **CloudFront Cache & Timeout** | `/api/*` ตั้ง `CachingDisabled` เสมอ (กันข้อมูล `own_samples` หลุดแคช) + Export ใช้ Streaming เริ่มส่ง byte แรกทันทีไม่ติด timeout 30 วินาที + Import ตอบ `202` หลังตรวจไฟล์แล้วบันทึกเบื้องหลัง หน้าเว็บถามความคืบหน้าเป็นคำขอสั้น ๆ |
+| **CloudFront Cache & Timeout** | `/api/*` ตั้ง `CachingDisabled` เสมอ (กันข้อมูลภายในของแล็บหลุดแคช) + Export ใช้ Streaming เริ่มส่ง byte แรกทันทีไม่ติด timeout 30 วินาที + Import ตอบ `202` หลังตรวจไฟล์แล้วบันทึกเบื้องหลัง หน้าเว็บถามความคืบหน้าเป็นคำขอสั้น ๆ |
 | **CI Image Build & Fast Rollback** | GitHub Actions build Go image → push ECR/GHCR → EC2 แค่ `docker pull` + `pg_dump` + `goose up` + recreate (downtime ~2–5 วินาที ไม่มีโหลด compile บน prod) |
 | **NASA POWER & Google OAuth** | NASA POWER timeout 5–10s แล้วใช้แคชหรือแสดงสถานะ unavailable ส่วน Google OAuth ขัดข้อง ผู้ที่ตั้งรหัสผ่านไว้ยังล็อกอินด้วย email ได้ บัญชี Google-only ใช้ OIDC เมื่อบริการกลับมา |
 | **Public Snapshot Safety** | อัปโหลด `versions/<id>.json` พร้อม SHA-256 ก่อนเขียน `manifest.json` เสมอ (พังกลางทาง `Guest` ยังดูชุดเดิมได้ต่อเนื่อง) |
@@ -133,7 +133,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 ### การสลับ Public Dashboard จาก v1 เป็น v2
 
 1. ให้ v1 เสิร์ฟ manifest เดิมที่ `<prefix>/manifest.json` แล้วเปิดปลายทางคู่ขนานที่ `<prefix>/v2/` สำหรับ publisher ใหม่ ตรวจสิทธิ์ S3/CloudFront และ lifecycle ของ prefix ใหม่ ให้ `agriscan snapshot publish` เขียน `v2/versions/<id>.json` ก่อน `v2/manifest.json` เสมอ ค่า `snapshot_url` เป็น path จาก root ของ distribution ที่รวม prefix และรุ่น
-2. เพิ่มงานตรวจ v2 ให้ดึง manifest และไฟล์ที่ manifest ชี้ ตรวจ `schema_version == 2` ทั้งคู่ ตรวจ `snapshot_id`, SHA-256 และอายุไฟล์ ตรวจตัวอย่างกลุ่มเล็กที่ระดับ JSON ด้วย ระหว่างนี้ให้ตัวตรวจ v1 ตรวจปลายทางเดิมต่อ เพราะ workflow และตัวอ่านหน้าเว็บเดิมรับเฉพาะรุ่น 1 (อ้างอิง repository เดิม: `.github/workflows/dashboard-snapshot.yml` · `frontend/src/lib/dashboardSnapshot.ts`) · [ตัวอย่างข้อมูลที่ปกปิด](../APIContract/README.md#public-privacy)
+2. เพิ่มงานตรวจ v2 ให้ดึง manifest และไฟล์ที่ manifest ชี้ ตรวจ `schema_version == 2` ทั้งคู่ ตรวจ `snapshot_id`, SHA-256 และอายุไฟล์ และตรวจว่า `suppressed_count` เป็น `0` ระหว่างนี้ให้ตัวตรวจ v1 ตรวจปลายทางเดิมต่อ เพราะ workflow และตัวอ่านหน้าเว็บเดิมรับเฉพาะรุ่น 1 (อ้างอิง repository เดิม: `.github/workflows/dashboard-snapshot.yml` · `frontend/src/lib/dashboardSnapshot.ts`) · [รูปของไฟล์](../APIContract/README.md#public-privacy)
 3. เมื่อ v2 ผ่านการตรวจผ่าน CloudFront ให้ปล่อย frontend ที่มี schema v2 และตั้ง `VITE_SNAPSHOT_URL` ไปที่ `<prefix>/v2` ทดสอบ Guest จากหน้าแรกถึง Dashboard คง publisher และ endpoint v1 ระหว่างช่วงสลับ หากย้อนกลับให้คืน frontend รุ่นก่อนพร้อม URL v1 ปิดงาน v1 เมื่อพ้นช่วงย้อนกลับและ client เก่าเลิกใช้งาน
 
 ## 6. ตารางสรุป Failure Matrix

@@ -111,7 +111,7 @@ Backend (`backend/`) ทุกแพ็กเกจมีคู่ 1:1 ตาม
 | `internal/export` | `handler_test.go`, `service_test.go`, `store_test.go` (PG), `writer_test.go` | CSV/XLSX stream, audit |
 | `internal/dashboard` | `aggregator_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | KPI, heatmap, co-contamination |
 | `internal/weather` | `client_test.go`, `coords_test.go`, `handler_test.go`, `service_test.go`, `store_test.go` (PG) | NASA POWER, cache, window |
-| `internal/snapshot` | `builder_test.go`, `cocontamination_test.go`, `payload_test.go`, `privacy_test.go`, `publisher_test.go`, `service_test.go` | Public Snapshot v2, suppression <5 + complementary, publisher |
+| `internal/snapshot` | `payload_test.go`, `publisher_test.go`, `service_test.go` | Public Snapshot v2 ที่แสดงทุกกลุ่มและไม่มีข้อมูลรายตัวอย่างหรือบัญชี, publisher |
 | `internal/backup` | `debouncer_test.go` | On-Demand Backup debounce +5m / สูงสุด 15m, marker file (`testing/synctest`) |
 
 Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `152`)
