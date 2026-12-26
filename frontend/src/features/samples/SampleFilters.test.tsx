@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate, useSearchParams } from 'react-router'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
 import { SampleFilters } from './SampleFilters'
@@ -23,15 +23,30 @@ const box = (field: string, name: string) => group(field).getByRole('checkbox', 
 /** Option values offered, without the All box. */
 const pickerChoices = (field: string) => group(field).getAllByRole('checkbox', { hidden: true }).slice(1).map((input) => input.getAttribute('value'))
 
+// While it is set, a navigation stays on its way, as on a page that takes long to render.
+let slow: Promise<void> | undefined
+
+function slowPage() {
+  let arrive = () => {}
+  slow = new Promise((resolve) => { arrive = resolve })
+  return () => act(async () => {
+    slow = undefined
+    arrive()
+  })
+}
+
+beforeEach(() => { slow = undefined })
+
 function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready) {
   const change = vi.fn()
   function FormRoute() {
     const [params, setParams] = useSearchParams()
     const navigate = useNavigate()
+    if (slow) throw slow
     return <>
       <SampleFilters criteria={params} options={options} onChange={(next, replace) => {
         change(next.toString(), replace)
-        setParams(next, { replace, state: { sampleFilterUpdate: true } })
+        setParams(next, { replace })
       }} />
       <button type="button" onClick={() => navigate(-1)}>Go back</button>
       <button type="button" onClick={() => navigate(1)}>Go forward</button>
@@ -257,6 +272,109 @@ it('lets other filters work while geography is unavailable and retries it indepe
   expect(screen.getByRole('button', { name: 'Variety: All varieties' })).toBeDisabled()
   await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
   expect(pending.change).toHaveBeenCalledExactlyOnceWith('food_feed_type=food', false)
+})
+
+it('shows a change at once while the page still follows, and builds the next one on it', async () => {
+  const user = userEvent.setup()
+  const { change } = open('/samples')
+  const finish = slowPage()
+  await user.click(box('Region', 'Northern'))
+  await user.click(box('Variety', 'Rice'))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'feed')
+  expect(change).toHaveBeenLastCalledWith('region=Northern&sub_type=Rice&food_feed_type=feed', false)
+  expect(box('Region', 'Northern')).toBeChecked()
+  expect(box('Variety', 'Rice')).toBeChecked()
+  expect(screen.getByRole('combobox', { name: 'Food or feed' })).toHaveValue('feed')
+  expect(pickerChoices('Province')).toEqual(['Chiang Mai', 'Chiang Rai'])
+  expect(screen.getByRole('button', { name: 'Remove filter: Region Northern' })).toBeVisible()
+  await finish()
+  expect(box('Region', 'Northern')).toBeChecked()
+  expect(change).toHaveBeenCalledTimes(3)
+})
+
+it('is empty at once after Clear filters, however long the page takes, and sends no typed text', async () => {
+  vi.useFakeTimers()
+  try {
+    const { change } = open('/samples?search=Rice&region=Northern&province=Chiang+Mai&sub_type=Rice&sample_type=field&food_feed_type=feed&from=2026-05-01&to=2026-05-20&sort=sample_id_asc')
+    const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
+    fireEvent.click(box('Region', 'Central'))
+    fireEvent.click(box('Region', 'Northern'))
+    expect(screen.getByRole('status')).toBeInTheDocument() // the province went with its region
+    change.mockClear()
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '01042026' } })
+    fireEvent.keyDown(screen.getByLabelText('End date'), { key: 'Enter' })
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'Maize' } })
+    const finish = slowPage()
+    fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
+    const expectEmpty = () => {
+      expect(search).toHaveValue('')
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('End date')).toHaveValue('')
+      for (const name of ['Date range', 'Region: All regions', 'Province: All provinces', 'Variety: All varieties', 'Sample type: All sample types']) expect(trigger(name)).toBeVisible()
+      expect(screen.getByRole('combobox', { name: 'Food or feed' })).toHaveValue('')
+      expect(screen.queryByRole('button', { name: /^Remove filter/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+    }
+    expectEmpty()
+    act(() => vi.advanceTimersByTime(350))
+    await finish()
+    expectEmpty()
+    expect(change).toHaveBeenCalledExactlyOnceWith('sort=sample_id_asc', false)
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' })) // one step in the history
+    expect(search).toHaveValue('Rice')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each(['ctrlKey', 'metaKey', 'shiftKey', 'altKey'])('keeps its filters and the typed text when Clear filters opens elsewhere (%s)', (key) => {
+  const { change } = open('/samples?sub_type=Rice')
+  const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
+  fireEvent.change(search, { target: { value: 'Maize' } })
+  const link = screen.getByRole('link', { name: 'Clear filters' })
+  link.addEventListener('click', (event) => event.preventDefault()) // jsdom cannot open another page
+  fireEvent.click(link, { [key]: true })
+  expect(search).toHaveValue('Maize')
+  expect(box('Variety', 'Rice')).toBeChecked()
+  expect(change).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['Clear filters', 'link'],
+  ['Open external query', 'button'],
+])('sends typed text again after "%s" cut a composition short', (name, role) => {
+  vi.useFakeTimers()
+  try {
+    const { change } = open('/samples?sub_type=Rice')
+    const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
+    fireEvent.compositionStart(search)
+    fireEvent.click(screen.getByRole(role, { name }))
+    change.mockClear()
+    fireEvent.change(search, { target: { value: 'Maize' } })
+    act(() => vi.advanceTimersByTime(350))
+    expect(change).toHaveBeenCalledExactlyOnceWith('search=Maize', true)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('waits until the last key before it sends the search', () => {
+  vi.useFakeTimers()
+  try {
+    const { change } = open('/samples')
+    const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
+    fireEvent.change(search, { target: { value: 'R' } })
+    act(() => vi.advanceTimersByTime(200))
+    fireEvent.change(search, { target: { value: 'Ri' } })
+    act(() => vi.advanceTimersByTime(349))
+    expect(change).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1))
+    expect(change).toHaveBeenCalledExactlyOnceWith('search=Ri', true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('discards a pending search when navigating back', () => {
@@ -575,9 +693,15 @@ it('offers the four fixed Sample type choices with translated words and raw code
 it('labels the Sample type filter, list and chips in Thai while keeping English codes in the URL', async () => {
   const user = userEvent.setup()
   const change = vi.fn()
-  const criteria = new URLSearchParams('sample_type=field')
+  function Page() {
+    const [params, setParams] = useSearchParams()
+    return <SampleFilters criteria={params} options={ready} onChange={(next, replace) => {
+      change(next.toString(), replace)
+      setParams(next, { replace })
+    }} />
+  }
   render(<MemoryRouter initialEntries={['/samples?sample_type=field']}><LocaleContext value={{ locale: 'th', setLocale: () => undefined }}>
-    <SampleFilters criteria={criteria} options={ready} onChange={(next, replace) => change(next.toString(), replace)} />
+    <Page />
   </LocaleContext></MemoryRouter>)
   const thaiTrigger = trigger('ประเภทตัวอย่าง: แปลงเพาะปลูก')
   expect(thaiTrigger).toHaveAccessibleName('ประเภทตัวอย่าง: แปลงเพาะปลูก')
