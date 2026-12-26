@@ -2640,8 +2640,8 @@
         "operationId": "commitImport",
         "summary": "Import a file",
         "x-summary-th": "นำเข้าข้อมูล",
-        "description": "Checks the whole file, queues it and answers before any row is saved. Follow the job at the address in Location. Each row is saved on its own, so some can fail while others succeed. An account has one unfinished import at a time. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
-        "x-description-th": "ตรวจทั้งไฟล์ เข้าคิว แล้วตอบก่อนบันทึกแถวแรก ติดตามงานได้ตามที่อยู่ใน Location บันทึกทีละแถว บางแถวอาจไม่สำเร็จ หนึ่งบัญชีมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
+        "description": "Checks the whole file in update mode only; in create mode preview already did so and preview_token proves that the file, its extension and the duplicate samples are the same. Queues it and answers before any row is saved. Follow the job at the address in Location. Each row is saved on its own, so some can fail while others succeed. An account has one unfinished import at a time. create needs preview_token and duplicate_policy; confirmed_duplicate_ids is a JSON array in a text field naming the duplicates to skip or overwrite.",
+        "x-description-th": "ตรวจทั้งไฟล์เฉพาะโหมด update ส่วนโหมด create ตรวจไปแล้วที่ Preview และ preview_token ยืนยันว่าไฟล์ นามสกุล และ Sample ที่รหัสซ้ำยังเป็นชุดเดิม แล้วเข้าคิวและตอบก่อนบันทึกแถวแรก ติดตามงานได้ตามที่อยู่ใน Location บันทึกทีละแถว บางแถวอาจไม่สำเร็จ หนึ่งบัญชีมีงานที่ยังไม่จบได้ครั้งละหนึ่งงาน โหมด create ต้องส่ง preview_token และ duplicate_policy ส่วน confirmed_duplicate_ids เป็น JSON array ของรหัสซ้ำที่จะข้ามหรือเขียนทับ",
         "x-access": "permission",
         "x-rbac-actions": ["sample:import_create", "sample:import_results"],
         "x-rate-limit": {"requests_per_second": 2, "burst": 5, "bucket": "import"},
@@ -4865,8 +4865,8 @@
     },
     "PREVIEW_INVALID": {
       "status": [422],
-      "description": "preview_token is missing, expired, or belongs to another user, file or duplicate set. Preview again.",
-      "x-description-th": "preview_token ไม่มี หมดอายุ หรือไม่ตรงกับผู้ใช้ ไฟล์ หรือรายการซ้ำ ให้ตรวจไฟล์ใหม่"
+      "description": "preview_token is missing, expired, or belongs to another user, mode, file, extension or duplicate sample set (sample IDs and their stored sample rows). Preview again.",
+      "x-description-th": "preview_token ไม่มี หมดอายุ หรือไม่ตรงกับผู้ใช้ โหมด ไฟล์ นามสกุล หรือชุดรหัสซ้ำพร้อมตัว Sample เดิม ให้ตรวจไฟล์ใหม่"
     },
     "SAMPLE_INVALID": {
       "status": [422],

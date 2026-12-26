@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,35 +28,45 @@ type previewClaims struct {
 	Exp  int64  `json:"exp"`
 }
 
-func issuePreviewToken(signer *platform.HMACSigner, ttl time.Duration, userID int64, mode Mode, file importFile, dupIDs []string, rows int, now time.Time) string {
+func issuePreviewToken(signer *platform.HMACSigner, ttl time.Duration, userID int64, mode Mode, file importFile, duplicates []ExistingSample, rows int, now time.Time) string {
 	return signer.Sign(previewClaims{
 		UID:  userID,
 		Mod:  mode,
 		FSHA: hex.EncodeToString(file.sha256[:]),
 		Ext:  file.ext,
 		Rows: rows,
-		DSHA: hashIDSet(dupIDs),
+		DSHA: hashSamples(duplicates),
 		Exp:  now.Add(cmp.Or(max(0, ttl), defaultPreviewTTL)).Unix(),
 	})
 }
 
-// verifyPreviewToken returns the number of rows the preview counted in file.
-func verifyPreviewToken(signer *platform.HMACSigner, token string, userID int64, mode Mode, file importFile, confirmedIDs []string, now time.Time) (int, error) {
+// verifyPreviewToken checks the signature, user, mode, file and expiry, and returns the signed claims.
+func verifyPreviewToken(signer *platform.HMACSigner, token string, userID int64, mode Mode, file importFile, now time.Time) (previewClaims, error) {
 	var claims previewClaims
 	if err := signer.Verify(token, &claims); err != nil {
-		return 0, ErrPreviewInvalid
+		return previewClaims{}, ErrPreviewInvalid
 	}
 	if now.Unix() >= claims.Exp ||
 		claims.UID != userID ||
 		claims.Mod != mode ||
 		claims.FSHA != hex.EncodeToString(file.sha256[:]) ||
-		claims.Ext != file.ext || // also refuses a token of an older version, which holds neither this nor the rows
-		claims.DSHA != hashIDSet(confirmedIDs) {
-		return 0, ErrPreviewInvalid
+		claims.Ext != file.ext { // also refuses a token of an older version, which holds neither this nor the rows
+		return previewClaims{}, ErrPreviewInvalid
 	}
-	return claims.Rows, nil
+	return claims, nil
 }
 
+// matchesDuplicates reports whether the confirmed IDs, as normalizeIDSet returns them, still name the samples the
+// preview found. existing holds the samples found now; one that is gone counts as id 0, which no sample has.
+func (c previewClaims) matchesDuplicates(confirmedIDs []string, existing map[string]ExistingSample) bool {
+	var rows []ExistingSample
+	for _, id := range confirmedIDs {
+		rows = append(rows, ExistingSample{ID: existing[id].ID, SampleID: id})
+	}
+	return c.DSHA == hashSamples(rows)
+}
+
+// normalizeIDSet trims blanks, drops empty IDs, and sorts and removes doubles.
 func normalizeIDSet(ids []string) []string {
 	norm := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -67,10 +78,16 @@ func normalizeIDSet(ids []string) []string {
 	return slices.Compact(norm)
 }
 
-func hashIDSet(ids []string) string {
+// hashSamples hashes each distinct sample row as sample_id, NUL, samples.id, NUL in sorted order.
+func hashSamples(rows []ExistingSample) string {
+	sorted := slices.SortedFunc(slices.Values(rows), func(a, b ExistingSample) int {
+		return cmp.Or(strings.Compare(a.SampleID, b.SampleID), cmp.Compare(a.ID, b.ID))
+	})
 	h := sha256.New()
-	for _, id := range normalizeIDSet(ids) {
-		h.Write([]byte(id))
+	for _, row := range slices.Compact(sorted) {
+		h.Write([]byte(row.SampleID))
+		h.Write([]byte{0})
+		h.Write([]byte(strconv.FormatInt(row.ID, 10)))
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))

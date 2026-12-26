@@ -72,10 +72,15 @@ func TestJobCreatesSkipsAndReportsRows(t *testing.T) {
 	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\nDUP-GONE,Rice,Central,Bangkok,1\n" +
 		"NEW,Rice,Central,Bangkok,2\nRACE,Rice,Central,Bangkok,3\nDB-ERR,Rice,Central,Bangkok,4\nTEST-1,Rice,Central,Bangkok,5\n"
 	var rows []ParsedRow
+	lookups := 0
 	store := &stubStore{
 		findFn: func(_ context.Context, ids []string) (map[string]ExistingSample, error) {
 			if !slices.Equal(ids, []string{"DUP", "DUP-GONE"}) {
 				t.Errorf("looked up %v, want only the confirmed duplicates", ids)
+			}
+			lookups++
+			if lookups == 1 { // Start checks both confirmed samples still exist; before the run one is gone.
+				return map[string]ExistingSample{"DUP": {SampleID: "DUP"}, "DUP-GONE": {SampleID: "DUP-GONE"}}, nil
 			}
 			return map[string]ExistingSample{"DUP": {SampleID: "DUP"}}, nil
 		},
@@ -103,7 +108,10 @@ func TestJobCreatesSkipsAndReportsRows(t *testing.T) {
 	}
 	want := []string{"DUP-GONE:DUPLICATE_REQUIRES_CONFIRMATION", "RACE:DUPLICATE_REQUIRES_CONFIRMATION", "DB-ERR:INTERNAL_ERROR", "TEST-1:RESERVED_SAMPLE_ID"}
 	if got := report.failures(); !slices.Equal(got, want) || report.Unmatched == nil {
-		t.Errorf("failures = %v unmatched=%v, want %v in file order", got, report.Unmatched, want)
+		t.Fatalf("failures = %v unmatched=%v, want %v in file order", got, report.Unmatched, want)
+	}
+	if gone, race := report.Failed[0].ImportError, report.Failed[1].ImportError; !strings.Contains(gone, "no longer exists") || !strings.Contains(race, "already exists") {
+		t.Errorf("messages = %q, %q, want each to say what happened to the sample", gone, race)
 	}
 	if rows[0].SampleID != "NEW" || rows[0].ImportID != 1 || rows[0].RowNumber != 4 {
 		t.Errorf("saved row = %+v, want it to carry the import and its row number", rows[0])
@@ -136,8 +144,29 @@ func TestJobOverwritesInsideTheScope(t *testing.T) {
 		outcome, report := ended(t, store, 1)
 		want := []string{"SCOPE:SCOPE_FORBIDDEN", "GONE:DUPLICATE_REQUIRES_CONFIRMATION", "ERR:INTERNAL_ERROR"}
 		if outcome.Counts != (JobCounts{ProcessedRows: 4, OverwrittenCount: 1, FailedCount: 3}) || !slices.Equal(report.failures(), want) || backup.n != 1 {
-			t.Errorf("%s: outcome = %+v failures = %v backups = %d, want a recovery point for the replaced row", tc.role, outcome, report.failures(), backup.n)
+			t.Fatalf("%s: outcome = %+v failures = %v backups = %d, want a recovery point for the replaced row", tc.role, outcome, report.failures(), backup.n)
 		}
+		if got := report.Failed[1].ImportError; !strings.Contains(got, "deleted or replaced") {
+			t.Errorf("message = %q, want it to say that the sample is another one now", got)
+		}
+	}
+}
+
+// The store compares each overwrite with the job's own time, so the runner hands that time along with the row.
+func TestJobPassesTheJobTimeWithOverwrites(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nDUP,Rice,Central,Bangkok,1\n"
+	store := &stubStore{overwriteFn: func(context.Context, ParsedRow, int64, rbac.ScopeFilter) error { return nil }}
+	svc := NewService(store, signer, Config{})
+	start(t, svc, researcher10, createRequest(signer, 10, file, PolicyOverwrite, "DUP"))
+	queuedAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	store.jobs[0].job.CreatedAt = queuedAt
+	if err := svc.runPending(t.Context()); err != nil {
+		t.Fatalf("runPending: %v", err)
+	}
+	if len(store.writes) != 1 || !store.writes[0].JobCreatedAt.Equal(queuedAt) {
+		t.Fatalf("writes = %+v, want the queued job time on the overwrite", store.writes)
 	}
 }
 
@@ -374,7 +403,7 @@ func TestJobStaysForLaterWhenTheDatabaseFails(t *testing.T) {
 	for _, method := range []string{"claim", "written", "find duplicates", "finish"} {
 		lookups := 0
 		store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
-			if lookups++; method == "find duplicates" && lookups == 1 {
+			if lookups++; method == "find duplicates" && lookups == 2 {
 				return nil, down
 			}
 			return map[string]ExistingSample{"DUP": {}}, nil

@@ -48,12 +48,14 @@ func (f *fakePublisher) Publish(_ context.Context, rel Release) error {
 
 type fakeWeather struct {
 	raw       json.RawMessage
+	through   time.Time
 	err       error
 	provinces []string
 }
 
-func (f *fakeWeather) ProvinceWeather(_ context.Context, province string) (json.RawMessage, error) {
+func (f *fakeWeather) ProvinceWeather(_ context.Context, province string, through time.Time) (json.RawMessage, error) {
 	f.provinces = append(f.provinces, province)
+	f.through = through
 	return f.raw, f.err
 }
 
@@ -97,8 +99,9 @@ func TestServicePublishBuildsReleaseThatMatchesTheContract(t *testing.T) {
 	if w, _ := payload["weather"].(map[string]any); w["status"] != "fresh" {
 		t.Fatalf("weather = %v", payload["weather"])
 	}
-	if len(weather.provinces) != 1 || weather.provinces[0] != "Chiang Mai" {
-		t.Fatalf("weather requested for %v, want the largest published province", weather.provinces)
+	wantThrough := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)
+	if len(weather.provinces) != 1 || weather.provinces[0] != "Chiang Mai" || !weather.through.Equal(wantThrough) || weather.through.Location() != time.UTC {
+		t.Fatalf("weather requested for %v on %v, want the largest published province on data_through %v", weather.provinces, weather.through, wantThrough)
 	}
 
 	var manifest Manifest
@@ -176,6 +179,42 @@ func TestServiceWeatherDegradesWithoutBlockingPublish(t *testing.T) {
 	rel, _ = NewService(richSource(), nil, pub, Config{}).Publish(t.Context())
 	if !strings.Contains(string(rel.Payload), `"weather":null`) {
 		t.Fatalf("payload = %s", rel.Payload)
+	}
+}
+
+func TestServiceWeatherEndsOnDataThroughAndWithoutItIsUnavailable(t *testing.T) {
+	t.Parallel()
+	// The month end is capped at today and passed to the weather lookup.
+	cappedNow := time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)
+	weather := &fakeWeather{raw: json.RawMessage(`{"status":"fresh","data":{"window":{"end":"ignored"}}}`)}
+	src := richSource()
+	src.options.DateRange = &dashboard.DateRange{From: "2026-01-02", To: "2026-03-10"}
+	rel, err := NewService(src, weather, &fakePublisher{}, Config{Now: func() time.Time { return cappedNow }}).Publish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload Payload
+	if err := json.Unmarshal(rel.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.DataThrough == nil || payload.DataThrough.Format(time.RFC3339) != "2026-03-15T00:00:00Z" ||
+		!weather.through.Equal(time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)) || weather.through.Location() != time.UTC {
+		t.Fatalf("data_through=%v weather day=%v, want the capped day", payload.DataThrough, weather.through)
+	}
+
+	// No published date range means no weather day: it is unavailable rather than a day of its own.
+	weather = &fakeWeather{raw: json.RawMessage(`{"status":"fresh","data":{}}`)}
+	src = richSource()
+	src.options.DateRange = nil
+	rel, err = NewService(src, weather, &fakePublisher{}, Config{Now: func() time.Time { return fixedNow }}).Publish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rel.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.DataThrough != nil || len(weather.provinces) != 0 || string(payload.Weather) != string(unavailableWeather) {
+		t.Fatalf("data_through=%v weather provinces=%v body=%s, want unavailable without a lookup", payload.DataThrough, weather.provinces, payload.Weather)
 	}
 }
 
@@ -271,7 +310,7 @@ func TestServicePublishAgainstPostgres(t *testing.T) {
 			t.Errorf("payload leaks %q", leak)
 		}
 	}
-	if *payload.DataThrough != "2026-03-31T00:00:00Z" {
+	if payload.DataThrough.Format(time.RFC3339) != "2026-03-31T00:00:00Z" {
 		t.Fatalf("data_through = %s", *payload.DataThrough)
 	}
 }

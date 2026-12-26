@@ -204,7 +204,7 @@ func (r *jobRun) handle(row ParsedRow, failure *FailedRow) {
 		return
 	}
 	row.ImportID = r.job.ID
-	r.pending = append(r.pending, RowWrite{Action: action, Row: row})
+	r.pending = append(r.pending, RowWrite{Action: action, Row: row, JobCreatedAt: r.job.CreatedAt})
 }
 
 func (r *jobRun) actionFor(sampleID string) audit.Action {
@@ -265,7 +265,7 @@ func (r *jobRun) record(w RowWrite, err error) {
 	case errors.Is(err, ErrDuplicateRace) && w.Action == audit.ImportCreate:
 		r.fail(w.Row, "DUPLICATE_REQUIRES_CONFIRMATION", "sample_id already exists; preview again to confirm overwrite or skip")
 	case errors.Is(err, ErrDuplicateRace):
-		r.fail(w.Row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample no longer exists; preview again")
+		r.fail(w.Row, "DUPLICATE_REQUIRES_CONFIRMATION", "confirmed sample was deleted or replaced; preview again")
 	default:
 		r.fail(w.Row, "INTERNAL_ERROR", "failed to save the row")
 	}

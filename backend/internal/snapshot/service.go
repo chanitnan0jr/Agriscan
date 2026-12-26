@@ -30,9 +30,9 @@ type Source interface {
 	LoadSamples(ctx context.Context, f samples.QueryFilter) ([]dashboard.SampleRow, error)
 }
 
-// WeatherSource returns the public weather JSON ({"status","data"}) for a published province.
+// WeatherSource returns the public weather JSON ({"status","data"}) for a published province, ending on through.
 type WeatherSource interface {
-	ProvinceWeather(ctx context.Context, province string) (json.RawMessage, error)
+	ProvinceWeather(ctx context.Context, province string, through time.Time) (json.RawMessage, error)
 }
 
 // Config holds the tunables of a Service; zero values select the defaults.
@@ -81,14 +81,15 @@ func (s *Service) Publish(ctx context.Context) (Release, error) {
 	digest := sha256.Sum256(sectionsJSON)
 	id := generated.Format("2006-01-02T15-04-05Z") + "-" + hex.EncodeToString(digest[:6])
 
+	through := dataThrough(sections.FilterOptions.DateRange, generated)
 	payload := Payload{
 		SchemaVersion: SchemaVersion,
 		SnapshotID:    id,
 		GeneratedAt:   generated.Format(time.RFC3339),
-		DataThrough:   dataThrough(sections.FilterOptions.DateRange, generated),
+		DataThrough:   through,
 		ExpiresAt:     generated.Add(s.ttl).Format(time.RFC3339),
 		Sections:      sections,
-		Weather:       s.publicWeather(ctx, sections.Regional.Provinces),
+		Weather:       s.publicWeather(ctx, sections.Regional.Provinces, through),
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -123,9 +124,9 @@ func (s *Service) sections(ctx context.Context) (Sections, error) {
 	return Build(dashboard.BuildSections(rows, options)), nil
 }
 
-// dataThrough is the end of the published (month-coarsened) collection_date range, capped at today,
-// or nil when no range is published.
-func dataThrough(r *DateRange, now time.Time) *string {
+// dataThrough is the end of the published (month-coarsened) collection_date range as a UTC midnight,
+// capped at today, or nil when no range is published.
+func dataThrough(r *DateRange, now time.Time) *time.Time {
 	if r == nil {
 		return nil
 	}
@@ -133,17 +134,19 @@ func dataThrough(r *DateRange, now time.Time) *string {
 	if today := platform.Today(now); end.After(today) {
 		end = today
 	}
-	v := end.Format(time.DateOnly) + "T00:00:00Z"
-	return &v
+	return &end
 }
 
 // publicWeather resolves weather for the published province with the most samples. A weather failure
 // never blocks publishing; it degrades to the "unavailable" envelope.
-func (s *Service) publicWeather(ctx context.Context, provinces []Province) json.RawMessage {
+func (s *Service) publicWeather(ctx context.Context, provinces []Province, through *time.Time) json.RawMessage {
 	if s.weather == nil || len(provinces) == 0 {
 		return nil
 	}
-	raw, err := s.weather.ProvinceWeather(ctx, provinces[0].Province)
+	if through == nil {
+		return unavailableWeather
+	}
+	raw, err := s.weather.ProvinceWeather(ctx, provinces[0].Province, *through)
 	if err != nil {
 		slog.WarnContext(ctx, "snapshot weather unavailable", "error", err)
 		return unavailableWeather

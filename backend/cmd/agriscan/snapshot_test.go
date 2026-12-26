@@ -19,6 +19,7 @@ import (
 
 type stubWeatherStore struct {
 	filter samples.QueryFilter
+	entry  *weather.CachedEntry
 	err    error
 }
 
@@ -26,8 +27,8 @@ func (s *stubWeatherStore) ResolveScopeStats(_ context.Context, f samples.QueryF
 	s.filter = f
 	return "Bangkok", nil, s.err
 }
-func (*stubWeatherStore) GetCache(context.Context, string) (*weather.CachedEntry, error) {
-	return nil, nil
+func (s *stubWeatherStore) GetCache(context.Context, string) (*weather.CachedEntry, error) {
+	return s.entry, nil
 }
 func (*stubWeatherStore) UpsertCache(context.Context, string, []byte, time.Time) error { return nil }
 
@@ -40,19 +41,32 @@ func (failingWeatherClient) FetchHourly(context.Context, float64, float64, strin
 func TestWeatherAdapter(t *testing.T) {
 	store := &stubWeatherStore{}
 	adapter := weatherAdapter{svc: weather.NewService(store, failingWeatherClient{}, weather.Config{})}
-	raw, err := adapter.ProvinceWeather(t.Context(), "Chiang Mai")
+	raw, err := adapter.ProvinceWeather(t.Context(), "Chiang Mai", time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(raw) != `{"status":"unavailable","data":null}` {
 		t.Fatalf("weather = %s", raw)
 	}
-	if got := store.filter; len(got.Province) != 1 || got.Province[0] != "Chiang Mai" || got.Scope.Scope != "lab_all_samples" {
+	if got := store.filter; len(got.Province) != 1 || got.Province[0] != "Chiang Mai" || got.Scope.Scope != "lab_all_samples" ||
+		got.To == nil || !got.To.Equal(time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("weather filter = %+v", got)
 	}
 
+	// A cached payload takes the requested day as its window end.
+	payload, _ := json.Marshal(weather.Data{})
+	store.entry = &weather.CachedEntry{Payload: payload, ExpiresAt: time.Now().Add(time.Hour)}
+	raw, err = adapter.ProvinceWeather(t.Context(), "Chiang Mai", time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp weather.Response
+	if err := json.Unmarshal(raw, &resp); err != nil || resp.Data == nil || resp.Data.Window.End != "2026-04-30" {
+		t.Fatalf("weather with cache = %s, %v", raw, err)
+	}
+
 	store.err = errors.New("db down")
-	if _, err := adapter.ProvinceWeather(t.Context(), "Chiang Mai"); !errors.Is(err, store.err) {
+	if _, err := adapter.ProvinceWeather(t.Context(), "Chiang Mai", time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)); !errors.Is(err, store.err) {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -76,7 +76,7 @@ func TestPGStoreJobRunsFromQueuedToCompleted(t *testing.T) {
 	claimed := mustClaim(t, store)
 	if claimed.ID != job.ID || claimed.UserID != ann || claimed.Role != rbac.RoleResearcher || claimed.Filename != "batch.csv" ||
 		claimed.Mode != ModeCreate || claimed.DuplicatePolicy != PolicySkip || !slices.Equal(claimed.ConfirmedIDs, []string{"LAB-1", "LAB-2"}) ||
-		string(claimed.File) != "sample_id\nLAB-1\n" || claimed.Resumed {
+		string(claimed.File) != "sample_id\nLAB-1\n" || claimed.Resumed || !claimed.CreatedAt.Equal(job.CreatedAt) {
 		t.Fatalf("claimed job = %+v", claimed)
 	}
 
@@ -150,7 +150,7 @@ func TestPGStoreOneUnfinishedJobPerAccount(t *testing.T) {
 	if _, err := store.CreateJob(ctx, newJob(ann, "again.csv")); !errors.Is(err, ErrImportInProgress) {
 		t.Fatalf("second job while processing: %v, want ErrImportInProgress", err)
 	}
-	if got := mustClaim(t, store); got.ID != first.ID || !got.Resumed {
+	if got := mustClaim(t, store); got.ID != first.ID || !got.Resumed || !got.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("claim after a restart = %+v, want the same job as resumed", got)
 	}
 	if err := store.FinishJob(ctx, first.ID, JobOutcome{Report: []byte("packed")}); err != nil {

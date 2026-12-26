@@ -26,9 +26,12 @@ func openIngestionTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// testJobQueuedAt is later than any sample a test creates, so an overwrite with it is allowed.
+var testJobQueuedAt = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // saveRow saves one row on its own and returns why it was not saved.
 func saveRow(ctx context.Context, store *PGStore, action audit.Action, row ParsedRow, actorID int64, scope rbac.ScopeFilter) error {
-	refused, err := store.SaveRows(ctx, []RowWrite{{Action: action, Row: row}}, actorID, scope)
+	refused, err := store.SaveRows(ctx, []RowWrite{{Action: action, Row: row, JobCreatedAt: testJobQueuedAt}}, actorID, scope)
 	if err != nil {
 		return err
 	}
@@ -469,6 +472,122 @@ func TestPGStoreImportAuditKeepsBeforeAndAfter(t *testing.T) {
 	})
 }
 
+// An overwrite must not reach a sample that appeared under the same sample_id after the job was queued.
+func TestPGStoreOverwriteStopsAtASampleCreatedAfterTheJob(t *testing.T) {
+	t.Parallel()
+	pool, _ := testdb.New(t)
+	store := NewPGStore(pool)
+	ctx := t.Context()
+	ann := addUser(t, pool, "Ann", rbac.RoleResearcher)
+	scope := rbac.ScopeFilter{ActorID: ann, Scope: rbac.ScopeOwnSamples}
+	row := func(importID int64, sampleID, value string) ParsedRow {
+		return ParsedRow{ImportID: importID, RowNumber: 2, SampleID: sampleID, SubType: "Rice", Region: "Central", Province: "Bangkok",
+			Results: []ParsedToxin{{Code: "AFB1", Value: value}}}
+	}
+	overwrite := func(job Job, sampleID, value string) RowWrite {
+		return RowWrite{Action: audit.ImportOverwrite, Row: row(job.ID, sampleID, value), JobCreatedAt: job.CreatedAt}
+	}
+	saveOne := func(w RowWrite) error {
+		refused, err := store.SaveRows(ctx, []RowWrite{w}, ann, scope)
+		if err != nil {
+			return err
+		}
+		return refused[0]
+	}
+	stored := func(sampleID string) (string, int) {
+		t.Helper()
+		var value string
+		var audits int
+		if err := pool.QueryRow(ctx, `SELECT r.value::text, (SELECT count(*) FROM audit_logs a WHERE a.resource_id = s.sample_id)
+			FROM samples s JOIN mycotoxin_results r ON r.sample_id = s.id AND r.toxin_code = 'AFB1' WHERE s.sample_id = $1`, sampleID).Scan(&value, &audits); err != nil {
+			t.Fatalf("read %s: %v", sampleID, err)
+		}
+		return value, audits
+	}
+
+	// The sample existed before the job was queued and still does: an overwrite is allowed.
+	if err := createRow(ctx, store, row(0, "OLD", "1"), ann); err != nil {
+		t.Fatalf("create old: %v", err)
+	}
+	job := mustCreateJob(t, store, newJob(ann, "old.csv"))
+	if err := saveOne(overwrite(job, "OLD", "2")); err != nil {
+		t.Fatalf("overwrite sample older than the job: %v", err)
+	}
+	if value, audits := stored("OLD"); value != "2" || audits != 2 {
+		t.Fatalf("OLD = value %q audits %d, want the overwrite and its audit", value, audits)
+	}
+
+	// A sample created at the very time of the job is allowed too.
+	if err := createRow(ctx, store, row(0, "SAME", "1"), ann); err != nil {
+		t.Fatalf("create same: %v", err)
+	}
+	jobExec(t, pool, `UPDATE samples SET created_at = $1 WHERE sample_id = 'SAME'`, job.CreatedAt)
+	if err := saveOne(overwrite(job, "SAME", "2")); err != nil {
+		t.Fatalf("overwrite sample created at the job time: %v", err)
+	}
+	if value, audits := stored("SAME"); value != "2" || audits != 2 {
+		t.Fatalf("SAME = value %q audits %d, want the overwrite and its audit", value, audits)
+	}
+
+	// A write without the job time is refused rather than allowed.
+	refused, err := store.SaveRows(ctx, []RowWrite{{Action: audit.ImportOverwrite, Row: row(job.ID, "OLD", "9")}}, ann, scope)
+	if err != nil || len(refused) != 1 || !errors.Is(refused[0], ErrDuplicateRace) {
+		t.Fatalf("overwrite without job time = %v, %v, want ErrDuplicateRace", refused, err)
+	}
+	if value, audits := stored("OLD"); value != "2" || audits != 2 {
+		t.Fatalf("OLD after a refused write = value %q audits %d", value, audits)
+	}
+
+	// A sample deleted and created again with the same ID after the job was queued is refused alone.
+	if err := createRow(ctx, store, row(0, "RECYCLED", "1"), ann); err != nil {
+		t.Fatalf("create original: %v", err)
+	}
+	jobExec(t, pool, `DELETE FROM samples WHERE sample_id = 'RECYCLED'`)
+	if err := createRow(ctx, store, row(job.ID, "RECYCLED", "2"), ann); err != nil {
+		t.Fatalf("create recycled: %v", err)
+	}
+	jobExec(t, pool, `UPDATE samples SET created_at = $1 WHERE sample_id = 'RECYCLED'`, job.CreatedAt.Add(time.Second))
+	beforeRecycled, beforeAudits := stored("RECYCLED")
+	if err := saveOne(overwrite(job, "RECYCLED", "9")); !errors.Is(err, ErrDuplicateRace) {
+		t.Fatalf("overwrite of recycled sample: %v, want ErrDuplicateRace", err)
+	}
+	if value, audits := stored("RECYCLED"); value != beforeRecycled || audits != beforeAudits {
+		t.Fatalf("recycled sample changed to value %q audits %d", value, audits)
+	}
+
+	// One refused row leaves the transaction usable for the rows around it.
+	refused, err = store.SaveRows(ctx, []RowWrite{
+		overwrite(job, "OLD", "3"),
+		overwrite(job, "RECYCLED", "9"),
+		{Action: audit.ImportCreate, Row: row(job.ID, "NEW", "4"), JobCreatedAt: job.CreatedAt},
+	}, ann, scope)
+	if err != nil || len(refused) != 3 || refused[0] != nil || !errors.Is(refused[1], ErrDuplicateRace) || refused[2] != nil {
+		t.Fatalf("SaveRows = %v, %v, want only the recycled overwrite refused", refused, err)
+	}
+	if value, audits := stored("OLD"); value != "3" || audits != 3 {
+		t.Fatalf("OLD after mixed chunk = value %q audits %d", value, audits)
+	}
+	if value, audits := stored("NEW"); value != "4" || audits != 1 {
+		t.Fatalf("NEW after mixed chunk = value %q audits %d", value, audits)
+	}
+
+	// Mode update may write results to a sample created after the job was queued.
+	if err := store.FinishJob(ctx, job.ID, JobOutcome{Report: []byte("packed")}); err != nil {
+		t.Fatalf("finish first job: %v", err)
+	}
+	younger := mustCreateJob(t, store, newJob(ann, "results.csv"))
+	if err := createRow(ctx, store, row(0, "YOUNG", "1"), ann); err != nil {
+		t.Fatalf("create young: %v", err)
+	}
+	jobExec(t, pool, `UPDATE samples SET created_at = $1 WHERE sample_id = 'YOUNG'`, younger.CreatedAt.Add(time.Second))
+	if err := saveOne(RowWrite{Action: audit.ImportResults, Row: row(younger.ID, "YOUNG", "5"), JobCreatedAt: younger.CreatedAt}); err != nil {
+		t.Fatalf("update sample created after job: %v", err)
+	}
+	if value, audits := stored("YOUNG"); value != "5" || audits != 2 {
+		t.Fatalf("YOUNG = value %q audits %d, want the update", value, audits)
+	}
+}
+
 func assertJSON(t *testing.T, got, want string) {
 	t.Helper()
 	var g, w any
@@ -513,14 +632,14 @@ func TestPGStoreSavesRowsTogether(t *testing.T) {
 	}
 
 	mixed := []RowWrite{
-		{audit.ImportCreate, row(3, "NEW-1", "0.00001")},
-		{audit.ImportOverwrite, row(4, "MINE", "2")},
-		{audit.ImportCreate, row(5, "THEIRS", "3")},
-		{audit.ImportOverwrite, row(6, "THEIRS", "4")},
-		{audit.ImportOverwrite, row(7, "GONE", "5")},
-		{audit.ImportResults, row(8, "GONE", "6")},
-		{audit.ImportResults, row(9, "RESULTS", "7")},
-		{audit.ImportCreate, row(10, "NEW-2", "8")},
+		{Action: audit.ImportCreate, Row: row(3, "NEW-1", "0.00001")},
+		{Action: audit.ImportOverwrite, Row: row(4, "MINE", "2"), JobCreatedAt: testJobQueuedAt},
+		{Action: audit.ImportCreate, Row: row(5, "THEIRS", "3")},
+		{Action: audit.ImportOverwrite, Row: row(6, "THEIRS", "4"), JobCreatedAt: testJobQueuedAt},
+		{Action: audit.ImportOverwrite, Row: row(7, "GONE", "5"), JobCreatedAt: testJobQueuedAt},
+		{Action: audit.ImportResults, Row: row(8, "GONE", "6")},
+		{Action: audit.ImportResults, Row: row(9, "RESULTS", "7")},
+		{Action: audit.ImportCreate, Row: row(10, "NEW-2", "8")},
 	}
 	refused, err := store.SaveRows(ctx, mixed, ann, scope)
 	want := []error{nil, nil, ErrDuplicateRace, ErrScopeForbidden, ErrDuplicateRace, ErrSampleNotFound, nil, nil}
@@ -534,10 +653,14 @@ func TestPGStoreSavesRowsTogether(t *testing.T) {
 	}
 
 	for name, bad := range map[string]RowWrite{
-		"a new sample": {audit.ImportCreate, row(12, "BAD", "-1")},
-		"a change":     {audit.ImportResults, row(12, "RESULTS", "-1")},
+		"a new sample": {Action: audit.ImportCreate, Row: row(12, "BAD", "-1")},
+		"a change":     {Action: audit.ImportResults, Row: row(12, "RESULTS", "-1")},
 	} {
-		refused, err := store.SaveRows(ctx, []RowWrite{{audit.ImportCreate, row(11, "NEW-3", "1")}, {audit.ImportResults, row(11, "MINE", "9")}, bad}, ann, scope)
+		refused, err := store.SaveRows(ctx, []RowWrite{
+			{Action: audit.ImportCreate, Row: row(11, "NEW-3", "1")},
+			{Action: audit.ImportResults, Row: row(11, "MINE", "9")},
+			bad,
+		}, ann, scope)
 		if err == nil || refused != nil {
 			t.Errorf("%s with a bad value: refused=%v err=%v, want only an error", name, refused, err)
 		}
