@@ -23,6 +23,7 @@ NOT_PASSED_ON = {
     "docker-compose.yml": {
         "DATABASE_URL": "built from the settings of the database",
         "PORT": "API_PORT chooses the port on the computer",
+        "ORIGIN_VERIFY_SECRET": "no CloudFront on a local computer to add the header",
         "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
         "BACKUP_REQUEST_FILE": "no backups on a local computer",
         "BACKUP_DEBOUNCE": "no backups on a local computer",
