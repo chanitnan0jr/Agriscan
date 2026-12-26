@@ -584,7 +584,7 @@ export default function SamplesPage() {
       <SampleKpis stats={stats} criteria={criteria ?? emptyCriteria} />
       <SampleFilters
         criteria={criteria ?? emptyCriteria}
-        onChange={(next, replace) => setCurrent(next, { replace, state: { sampleFilterUpdate: true } })}
+        onChange={(next, replace) => setCurrent(next, { replace })}
         options={optionsState}
       />
       <div className="samples-results-bar">

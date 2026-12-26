@@ -1,13 +1,13 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { Search } from 'lucide-react'
-import { Link, useLocation, useNavigationType } from 'react-router'
-import { isRecord } from '../../shared/api/client'
+import { Link } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { choiceCopy } from '../../shared/i18n/sampleLabels'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { MultiChoice } from '../../shared/ui/MultiChoice'
+import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleTypes, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
@@ -151,99 +151,85 @@ export function SampleFilters({ criteria, options, onChange }: {
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { key, state } = useLocation()
-  const navigation = useNavigationType()
-  const ownNavigation = navigation !== 'POP' && isRecord(state) && state['sampleFilterUpdate'] === true
   const headingId = useId()
   const dateErrorId = useId()
-  const timer = useRef<number | undefined>(undefined)
-  const composing = useRef(false)
-  const appliedCriteria = useRef(criteria)
-  const [revision, setRevision] = useState(key)
   const [draft, setDraft] = useState(() => readDraft(criteria))
+  const [composing, setComposing] = useState(false)
   const [dateError, setDateError] = useState(false)
   const [datesOpen, setDatesOpen] = useState(false)
   const [resets, setResets] = useState(0)
   const [provinceCleared, setProvinceCleared] = useState(false)
+  const [shown, send] = useSentFilters(criteria, startFrom)
   const locations = options.status === 'ready' ? options.locations : emptyLocations
   const subTypes = options.status === 'ready' ? options.subTypes : emptyVarieties
   const varieties = useMemo(() => [...subTypes].sort((a, b) => a.localeCompare(b, locale, { sensitivity: 'base' })), [subTypes, locale])
   const regions = useMemo(() => [...new Set(locations.map((location) => location.region).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, locale)), [locations, locale])
   const provinces = useMemo(() => {
-    const chosen = criteria.getAll('region')
+    const chosen = shown.getAll('region')
     return [...new Set(locations
       .filter((location) => chosen.length === 0 || chosen.includes(location.region))
       .map((location) => location.province).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale))
-  }, [locations, locale, criteria])
+  }, [locations, locale, shown])
 
   const unavailable = options.status !== 'ready'
 
-  if (revision !== key) {
-    setRevision(key)
-    if (!ownNavigation) {
-      setDraft(readDraft(criteria))
-      setDateError(false)
-      setProvinceCleared(false)
-      setResets(resets + 1)
-    }
+  /** Drops what was typed but not sent, and every notice about it. */
+  function startFrom(filters: URLSearchParams) {
+    setDraft(readDraft(filters))
+    setComposing(false)
+    setDateError(false)
+    setProvinceCleared(false)
+    setResets(resets + 1)
   }
-  useLayoutEffect(() => {
-    if (!ownNavigation) {
-      appliedCriteria.current = criteria
-      window.clearTimeout(timer.current)
-      composing.current = false
-    }
-  }, [criteria, key, ownNavigation])
-  useLayoutEffect(() => () => window.clearTimeout(timer.current), [])
+
+  function clear(event: MouseEvent) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return // opens elsewhere; this page keeps its filters
+    event.preventDefault()
+    const cleared = clearedSampleFilters(shown)
+    startFrom(cleared)
+    send(cleared, () => onChange(cleared, false))
+  }
 
   function commit(changes: Partial<Record<ChipField, string | readonly string[]>>, replace = false) {
-    const previous = appliedCriteria.current
-    const params = new URLSearchParams(previous)
+    const params = new URLSearchParams(shown)
     for (const [field, raw] of Object.entries(changes)) {
       params.delete(field)
       for (const value of [raw].flat()) if (value) params.append(field, value)
     }
     const next = parseSampleCriteria(params)
-    if (!next || next.toString() === previous.toString()) return
-    window.clearTimeout(timer.current)
+    if (!next || next.toString() === shown.toString()) return
     next.delete('page')
-    appliedCriteria.current = next
-    onChange(next, replace)
+    send(next, () => onChange(next, replace))
   }
 
-  function searchChanged(value: string) {
-    setDraft({ ...draft, search: value })
-    window.clearTimeout(timer.current)
-    if (!composing.current) {
-      timer.current = window.setTimeout(() => commit({ search: value }, true), TEXT_DELAY)
-    }
-  }
+  const search = useEffectEvent(() => commit({ search: draft.search }, true))
+  // The filters hold the trimmed text, so a space at the end is no change.
+  const unsent = !composing && draft.search.trim() !== readDraft(shown).search
+  useEffect(() => {
+    if (!unsent) return
+    const timer = window.setTimeout(search, TEXT_DELAY)
+    return () => window.clearTimeout(timer)
+  }, [draft.search, unsent])
 
   function searchKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter' || composing.current || event.nativeEvent.isComposing) return
+    if (event.key !== 'Enter' || composing || event.nativeEvent.isComposing) return
     event.preventDefault()
-    window.clearTimeout(timer.current)
     commit({ search: draft.search }, true)
   }
 
-  function startComposition() {
-    composing.current = true
-    window.clearTimeout(timer.current)
-  }
-
   function finishComposition(value: string) {
-    composing.current = false
-    searchChanged(value)
+    setComposing(false)
+    setDraft({ ...draft, search: value })
   }
 
   function draftText() {
-    return composing.current ? {} : { search: draft.search }
+    return composing ? {} : { search: draft.search }
   }
 
   /** Commits one field. A change of regions also drops the chosen provinces that no longer fit. */
   function change(field: ChipField, value: string | readonly string[]) {
-    const chosen = appliedCriteria.current.getAll('province')
+    const chosen = shown.getAll('province')
     let kept = chosen
     if (field === 'region' && value.length > 0 && !unavailable) {
       kept = chosen.filter((province) => locations.some((location) => location.province === province && value.includes(location.region)))
@@ -254,13 +240,13 @@ export function SampleFilters({ criteria, options, onChange }: {
   }
 
   function choose(field: ChoiceFieldName, update: (current: readonly string[]) => string[]) {
-    change(field, update(appliedCriteria.current.getAll(field)))
+    change(field, update(shown.getAll(field)))
   }
 
   function remove(field: ChipField, value: string) {
     if (field === 'from' || field === 'to') setDateError(false)
     if (field in draft) setDraft({ ...draft, [field]: '' })
-    change(field, appliedCriteria.current.getAll(field).filter((item) => item !== value))
+    change(field, shown.getAll(field).filter((item) => item !== value))
   }
 
   function finishDates(invalidInput: boolean) {
@@ -285,7 +271,7 @@ export function SampleFilters({ criteria, options, onChange }: {
     finishDates(Boolean(event.currentTarget.closest('fieldset')?.querySelector('input:invalid')))
   }
 
-  const hasFilters = sampleFilterFields.some((field) => criteria.has(field))
+  const hasFilters = sampleFilterFields.some((field) => shown.has(field))
 
   return (
     <section aria-labelledby={headingId} className="samples-filters">
@@ -295,30 +281,30 @@ export function SampleFilters({ criteria, options, onChange }: {
           <span className="sr-only">{t.search}</span>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input className="ws-field ws-field-search" name="search" placeholder={t.searchPlaceholder} value={draft.search}
-            onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
-            onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
+            onChange={(event) => setDraft({ ...draft, search: event.currentTarget.value })} onKeyDown={searchKey}
+            onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
         </label>
-        <Disclosure label={dateSummary(criteria, t.dateRange)} className="samples-date-disclosure" onOpenChange={setDatesOpen}>
+        <Disclosure label={dateSummary(shown, t.dateRange)} className="samples-date-disclosure" onOpenChange={setDatesOpen}>
           <DateFields draft={draft} resets={resets} error={dateError} open={datesOpen} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
             onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
         </Disclosure>
-        <FilterChoice name="region" label={t.region} value={criteria.getAll('region')} options={regions} all={t.allRegions}
+        <FilterChoice name="region" label={t.region} value={shown.getAll('region')} options={regions} all={t.allRegions}
           disabled={unavailable} onChange={choose} />
-        <FilterChoice name="province" label={t.province} value={criteria.getAll('province')} options={provinces} all={t.allProvinces}
+        <FilterChoice name="province" label={t.province} value={shown.getAll('province')} options={provinces} all={t.allProvinces}
           disabled={unavailable} onChange={choose} />
-        <FilterChoice name="sub_type" label={t.variety} value={criteria.getAll('sub_type')} options={varieties} all={t.allVarieties}
+        <FilterChoice name="sub_type" label={t.variety} value={shown.getAll('sub_type')} options={varieties} all={t.allVarieties}
           disabled={unavailable} onChange={choose} />
-        <FilterChoice name="sample_type" label={t.sampleType} value={criteria.getAll('sample_type')} options={sampleTypes}
+        <FilterChoice name="sample_type" label={t.sampleType} value={shown.getAll('sample_type')} options={sampleTypes}
           labels={choiceCopy[locale].sample_type} all={t.allSampleTypes} disabled={false} onChange={choose} />
-        <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
+        <FilterSelect name="food_feed_type" label={t.food} value={shown.get('food_feed_type') ?? ''}
           options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => change('food_feed_type', value)} />
       </div>
       {dateError && !datesOpen && <DateError id={dateErrorId} />}
       <OptionsNotice options={options} />
       {provinceCleared && <output className="mt-2 block text-sm text-muted">{t.provinceCleared}</output>}
       <div className="samples-filter-chips">
-        <ActiveFilterChips criteria={criteria} onRemove={remove} />
-        {hasFilters && <Link to={samplesUrl(clearedSampleFilters(criteria))} onClick={() => window.clearTimeout(timer.current)} className="samples-clear-filters">{t.clear}</Link>}
+        <ActiveFilterChips criteria={shown} onRemove={remove} />
+        {hasFilters && <Link to={samplesUrl(clearedSampleFilters(shown))} onClick={clear} className="samples-clear-filters">{t.clear}</Link>}
       </div>
     </section>
   )
