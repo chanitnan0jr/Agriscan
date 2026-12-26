@@ -44,7 +44,7 @@ Measured via `docker images` (containerd image store, distinguishing `CONTENT SI
 
 ## 3. Test 1: Breaking-Point Ramp (`agriscan-rework` Go 1.26)
 
-Workload ([`k6-ramp-go.js`](./scripts/bench/k6-ramp-go.js), `TARGET=read`): 50% Administrator (`lab_all_samples`, 3,000 rows) / 50% Researcher (`own_samples`, 2,000 rows), 20s constant-arrival-rate steps across:
+Workload ([`k6-ramp-go.js`](./scripts/bench/k6-ramp-go.js), `TARGET=read`): 50% Administrator (`lab_all_samples`, 3,000 rows) / 50% Researcher (`own_samples`, 2,000 rows — the roles in effect when measured; since the 2026-12-26/27 role change `policy.go` grants `researcher` `lab_all_samples` on list/filter-options, so re-running with current code queries all 3,000 rows for that 50% share), 20s constant-arrival-rate steps across:
 - **40%** `GET /api/v1/samples?page=&page_size=25&region=&status=`
 - **25%** `GET /api/v1/samples?search=&food_feed_type=&from=&to=&page=1&page_size=25`
 - **25%** `GET /api/v1/sample-details?sample_id=BENCH-XXXXX`

@@ -2,7 +2,7 @@
 
 แผนภาพลำดับการทำงานทั้ง 5 เส้นทางหลักของรุ่น MVP ออกแบบตามโครงสร้าง Clean Layered **`View (React) → Handler + RBAC (net/http) → Service → Repository (pgx) → PostgreSQL / External API`** โดยตัดชิ้นส่วนเกินจำเป็นออกทั้งหมด (Stateless Preview, บันทึกเบื้องหลังใน API, `user_sessions`, Embedded 41 Toxins, 2 Containers บน EC2) เปิดภาพในแต่ละหัวข้อได้ทันที หรือเปิดต้นฉบับ 5 หน้าใน diagrams.net เพื่อแก้ไข [ต้นฉบับแผนภาพ](./AgriScan-Sequence-Diagrams.drawio) · [API Contract](../APIContract/README.md) · [Architecture Diagram](../ArchitectureDiagram/README.md) · [บันทึกส่งต่อ](../agent.md)
 
-> **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` ใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพย่อ ส่วน AWS (CloudFront/S3, SSM, systemd) มีเทมเพลตและสคริปต์ใน `infra/aws` แต่ยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
+> **สถานะเทียบกับโค้ด (ตรวจเมื่อ 25 ธันวาคม 2026; ส่วนบทบาท/ขอบเขตและ Public Snapshot ตรวจตามมติ 26–27 ธันวาคม 2026):** Mermaid ในแต่ละหัวข้อตามรอย `handler → service → store → external` ใน `backend/internal/*` ส่วน SVG/drawio เป็นภาพย่อ (ส่วนที่ล้าสมัยในภาพวาด: ใน `AgriScan-Sequence-Diagrams.drawio` หน้า `4. Public Snapshot` cell `s14` มีข้อความ `ปกปิดกลุ่มเล็ก รวม filter_options และกราฟ` และ `p_s_t`/`p_s_b` มีคำว่า `Privacy + SHA-256`, ใน `seq-public-snapshot.svg` มีข้อความ `ปกปิดกลุ่มเล็ก รวม filter_options และกราฟ`/`Privacy + SHA-256` และใน `seq-export.svg` มีข้อความ `ผ่านสิทธิ์ → ฉีด DataScope (Researcher = own_samples / Admin = lab_all_samples)` ซึ่งไม่ตรง `lab_all_samples` ของ export ปัจจุบัน) ส่วน AWS (CloudFront/S3, SSM, systemd) มีเทมเพลตและสคริปต์ใน `infra/aws` แต่ยังไม่มีหลักฐานการ deploy (`NEEDS CONFIRMATION`)
 >
 > | Sequence | สถานะ | Mermaid |
 > |---|---|---|
@@ -18,10 +18,10 @@
 
 | เส้นทางงาน | ระบบเดิม | รุ่น Rewrite MVP (Lean) |
 |---|---|---|
-| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **6 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (`create` ตรวจ preview token และรหัสซ้ำที่ยืนยัน, `update` ตรวจทั้งไฟล์ แล้วเข้าคิวตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `own/lab` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
+| **Import Sample & ผลตรวจ** | 10 endpoints แตก 3 pipeline, Browser แปลง `.xlsx → .csv` (`ExcelJS`/`PapaParse`), อัปโหลด S3 presigned URL แล้วลบไฟล์ทิ้ง | **6 Endpoints (0 ตาราง staging):** `import-templates` → `POST /imports/preview` (Stateless ตรวจซ้ำ) → `POST /imports` (`create` ตรวจ preview token และรหัสซ้ำที่ยืนยัน, `update` ตรวจทั้งไฟล์ แล้วเข้าคิวตอบ `202`) → ตัวทำงานเบื้องหลังบันทึกครั้งละ 50 แถว (ตรวจ `sample:import_results` ตามขอบเขตของ role: `research_assistant` เฉพาะ `own_samples` อีก 3 บทบาทแล็บ `lab_all_samples` + ปลุก On-Demand DB Backup `+5m`) → `GET /imports/{id}` ความคืบหน้าและ `failed_rows[]`, `GET /imports` ประวัติ |
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
-| **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน แล้วปกปิดกลุ่ม `< 5` ใน `internal/snapshot` (ห้าม fallback), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
+| **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน (`lab_all_samples`) แล้วคำนวณ `BuildSections` แสดงยอดสรุปทุกขนาดกลุ่มโดยไม่ปกปิด (`suppressed_count` = 0 ตามมติ 27 ธันวาคม 2026 ที่แทนการปกปิด `< 5` เดิม เก็บเฉพาะยอดรวมไม่มีข้อมูลรายตัวอย่าง), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
 | **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **10 Auth Endpoints + `user_sessions`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` · หนึ่งแถวต่อหนึ่งอุปกรณ์ จึงออกจากระบบทีละเครื่องได้ |
 
 ---
@@ -38,70 +38,85 @@
 
 ```mermaid
 sequenceDiagram
-  actor U as Researcher or Admin
+  actor U as Lab account role
   participant H as ingestion Handler
   participant S as ingestion Service
   participant W as import worker
   participant DB as PostgreSQL
   U->>H: POST /api/v1/imports/preview multipart file and mode
-  H->>H: rate limit 2 rps, one upload at a time, MaxBytesReader 20 MiB plus 2 MiB
-  H->>S: Preview with actor, mode, file
-  S->>S: requireModeScope via rbac.Resolve
-  alt role lacks import action
-    S-->>H: ErrInsufficientPermission
-    H-->>U: 403 INSUFFICIENT_PERMISSION
-  else file too large or bad format
-    S-->>H: ErrFileTooLarge or ErrInvalidFileFormat
-    H-->>U: 413 FILE_TOO_LARGE or 422 INVALID_FILE_FORMAT
-  else ok
-    S->>DB: batch lookup of duplicate and unmatched sample_ids
-    S->>S: sign preview_token HMAC with uid, mode, file sha256, duplicate set sha256, exp 15m
-    S-->>H: PreviewResponse
-    H-->>U: 200 duplicates, failed_rows, preview_token create mode only
+  H->>H: NoStore then importLimiter rate limit 2 rps burst 5, then route guard rbac.Require (import_create or import_results)
+  alt IP rate limit exceeded (before guard)
+    H-->>U: 429 RATE_LIMIT_EXCEEDED with Retry-After
+  else guest without token, or authenticated role may import nothing such as user (guard runs before reading upload)
+    H-->>U: 401 MISSING_TOKEN or 403 INSUFFICIENT_PERMISSION
+  else guard passed, parseMultipartUpload in H (one upload at a time via tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB)
+    alt another upload running, body over cap, bad multipart or missing file field
+      H-->>U: 429 RATE_LIMIT_EXCEEDED (Retry-After 1), 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
+    else upload parsed in H
+      H->>S: Preview with actor, mode, file
+      S->>S: requireModeScope via rbac.Resolve on action of mode (create import_create, update import_results)
+      alt invalid mode or role lacks mode action
+        S-->>H: ErrValidation or ErrInsufficientPermission
+        H-->>U: 400 VALIDATION_ERROR or 403 INSUFFICIENT_PERMISSION
+      else file too large, bad extension or empty (loadImportFile)
+        S-->>H: ErrFileTooLarge or ErrInvalidFileFormat
+        H-->>U: 413 FILE_TOO_LARGE or 422 INVALID_FILE_FORMAT
+      else ok
+        S->>DB: batch lookup of duplicate and unmatched sample_ids
+        S->>S: update rows outside own_samples scope go to failed_rows SCOPE_FORBIDDEN (research_assistant) and create mode lists duplicates without owner filter
+        S->>S: sign preview_token HMAC for create mode with uid, mode, file sha256, duplicate set sha256, exp 15m
+        S-->>H: PreviewResponse
+        H-->>U: 200 duplicates, failed_rows, preview_token create mode only
+      end
+    end
   end
   U->>H: POST /api/v1/imports same file, mode, preview_token, duplicate_policy, confirmed_duplicate_ids
-  H->>H: rate limit 2 rps burst 5, one upload at a time, MaxBytesReader 20 MiB plus 2 MiB
-  alt refused before Start (in this order: rate limit, guest, another upload, size, form fields)
-    H-->>U: 429 RATE_LIMIT_EXCEEDED, 401 MISSING_TOKEN, 429 RATE_LIMIT_EXCEEDED, 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
-  else upload parsed in H
-    H->>S: Start
-    S->>S: requireModeScope, create duplicate_policy check, loadImportFile size, extension and non-empty check
-    alt invalid mode or create policy, role lacks mode action, bad format or file over size limit
-      S-->>H: ErrValidation, ErrInsufficientPermission, ErrInvalidFileFormat or ErrFileTooLarge
-      H-->>U: 400 VALIDATION_ERROR, 403 INSUFFICIENT_PERMISSION, 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
-    else common checks pass
-      alt create mode: check preview token and confirmed duplicates
-        S->>S: verifyPreviewToken (uid, mode, file sha256, ext, exp), check confirmed count, set TotalRows from claims.Rows
-        alt token invalid or expired, file changed, or confirmed count over rows
-          S-->>H: ErrPreviewInvalid
-          H-->>U: 422 PREVIEW_INVALID
+  H->>H: NoStore, importLimiter 2 rps burst 5, then route guard rbac.Require (import_create or import_results) before reading upload
+  alt refused by limiter or guard before upload read
+    H-->>U: 429 RATE_LIMIT_EXCEEDED (limiter), 401 MISSING_TOKEN (guest), or 403 INSUFFICIENT_PERMISSION (role may import nothing)
+  else guard passed, parseMultipartUpload in H (authenticated, tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB)
+    alt another upload running, body over cap, bad multipart, missing file or bad confirmed_duplicate_ids JSON
+      H-->>U: 429 RATE_LIMIT_EXCEEDED (Retry-After 1), 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
+    else upload parsed in H
+      H->>S: Start
+      S->>S: requireModeScope, create duplicate_policy check, loadImportFile size, extension and non-empty check
+      alt invalid mode or create policy, role lacks mode action, bad format or file over size limit
+        S-->>H: ErrValidation, ErrInsufficientPermission, ErrInvalidFileFormat or ErrFileTooLarge
+        H-->>U: 400 VALIDATION_ERROR, 403 INSUFFICIENT_PERMISSION, 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
+      else common checks pass
+        alt create mode: check preview token and confirmed duplicates
+          S->>S: verifyPreviewToken (uid, mode, file sha256, ext, exp), check confirmed count, set TotalRows from claims.Rows
+          alt token invalid or expired, file changed, or confirmed count over rows
+            S-->>H: ErrPreviewInvalid
+            H-->>U: 422 PREVIEW_INVALID
+          end
+          opt confirmed IDs present
+            S->>DB: FindExistingBySampleIDs for confirmed IDs
+            DB-->>S: current samples by ID
+          end
+          S->>S: matchesDuplicates on normalized confirmed IDs and current sample PKs
+          alt confirmed IDs not in preview duplicate set, gone, or replaced
+            S-->>H: ErrPreviewInvalid
+            H-->>U: 422 PREVIEW_INVALID
+          end
+        else update mode: scan whole file before queueing
+          S->>S: scanValidated checks header spec, scans all rows for report cost budget, counts TotalRows
+          alt bad header or file format, or report cost budget exceeded
+            S-->>H: ErrInvalidFileFormat or ErrReportTooLarge
+            H-->>U: 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
+          end
         end
-        opt confirmed IDs present
-          S->>DB: FindExistingBySampleIDs for confirmed IDs
-          DB-->>S: current samples by ID
+        S->>DB: CreateJob insert import_jobs with the file and TotalRows
+        alt an unfinished job of the same account exists
+          DB-->>S: unique violation on uq_import_jobs_active_user
+          S-->>H: ErrImportInProgress
+          H-->>U: 409 IMPORT_IN_PROGRESS
+        else ok
+          DB-->>S: inserted job
+          S->>W: wake worker without blocking
+          S-->>H: queued job
+          H-->>U: 202 job id, status queued, Location /api/v1/imports/id
         end
-        S->>S: matchesDuplicates on normalized confirmed IDs and current sample PKs
-        alt confirmed IDs not in preview duplicate set, gone, or replaced
-          S-->>H: ErrPreviewInvalid
-          H-->>U: 422 PREVIEW_INVALID
-        end
-      else update mode: scan whole file before queueing
-        S->>S: scanValidated checks header spec, scans all rows for report cost budget, counts TotalRows
-        alt bad header or file format, or report cost budget exceeded
-          S-->>H: ErrInvalidFileFormat or ErrReportTooLarge
-          H-->>U: 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
-        end
-      end
-      S->>DB: CreateJob insert import_jobs with the file and TotalRows
-      alt an unfinished job of the same account exists
-        DB-->>S: unique violation on uq_import_jobs_active_user
-        S-->>H: ErrImportInProgress
-        H-->>U: 409 IMPORT_IN_PROGRESS
-      else ok
-        DB-->>S: inserted job
-        S->>W: wake worker without blocking
-        S-->>H: queued job
-        H-->>U: 202 job id, status queued, Location /api/v1/imports/id
       end
     end
   end
@@ -112,9 +127,9 @@ sequenceDiagram
   loop up to 50 rows not saved yet, in one transaction
     alt create mode
       W->>DB: samples, mycotoxin_results and audit_logs with import_id of all rows
-      Note over W,DB: new id inserts. confirmed duplicate overwrites only if own or lab scope allows. race on unique key gives DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
+      Note over W,DB: new id inserts. confirmed duplicate overwrites only if import_results scope allows (research_assistant own_samples, other 3 lab roles lab_all_samples). scope failure or race gives SCOPE_FORBIDDEN or DUPLICATE_REQUIRES_CONFIRMATION in failed_rows
     else update mode
-      W->>DB: lock each sample, check CanAccessOwner, update provided columns, audit_logs
+      W->>DB: lock each sample, check CanAccessOwner with import_results scope, update provided columns, audit_logs (outside scope row gets SCOPE_FORBIDDEN in failed_rows)
     end
     opt the database refuses the transaction
       W->>DB: the same rows one by one, so only the bad row is reported
@@ -124,8 +139,14 @@ sequenceDiagram
   W->>DB: completed or failed, counts and report, file removed
   W->>W: request a backup when rows were written (debounce 5m, max 15m, marker file for the host)
   loop until the job has ended, or later from the history
-    U->>H: GET /api/v1/imports/id
-    H-->>U: 200 progress, then unmatched_sample_ids and failed_rows
+    U->>H: GET /api/v1/imports/id with route guard rbac.Require (import_results)
+    alt guest or role without import_results
+      H-->>U: 401 MISSING_TOKEN or 403 INSUFFICIENT_PERMISSION
+    else job outside own_samples job scope (research_assistant reading another users job) or missing id
+      H-->>U: 404 RESOURCE_NOT_FOUND
+    else in scope (research_assistant sees own jobs, other 3 lab roles see all lab jobs)
+      H-->>U: 200 progress, then unmatched_sample_ids and failed_rows
+    end
   end
 ```
 
@@ -143,18 +164,18 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  actor U as Researcher or Admin
+  actor U as Lab account role
   participant H as export Handler
   participant S as export Service
   participant ST as export PGStore
   U->>H: GET /api/v1/samples/export?format=csv or xlsx with filters
-  H->>H: NoStore, rate limit 2 rps, rbac.Require sample:export_records
+  H->>H: NoStore, rate limit 2 rps, rbac.Require sample:export_records (all 4 lab roles get lab_all_samples)
   alt Guest
     H-->>U: 401 MISSING_TOKEN
-  else no permission
+  else authenticated user without action (user role)
     H-->>U: 403 INSUFFICIENT_PERMISSION
   end
-  H->>H: parse filters with own_samples scope, repeated region province sub_type
+  H->>H: parse filters with lab_all_samples scope from context, repeated region province sub_type
   H->>S: Export
   alt invalid filter or too many values
     S-->>H: ErrValidation
@@ -164,7 +185,7 @@ sequenceDiagram
     H-->>U: 429 RATE_LIMIT_EXCEEDED with Retry-After
   else ok
     S->>ST: StreamSamples in one transaction
-    ST->>ST: preflight, selected ids outside scope gives ErrScopeForbidden
+    ST->>ST: preflight, ErrScopeForbidden on invalid scope (or selected ids outside own_samples scope which policy does not grant here now)
     alt scope or empty result before first byte
       ST-->>H: ErrScopeForbidden or ErrNoRecordsToExport
       H-->>U: 403 SCOPE_FORBIDDEN or 404 NO_RECORDS_TO_EXPORT
@@ -194,14 +215,14 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  actor U as Researcher or Admin
+  actor U as Lab account role
   participant D as dashboard Service
   participant W as weather Service
   participant DB as PostgreSQL
   participant N as NASA POWER
   par KPI request
     U->>D: GET /api/v1/dashboard with filters
-    D->>D: rbac dashboard:view_internal, validate filter and value limit
+    D->>D: rbac.Require dashboard:view_internal gives lab_all_samples scope for all 4 lab roles, validate filter and value limit
     D->>DB: load filter options and scoped sample rows
     D-->>U: 200 schema_version 2 sections
   and Weather request
@@ -223,22 +244,22 @@ sequenceDiagram
       end
     end
   end
-  Note over D,W: Guest gets 401 MISSING_TOKEN, invalid or oversize filter gets 400 VALIDATION_ERROR, DB failure gets 503 SERVICE_UNAVAILABLE
+  Note over D,W: Guest gets 401 MISSING_TOKEN, user role without dashboard:view_internal gets 403 INSUFFICIENT_PERMISSION, invalid or oversize filter gets 400 VALIDATION_ERROR, DB failure gets 503 SERVICE_UNAVAILABLE
 ```
 
 ---
 
 ## 5. Sequence 4: Public Dashboard Snapshot v2 & Guest Delivery
 
-สร้าง v2 หลังปกปิดข้อมูลทุก section รวม `filter_options` และป้ายกราฟ ให้ publisher เขียนไฟล์ข้อมูลก่อน manifest บน prefix v2 แล้วตรวจทั้งสองผ่าน CloudFront ก่อนปล่อยตัวอ่านรุ่นใหม่ [US-DASH-04](../UserStory/Dashboard.md#us-dash-04) · [ลำดับการปล่อยและย้อนกลับ](../TechStack/Infrastructure.md#snapshot-cutover)
+สร้าง v2 จากยอดสรุปของ Sample ทั้งแล็บ (`lab_all_samples`) ครบทุก section โดยเผยแพร่ทุกขนาดกลุ่มและไม่ปกปิดกลุ่ม `< 5` (มติเจ้าของ 27 ธันวาคม 2026 แทนกติกาปกปิดของ Q7 เดิม) ให้ publisher เขียนไฟล์ข้อมูลก่อน manifest บน prefix v2 แล้วตรวจทั้งสองผ่าน CloudFront ก่อนปล่อยตัวอ่านรุ่นใหม่ [US-DASH-04](../UserStory/Dashboard.md#us-dash-04) · [ลำดับการปล่อยและย้อนกลับ](../TechStack/Infrastructure.md#snapshot-cutover)
 
 ![ลำดับการเผยแพร่ Public Snapshot v2 และการเปิดดูจาก CloudFront/S3 โดยตรง](./seq-public-snapshot.svg)
 
 ### 5.1 สถานะจริง: โค้ด IMPLEMENTED, การ deploy ยังไม่ยืนยัน
 
-- **ผู้ผลิต:** `agriscan snapshot publish (--stdout | --out-dir DIR)` ([`cmd/agriscan/snapshot.go`](../../backend/cmd/agriscan/snapshot.go), [`internal/snapshot`](../../backend/internal/snapshot/README.md)) Go ไม่อัปโหลด S3 เอง
-- **การเผยแพร่:** workflow [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) (รายชั่วโมง เมื่อ `SNAPSHOT_ENABLED == true`) สั่ง SSM ให้ [`publish-snapshot`](../../infra/aws/publish-snapshot) อัปโหลดไฟล์เวอร์ชันก่อน manifest ยังไม่มีหลักฐานว่ารันจริง (`NEEDS CONFIRMATION`)
-- **ผู้บริโภค:** [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) อ่าน `manifest.json` จาก `VITE_SNAPSHOT_URL`, ตรวจ schema ด้วย Zod, ใช้ Cache API `agriscan-public-snapshot-v2` และคำนวณ `fresh`/`stale` จาก `expires_at`
+- **ผู้ผลิต:** `agriscan snapshot publish (--stdout | --out-dir DIR)` ([`cmd/agriscan/snapshot.go`](../../backend/cmd/agriscan/snapshot.go), [`internal/snapshot`](../../backend/internal/snapshot/README.md)) Go ไม่อัปโหลด S3 เอง · ใน payload `sections` มาจาก `dashboard.BuildSections` บนแถว `lab_all_samples` จึงมีทุกกลุ่ม (`suppressed_count` = 0, heatmap มี `positive_count`, `kpis`/`summary` และตัวเลขไม่เป็น `null` เพราะกลุ่มเล็ก, `dominant_toxin`/`most_common_pair` เป็นสตริงและเป็น `"None"` เมื่อไม่มีค่า) เก็บเฉพาะยอดสรุปไม่มีรหัสตัวอย่าง/บัญชี/ผลตรวจรายตัวอย่าง ส่วน `null` เหลือเฉพาะ `filter_options.date_range` และ `data_through` เมื่อไม่มีวันเก็บ และ `weather` เมื่อไม่ได้ต่อ weather source หรือไม่มีจังหวัด (ใน `weather.data` เป็น `null` เมื่อ `status` = `unavailable`) ดู [สัญญา Snapshot](../APIContract/README.md#public-privacy)
+- **การเผยแพร่:** workflow [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) (รายชั่วโมง เมื่อ `SNAPSHOT_ENABLED == true`) สั่ง SSM ให้ [`publish-snapshot`](../../infra/aws/publish-snapshot) อัปโหลดไฟล์เวอร์ชันก่อน manifest (ตรวจด้วย `scripts/ci/snapshot.py` ซึ่งบังคับ `suppressed_count` = 0 และไม่มีกลุ่มถูกซ่อน) ยังไม่มีหลักฐานว่ารันจริง (`NEEDS CONFIRMATION`)
+- **ผู้บริโภค:** [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts) อ่าน `manifest.json` จาก `VITE_SNAPSHOT_URL`, ตรวจ SHA-256 และ schema ด้วย Zod, ใช้ Cache API `agriscan-public-snapshot-v2` และคำนวณ `fresh`/`stale` จาก `expires_at` · schema ปฏิเสธฟิลด์ที่ไม่รู้จัก เมื่อเปลี่ยนรูปของไฟล์จึงต้องปล่อยหน้าเว็บที่อ่านรูปใหม่ได้ก่อน
 
 ```mermaid
 sequenceDiagram
