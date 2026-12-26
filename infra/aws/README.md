@@ -105,22 +105,120 @@ aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outp
 
 ## ซ้อมกู้คืน PostgreSQL 16
 
-ใช้เครื่องกู้คืนที่มี AWS CLI, PostgreSQL client 16 และสิทธิ์อ่าน object ที่เลือก ตั้ง `BACKUP_BUCKET` จาก output และ `BACKUP_KEY` จากบันทึกงานสำรอง ตั้ง `PGHOST`, `PGPORT`, `PGUSER` ให้ชี้ไปยัง PostgreSQL 16 สำหรับซ้อมกู้ ใช้ฐานใหม่ทุกครั้ง
+รันใน Bash ของ root บน EC2 ที่จะกู้คืน ใช้ PostgreSQL 16 ใน Compose และ role ที่ตั้งไว้แล้วผ่าน [db-roles.sql](db-roles.sql) ตั้ง `BACKUP_KEY` จากบันทึกงานสำรองและงด deploy จนกว่าจะตรวจผลเสร็จ ซ้อมกับเครื่องแยกอย่างน้อยไตรมาสละครั้ง
+
+บันทึกฟังก์ชันไว้ในไฟล์สิทธิ์ 0600 เพื่อใช้ย้อนกลับจาก shell ใหม่ ไฟล์นี้ไม่มีรหัสผ่าน
 
 ```bash
 set -euo pipefail
 umask 077
+install -m 0600 /dev/null /root/agriscan-restore.sh
+cat > /root/agriscan-restore.sh <<'RESTORE_SH'
+cd /opt/agriscan
+source /etc/agriscan/release.conf
+export AWS_REGION
+compose=(docker compose --env-file .env.ec2 -f docker-compose.ec2.yml)
+backup_triggers=(agriscan-backup-on-demand.path agriscan-backup-daily.timer agriscan-backup-weekly.timer)
+
+db_admin() {
+  "${compose[@]}" exec -T db sh -ec 'tool=$1; shift; exec "$tool" -U "$POSTGRES_USER" "$@"' sh "$@"
+}
+check_samples() {
+  db_admin psql -X -v ON_ERROR_STOP=1 -d "$1" -c 'SET ROLE agriscan_app' \
+    -c 'SELECT (SELECT count(*) FROM samples) AS samples, (SELECT count(*) FROM mycotoxin_results) AS results'
+}
+begin_cutover() {
+  systemctl stop "${backup_triggers[@]}"
+  systemctl stop agriscan-backup@{on-demand,daily,weekly}.service
+  exec 9>/run/agriscan-release.lock
+  flock -w 120 9
+  "${compose[@]}" stop api
+}
+swap_databases() {
+  db_admin psql -X -v ON_ERROR_STOP=1 -d postgres -v live="$1" -v incoming="$2" -v saved="$3" <<'SQL'
+SELECT datname, pg_terminate_backend(pid, 5000)
+FROM pg_stat_activity WHERE datname IN (:'live', :'incoming');
+BEGIN;
+ALTER DATABASE :"live" RENAME TO :"saved";
+ALTER DATABASE :"incoming" RENAME TO :"live";
+COMMIT;
+SQL
+}
+finish_cutover() {
+  "${compose[@]}" up -d --no-deps --wait --wait-timeout 120 api
+  curl -fsS --max-time 15 --retry 3 --retry-all-errors "$SITE_URL/health"
+  check_samples agriscan
+  exec 9>&-
+  systemctl start "${backup_triggers[@]}"
+}
+RESTORE_SH
+source /root/agriscan-restore.sh
+
 dump=$(mktemp)
 trap 'rm -f "$dump"' EXIT
 aws s3 cp "s3://$BACKUP_BUCKET/$BACKUP_KEY" "$dump"
-pg_restore --list "$dump" >/dev/null
-restore_db="agriscan_restore_$(date +%s)"
-createdb --template=template0 "$restore_db"
-pg_restore --exit-on-error --no-owner --no-privileges --dbname="$restore_db" "$dump"
-psql -X -v ON_ERROR_STOP=1 -d "$restore_db" -c 'SELECT (SELECT count(*) FROM samples) AS samples, (SELECT count(*) FROM mycotoxin_results) AS results'
+db_admin pg_restore --list < "$dump" >/dev/null
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+restore_db="agriscan_restore_$stamp"
+old_db="agriscan_before_$stamp"
+printf 'restore_db=%s old_db=%s\n' "$restore_db" "$old_db"
+db_admin createdb --template=template0 "$restore_db"
+db_admin psql -X -v ON_ERROR_STOP=1 -d "$restore_db" <<'SQL'
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO agriscan_migrator;
+GRANT USAGE ON SCHEMA public TO agriscan_app, agriscan_backup;
+ALTER DEFAULT PRIVILEGES FOR ROLE agriscan_migrator IN SCHEMA public GRANT SELECT ON TABLES TO agriscan_backup;
+ALTER DEFAULT PRIVILEGES FOR ROLE agriscan_migrator IN SCHEMA public GRANT SELECT ON SEQUENCES TO agriscan_backup;
+SQL
+db_admin pg_restore --exit-on-error --no-owner --no-privileges --role=agriscan_migrator --dbname="$restore_db" < "$dump"
+db_admin psql -X -v ON_ERROR_STOP=1 -d "$restore_db" -c 'SET ROLE agriscan_migrator' -f - < db-grants.sql
+check_samples "$restore_db"
 ```
 
-เทียบจำนวนกับยอด ณ เวลาสำรอง ตรวจผลตัวอย่างและสิทธิ์ของ role ที่แอปใช้ก่อนเปลี่ยน `DATABASE_URL` เก็บฐานเดิมไว้จนผ่านการตรวจหลังสลับ ซ้อมจาก S3 อย่างน้อยไตรมาสละครั้ง
+เทียบจำนวนกับยอด ณ เวลาสำรองและตรวจผลตัวอย่างก่อนสลับ Compose ต่อฐาน `agriscan` เสมอ ให้สลับชื่อจากฐาน `postgres` และเก็บชื่อที่พิมพ์ไว้สำหรับย้อนกลับ ใช้ backup ที่ schema ตรงกับ image ใน `.env.ec2` เท่านั้น
+
+```bash
+version=$(db_admin psql -XAt -v ON_ERROR_STOP=1 -d "$restore_db" \
+  -c 'SELECT MAX(version_id) FROM goose_db_version WHERE is_applied')
+[[ "$version" =~ ^[0-9]+$ ]] && grep -Fx "SCHEMA_VERSION=$version" .env.ec2 || exit 1
+
+begin_cutover
+swap_databases agriscan "$restore_db" "$old_db"
+finish_cutover
+```
+
+หากขั้นตอนตั้งแต่ `begin_cutover` ล้มเหลว ให้ปิด shell เดิมเพื่อปล่อย lock แล้วรันบล็อกนี้ใน Bash ของ root ใหม่ Compose ใช้ฐานชื่อ `agriscan` หากยังเห็นชื่อ `restore_db` ที่บันทึกไว้ แสดงว่าชื่อ `agriscan` ยังชี้ไปที่ฐานเดิม หากเห็นชื่อ `old_db` แสดงว่าชื่อ `agriscan` ชี้ไปที่ฐานที่กู้แล้ว
+
+```bash
+set -euo pipefail
+cd /opt/agriscan
+source /etc/agriscan/release.conf
+export AWS_REGION
+compose=(docker compose --env-file .env.ec2 -f docker-compose.ec2.yml)
+exec 9>/run/agriscan-release.lock
+flock -w 120 9
+"${compose[@]}" exec -T db sh -ec 'exec psql -U "$POSTGRES_USER" -X -v ON_ERROR_STOP=1 -d postgres' <<'SQL'
+SELECT datname FROM pg_database
+WHERE datname = 'agriscan' OR datname ~ '^agriscan_(restore|before)_'
+ORDER BY datname;
+SQL
+"${compose[@]}" up -d --no-deps --wait --wait-timeout 120 api
+exec 9>&-
+systemctl start agriscan-backup-on-demand.path agriscan-backup-daily.timer agriscan-backup-weekly.timer
+curl -fsS --max-time 15 --retry 3 --retry-all-errors "$SITE_URL/health"
+```
+
+หากต้องย้อนกลับหลังสลับสำเร็จ ให้ตรวจข้อมูลที่เขียนหลังสลับก่อน เปิด Bash ของ root ใหม่แล้วกรอกค่าที่บันทึกไว้ตามลำดับ `restore_db` ตามด้วย `old_db`
+
+```bash
+set -euo pipefail
+source /root/agriscan-restore.sh
+read -r -p 'กรอก restore_db และ old_db คั่นด้วยช่องว่าง: ' restore_db old_db
+: "${restore_db:?}" "${old_db:?}"
+begin_cutover
+swap_databases agriscan "$old_db" "$restore_db"
+finish_cutover
+```
 
 ## ตรวจรับก่อนเปิดบริการ
 

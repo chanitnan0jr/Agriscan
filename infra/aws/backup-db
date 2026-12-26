@@ -6,21 +6,44 @@ cd /opt/agriscan
 case ${1:-} in on-demand|daily|weekly) kind=$1 ;; *) echo 'usage: backup-db <on-demand|daily|weekly>' >&2; exit 2 ;; esac
 exec 9>/run/agriscan-release.lock
 flock -w 600 9
-# Consume the API's request marker only once we hold the lock, so a lock timeout leaves it for the
-# path unit to retry. A commit that lands during the dump writes a new marker and triggers another
-# run. The marker content is never read.
-rm -f /opt/agriscan/backup-requests/request
-# shellcheck source=/dev/null
-source /etc/agriscan/release.conf
-# shellcheck source=/dev/null
-source /opt/agriscan/bin/backup-lib.sh
-export AWS_REGION
-mountpoint -q /srv/agriscan-db
-[[ -s .env.ec2 ]]
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-# shellcheck disable=SC2034 # both are read by backup-lib.sh
-env_file=.env.ec2
-# shellcheck disable=SC2034
-compose=(docker compose --env-file .env.ec2 -f docker-compose.ec2.yml)
-backup_dump "$kind/$(date -u +%Y%m%dT%H%M%SZ).dump"
+# Consume the API's marker only on demand and under the lock. A commit during the dump can then
+# write a new marker for the path unit, even if a timer runs while this job waits to retry.
+if [[ "$kind" == on-demand ]]; then
+  rm -f /opt/agriscan/backup-requests/request
+fi
+
+run_backup() {
+  # shellcheck source=/dev/null
+  source /etc/agriscan/release.conf
+  # shellcheck source=/dev/null
+  source /opt/agriscan/bin/backup-lib.sh
+  export AWS_REGION
+  mountpoint -q /srv/agriscan-db
+  [[ -s .env.ec2 ]]
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  # shellcheck disable=SC2034 # both are read by backup-lib.sh
+  env_file=.env.ec2
+  # shellcheck disable=SC2034
+  compose=(docker compose --env-file .env.ec2 -f docker-compose.ec2.yml)
+  backup_dump "$kind/$(date -u +%Y%m%dT%H%M%SZ).dump"
+}
+
+# The tries are made here and not by systemd: a unit that reaches its start limit also stops the path
+# unit, and a marker put back would start the job again at once. A timer has a next run and tries once.
+for attempt in 1 2 3; do
+  # Wait on the child so that errexit still applies inside backup_dump.
+  run_backup &
+  if wait "$!"; then
+    exit 0
+  else
+    status=$?
+  fi
+  [[ "$kind" == on-demand && "$attempt" -lt 3 ]] || exit "$status"
+  # Keep any new marker for the path unit and let other jobs use the lock during the pause.
+  flock -u 9
+  echo "On-demand backup attempt $attempt failed; retrying in 30s" >&2
+  sleep 30
+  # The marker is gone, so giving up here would lose the request. TimeoutStartSec of the unit ends a long wait.
+  flock 9
+done

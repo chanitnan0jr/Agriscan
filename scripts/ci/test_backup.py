@@ -14,10 +14,18 @@ STUB = r'''#!/usr/bin/env bash
 set -eu
 record() {
   echo "$1" >> events
+  if [[ "$1" == "$REQUEST_ON" ]] && [[ ! -e request-written ]]; then
+    printf 'new request\n' > backup-requests/request
+    touch request-written
+  fi
   if [[ ",$FAIL," == *",$1,"* ]]; then exit 1; fi
+  if [[ "$1" == "$FAIL_ONCE" ]] && [[ ! -e failed ]]; then touch failed; exit 1; fi
 }
 case "$(basename "$0") $*" in
-  mountpoint*) record mount ;;
+  mountpoint*) # the first step of every try
+    if flock -n lock true; then echo "a try without the release lock" >&2; exit 2; fi
+    record mount ;;
+  "sleep 30") flock -n lock true && record pause ;;
   "aws s3 cp"*) echo "$4" > uploaded; record upload ;;
   "docker compose "*"pg_restore --list") record verify; grep -q dump ;;
   "docker compose "*"exec psql "*)
@@ -36,7 +44,7 @@ class BackupDbTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for tool in ("aws", "docker", "mountpoint"):
+        for tool in ("aws", "docker", "mountpoint", "sleep"):
             (self.root / tool).write_text(STUB)
             (self.root / tool).chmod(0o700)
         script = (AWS / "backup-db").read_text()
@@ -52,9 +60,11 @@ class BackupDbTest(unittest.TestCase):
         (self.root / "release.conf").write_text("AWS_REGION=test\nBACKUP_BUCKET=backups\n")
         (self.root / ".env.ec2").write_text("BACKUP_PASSWORD=" + "a" * 32 + "\nAPI_IMAGE=ecr/repo@sha256:" + "a" * 64 + "\n")
 
-    def run_backup(self, *args, failure=""):
-        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL=failure)
-        return subprocess.run(["bash", "backup-db", *args], cwd=self.root, env=env, capture_output=True, text=True)
+    def run_backup(self, *args, failure="", fail_once="", request_on=""):
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                   FAIL=failure, FAIL_ONCE=fail_once, REQUEST_ON=request_on)
+        return subprocess.run(["bash", "backup-db", *args], cwd=self.root, env=env,
+                              capture_output=True, text=True, timeout=10)
 
     def events(self):
         path = self.root / "events"
@@ -84,6 +94,37 @@ class BackupDbTest(unittest.TestCase):
         self.assertEqual(self.run_backup("on-demand").returncode, 0)
         self.assertFalse(self.marker.exists())
 
+    def test_on_demand_retries_dump_without_another_request(self):
+        result = self.run_backup("on-demand", fail_once="dump")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.events(), ["mount", "dump", "pause", "mount", "dump", "verify", "upload"])
+        self.assertFalse(self.marker.exists())
+
+    def test_on_demand_retries_upload_and_keeps_a_new_request(self):
+        result = self.run_backup("on-demand", fail_once="upload", request_on="dump")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attempt = ["mount", "dump", "verify", "upload"]
+        self.assertEqual(self.events(), attempt + ["pause"] + attempt)
+        self.assertEqual(self.marker.read_text(), "new request\n")
+        self.assertEqual(self.run_backup("on-demand").returncode, 0)
+        self.assertEqual(self.events(), attempt + ["pause"] + attempt + attempt)
+        self.assertFalse(self.marker.exists())
+
+    def test_persistent_failure_stops_after_three_attempts(self):
+        result = self.run_backup("on-demand", failure="dump")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.events(), ["mount", "dump", "pause"] * 2 + ["mount", "dump"])
+        self.assertFalse(self.marker.exists())
+
+    def test_scheduled_failure_does_not_consume_a_pending_request(self):
+        for kind in ("daily", "weekly"):
+            with self.subTest(kind=kind):
+                self.marker.write_text("new request\n")
+                result = self.run_backup(kind, failure="dump")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(self.marker.exists())
+                self.assertEqual(self.marker.read_text(), "new request\n")
+
     def test_lock_timeout_keeps_the_marker_for_retry(self):
         holder = subprocess.Popen(["flock", "lock", "sleep", "5"], cwd=self.root)
         self.addCleanup(holder.wait)
@@ -107,6 +148,11 @@ class BackupDbTest(unittest.TestCase):
                 self.assertEqual(self.events()[-1], failure)
                 if failure != "upload":
                     self.assertNotIn("upload", self.events())
+        for kind in ("daily", "weekly"):
+            with self.subTest(kind=kind):
+                (self.root / "events").write_text("")
+                self.assertNotEqual(self.run_backup(kind, failure="dump").returncode, 0)
+                self.assertEqual(self.events(), ["mount", "dump"])
 
     def test_requires_release_env(self):
         (self.root / ".env.ec2").write_text("")
