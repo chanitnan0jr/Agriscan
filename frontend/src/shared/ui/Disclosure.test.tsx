@@ -50,6 +50,17 @@ it('uses the supplied visible trigger icon, keeps internal clicks open and remov
   unlisten.mockRestore()
 })
 
+it('says when it opens and when it closes', async () => {
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  render(<Disclosure label="Dates" onOpenChange={onOpenChange}><span>Body</span></Disclosure>)
+  await user.click(screen.getByLabelText('Dates'))
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(true))
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledTimes(2))
+  expect(onOpenChange).toHaveBeenLastCalledWith(false)
+})
+
 it('appends triggerClassName to the summary class', () => {
   render(<Disclosure label="Pill" triggerClassName="ws-pill"><span>Body</span></Disclosure>)
   const trigger = screen.getByLabelText('Pill')

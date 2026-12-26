@@ -16,7 +16,6 @@ import 'leaflet/dist/leaflet.css'
 
 type Province = DashboardSections['regional']['provinces'][number]
 type Metric = 'temperature_c' | 'relative_humidity_pct' | 'precipitation_mm_hour' | 'soil_temperature_c'
-type Mode = 'rate' | 'count' | Metric
 type ProvinceMetadata = { name: string; key: string }
 
 const metrics = ['temperature_c', 'relative_humidity_pct', 'precipitation_mm_hour', 'soil_temperature_c'] as const
@@ -56,7 +55,6 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
   const t = dashboardCopy[locale]
   const navigate = useNavigate()
   const [weatherMode, setWeatherMode] = useState<Metric>()
-  const mode = weatherMode ?? (byCount ? 'count' : 'rate')
   const shell = useRef<HTMLDivElement>(null)
   const map = useRef<LeafletMap | null>(null)
   const cleanupMap = useRef<(() => void) | null>(null)
@@ -122,6 +120,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
     return () => { layer.remove() }
   }, [data, query, locale, navigate, t.smallGroupHint])
 
+  // Query and language build the layer anew above, and a new layer needs its colours again.
   useEffect(() => {
     const selectedKeys = new Set(province.map(provinceKey))
     geoLayer.current?.setStyle((feature): PathOptions => {
@@ -131,16 +130,18 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
       return {
         color: chartVar(selected ? 'selected' : 'outline'),
         weight: selected ? 2.5 : 0.7,
-        fillColor: mapFill(row, mode, selected, maxCount),
+        fillColor: mapFill(row, byCount, maxCount),
         fillOpacity: row ? (isSmallGroup(row.sample_count) ? 0.4 : 0.72) : 0.24,
         dashArray: row && isSmallGroup(row.sample_count) ? '3 3' : '',
       }
     })
-  }, [data, mode, province, query, maxCount, locale, navigate])
+  }, [data, byCount, province, query, maxCount, locale, navigate])
 
   function changeMode(value: string) {
-    setWeatherMode(metrics.find((item) => item === value))
-    onModeChange(value === 'count')
+    const metric = metrics.find((item) => item === value)
+    setWeatherMode(metric)
+    // Weather shows a value beside the map. The colours, the legend and the ranking stay on the rate or the count.
+    if (!metric) onModeChange(value === 'count')
   }
 
   async function toggleFullscreen() {
@@ -155,7 +156,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
 
   const subtitle = <>
     {t.atlasMeta} <span aria-hidden="true" className="db-sub-sep">•</span>{' '}
-    <b className="db-sub-strong">{weatherMode ? t[weatherMode] : mode === 'count' ? t.atlasCount : t.atlasRate}</b>
+    <b className="db-sub-strong">{byCount ? t.atlasCount : t.atlasRate}</b>
   </>
   const fullscreenButton = (
     <button type="button" className="ws-control db-icon-btn" aria-label={fullscreen ? t.close : t.fullScreen} onClick={() => { void toggleFullscreen() }}>
@@ -174,7 +175,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
             <div className="dash-map-select">
               <div className="db-map-pill">
                 <Layers aria-hidden="true" className="size-4" />
-                <select aria-label={t.mapMode} value={mode} onChange={(event) => changeMode(event.currentTarget.value)}>
+                <select aria-label={t.mapMode} value={weatherMode ?? (byCount ? 'count' : 'rate')} onChange={(event) => changeMode(event.currentTarget.value)}>
                   <option value="rate">{t.rate}</option>
                   <option value="count">{t.positive_samples}</option>
                   {metrics.map((metric) => <option key={metric} value={metric}>{t[metric]}</option>)}
@@ -196,10 +197,9 @@ function tooltipText(row: Province, number: Intl.NumberFormat, hint: string) {
   return isSmallGroup(row.sample_count) ? `${text} · ${hint}` : text
 }
 
-function mapFill(row: Province | undefined, mode: Mode, selected: boolean, maxCount: number) {
-  if (selected && mode !== 'count' && mode !== 'rate') return chartVar('humidity')
+function mapFill(row: Province | undefined, byCount: boolean, maxCount: number) {
   if (!row) return chartVar('nodata')
-  if (mode === 'count') return row.positive_count === 0 ? chartVar('heat-0') : chartVar('count-' + countLevel(row.positive_count, maxCount))
+  if (byCount) return row.positive_count === 0 ? chartVar('heat-0') : chartVar('count-' + countLevel(row.positive_count, maxCount))
   return chartVar('risk-' + riskLevel(row.positive_pct))
 }
 

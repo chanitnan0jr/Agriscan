@@ -99,8 +99,8 @@ function ActiveFilterChips({ criteria, onRemove }: { criteria: URLSearchParams; 
 
 type Draft = ReturnType<typeof readDraft>
 
-function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: {
-  draft: Draft; resets: number; error: boolean; errorId: string; onChange: (field: DateFieldName, value: string) => void
+function DateFields({ draft, resets, error, open, errorId, onChange, onKey, onBlur }: {
+  draft: Draft; resets: number; error: boolean; open: boolean; errorId: string; onChange: (field: DateFieldName, value: string) => void
   onKey: (event: KeyboardEvent<HTMLInputElement>) => void; onBlur: (event: FocusEvent<HTMLElement>) => void
 }) {
   const { locale } = useLocale()
@@ -113,9 +113,15 @@ function DateFields({ draft, resets, error, errorId, onChange, onKey, onBlur }: 
           calendarLabel={t.openCalendar} aria-invalid={error} aria-describedby={error ? errorId : undefined}
           onChange={(value) => onChange(field, value)} onKeyDown={onKey} onBlur={onBlur} />
       ))}
-      {error && <p id={errorId} role="alert" className="samples-date-error">{t.invalidDates}</p>}
+      {error && open && <DateError id={errorId} />}
     </fieldset>
   )
+}
+
+/** Beside the dates while their pop-up is open, else under the bar: a closed pop-up would hide it. */
+function DateError({ id }: { id: string }) {
+  const { locale } = useLocale()
+  return <p id={id} role="alert" className="samples-date-error">{sampleCopy[locale].invalidDates}</p>
 }
 
 function dateSummary(criteria: URLSearchParams, fallback: string) {
@@ -156,6 +162,7 @@ export function SampleFilters({ criteria, options, onChange }: {
   const [revision, setRevision] = useState(key)
   const [draft, setDraft] = useState(() => readDraft(criteria))
   const [dateError, setDateError] = useState(false)
+  const [datesOpen, setDatesOpen] = useState(false)
   const [resets, setResets] = useState(0)
   const [provinceCleared, setProvinceCleared] = useState(false)
   const locations = options.status === 'ready' ? options.locations : emptyLocations
@@ -291,8 +298,8 @@ export function SampleFilters({ criteria, options, onChange }: {
             onChange={(event) => searchChanged(event.currentTarget.value)} onKeyDown={searchKey}
             onCompositionStart={startComposition} onCompositionEnd={(event) => finishComposition(event.currentTarget.value)} />
         </label>
-        <Disclosure label={dateSummary(criteria, t.dateRange)} className="samples-date-disclosure">
-          <DateFields draft={draft} resets={resets} error={dateError} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
+        <Disclosure label={dateSummary(criteria, t.dateRange)} className="samples-date-disclosure" onOpenChange={setDatesOpen}>
+          <DateFields draft={draft} resets={resets} error={dateError} open={datesOpen} errorId={dateErrorId} onKey={dateKey} onBlur={leaveDates}
             onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
         </Disclosure>
         <FilterChoice name="region" label={t.region} value={criteria.getAll('region')} options={regions} all={t.allRegions}
@@ -306,6 +313,7 @@ export function SampleFilters({ criteria, options, onChange }: {
         <FilterSelect name="food_feed_type" label={t.food} value={criteria.get('food_feed_type') ?? ''}
           options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => change('food_feed_type', value)} />
       </div>
+      {dateError && !datesOpen && <DateError id={dateErrorId} />}
       <OptionsNotice options={options} />
       {provinceCleared && <output className="mt-2 block text-sm text-muted">{t.provinceCleared}</output>}
       <div className="samples-filter-chips">

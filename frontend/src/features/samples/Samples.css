@@ -5,6 +5,10 @@
 .samples-date-disclosure > .ws-popover { width: 23rem; inset-inline: 0 auto; }
 .samples-date-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); min-width: 0; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
 .samples-date-error { grid-column: 1 / -1; color: var(--color-danger); font-size: 0.8125rem; }
+/* The press that closes the dates brings this line: it waits, so that the thing pressed below has not moved when the button is let go. */
+.samples-filter-bar + .samples-date-error { margin-top: 0.5rem; overflow: hidden; animation: samples-date-error 0.15s 0.3s backwards; }
+@keyframes samples-date-error { from { max-height: 0; margin-top: 0; } to { max-height: 3rem; } }
+@media (prefers-reduced-motion: reduce) { .samples-filter-bar + .samples-date-error { animation-duration: 1ms; } }
 .samples-filter-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.25rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
 .samples-filter-field input, .samples-filter-field select { color: var(--color-body); font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-bar .samples-filter-field select { width: auto; min-height: 2.25rem; }
