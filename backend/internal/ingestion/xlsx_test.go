@@ -249,3 +249,84 @@ func TestXLSXOpenReaderAndCalendarStylesEdgeCases(t *testing.T) {
 		t.Fatalf("expected [false] for <xf/> without numFmtId, got %v", cal)
 	}
 }
+
+func TestXLSXDateSerialsAtTheEdgesOfTheCalendars(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		serial, want1900, want1904 string
+	}{
+		{"-1", "", ""},
+		{"0", "", "1904-01-01"},
+		{"0.99", "", "1904-01-01"},
+		{"1", "1900-01-01", "1904-01-02"},
+		{"59", "1900-02-28", "1904-02-29"},
+		{"60", "", "1904-03-01"}, // Excel's February 29, 1900 never existed
+		{"60.5", "", "1904-03-01"},
+		{"61", "1900-03-01", "1904-03-02"},
+		{"2957003", "9995-12-30", "9999-12-31"},
+		{"2957004", "9995-12-31", ""},
+		{"2958465.75", "9999-12-31", ""},
+		{"2958466", "", ""},
+		{"1e300", "", ""},
+	} {
+		for date1904, want := range map[bool]string{false: tc.want1900, true: tc.want1904} {
+			workbook := &workbookRow{metadata: &xlsxCellReader{
+				decoder:        xml.NewDecoder(strings.NewReader(`<worksheet><sheetData><row r="1"><c r="A1" s="1"/></row></sheetData></worksheet>`)),
+				calendarStyles: []bool{false, true},
+				date1904:       date1904,
+			}}
+			got, err := parseCollectionDate(tc.serial, 1, 1, workbook)
+			if (err != nil) != (want == "") || err == nil && got.Format(time.DateOnly) != want {
+				t.Errorf("serial %s (1904: %t): got %s err=%v, want %q", tc.serial, date1904, got.Format(time.DateOnly), err, want)
+			}
+		}
+	}
+}
+
+// A cell takes its own style, else the one of its row, else the one of its column.
+func TestXLSXCellStyleComesFromCellRowOrColumn(t *testing.T) {
+	t.Parallel()
+
+	const sheet = `<worksheet>
+		<cols>
+			<col min="0" max="1" style="9"/><col min="2" max="3" style="5"/><col min="5" max="5"/>
+			<col min="16384" max="16384" style="6"/><col min="16384" max="16385" style="9"/>
+		</cols>
+		<sheetData>
+			<row r="1"><c r="A1"/><c r="B1"/><c/><c/><c r="E1" s="-2"/><c r="XFD1"/><c/></row>
+			<row s="7"><c/><c/><c s="0"/><c s="8"/></row>
+		</sheetData>
+	</worksheet>`
+	cells := &xlsxCellReader{decoder: xml.NewDecoder(strings.NewReader(sheet))}
+	for _, want := range []struct{ row, col, style int }{
+		{1, 1, 0},
+		{1, 2, 5},
+		{1, 3, 5},
+		{1, 4, 0},
+		{1, 5, 0},
+		{1, excelize.MaxColumns, 6},
+		{1, excelize.MaxColumns + 1, 0},
+		{2, 1, 7},
+		{2, 2, 7},
+		{2, 3, 0},
+		{2, 4, 8},
+	} {
+		got, err := cells.cellAt(want.row, want.col)
+		if err != nil || got.row != want.row || got.col != want.col || got.style != want.style {
+			t.Errorf("row %d col %d: got %+v err=%v, want style %d", want.row, want.col, got, err, want.style)
+		}
+	}
+}
+
+func TestXLSXUnknownStyleIsNoDate(t *testing.T) {
+	t.Parallel()
+
+	workbook := &workbookRow{metadata: &xlsxCellReader{
+		decoder:        xml.NewDecoder(strings.NewReader(`<worksheet><sheetData><row r="1"><c r="A1" s="2"/></row></sheetData></worksheet>`)),
+		calendarStyles: []bool{false, true},
+	}}
+	if got, err := parseCollectionDate("46154", 1, 1, workbook); err == nil {
+		t.Fatalf("a style that the workbook does not define yielded %s", got)
+	}
+}
