@@ -52,3 +52,13 @@ it('has one general sentence for each kind of failed request', () => {
 it('fills known placeholders and leaves unknown ones untouched', () => {
   expect(fillTemplate('Move {id} to "{state}" {other}', { id: 'A-1', state: 'Prepared' })).toBe('Move A-1 to "Prepared" {other}')
 })
+
+it.each([
+  ['head_researcher', 'Head researcher', 'หัวหน้านักวิจัย'],
+  ['research_assistant', 'Research assistant', 'ผู้ช่วยวิจัย'],
+  ['user', 'General user', 'ผู้ใช้ทั่วไป'],
+  ['constructor', 'constructor', 'constructor'],
+] as const)('labels %s in both languages and preserves unknown roles', (role, en, th) => {
+  expect(roleLabel(role, 'en')).toBe(en)
+  expect(roleLabel(role, 'th')).toBe(th)
+})

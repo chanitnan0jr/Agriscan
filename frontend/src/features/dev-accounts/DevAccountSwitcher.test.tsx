@@ -26,11 +26,11 @@ function renderSwitcher(options: {
 afterEach(() => vi.restoreAllMocks())
 
 describe('DevAccountSwitcher', () => {
-  it('shows Guest as the active role and lists the three dev accounts', async () => {
+  it('shows Guest as the active role and lists the dev accounts', async () => {
     const user = userEvent.setup()
     renderSwitcher()
 
-    const trigger = screen.getByLabelText('Switch developer account')
+    const trigger = screen.getByLabelText('Switch developer account · Guest')
     expect(trigger).toHaveTextContent('View as Guest')
     expect(trigger).not.toHaveTextContent('DEV')
     expect(trigger).toHaveClass('ws-pill')
@@ -49,9 +49,9 @@ describe('DevAccountSwitcher', () => {
     const user = userEvent.setup()
     renderSwitcher({ currentEmail: adminEmail })
 
-    expect(screen.getByLabelText('Switch developer account')).toHaveTextContent('View as Admin')
+    expect(screen.getByLabelText('Switch developer account · Administrator')).toHaveTextContent('View as Admin')
 
-    await user.click(screen.getByLabelText('Switch developer account'))
+    await user.click(screen.getByLabelText('Switch developer account · Administrator'))
     expect(screen.getByRole('button', { name: /Admin/ })).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('button', { name: 'Guest' })).not.toHaveAttribute('aria-current')
   })
@@ -60,7 +60,7 @@ describe('DevAccountSwitcher', () => {
     const user = userEvent.setup()
     const { login } = renderSwitcher()
 
-    await user.click(screen.getByLabelText('Switch developer account'))
+    await user.click(screen.getByLabelText('Switch developer account · Guest'))
     await user.click(screen.getByRole('button', { name: /Researcher A/ }))
 
     await waitFor(() => expect(login).toHaveBeenCalledWith('dev-researcher-a@agriscan.invalid', DEV_PASSWORD))
@@ -70,7 +70,7 @@ describe('DevAccountSwitcher', () => {
     const user = userEvent.setup()
     const { logout } = renderSwitcher({ currentEmail: adminEmail })
 
-    await user.click(screen.getByLabelText('Switch developer account'))
+    await user.click(screen.getByLabelText('Switch developer account · Administrator'))
     await user.click(screen.getByRole('button', { name: 'Guest' }))
 
     await waitFor(() => expect(logout).toHaveBeenCalledOnce())
@@ -81,7 +81,7 @@ describe('DevAccountSwitcher', () => {
     const login = vi.fn(() => new Promise<void>(() => undefined))
     renderSwitcher({ login })
 
-    await user.click(screen.getByLabelText('Switch developer account'))
+    await user.click(screen.getByLabelText('Switch developer account · Guest'))
     const researcher = screen.getByRole('button', { name: /Researcher A/ })
     await user.click(researcher)
 
@@ -98,7 +98,7 @@ describe('DevAccountSwitcher', () => {
     const user = userEvent.setup()
     renderSwitcher({ login: vi.fn(async () => { throw new Error('not seeded') }) })
 
-    await user.click(screen.getByLabelText('Switch developer account'))
+    await user.click(screen.getByLabelText('Switch developer account · Guest'))
     await user.click(screen.getByRole('button', { name: /Researcher A/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -108,18 +108,18 @@ describe('DevAccountSwitcher', () => {
 
   it('shows the Thai view-as text for the signed-in dev account', () => {
     renderSwitcher({ locale: 'th', currentEmail: adminEmail })
-    expect(screen.getByLabelText('สลับบัญชีนักพัฒนา')).toHaveTextContent('มุมมอง: ผู้ดูแลระบบ')
+    expect(screen.getByLabelText('สลับบัญชีนักพัฒนา · ผู้ดูแลระบบ')).toHaveTextContent('มุมมอง: ผู้ดูแลระบบ')
   })
 
   it('renders Thai labels and the Thai seed error when locale is th', async () => {
     const user = userEvent.setup()
     renderSwitcher({ locale: 'th', login: vi.fn(async () => { throw new Error('not seeded') }) })
 
-    const trigger = screen.getByLabelText('สลับบัญชีนักพัฒนา')
-    expect(trigger).toHaveTextContent('มุมมอง: บุคคลทั่วไป')
+    const trigger = screen.getByLabelText('สลับบัญชีนักพัฒนา · ผู้เยี่ยมชม')
+    expect(trigger).toHaveTextContent('มุมมอง: ผู้เยี่ยมชม')
 
     await user.click(trigger)
-    expect(screen.getByRole('button', { name: 'บุคคลทั่วไป' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('button', { name: 'ผู้เยี่ยมชม' })).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('button', { name: /ผู้ดูแลระบบ/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /นักวิจัย A/ })).toBeInTheDocument()
 
@@ -128,4 +128,15 @@ describe('DevAccountSwitcher', () => {
       'กรุณารัน `./scripts/seed-dev.sh` ก่อนเพื่อสร้างบัญชี dev',
     )
   })
+})
+
+it.each([
+  ['Head researcher', 'dev-head-researcher@agriscan.invalid'],
+  ['Research assistant', 'dev-research-assistant@agriscan.invalid'],
+  ['General user', 'dev-user@agriscan.invalid'],
+])('can switch to %s', async (label, email) => {
+  const { login } = renderSwitcher()
+  await userEvent.click(screen.getByLabelText('Switch developer account · Guest'))
+  await userEvent.click(screen.getByRole('button', { name: new RegExp(label) }))
+  expect(login).toHaveBeenCalledWith(email, DEV_PASSWORD)
 })

@@ -8,7 +8,7 @@ import { useAuth } from './auth'
 
 const en = {
   signIn: 'Sign in',
-  subtitle: 'Use your invited researcher or administrator account.',
+  subtitle: 'Use your invited account.',
   email: 'Email address',
   password: 'Password',
   forgotPassword: 'Forgot your password? Ask an administrator to reset it.',
@@ -34,7 +34,7 @@ const text = {
   en,
   th: {
     signIn: 'เข้าสู่ระบบ',
-    subtitle: 'ใช้บัญชีนักวิจัยหรือผู้ดูแลระบบที่ได้รับเชิญเท่านั้น',
+    subtitle: 'ใช้บัญชีที่ได้รับเชิญ',
     email: 'อีเมล',
     password: 'รหัสผ่าน',
     forgotPassword: 'ลืมรหัสผ่าน? ให้ผู้ดูแลระบบรีเซ็ตให้',

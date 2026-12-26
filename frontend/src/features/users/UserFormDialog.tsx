@@ -167,6 +167,7 @@ function UserFields({ values, change, errors, editing, self }: {
 }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
+  const knownRole = userRoles.find((role) => role === values.role)
   return (
     <>
       <FormField label={t.name} requiredLabel={t.required} required error={errorText(errors['name'], t)}>
@@ -178,9 +179,11 @@ function UserFields({ values, change, errors, editing, self }: {
             readOnly={self} onChange={(event) => change('email', event.currentTarget.value)} />
         )}
       </FormField>
-      <FormField label={t.role} requiredLabel={t.required} required error={errorText(errors['role'], t)}>
+      <FormField label={t.role} requiredLabel={t.required} required error={errorText(errors['role'], t)}
+        hint={knownRole ? t.roleHelp[knownRole] : undefined}>
         {(props) => (
           <select {...props} className="ws-field" name="role" value={values.role} disabled={self} onChange={(event) => change('role', event.currentTarget.value)}>
+            {!knownRole && <option value={values.role} disabled>{roleLabel(values.role, locale)}</option>}
             {userRoles.map((role) => <option key={role} value={role}>{roleLabel(role, locale)}</option>)}
           </select>
         )}

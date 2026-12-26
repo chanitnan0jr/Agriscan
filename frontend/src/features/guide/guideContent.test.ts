@@ -19,7 +19,7 @@ describe('guideSections', () => {
 
   it('says who a section is for only when it is not everyone', () => {
     expect(en.filter(({ audience }) => audience === undefined).map(({ id }) => id)).toEqual(['roles', 'dashboard'])
-    expect(en.find(({ id }) => id === 'import')?.audience).toBe('For researchers and administrators.')
+    expect(en.find(({ id }) => id === 'import')?.audience).toBe('For laboratory accounts.')
     expect(th.find(({ id }) => id === 'admin')?.audience).toBe('สำหรับผู้ดูแลระบบเท่านั้น')
     expect(en.find(({ id }) => id === 'account')?.audience).toBe('For anyone with an account.')
   })
@@ -63,9 +63,29 @@ describe('guideSections', () => {
   it('says who sees which dashboard and what the public one leaves out', () => {
     const table = en[0]?.blocks.find((block) => block.kind === 'table')
     const rows = table?.kind === 'table' ? table.rows : []
-    expect(rows).toContainEqual(['Public dashboard (shown when signed out)', 'Yes', '—', '—'])
-    expect(rows).toContainEqual(['Dashboard of laboratory data', '—', 'Your own samples', 'All lab samples'])
-    for (const part of ['fewer than 5 samples', 'sometimes a few more', 'say how many groups were left out', 'shows as —', 'their own samples and administrators for the whole laboratory']) {
+    const thaiTable = th[0]?.blocks.find((block) => block.kind === 'table')
+    expect(table?.head).toEqual(['Task', 'Administrator', 'Head researcher', 'Researcher', 'Research assistant', 'General user', 'Guest'])
+    expect(thaiTable?.head).toEqual(['งาน', 'ผู้ดูแลระบบ', 'หัวหน้านักวิจัย', 'นักวิจัย', 'ผู้ช่วยวิจัย', 'ผู้ใช้ทั่วไป', 'ผู้เยี่ยมชม'])
+    const lab = 'All lab samples'
+    const create = 'In your own name'
+    expect(rows).toEqual([
+      ['Home page', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes'],
+      ['Public dashboard (shown for guests and general users)', '—', '—', '—', '—', 'Yes', 'Yes'],
+      ['Dashboard of laboratory data', lab, lab, lab, lab, '—', '—'],
+      ['View samples', lab, lab, lab, lab, '—', '—'],
+      ['samples.export', lab, lab, lab, lab, '—', '—'],
+      ['Add one sample, or import new samples', create, create, create, create, '—', '—'],
+      ['Edit samples or import results', lab, lab, lab, 'Your own samples', '—', '—'],
+      ['Delete a sample, approve a process step', lab, '—', '—', '—', '—', '—'],
+      ['Users / Activity log', 'Yes', '—', '—', '—', '—', '—'],
+    ])
+    const thai: Record<string, string> = { Yes: 'ได้', '—': '—', [lab]: 'ตัวอย่างทั้งห้องปฏิบัติการ', [create]: 'ในชื่อของตน', 'Your own samples': 'เฉพาะตัวอย่างของตน' }
+    expect(thaiTable?.rows.map((row) => row.slice(1))).toEqual(rows.map((row) => row.slice(1).map((cell) => thai[cell])))
+    expect(thaiTable?.rows.map(([task]) => task)).toEqual([
+      'หน้าแรก', 'แดชบอร์ดสาธารณะ (แสดงสำหรับผู้เยี่ยมชมและผู้ใช้ทั่วไป)', 'แดชบอร์ดข้อมูลห้องปฏิบัติการ', 'ดูตัวอย่าง', 'samples.export',
+      'เพิ่มตัวอย่างทีละรายการ หรือนำเข้าตัวอย่างใหม่', 'แก้ไขตัวอย่างหรือนำเข้าผลตรวจ', 'ลบตัวอย่าง อนุมัติขั้นตอน', 'ผู้ใช้ / ประวัติการใช้งาน',
+    ])
+    for (const part of ['fewer than 5 samples', 'sometimes a few more', 'say how many groups were left out', 'shows as —', 'Laboratory accounts see figures for the whole laboratory']) {
       expect(english('dashboard')).toContain(part)
     }
   })
@@ -98,6 +118,14 @@ describe('guideSections', () => {
     const thai = text(th.find(({ id }) => id === 'samples')?.blocks ?? [])
     expect(thai).toContain('“form.deleteSelected”')
     expect(thai).toContain('ช่องทำเครื่องหมาย')
+  })
+
+  it('describes results templates from the list page in both languages', () => {
+    const thai = text(th.find(({ id }) => id === 'import')?.blocks ?? [])
+    expect(english('import')).toContain('The file holds the sample IDs you can update on that one list page (up to 100).')
+    expect(english('import')).not.toContain('selected rows')
+    expect(thai).toContain('ไฟล์มีเฉพาะรหัสตัวอย่างที่คุณอัปเดตได้ในรายการหน้านั้น (ไม่เกิน 100 รหัส)')
+    expect(thai).not.toContain('แถวที่เลือก')
   })
 
   it('does not promise more than the pages do', () => {

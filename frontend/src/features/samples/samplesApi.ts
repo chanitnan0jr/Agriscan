@@ -3,6 +3,7 @@ import { isSampleStatus, sampleFoodTypes, type sampleStatuses } from './sampleCr
 
 function isSummary(value: unknown): value is SampleSummary {
   if (!isRecord(value)) return false
+  const owner = value['recorded_by_id']
   return typeof value['sample_id'] === 'string'
     && typeof value['sub_type'] === 'string'
     && typeof value['province'] === 'string'
@@ -14,6 +15,7 @@ function isSummary(value: unknown): value is SampleSummary {
     && isSampleStatus(value['status'])
     && isCount(value['tested_toxin_count'])
     && isCount(value['positive_toxin_count'])
+    && (owner === undefined || owner === null || isCount(owner))
     && (value['process_state'] === undefined || isNullableString(value['process_state']))
 }
 
@@ -31,6 +33,7 @@ export type SampleSummary = {
   status: SampleStatus
   tested_toxin_count: number
   positive_toxin_count: number
+  recorded_by_id?: number | null
   /** Latest process step on list rows (null when none); detail and write answers omit it. */
   process_state?: string | null
 }

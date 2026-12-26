@@ -26,7 +26,7 @@ function SecondaryCta({ copy, samplesPath, onOpenSignIn }: {
   if (onOpenSignIn) {
     return (
       <button type="button" onClick={onOpenSignIn} className="home-hero-ghost inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-5 text-sm font-semibold">
-        {copy.researcherSignIn}
+        {copy.signIn}
       </button>
     )
   }

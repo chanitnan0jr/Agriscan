@@ -1,6 +1,6 @@
 import { apiRequest, isCount, isRecord } from '../../shared/api/client'
 
-export const userRoles = ['researcher', 'administrator'] as const
+export const userRoles = ['administrator', 'head_researcher', 'researcher', 'research_assistant', 'user'] as const
 export const userStatuses = ['active', 'inactive'] as const
 
 export type ManagedUser = {

@@ -166,3 +166,14 @@ it('links every account, your own too, to its activity', () => {
   expect(row('Admin').getByRole('link', { name: 'View activity · Admin' })).toHaveAttribute('href', '/audit?user_id=1')
   expect(row('Bee').getByRole('link', { name: 'View activity · Bee' })).toHaveAttribute('href', '/audit?user_id=2')
 })
+
+it.each([
+  ['en', ['Head researcher', 'Research assistant', 'General user']],
+  ['th', ['หัวหน้านักวิจัย', 'ผู้ช่วยวิจัย', 'ผู้ใช้ทั่วไป']],
+] as const)('uses distinct badges for the extra roles in %s', (locale, labels) => {
+  const roles = ['head_researcher', 'research_assistant', 'user']
+  renderRows(roles.map((role, index) => ({ ...base, id: index + 2, role })), locale)
+  for (const [index, label] of labels.entries()) {
+    expect(screen.getByText(label)).toHaveAttribute('data-role', roles[index])
+  }
+})

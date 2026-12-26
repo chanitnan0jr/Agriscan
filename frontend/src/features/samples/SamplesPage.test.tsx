@@ -8,7 +8,7 @@ import SamplesPage from './SamplesPage'
 
 const sample = {
   sample_id: 'A+B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
-  collection_date: null, received_at: '2026-05-02T08:30:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1,
+  collection_date: null, received_at: '2026-05-02T08:30:00Z', status: 'completed', tested_toxin_count: 3, positive_toxin_count: 1, recorded_by_id: 7,
 }
 
 const status_counts = { pending: 1, in_progress: 2, completed: 3, flagged: 4 }
@@ -41,7 +41,7 @@ function open(path: string | { pathname: string; state: unknown }, scope: 'own_s
   const view = render(
     <MemoryRouter initialEntries={[path]}><LocaleContext value={{ locale, setLocale: () => undefined }}><QueryClientProvider client={client}>
       <Routes>
-        <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, canAddSample, editScope, canDelete, signInAgain: vi.fn() }} />}>
+        <Route element={<Outlet context={{ token: 'access', scope, canExport, canUpdate, updateScope: canUpdate ? editScope : null, canAddSample, editScope, canDelete, userId: 7, signInAgain: vi.fn() }} />}>
           <Route element={<SamplesPage />}>
             <Route path="/samples" element={null} />
             <Route path="/samples/import" element={null} />
@@ -980,43 +980,32 @@ it('shows the checkbox column and bulk bar only to those who can delete and keep
   expect(screen.getByRole('checkbox', { name: 'Select A-1' })).not.toBeChecked()
 })
 
-it('clears selection on page, page size, tab, sort and filter changes and never revives it after Back', async () => {
+type Person = ReturnType<typeof userEvent.setup>
+it.each<[string, string, (user: Person) => Promise<void>]>([
+  ['the next page', '?page=2', (user) => user.click(screen.getByRole('link', { name: 'Next page' }))],
+  ['another page size', '?page_size=50', (user) => user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '50')],
+  ['a status tab', '?status=completed', (user) => user.click(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: /Completed/ }))],
+  ['another order', '?sort=sample_id_asc', (user) => user.click(screen.getByRole('link', { name: /Sample ID · Sort by/ }))],
+  ['a filter', '?food_feed_type=food', (user) => user.selectOptions(screen.getByLabelText('Food or feed'), 'food')],
+])('clears the selection on %s and does not bring it back with Back', async (_, query, change) => {
   const user = userEvent.setup()
   mockList().list.mockImplementation(async (input) => {
-    const url = new URL(String(input), 'http://localhost')
-    const page = Number(url.searchParams.get('page') ?? 1)
-    return Response.json({ data: bulkRows('R', 25, (page - 1) * 25 + 1), total: 30, page, page_size: 25, status_counts })
+    const page = Number(new URL(String(input), 'http://localhost').searchParams.get('page') ?? 1)
+    return Response.json({ data: bulkRows(`P${page}`, 3), total: 30, page, page_size: 25, status_counts })
   })
   adminOpen()
-  await screen.findByRole('link', { name: 'R-1' })
+  await user.click(await screen.findByRole('checkbox', { name: 'Select P1-1' }))
+  expect(screen.getByRole('button', { name: 'Delete selected' })).toBeVisible()
 
-  await user.click(screen.getByRole('checkbox', { name: 'Select R-1' }))
-  await user.click(screen.getByRole('link', { name: 'Next page' }))
-  await screen.findByRole('link', { name: 'R-26' })
+  await change(user)
+  await waitFor(() => expect(address()).toHaveTextContent(`/samples${query}`))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument())
+  expect(await screen.findByRole('checkbox', { name: query === '?page=2' ? 'Select P2-1' : 'Select P1-1' })).not.toBeChecked()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(address().textContent).toBe('/samples'))
+  expect(await screen.findByRole('checkbox', { name: 'Select P1-1' })).not.toBeChecked()
   expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Back' }))
-  await screen.findByRole('link', { name: 'R-1' })
-  expect(screen.getByRole('checkbox', { name: 'Select R-1' })).not.toBeChecked()
-
-  await user.click(screen.getByRole('checkbox', { name: 'Select R-1' }))
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '50')
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument())
-  await user.click(screen.getByRole('button', { name: 'Back' }))
-  await screen.findByRole('link', { name: 'R-1' })
-  expect(screen.getByRole('checkbox', { name: 'Select R-1' })).not.toBeChecked()
-
-  await user.click(screen.getByRole('checkbox', { name: 'Select R-1' }))
-  await user.click(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: /Completed/ }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument())
-
-  await user.click(screen.getByRole('checkbox', { name: 'Select R-1' }))
-  await user.click(screen.getByRole('link', { name: /Sample ID · Sort by/ }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument())
-
-  await user.click(screen.getByRole('checkbox', { name: 'Select R-1' }))
-  await user.selectOptions(screen.getByLabelText('Food or feed'), 'food')
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument())
-  expect(screen.getByRole('checkbox', { name: 'Select R-1' })).not.toBeChecked()
 })
 
 it('keeps the choice while the export pop-up is opened and closed', async () => {
@@ -1149,4 +1138,47 @@ it('when the last page becomes empty, shows the page before and keeps focus on t
   await waitFor(() => expect(notice).toHaveFocus())
   expect(document.activeElement).not.toBe(document.body)
   expect(screen.queryByRole('checkbox', { name: 'Select A-26' })).not.toBeInTheDocument()
+})
+
+it('offers an assistant edit for their own row and import from the list without row selection', async () => {
+  const { list } = mockList()
+  const data = [sample, { ...sample, sample_id: 'OTHER', recorded_by_id: 8 }, { ...sample, sample_id: 'UNASSIGNED', recorded_by_id: null }]
+  list.mockImplementation(async () => Response.json({ data, total: data.length, page: 1, page_size: 25, status_counts }))
+  const addressQuery = '?sort=sample_id_desc&province=Bangkok%20'
+  open('/samples' + addressQuery, 'lab_all_samples', true, true, 'en', true, 'own_samples')
+  const user = userEvent.setup()
+  const ownMenu = await screen.findByLabelText('More actions · A+B')
+  await user.click(ownMenu)
+  expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB&province=Bangkok&sort=sample_id_desc')
+  await user.click(ownMenu)
+  const otherRow = within(screen.getByRole('row', { name: /OTHER/ }))
+  await user.click(otherRow.getByLabelText('More actions · OTHER'))
+  expect(otherRow.getByRole('link', { name: 'Export this sample' })).toBeVisible()
+  expect(otherRow.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+  const unassignedRow = within(screen.getByRole('row', { name: /UNASSIGNED/ }))
+  await user.click(unassignedRow.getByLabelText('More actions · UNASSIGNED'))
+  expect(unassignedRow.getByRole('link', { name: 'Export this sample' })).toBeVisible()
+  expect(unassignedRow.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+
+  const table = screen.getByRole('table', { name: 'Samples' })
+  expect(within(table).queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('link', { name: 'Import Data' }))
+  expect(await screen.findByRole('region', { name: 'Import pop-up' })).toBeVisible()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples/import?province=Bangkok&sort=sample_id_desc')
+  await user.click(screen.getByRole('button', { name: 'Close import' }))
+  expect(screen.queryByRole('region', { name: 'Import pop-up' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok&sort=sample_id_desc')
+  expect(within(table).queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+it('normalizes the list address when closing a directly opened import', async () => {
+  mockList().list.mockImplementation(async () => Response.json(listBody))
+  open('/samples/import?province=Bangkok%20', 'own_samples', false, true)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Close import' }))
+  expect(screen.queryByRole('region', { name: 'Import pop-up' })).not.toBeInTheDocument()
+  expect(address().textContent).toBe('/samples?province=Bangkok+')
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(screen.queryByRole('region', { name: 'Import pop-up' })).not.toBeInTheDocument()
 })

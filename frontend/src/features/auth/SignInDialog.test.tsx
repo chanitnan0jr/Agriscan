@@ -659,3 +659,12 @@ describe('SignInDialog forgot-password hint', () => {
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 })
+
+it.each([
+  ['en', 'Use your invited account.'],
+  ['th', 'ใช้บัญชีที่ได้รับเชิญ'],
+] as const)('welcomes any invited account in %s', async (locale, subtitle) => {
+  renderDialog({ locale })
+  await userEvent.click(screen.getByRole('button', { name: 'open' }))
+  expect(within(screen.getByRole('dialog')).getByText(subtitle)).toBeVisible()
+})

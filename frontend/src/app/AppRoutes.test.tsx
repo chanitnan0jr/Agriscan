@@ -96,15 +96,15 @@ it('links Home hero and editorial nav to Dashboard and gates analytics for guest
   const dashboard = within(screen.getByRole('main')).getByRole('link', { name: /Explore Public Dashboard/ })
   await userEvent.click(dashboard)
   expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
-  expect(screen.getByText(/Researchers can sign in/)).toBeVisible()
+  expect(screen.getByText(/Sign in with a laboratory account/)).toBeVisible()
   expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   expect(request).not.toHaveBeenCalled()
 })
 
-it('opens SignInDialog from the Hero researcher sign-in CTA on Home', async () => {
+it('opens SignInDialog from the Hero sign-in CTA on Home', async () => {
   const guest = { ...signedIn, session: null, can: () => false }
   open('/', guest)
-  await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Researcher Sign In' }))
+  await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign In' }))
   expect(screen.getByRole('dialog')).toBeVisible()
 })
 
@@ -316,7 +316,7 @@ it('shows signed-in accounts without internal access the public dashboard with n
   vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
   open('/dashboard', { ...signedIn, can: () => false })
   expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, { timeout: 4000 })).toBeVisible()
-  expect(screen.queryByText(/Researchers can sign in/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Sign in with a laboratory account/)).not.toBeInTheDocument()
 })
 
 it('renders the homepage when a deep-linked section no longer exists', () => {
@@ -624,13 +624,13 @@ const recordableSample = {
   recorded_by_id: 10, recorded_by_name: 'Researcher A', updated_at: '2026-05-02T00:00:00.123456Z', mycotoxin_results: [], process_logs: [],
 }
 
-function mockRecordableApi() {
+function mockRecordableApi(owner = recordableSample.recorded_by_id) {
   Element.prototype.scrollIntoView = () => undefined
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     if (url === '/api/v1/sample-filter-options') {
       return Response.json({ locations: [], sub_types: [], toxins: [{ code: 'AFB1', label: 'Aflatoxin B1' }], provinces: [] })
     }
-    return Response.json(recordableSample)
+    return Response.json({ ...recordableSample, recorded_by_id: owner })
   })
 }
 
@@ -742,4 +742,87 @@ it.each([
   await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   expect(screen.queryByRole('region', { name: 'Mycotoxin results' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
+})
+
+function generalUser(): AuthContextValue {
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  const permissions = [
+    { action: 'homepage:view_public', data_scope: 'public' },
+    { action: 'dashboard:view_public', data_scope: 'public_aggregate' },
+  ]
+  return {
+    ...signedIn,
+    session: { ...session, user: { ...session.user, name: 'General Viewer', role: 'user' }, permissions },
+    can: (action) => permissions.some((permission) => permission.action === action),
+  }
+}
+
+it('shows the public dashboard and only accessible destinations for a general user', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  open('/dashboard', generalUser())
+  expect(await screen.findByText('The public snapshot is not configured for this deployment.', {}, pageTimeout)).toBeVisible()
+  expect(screen.queryByRole('form', { name: 'Dashboard Filters' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'General Viewer — General user' })).toBeVisible()
+  const navigation = screen.getByRole('navigation', { name: 'Workspace' })
+  expect(within(navigation).getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/dashboard', '/guide'])
+  await userEvent.click(screen.getByRole('button', { name: 'Toggle menu' }))
+  const menu = screen.getByRole('navigation', { name: 'Toggle menu' })
+  expect(within(menu).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/#main-content', '/dashboard', '/guide'])
+  expect(request).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['/samples', 'You do not have permission to view samples.'],
+  ['/samples/detail?sample_id=OTHER', 'You do not have permission to view samples.'],
+  ['/samples/edit?sample_id=OTHER', 'You do not have permission to edit samples.'],
+  ['/samples/new', 'You do not have permission to add samples.'],
+  ['/users', 'Only administrators can manage users.'],
+  ['/audit', 'Only administrators can view the activity log.'],
+])('shows the existing access message at %s for a general user', async (path, message) => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  open(path, generalUser())
+  expect(await screen.findByRole('heading', { name: message }, pageTimeout)).toBeVisible()
+  expect(request).not.toHaveBeenCalled()
+})
+
+function researchAssistant(): AuthContextValue {
+  const session = signedIn.session
+  if (!session) throw new Error('Expected the signed-in test fixture')
+  const permissions = [
+    { action: 'sample:view_list_detail', data_scope: 'lab_all_samples' },
+    { action: 'sample:edit', data_scope: 'own_samples' },
+    { action: 'sample:import_results', data_scope: 'own_samples' },
+  ]
+  return {
+    ...signedIn,
+    session: { ...session, user: { ...session.user, role: 'research_assistant' }, permissions },
+    can: (action) => permissions.some((permission) => permission.action === action),
+  }
+}
+
+it.each([10, 22])('shows the assistant both sample details, with actions limited to the owner %s', async (owner) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...recordableSample, recorded_by_id: owner }))
+  open('/samples/detail?sample_id=A%2BB', researchAssistant())
+  expect(await screen.findByText('No test results have been recorded.', {}, pageTimeout)).toBeVisible()
+  if (owner === 10) {
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB')
+    expect(screen.getByRole('link', { name: 'Record results' })).toHaveAttribute('href', '/samples/edit?sample_id=A%2BB#results')
+  } else {
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Record results' })).not.toBeInTheDocument()
+  }
+})
+
+it.each([10, 22])('guards a typed edit address for an assistant when the owner is %s', async (owner) => {
+  const request = mockRecordableApi(owner)
+  open('/samples/edit?sample_id=A%2BB#results', researchAssistant())
+  if (owner === 10) {
+    expect(await screen.findByLabelText('Aflatoxin B1 (AFB1)', {}, pageTimeout)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeVisible()
+  } else {
+    expect(await screen.findByRole('alert', {}, pageTimeout)).toHaveTextContent('You can only edit samples that you recorded.')
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  }
+  expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.anything())
 })

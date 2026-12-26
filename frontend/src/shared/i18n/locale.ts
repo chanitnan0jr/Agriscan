@@ -33,6 +33,7 @@ const en = {
   samples: 'Samples',
   dashboard: 'Dashboard', importData: 'Import', exportData: 'Export', surveillance: 'Surveillance',
   workspace: 'Workspace', laboratory: 'Laboratory', administrator: 'Administrator', researcher: 'Researcher', guest: 'Guest',
+  headResearcher: 'Head researcher', researchAssistant: 'Research assistant', generalUser: 'General user',
   collapseSidebar: 'Collapse rail', expandSidebar: 'Expand rail', publicHome: 'Public Home',
   addSample: 'Add sample', editSample: 'Edit sample',
   dismiss: 'Dismiss', sessionExpired: 'Your session has expired. Sign in again to continue.', permissionDenied: 'You do not have permission to do this.',
@@ -80,6 +81,7 @@ export const appCopy = {
     samples: 'ตัวอย่าง',
     dashboard: 'แดชบอร์ด', importData: 'นำเข้าข้อมูล', exportData: 'ส่งออกข้อมูล', surveillance: 'การเฝ้าระวัง',
     workspace: 'พื้นที่ทำงาน', laboratory: 'ห้องปฏิบัติการ', administrator: 'ผู้ดูแลระบบ', researcher: 'นักวิจัย', guest: 'ผู้เยี่ยมชม',
+    headResearcher: 'หัวหน้านักวิจัย', researchAssistant: 'ผู้ช่วยวิจัย', generalUser: 'ผู้ใช้ทั่วไป',
     collapseSidebar: 'ย่อแถบเมนู', expandSidebar: 'ขยายแถบเมนู', publicHome: 'หน้าแรกสาธารณะ',
     addSample: 'เพิ่มตัวอย่าง', editSample: 'แก้ไขตัวอย่าง',
     dismiss: 'ปิดข้อความ', sessionExpired: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้งเพื่อดำเนินการต่อ', permissionDenied: 'คุณไม่มีสิทธิ์ดำเนินการนี้',
@@ -113,11 +115,14 @@ export const appCopy = {
   },
 } as const satisfies Record<Locale, AppMessages>
 
-const roleKeys: Readonly<Record<string, 'administrator' | 'researcher' | 'guest'>> = { administrator: 'administrator', researcher: 'researcher', guest: 'guest' }
+const roleKeys = new Map<string, keyof AppMessages>([
+  ['administrator', 'administrator'], ['head_researcher', 'headResearcher'], ['researcher', 'researcher'],
+  ['research_assistant', 'researchAssistant'], ['user', 'generalUser'], ['guest', 'guest'],
+])
 
 /** The role in the reader's language; a role this build does not know is shown as sent. */
 export function roleLabel(role: string, locale: Locale): string {
-  const key = roleKeys[role]
+  const key = roleKeys.get(role)
   return key ? appCopy[locale][key] : role
 }
 
