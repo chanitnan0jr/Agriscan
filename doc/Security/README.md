@@ -86,16 +86,18 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 ### 6.1 Security headers
 
-| Header | API (Go `SecurityHeaders`) | Static (Caddy) | หมายเหตุ |
-|---|---|---|---|
-| `X-Content-Type-Options: nosniff` | ใช่ | ใช่ | |
-| `X-Frame-Options: DENY` | ใช่ | ใช่ | |
-| `Referrer-Policy: no-referrer` | ใช่ | ใช่ | |
-| `Content-Security-Policy` | **ไม่มี** (API ตอบ JSON) | ใช่: `default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-src https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` | CSP ตั้งเฉพาะ `/assets/*` และหน้า SPA ไม่ตั้งบน `/api/*` |
-| `Permissions-Policy` | ไม่มี | `camera=(), microphone=(), geolocation=()` | |
-| `Strict-Transport-Security` | **ไม่มี** | **ไม่มี** (`auto_https off`) | GAP: ต้องตั้งที่ edge เมื่อมี HTTPS (PLANNED CloudFront) |
+| Header | API (Go `SecurityHeaders`) | หน้าเว็บบน Caddy (Compose) | หน้าเว็บบน CloudFront (เทมเพลต AWS) | หมายเหตุ |
+|---|---|---|---|---|
+| `X-Content-Type-Options: nosniff` | ใช่ | ใช่ | ใช่ | |
+| `X-Frame-Options: DENY` | ใช่ | ใช่ | ใช่ | |
+| `Referrer-Policy: no-referrer` | ใช่ | ใช่ | ใช่ | |
+| `Content-Security-Policy` | **ไม่มี** (API ตอบ JSON) | ใช่: `default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-src https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` | ค่าเดียวกับ Caddy และเพิ่ม `connect-src 'self'` กับโดเมนของไฟล์สาธารณะ | CSP ตั้งเฉพาะ `/assets/*` และหน้า SPA ไม่ตั้งบน `/api/*` |
+| `Permissions-Policy` | ไม่มี | `camera=(), microphone=(), geolocation=()` | ค่าเดียวกับ Caddy | |
+| `Strict-Transport-Security` | **ไม่มี** | **ไม่มี** (`auto_https off`) | `max-age=31536000` | API ใช้โดเมนเดียวกับหน้าเว็บบน CloudFront เบราว์เซอร์จึงจำค่านี้ไปใช้กับ `/api/*` ด้วย |
 
-ที่มา: [`platform.go` `SecurityHeaders`](../../backend/internal/platform/platform.go) · [`frontend/Caddyfile`](../../frontend/Caddyfile) CSP ไม่มี `connect-src` จึงตกที่ `default-src 'self'` (snapshot จาก origin อื่นต้องแก้ CSP ก่อนใช้ `VITE_SNAPSHOT_URL` ข้าม origin: `NEEDS CONFIRMATION`)
+ที่มา: [`platform.go` `SecurityHeaders`](../../backend/internal/platform/platform.go) · [`frontend/Caddyfile`](../../frontend/Caddyfile) · `FrontendHeaders` ใน [`production.yml`](../../infra/aws/production.yml) ซึ่ง [`test_production.py`](../../infra/aws/test_production.py) เทียบกับ `Caddyfile` ทุกครั้ง
+
+CSP ของ Caddy ไม่มี `connect-src` จึงใช้ `default-src 'self'` ถ้าจะให้หน้าเว็บบน Compose อ่านไฟล์สาธารณะจากโดเมนอื่นผ่าน `VITE_SNAPSHOT_URL` ต้องเพิ่มโดเมนนั้นใน `Caddyfile` ก่อน
 
 ### 6.2 Origin verify, rate limit, ขนาด body
 
@@ -103,7 +105,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 |---|---|---|
 | Origin verify | `X-Origin-Verify` ตรงกับ secret ไม่งั้น `403 ORIGIN_VERIFY_FAILED` (ครอบทั้ง `/health`; healthcheck CLI ส่ง header ให้) | `platform.go`, `main.go` `runHealthcheck` |
 | Rate limit (token bucket ต่อ IP) | login 1 rps/5; auth อื่น 10/20; import 2/5; export 2/5; dashboard และ weather 5/10; ตอบ `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; map ถูกล้างเมื่อเกิน 4096 IP | `main.go` L184-L188 · `platform.go` `IPRateLimiter` |
-| GAP | `GET /samples*` และ `GET /auth/me` **ไม่มี rate limiter**; `trustedProxyHops=0` เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` (ใช้ `RemoteAddr`) ดังนั้นหลัง Caddy ในเครื่อง ทุกคนถูกนับเป็น IP เดียวกัน (container proxy) | `main.go` L178-L181 |
+| GAP | `GET /samples*` และ `GET /auth/me` **ไม่มี rate limiter**; `trustedProxyHops=0` เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` (ใช้ `RemoteAddr`) ดังนั้นหลัง Caddy ในเครื่อง ทุกคนถูกนับเป็น IP เดียวกัน (container proxy) บน AWS ตัวที่รับ TLS หน้า API ต้องส่ง `X-Forwarded-For` จาก CloudFront ต่อโดยไม่แก้และไม่เติมค่า | `main.go` L178-L181 |
 | ขนาด body | login 16 KiB (`DisallowUnknownFields`); import JSON 64 KiB; multipart = `MaxFileBytes 20 MiB + 2 MiB` ผ่าน `MaxBytesReader` เกิน = `413 FILE_TOO_LARGE`; ทีละ 1 upload (`tryStartUpload`); XLSX unzip `<= 50 MiB` / XML `<= 32 MiB` | `auth/handler.go` L74 · `ingestion/handler.go` L27,75,195 · `parser.go` L50-L51 |
 | Timeout | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB` | `main.go` L134-L141 |
 | Export limit | พร้อมกัน 2 งาน, XLSX `<= 10000` แถว, `sample_id` `<= 1000` ค่า | `export/service.go` L17-L19 |
@@ -180,7 +182,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | 10 | **I** อ่านข้อมูลเกินสิทธิ์ | `rbac.Require` + DataScope ทุก route ข้อมูล; `BuildWhere` fail-closed; Export preflight ตรวจ scope | IMPLEMENTED | ทั้ง 4 บทบาทแล็บอ่าน Sample ข้ามเจ้าของได้ตาม `lab_all_samples` โดยมติใหม่ (ไม่ใช่ช่องโหว่); `user`/Guest ถูก `rbac.Require` ปฏิเสธ; ไม่ได้ทดสอบ penetration |
 | 11 | **I** เปิดเผยข้อมูลผ่าน error/log | RFC 9457 `WriteProblem` ข้อความทั่วไป, `Recover` ไม่ส่ง panic; ข้อผิดพลาด DB ถูก log ไม่ส่ง client | IMPLEMENTED | `ErrValidation` ส่ง `err.Error()` ให้ client |
 | 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | ไฟล์มีเฉพาะยอดสรุป ไม่มี `sample_id` บัญชี หรือผลตรวจรายตัวอย่าง ([`internal/snapshot`](../../backend/internal/snapshot/README.md) สร้าง และ `snapshot.py` ตรวจก่อนเผยแพร่) | ยอมรับความเสี่ยงตามมติเจ้าของ 27 ธันวาคม 2026 | ไม่มีการปกปิดกลุ่ม `< 5` แล้ว กลุ่มเล็กจึงอยู่ในไฟล์พร้อมจำนวนตัวอย่างและสัดส่วน ควรดูชื่อสินค้า (`sub_type` เป็นข้อความที่ผู้ใช้พิมพ์เอง) ก่อนเผยแพร่ครั้งแรก |
-| 13 | **I** token/refresh ถูกขโมย | access ในหน่วยความจำ, refresh `HttpOnly`, `no-store`, CSP บน static | IMPLEMENTED | `Secure` ต้องตั้ง `COOKIE_SECURE=true`; ไม่มี HSTS; refresh ไม่หมุน/ไม่มี reuse detection |
+| 13 | **I** token/refresh ถูกขโมย | access ในหน่วยความจำ, refresh `HttpOnly`, `no-store`, CSP บน static | IMPLEMENTED | `Secure` ต้องตั้ง `COOKIE_SECURE=true`; HSTS มีเฉพาะบน CloudFront; refresh ไม่หมุน/ไม่มี reuse detection |
 | 14 | **D** ท่วม request | rate limit ต่อ route, timeout server, `MaxBytesReader`, จำกัด upload/export พร้อมกัน, `MaxHeaderBytes` | IMPLEMENTED | `GET /samples*` และ `/auth/me` ไม่มี limiter; ตาราง limiter ล้างทั้งหมดที่ 4096 IP |
 | 15 | **D** Zip bomb / ไฟล์ใหญ่ | unzip limit 50/32 MiB, 20 MiB upload, report cost cap (`ingestion/parser.go`, `service.go`) | IMPLEMENTED | |
 | 16 | **D** Argon2 exhaustion | `argonSem` 2 งาน + เพดานพารามิเตอร์ | IMPLEMENTED | คิวรอเพิ่มความหน่วงภายใต้โจมตี |
@@ -210,7 +212,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 
 ## 12. รายการที่ควรทำต่อ (เรียงตามความเสี่ยง)
 
-1. **P1** เปิด `COOKIE_SECURE=true` และ HSTS ที่ edge ก่อนใช้งานจริง; ทำ TLS ที่ origin
+1. **P1** เปิด `COOKIE_SECURE=true` ก่อนใช้งานจริง; ทำ TLS ที่ origin (HSTS มากับเทมเพลต CloudFront แล้ว)
 2. **P1** ใส่ rate limiter ให้ `GET /samples*`, `/auth/me`; ตรวจการนับ IP หลัง proxy เมื่อ `ORIGIN_VERIFY_SECRET` ว่าง
 3. **P2** หมุน refresh token / ตรวจ reuse; ตรวจ ID token + nonce ของ Google
 4. **P2** audit event ของการปฏิเสธสิทธิ์ และนโยบายเก็บรักษา log

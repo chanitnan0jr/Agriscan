@@ -384,6 +384,34 @@ Resources:
             Items:
             - '*'
           OriginOverride: true
+  # The values of frontend/Caddyfile, plus the domain of the public data file and HTTPS only. test_production.py compares them.
+  FrontendHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name:
+          Fn::Sub: ${AWS::StackName}-frontend-headers
+        SecurityHeadersConfig:
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: no-referrer
+            Override: true
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            Override: true
+          ContentSecurityPolicy:
+            ContentSecurityPolicy:
+              Fn::Sub: "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-src https://www.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; connect-src 'self' https://${SnapshotCdn.DomainName}"
+            Override: true
+        CustomHeadersConfig:
+          Items:
+          - Header: Permissions-Policy
+            Value: camera=(), microphone=(), geolocation=()
+            Override: true
   FrontendCdn:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -418,6 +446,8 @@ Resources:
           ViewerProtocolPolicy: redirect-to-https
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           Compress: true
+          ResponseHeadersPolicyId:
+            Ref: FrontendHeaders
           FunctionAssociations:
           - EventType: viewer-request
             FunctionARN:
