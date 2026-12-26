@@ -4279,8 +4279,8 @@
           "ignored_columns": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Column titles whose values are not imported, as written in the file: unknown or misspelled names, columns of the other mode, another column for the same toxin or sample ID.",
-            "x-description-th": "หัวคอลัมน์ตามที่เขียนในไฟล์ซึ่งมีค่าที่ไม่ถูกนำเข้า ได้แก่ ชื่อที่ไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด และคอลัมน์ที่ซ้ำกันของสารพิษหรือรหัสตัวอย่าง"
+            "description": "Column titles whose values are not imported, as written in the file: unknown or misspelled names, columns of the other mode, another column for the same field, toxin or sample ID.",
+            "x-description-th": "หัวคอลัมน์ตามที่เขียนในไฟล์ซึ่งมีค่าที่ไม่ถูกนำเข้า ได้แก่ ชื่อที่ไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด และคอลัมน์ที่ซ้ำกันของรายละเอียด สารพิษ หรือรหัสตัวอย่าง"
           },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}},
           "preview_token": {

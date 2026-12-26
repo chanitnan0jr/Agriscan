@@ -7,6 +7,8 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -794,6 +796,93 @@ func TestUpdateModeUnimportedColumnCells(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Of two columns for one field the first counts, whatever the other holds, and the preview names the other.
+func TestRepeatedFieldCountsOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, file  string
+		mode        Mode
+		want        ParsedRow
+		wantIgnored []string
+		wantRaw     map[string]string // only where two columns share a title
+	}{
+		{
+			name: "two names of the screening result", mode: ModeUpdate,
+			file: "sample_id,screening_result,result,AFB1\nLAB-1,positive,negative,5\n",
+			want: ParsedRow{ScreeningResult: new("positive")}, wantIgnored: []string{"result"},
+		},
+		{
+			name: "a blank first column stays blank", mode: ModeUpdate,
+			file: "sample_id,result,screening_result,AFB1\nLAB-1,,negative,5\n",
+			want: ParsedRow{}, wantIgnored: []string{"screening_result"},
+		},
+		{
+			name: "one title twice, the second blank", mode: ModeCreate,
+			file: "sample_id,sub_type,region,province,province\nLAB-1,Rice,Central,Bangkok,\n",
+			want: ParsedRow{SubType: "Rice", Region: "Central", Province: "Bangkok"}, wantIgnored: []string{"province"},
+			wantRaw: map[string]string{"sample_id": "LAB-1", "sub_type": "Rice", "region": "Central", "province": "Bangkok", "province [5]": ""},
+		},
+		{
+			name: "a value that is not used is not checked", mode: ModeCreate,
+			file: "sample_id,food_feed_type,type,sub_type,commodity,region,province\nLAB-1,feed,drink,Rice,Maize,Central,Bangkok\n",
+			want: ParsedRow{SubType: "Rice", Region: "Central", Province: "Bangkok", FoodFeedType: new("feed")}, wantIgnored: []string{"type", "commodity"},
+		},
+		{
+			name: "details of the machine twice under Sample", mode: ModeUpdate,
+			file: "Sample,,,AFB1 Results\nName,Type,Type,Final Conc.\nLAB-1,Sample,Sample,5\n",
+			want: ParsedRow{}, wantIgnored: []string{},
+		},
+		{
+			name: "a machine file names the column, not the group", mode: ModeUpdate,
+			file: "Sample,,,AFB1 Results\nName,screening_result,result,Final Conc.\nLAB-1,positive,negative,5\n",
+			want: ParsedRow{ScreeningResult: new("positive")}, wantIgnored: []string{"result"},
+		},
+		{
+			name: "a machine file with the details of a new sample", mode: ModeCreate,
+			file: "Sample,,,,,AFB1 Results\nName,sub_type,commodity,region,province,Final Conc.\nLAB-1,Rice,Maize,Central,Bangkok,5\n",
+			want: ParsedRow{SubType: "Rice", Region: "Central", Province: "Bangkok"}, wantIgnored: []string{"commodity"},
+		},
+		{
+			name: "a group with only the repeated column", mode: ModeUpdate,
+			file: "Sample,result,AFB1 Results,Notes\nName,,Final Conc.,screening_result\nLAB-1,positive,5,negative\n",
+			want: ParsedRow{ScreeningResult: new("positive")}, wantIgnored: []string{"Notes", "screening_result"},
+		},
+		{
+			name: "a machine file with the name in the first row", mode: ModeUpdate,
+			file: "Sample,result,AFB1 Results,screening_result\nName,,Final Conc.,Remark\nLAB-1,positive,5,negative\n",
+			want: ParsedRow{ScreeningResult: new("positive")}, wantIgnored: []string{"screening_result"},
+		},
+		{
+			name: "a group of which nothing is used is named before its column", mode: ModeUpdate,
+			file: "Sample,Remark,result,AFB1 Results,Operator,,Notes,\nName,,,Final Conc.,Name,result,screening_result,Text\nLAB-1,a,positive,5,b,negative,c,d\n",
+			want: ParsedRow{ScreeningResult: new("positive")}, wantIgnored: []string{"Remark", "Operator", "result", "Notes", "screening_result"},
+		},
+	} {
+		file := importFile{ext: ".csv", data: []byte(tc.file)}
+		rows := 0
+		_, ignored, err := file.scanWithHeader(tc.mode, func(row ParsedRow, failure *FailedRow) error {
+			rows++
+			lines := strings.Split(strings.TrimSpace(tc.file), "\n")
+			cells := strings.Split(lines[len(lines)-1], ",")
+			slices.Sort(cells)
+			if raw := slices.Sorted(maps.Values(row.RawRow)); !slices.Equal(raw, cells) {
+				t.Errorf("%s: raw row = %q, want every cell of the file: %q", tc.name, raw, cells)
+			}
+			if tc.wantRaw != nil && !maps.Equal(row.RawRow, tc.wantRaw) {
+				t.Errorf("%s: raw row = %q, want %q", tc.name, row.RawRow, tc.wantRaw)
+			}
+			if failure != nil || row.SampleID != "LAB-1" || row.SubType != tc.want.SubType || row.Region != tc.want.Region || row.Province != tc.want.Province ||
+				!reflect.DeepEqual(row.FoodFeedType, tc.want.FoodFeedType) || !reflect.DeepEqual(row.ScreeningResult, tc.want.ScreeningResult) {
+				t.Errorf("%s: row = %+v failure = %+v, want %+v", tc.name, row, failure, tc.want)
+			}
+			return nil
+		})
+		if err != nil || rows != 1 || !slices.Equal(ignored, tc.wantIgnored) {
+			t.Errorf("%s: rows=%d ignored=%q err=%v, want one row and %q", tc.name, rows, ignored, err, tc.wantIgnored)
+		}
 	}
 }
 

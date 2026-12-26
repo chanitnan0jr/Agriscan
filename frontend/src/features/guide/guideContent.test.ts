@@ -56,8 +56,8 @@ describe('guideSections', () => {
     expect(thSteps[1]).toBe('แม่แบบ “imports.create” มีเฉพาะรายละเอียดตัวอย่าง หากต้องการใส่ผลตรวจ ให้เพิ่มหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิดที่ตรวจ โดยตั้งชื่อคอลัมน์ด้วยรหัสของสาร เช่น AFB1 ส่วนแม่แบบ “imports.update” มีคอลัมน์ของสารพิษทุกชนิด ให้ลบคอลัมน์ของสารที่ไม่ได้ตรวจ ช่องว่างในคอลัมน์สารพิษจะบันทึกเป็น <LOD (ตรวจไม่พบ) และตัวอย่างใหม่ที่มีคอลัมน์สารพิษจะมีสถานะเสร็จแล้ว')
     expect(enSteps[3]).toContain('then press “imports.save”. If the file has blank toxin cells, you confirm their number first. With “imports.create”')
     expect(thSteps[3]).toContain('แล้วกด “imports.save” หากไฟล์มีช่องสารพิษที่ว่าง ต้องยืนยันจำนวนก่อน หากเลือก “imports.create”')
-    expect(english('import')).toContain('A column whose name is misspelled or unknown is not imported, nor is a second column for the same toxin. “imports.stepReview” lists such columns under “imports.ignoredColumns”. Check that no toxin you tested is among them.')
-    expect(text(th.flatMap(({ blocks }) => blocks))).toContain('คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น “imports.stepReview” แสดงคอลัมน์เหล่านี้ที่ “imports.ignoredColumns” ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น')
+    expect(english('import')).toContain('A column whose name is misspelled or unknown is not imported, nor is a second column for the same detail or toxin. “imports.stepReview” lists such columns under “imports.ignoredColumns”. Check that no toxin you tested is among them.')
+    expect(text(th.flatMap(({ blocks }) => blocks))).toContain('คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของรายละเอียดหรือสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น “imports.stepReview” แสดงคอลัมน์เหล่านี้ที่ “imports.ignoredColumns” ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น')
   })
 
   it('says who sees which dashboard and how to read the rates of the public one', () => {
