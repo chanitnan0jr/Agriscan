@@ -10,6 +10,7 @@
 |---|---|
 | [`AuditPage.tsx`](./AuditPage.tsx) | ด่านสิทธิ์, `QueryClient`, ตัวกรองจาก URL และข้อความเมื่อ URL ไม่ถูกต้อง |
 | [`AuditFilters.tsx`](./AuditFilters.tsx) | ประเภทกิจกรรม, ช่วงวันที่, รหัสตัวอย่าง, chip บุคคล/รายการ |
+| [`AuditClearLink.tsx`](./AuditClearLink.tsx) | ลิงก์ "ล้างตัวกรอง" ทั้งสามจุด: การกดไม่ย้าย focus จากช่องรหัสตัวอย่าง คลิกแล้วจึงล้าง และคลิกที่เปิดหน้าอื่น (Ctrl/Cmd/Shift/Alt) ไม่แตะหน้านี้ |
 | [`AuditList.tsx`](./AuditList.tsx) | สถานะโหลด/ว่าง/error และ "โหลดรายการเก่ากว่า" (keyset `before`) |
 | [`AuditTable.tsx`](./AuditTable.tsx) | แถว, ลิงก์รายการ และรายละเอียดที่เปิดดูได้ |
 | [`auditDescribe.ts`](./auditDescribe.ts) | แปลง entry เป็นชื่อบุคคล ประโยค การเปลี่ยนแปลง และข้อมูลอื่น |
