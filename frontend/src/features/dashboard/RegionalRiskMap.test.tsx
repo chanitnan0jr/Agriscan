@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { Browser, Map as LeafletMap } from 'leaflet'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { useLocale } from '../../shared/i18n/locale'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import RegionalRiskMap from './RegionalRiskMap'
 
@@ -22,6 +23,11 @@ function RouteState() {
   return <p data-testid="search">{useLocation().search}</p>
 }
 
+function ToThai() {
+  const { setLocale } = useLocale()
+  return <button type="button" onClick={() => setLocale('th')}>to-th</button>
+}
+
 type Options = { byCount?: boolean; province?: string[]; query?: string; data?: typeof rows }
 
 function jsx({ byCount = false, province = ['Ayutthaya'], query = 'region=Central', data = rows }: Options, onModeChange: () => void) {
@@ -30,6 +36,7 @@ function jsx({ byCount = false, province = ['Ayutthaya'], query = 'region=Centra
     <RegionalRiskMap rows={data} byCount={byCount} onModeChange={onModeChange} province={province} query={query}
       token="lab-token" scope="own_samples" />
     <RouteState />
+    <ToThai />
   </MemoryRouter></QueryClientProvider></LocaleProvider>
 }
 
@@ -301,5 +308,48 @@ it('fades and dashes provinces under 5 samples and adds n<5 to their tooltip, bu
   fireEvent.mouseOver(solid[0] as Element)
   // Leaflet fades a closing tooltip out over 200 ms when the DOM exposes WebKitCSSMatrix (jsdom >= 31.1, every browser).
   await waitFor(() => expect(tip()).toEqual(['Chiang Rai · 25% · 1/5']))
+  view.close()
+})
+
+it('keeps the provinces out of the tab order each time the layer is drawn, and the controls in it', async () => {
+  const view = open()
+  // Returns the paths, so that the next step can prove that it looked at new ones.
+  const expectNewPathsOutOfTabOrder = (before: Element[]) => {
+    const paths = Array.from(view.container.querySelectorAll('.leaflet-overlay-pane path'))
+    expect(paths).toHaveLength(77)
+    for (const path of paths) {
+      expect(path).toHaveAttribute('tabindex', '-1')
+      expect(before.includes(path)).toBe(false)
+    }
+    return paths
+  }
+  const opened = expectNewPathsOutOfTabOrder([])
+
+  expect(view.container.querySelector('.leaflet-container')).toHaveAttribute('tabindex', '0')
+  for (const name of ['Reset map view', 'Zoom out', 'Zoom in', 'Fullscreen map']) {
+    expect(screen.getByRole('button', { name })).not.toHaveAttribute('tabindex')
+  }
+  expect(screen.getByRole('combobox', { name: 'Map layer' })).not.toHaveAttribute('tabindex')
+  for (const name of ['Leaflet', 'OpenStreetMap contributors']) {
+    expect(screen.getByRole('link', { name })).not.toHaveAttribute('tabindex')
+  }
+
+  // The mouse still shows the tooltip and chooses the province, which changes the query and draws the layer again.
+  const chiangMai = view.container.querySelector('path[fill="var(--dashboard-chart-risk-critical)"]')
+  if (!chiangMai) throw new Error('expected Chiang Mai boundary')
+  fireEvent.mouseOver(chiangMai)
+  expect(view.container.querySelector('.leaflet-tooltip')).toHaveTextContent('Chiang Mai · 100% · 10/10')
+  fireEvent.click(chiangMai)
+  expect(screen.getByTestId('search')).toHaveTextContent('?region=Central&province=Chiang+Mai')
+  const next = { query: 'region=Central&province=Chiang+Mai', province: ['Ayutthaya', 'Chiang Mai'] }
+  view.rerenderMap(next)
+  const clicked = expectNewPathsOutOfTabOrder(opened)
+  expect(view.container.querySelectorAll('path[stroke-width="2.5"]')).toHaveLength(2)
+
+  view.rerenderMap({ ...next, data: [...rows, makeRow('Phuket', 4, 80)] })
+  const refreshed = expectNewPathsOutOfTabOrder(clicked)
+
+  await userEvent.click(screen.getByRole('button', { name: 'to-th' }))
+  expectNewPathsOutOfTabOrder(refreshed)
   view.close()
 })

@@ -116,6 +116,8 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
       },
     })
     map.current?.addLayer(layer)
+    // Tooltip focus listeners put SVG paths in Chromium's Tab order; keep every rebuilt path out of it.
+    map.current?.getContainer().querySelectorAll('.leaflet-overlay-pane path').forEach((path) => path.setAttribute('tabindex', '-1'))
     geoLayer.current = layer
     return () => { layer.remove() }
   }, [data, query, locale, navigate, t.smallGroupHint])
