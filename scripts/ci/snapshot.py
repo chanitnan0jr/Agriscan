@@ -29,6 +29,10 @@ def rows(section, name):
     return items
 
 
+def small(positive, total):
+    return 0 < positive < 5 or 0 < total - positive < 5
+
+
 def check_group(row, denominator="sample_count", numerator="positive_count"):
     total = count(row[denominator])
     pct = row["positive_pct"]
@@ -38,7 +42,7 @@ def check_group(row, denominator="sample_count", numerator="positive_count"):
             return
         if type(positive) is not int or not 0 <= positive <= total:
             raise ValueError("missing or invalid positive count")
-        if 0 < positive < 5 or 0 < total - positive < 5:
+        if small(positive, total):
             raise ValueError("small positive or complementary count")
     if pct is None:
         return
@@ -51,7 +55,16 @@ def check_group(row, denominator="sample_count", numerator="positive_count"):
         raise ValueError("percentage reveals a small group")
 
 
-def check_partition(parent, groups, derived=False):
+def possible_positives(group):
+    """Every count that the publisher would show as this percentage: rounded like pct1 in Go, and never a small one."""
+    total, tenths = group["sample_count"], round(group["positive_pct"] * 10)
+    first = max(0, (tenths - 1) * total // 1000)
+    last = min(total, (tenths + 1) * total // 1000)
+    return [n for n in range(first, last + 1) if math.floor(n * 100 / total * 10 + 0.5) == tenths and not small(n, total)]
+
+
+def check_partition(parent, groups, shown="positive_count"):
+    """`shown` names what the file says of the positives of a group: their number, or only a rounded percentage."""
     if parent is None:
         return
     total = parent.get("total_samples", parent.get("sample_count"))
@@ -61,30 +74,31 @@ def check_partition(parent, groups, derived=False):
     positive = parent.get("positive_samples", parent.get("positive_count"))
     if positive is None:
         return
-    visible = [g["positive_count"] for g in groups if g["positive_count"] is not None]
+    visible = [g for g in groups if g[shown] is not None]
     hidden = len(groups) - len(visible)
     if not remainder and hidden == 1:
         raise ValueError("a single hidden positive count can be reconstructed")
     if not remainder and not hidden:
         # Counts derived from rounded percentages cannot be summed exactly.
-        if not derived and sum(visible) != positive:
+        if shown == "positive_count" and sum(g["positive_count"] for g in visible) != positive:
             raise ValueError("inconsistent partition totals")
         return
-    hidden_samples = remainder + sum(g["sample_count"] for g in groups if g["positive_count"] is None)
-    hidden_positive = positive - sum(visible)
-    if not 0 <= hidden_positive <= hidden_samples:
+    hidden_samples = remainder + sum(g["sample_count"] for g in groups if g[shown] is None)
+    hidden_positives = {positive}
+    for group in visible:
+        counts = [group[shown]] if shown == "positive_count" else possible_positives(group)
+        hidden_positives = {rest - n for rest in hidden_positives for n in counts if rest >= n}
+    hidden_positives = {n for n in hidden_positives if n <= hidden_samples}
+    if not hidden_positives:
         raise ValueError("inconsistent partition totals")
-    if 0 < hidden_positive < 5 or 0 < hidden_samples - hidden_positive < 5:
+    # A percentage can stand for several counts. A small group is given away only if each of them leaves one.
+    if all(small(n, hidden_samples) for n in hidden_positives):
         raise ValueError("hidden groups expose a small positive or complementary count")
 
 
 def check_heatmap(cells, key, parents):
     for parent in parents:
-        group = [dict(sample_count=c["sample_count"],
-                      positive_count=None if c["positive_pct"] is None
-                      else round(c["positive_pct"] * c["sample_count"] / 100))
-                 for c in cells if c[key] == parent[key]]
-        check_partition(parent, group, derived=True)
+        check_partition(parent, [c for c in cells if c[key] == parent[key]], shown="positive_pct")
 
 
 def check_sections(sections):

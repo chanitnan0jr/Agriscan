@@ -28,6 +28,16 @@ jobs:
           run-id: ${{ steps.ci.outputs.run }}
           name: site
           path: dist
+      - name: Refuse a site built with another snapshot URL
+        env:
+          SNAPSHOT_URL: ${{ vars.SNAPSHOT_URL }}
+        run: |
+          built=$(cat dist/snapshot-url.txt 2>/dev/null || echo "not recorded")
+          if [[ "$built" != "$SNAPSHOT_URL" ]]; then
+            echo "CI built this site with SNAPSHOT_URL '$built', now it is '$SNAPSHOT_URL'. Run CI for this commit again, then deploy." >&2
+            exit 1
+          fi
+          rm dist/snapshot-url.txt
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}

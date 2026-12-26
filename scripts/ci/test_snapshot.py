@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from snapshot import prepare, verify
+from snapshot import check_heatmap, check_partition, prepare, verify
 
 
 class SnapshotTest(unittest.TestCase):
@@ -155,6 +155,64 @@ class SnapshotTest(unittest.TestCase):
     @staticmethod
     def summary(avg=1.2, two=None, three=None):
         return dict(avg_toxins_per_sample=avg, pct_two_plus=two, pct_three_plus=three, most_common_pair=None)
+
+    def heatmap(self, total, positive, regions, commodities, cells):
+        self.setUp()
+        sections = self.payload["sections"]
+        sections["kpis"] = dict(total_samples=total, positive_samples=positive,
+                                positive_pct=round(100 * positive / total, 1),
+                                provinces_covered=1, active_toxins_detected=0)
+        sections["regional"]["regions"] = [
+            dict(region=name, sample_count=n, positive_count=p, positive_pct=round(100 * p / n, 1))
+            for name, n, p in regions]
+        sections["commodities"]["distribution"] = [
+            dict(commodity=name, sample_count=n, positive_count=p, positive_pct=round(100 * p / n, 1))
+            for name, n, p in commodities]
+        sections["heatmap"]["cells"] = [
+            dict(region=region, commodity=commodity, sample_count=n, positive_pct=pct)
+            for region, commodity, n, pct in cells]
+        self.check()
+
+    def test_heatmap_rounded_percentage_ambiguity_is_allowed(self):
+        self.heatmap(3010, 1507, [("North", 3010, 1507)], [("Rice", 3000, 1502)],
+                     [("North", "Rice", 3000, 50.1)])
+
+    def test_heatmap_sums_the_possible_count_ranges(self):
+        self.heatmap(6010, 3009, [("North", 6010, 3009)],
+                     [("Rice", 3000, 1502), ("Maize", 3000, 1502)],
+                     [("North", "Rice", 3000, 50.1), ("North", "Maize", 3000, 50.1)])
+
+    def test_heatmap_refuses_when_every_possible_count_is_small(self):
+        # 50.1 % of 3,000 samples is 1,502 to 1,504 positive ones; 10 samples of the region are hidden.
+        cells = [dict(region="North", commodity="Rice", sample_count=3000, positive_pct=50.1)]
+        for positive, allowed in ((1501, False), (1502, True), (1506, False), (1507, True), (1509, True), (1510, False), (1512, True), (1514, True),
+                                  (1515, False)):
+            with self.subTest(positive=positive):
+                region = [dict(region="North", sample_count=3010, positive_count=positive)]
+                if allowed:
+                    check_heatmap(cells, "region", region)
+                else:
+                    with self.assertRaisesRegex(ValueError, "inconsistent" if positive in (1501, 1515) else "small positive or complementary"):
+                        check_heatmap(cells, "region", region)
+
+    def test_heatmap_counts_only_what_the_publisher_shows(self):
+        # 2,000 samples and 0.0 %: one positive sample would be 0.1 %. 10,001 and 0.0 %: 5 fits too, but 1 to 4 are never shown.
+        for total, pct, positive, allowed in ((2000, 0.0, 6, False), (2000, 0.0, 5, True), (10001, 0.0, 6, False), (10001, 0.0, 10, True),
+                                              (2000, 0.2, 5, False), (2000, 100.0, 2004, False), (2000, 100.0, 2005, True), (10001, 100.0, 10010, False),
+                                              (20, 26.0, 10, False)):
+            with self.subTest(total=total, pct=pct, positive=positive):
+                args = ([dict(region="North", commodity="Rice", sample_count=total, positive_pct=pct)], "region",
+                        [dict(region="North", sample_count=total + 10, positive_count=positive)])
+                if allowed:
+                    check_heatmap(*args)
+                else:
+                    with self.assertRaises(ValueError):
+                        check_heatmap(*args)
+
+    def test_exact_counts_get_no_tolerance(self):
+        with self.assertRaisesRegex(ValueError, "small positive or complementary"):
+            check_partition(dict(sample_count=3010, positive_count=1507),
+                            [dict(sample_count=3000, positive_count=1503, positive_pct=50.1)])
 
     def test_co_contamination_percentages(self):
         full = {"1": 20, "2": 20, "3": 10, "4+": 0}  # 50 positive samples
