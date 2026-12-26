@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Search } from 'lucide-react'
 import { Link } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
@@ -478,6 +478,7 @@ export function SampleForm({ mode, initial, stored = noStored, focusResults = fa
   const [values, setValues] = useState(initial)
   const [clientErrors, setClientErrors] = useState<readonly FieldError[]>([])
   const [attempt, setAttempt] = useState(0)
+  const [badDate, setBadDate] = useState(false) // the date box was left with a text that is no date
   const formRef = useRef<HTMLFormElement>(null)
   const resultsRef = useRef<HTMLElement>(null)
   const editing = mode === 'edit'
@@ -539,6 +540,10 @@ export function SampleForm({ mode, initial, stored = noStored, focusResults = fa
       removed: previous.removed.includes(code) ? previous.removed.filter((item) => item !== code) : [...previous.removed, code],
     }))
   }
+  function leaveDate(event: FocusEvent<HTMLElement>) {
+    if (event.currentTarget.contains(event.relatedTarget)) return // still in the box or on its calendar button
+    setBadDate(event.currentTarget.querySelector('input:invalid') !== null)
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending || body === null || toxins.kind !== 'ready') return
@@ -598,7 +603,7 @@ export function SampleForm({ mode, initial, stored = noStored, focusResults = fa
           <div className="ws-form-field">
             <DateField className="ws-form-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
               aria-invalid={dateError ? true : undefined} aria-describedby="sample-date-hint"
-              onChange={(value) => change('collection_date', value)} />
+              onChange={(value) => { setBadDate(false); change('collection_date', value) }} onBlur={leaveDate} />
             <p id="sample-date-hint" className={dateError ? 'ws-form-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
           </div>
           <TextField name="collected_by" label={t.collectedBy} value={values.collected_by} maxLength={255}
@@ -614,7 +619,7 @@ export function SampleForm({ mode, initial, stored = noStored, focusResults = fa
           hint={editing ? t.toxinsHintEdit : t.toxinsHint} enteredCount={enteredCount} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
       </Section>
       <FieldErrorsSummary rows={rows} />
-      <SaveBar ready={toxins.kind === 'ready'} enteredCount={enteredCount} totalCount={toxinList.length} unchanged={editing && body === null}
+      <SaveBar ready={toxins.kind === 'ready'} enteredCount={enteredCount} totalCount={toxinList.length} unchanged={editing && body === null && !badDate}
         cancelTo={cancelTo} pending={pending} disabled={pending || body === null || toxins.kind !== 'ready'} submitLabel={submitLabel}
         failure={rows.length > 0 ? null : failure} onReload={onReload} onSignIn={onSignIn} />
     </form>

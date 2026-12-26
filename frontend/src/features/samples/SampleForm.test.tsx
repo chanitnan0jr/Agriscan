@@ -1189,12 +1189,32 @@ describe('client-side collection date validation', () => {
     const user = userEvent.setup()
     renderForm({ mode: 'edit', initial: detail })
     const date = screen.getByLabelText('Collection date')
+    const saved = '04/03/2026'
+    expect(date).toHaveValue(saved)
+    expect(screen.getByText('Nothing has changed yet.')).toBeInTheDocument()
     await user.type(date, '{Backspace}')
     expect(date).toBeInvalid()
     await user.tab()
+    expect(screen.getByText('Nothing has changed yet.')).toBeInTheDocument()
     await user.tab()
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.queryByText('Nothing has changed yet.')).not.toBeInTheDocument()
+
+    await user.type(date, saved.slice(-1))
+    await user.click(screen.getByLabelText('Notes'))
+    expect(date).toHaveValue(saved)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Nothing has changed yet.')).toBeInTheDocument()
+
+    // The saved day chosen in the calendar puts the text right too, with the focus still on the field.
+    await user.type(date, '{Backspace}')
+    await user.click(screen.getByLabelText('Notes'))
+    expect(screen.queryByText('Nothing has changed yet.')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open calendar Collection date' }))
+    await user.click(within(screen.getByRole('gridcell', { selected: true })).getByRole('button'))
+    expect(date).toHaveValue(saved)
+    expect(screen.getByText('Nothing has changed yet.')).toBeInTheDocument()
   })
 
   it('shows the Thai errDate text for a refused client-side date in edit', async () => {
