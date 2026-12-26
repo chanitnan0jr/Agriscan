@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router'
 import { ApiError } from '../../shared/api/client'
-import { LocaleContext, type Locale } from '../../shared/i18n/locale'
+import { failureText, LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuthContext, type AuthContextValue, type AuthSession } from './auth'
 import { SignInDialog } from './SignInDialog'
 
@@ -14,6 +14,31 @@ const mockSession: AuthSession = {
   user: { id: 1, email: 'nida@tu.ac.th', name: 'Nida', role: 'researcher', must_change_password: false },
   permissions: [],
 }
+
+const wrongCredentials = {
+  en: 'The email or password is wrong.',
+  th: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+} as const
+
+const unreachableServer = {
+  en: 'The server cannot be reached. Check your connection and try again.',
+  th: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่',
+} as const
+
+const forgotPasswordHint = {
+  en: 'Forgot your password? Ask an administrator to reset it.',
+  th: 'ลืมรหัสผ่าน? ให้ผู้ดูแลระบบรีเซ็ตให้',
+} as const
+
+const temporaryExpiredText = {
+  en: 'Your temporary password has expired. Ask an administrator for a new one.',
+  th: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
+} as const
+
+const serviceUnavailableText = {
+  en: 'The service is not available right now. Please try again in a moment.',
+  th: 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง',
+} as const
 
 function Address() {
   const { pathname, search } = useLocation()
@@ -134,9 +159,7 @@ describe('SignInDialog', () => {
     await user.type(screen.getByLabelText('Password'), 'wrong')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The request failed. Check your credentials or try again.',
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(unreachableServer.en)
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await user.click(screen.getByRole('button', { name: 'open' }))
@@ -184,6 +207,7 @@ describe('SignInDialog', () => {
     screen.getByLabelText('Email address').removeAttribute('name')
     fireEvent.submit(screen.getByRole('form', { name: 'Sign in' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(wrongCredentials.en)
     expect(first.login).not.toHaveBeenCalled()
     first.unmount()
 
@@ -192,6 +216,7 @@ describe('SignInDialog', () => {
     screen.getByLabelText('Password').removeAttribute('name')
     fireEvent.submit(screen.getByRole('form', { name: 'Sign in' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(wrongCredentials.en)
     expect(second.login).not.toHaveBeenCalled()
   })
 
@@ -246,8 +271,8 @@ describe('SignInDialog accounts', () => {
   })
 
   it.each([
-    ['en', 'The service is not available right now. Please try again in a moment.', 'The request failed. Check your credentials or try again.', 'Sign in', 'Email address', 'Password'],
-    ['th', 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง', 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่', 'เข้าสู่ระบบ', 'อีเมล', 'รหัสผ่าน'],
+    ['en', serviceUnavailableText.en, wrongCredentials.en, 'Sign in', 'Email address', 'Password'],
+    ['th', serviceUnavailableText.th, wrongCredentials.th, 'เข้าสู่ระบบ', 'อีเมล', 'รหัสผ่าน'],
   ] as const)('explains a 503 on sign-in as temporary unavailability instead of bad credentials (%s)', async (locale, unavailable, credentialsError, signIn, email, password) => {
     const user = userEvent.setup()
     const login = vi.fn()
@@ -268,8 +293,8 @@ describe('SignInDialog accounts', () => {
   })
 
   it.each([
-    ['en', 'The service is not available right now. Please try again in a moment.', 'The request failed. Check your credentials or try again.', 'Sign out', 'Close'],
-    ['th', 'ระบบยังไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง', 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่', 'ออกจากระบบ', 'ปิด'],
+    ['en', serviceUnavailableText.en, wrongCredentials.en, 'Sign out', 'Close'],
+    ['th', serviceUnavailableText.th, wrongCredentials.th, 'ออกจากระบบ', 'ปิด'],
   ] as const)('explains a 503 on sign-out as temporary unavailability instead of bad credentials (%s)', async (locale, unavailable, credentialsError, signOut, close) => {
     const user = userEvent.setup()
     const logout = vi.fn().mockRejectedValue(new ApiError(503, 'SERVICE_UNAVAILABLE', 'unavailable'))
@@ -340,5 +365,297 @@ describe('SignInDialog after a failed Google sign-in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'open' }))
     fireEvent(screen.getByRole('dialog'), new Event('close'))
     expect(screen.getByTestId('address')).toHaveTextContent('/?region=North')
+  })
+})
+
+const fieldLabels = {
+  en: { email: 'Email address', password: 'Password', signIn: 'Sign in', signOut: 'Sign out' },
+  th: { email: 'อีเมล', password: 'รหัสผ่าน', signIn: 'เข้าสู่ระบบ', signOut: 'ออกจากระบบ' },
+} as const
+
+type CauseCase = {
+  readonly name: string
+  readonly error: unknown
+  readonly expected: Record<Locale, string>
+}
+
+const generalFailure = { en: failureText('failed', 'en'), th: failureText('failed', 'th') } as const
+const rateLimited = { en: failureText('rate', 'en'), th: failureText('rate', 'th') } as const
+
+const signInCauses: readonly CauseCase[] = [
+  {
+    name: 'INVALID_CREDENTIALS',
+    error: new ApiError(401, 'INVALID_CREDENTIALS', 'invalid email or password'),
+    expected: wrongCredentials,
+  },
+  {
+    name: 'network TypeError',
+    error: new TypeError('Failed to fetch'),
+    expected: unreachableServer,
+  },
+  {
+    name: 'TimeoutError after 15 s',
+    error: new DOMException('The operation timed out.', 'TimeoutError'),
+    expected: unreachableServer,
+  },
+  {
+    name: 'an answer that is no session, as from the login page of a network',
+    error: new Error('Invalid session response'),
+    expected: unreachableServer,
+  },
+  {
+    name: 'rate limit 429',
+    error: new ApiError(429, 'TOO_MANY_REQUESTS', 'too many'),
+    expected: rateLimited,
+  },
+  {
+    name: 'temporary password expired',
+    error: new ApiError(401, 'TEMPORARY_PASSWORD_EXPIRED', 'expired'),
+    expected: temporaryExpiredText,
+  },
+  {
+    name: 'service unavailable 503',
+    error: new ApiError(503, 'SERVICE_UNAVAILABLE', 'down'),
+    expected: serviceUnavailableText,
+  },
+  {
+    name: 'other server error 500',
+    error: new ApiError(500, 'INTERNAL_ERROR', 'boom'),
+    expected: generalFailure,
+  },
+  {
+    name: 'other 401 code is not guessed as wrong credentials',
+    error: new ApiError(401, 'SOME_OTHER_401', 'unauthorized'),
+    expected: generalFailure,
+  },
+]
+
+const signOutCauses: readonly CauseCase[] = [
+  {
+    name: 'network TypeError',
+    error: new TypeError('Failed to fetch'),
+    expected: unreachableServer,
+  },
+  {
+    name: 'TimeoutError after 15 s',
+    error: new DOMException('The operation timed out.', 'TimeoutError'),
+    expected: unreachableServer,
+  },
+  {
+    name: 'rate limit 429',
+    error: new ApiError(429, 'TOO_MANY_REQUESTS', 'too many'),
+    expected: rateLimited,
+  },
+  {
+    name: 'service unavailable 503',
+    error: new ApiError(503, 'SERVICE_UNAVAILABLE', 'down'),
+    expected: serviceUnavailableText,
+  },
+  {
+    name: 'INVALID_CREDENTIALS says nothing about a password',
+    error: new ApiError(401, 'INVALID_CREDENTIALS', 'invalid'),
+    expected: generalFailure,
+  },
+  {
+    name: 'TEMPORARY_PASSWORD_EXPIRED says nothing about a password',
+    error: new ApiError(401, 'TEMPORARY_PASSWORD_EXPIRED', 'expired'),
+    expected: generalFailure,
+  },
+  {
+    name: 'other server error 500',
+    error: new ApiError(500, 'INTERNAL_ERROR', 'boom'),
+    expected: generalFailure,
+  },
+]
+
+function deferredVoid() {
+  let resolve: () => void = () => undefined
+  let reject: (reason: unknown) => void = () => undefined
+  const promise = new Promise<void>((res, rej) => {
+    resolve = () => res()
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('SignInDialog failure messages', () => {
+  it.each(
+    (['en', 'th'] as const).flatMap((locale) =>
+      signInCauses.map((cause) => ({
+        locale,
+        causeName: cause.name,
+        error: cause.error,
+        expected: cause.expected[locale],
+      })),
+    ),
+  )('sign-in [$locale] $causeName', async ({ locale, error, expected }) => {
+    const user = userEvent.setup()
+    const login = vi.fn().mockRejectedValue(error)
+    renderDialog({ locale, login })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText(fieldLabels[locale].email), 'a@example.invalid')
+    await user.type(screen.getByLabelText(fieldLabels[locale].password), 'typed-secret')
+    await user.click(screen.getByRole('button', { name: fieldLabels[locale].signIn }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(expected)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.textContent).not.toContain('typed-secret')
+    expect(login).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(
+    (['en', 'th'] as const).flatMap((locale) =>
+      signOutCauses.map((cause) => ({
+        locale,
+        causeName: cause.name,
+        error: cause.error,
+        expected: cause.expected[locale],
+      })),
+    ),
+  )('sign-out [$locale] $causeName', async ({ locale, error, expected }) => {
+    const user = userEvent.setup()
+    const logout = vi.fn().mockRejectedValue(error)
+    renderDialog({ locale, session: mockSession, logout })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.queryByText(forgotPasswordHint[locale])).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: fieldLabels[locale].signOut }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(expected)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.textContent).not.toMatch(locale === 'en' ? /password/i : /รหัสผ่าน/)
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the current alert while the next try is pending, then shows the next cause', async () => {
+    const user = userEvent.setup()
+    const pendingTry = deferredVoid()
+    const login = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(401, 'INVALID_CREDENTIALS', 'invalid'))
+      .mockReturnValueOnce(pendingTry.promise)
+    renderDialog({ login })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'secret-pass')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(wrongCredentials.en)
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(screen.getByRole('button', { name: 'Please wait…' })).toBeDisabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    pendingTry.reject(new TypeError('Failed to fetch'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(unreachableServer.en))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('shows only one alert when a Google error is in the address and a password try runs', async () => {
+    const user = userEvent.setup()
+    const pendingTry = deferredVoid()
+    const login = vi
+      .fn()
+      .mockReturnValueOnce(pendingTry.promise)
+      .mockRejectedValueOnce(new ApiError(429, 'TOO_MANY_REQUESTS', 'rate'))
+    renderDialog({ login, path: '/?signin_error=ACCOUNT_NOT_INVITED' })
+    expect((await screen.findByRole('alert')).textContent).toBe('This Google account has not been invited, or it is switched off. Ask an administrator.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'secret-pass')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    pendingTry.reject(new TypeError('Failed to fetch'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(unreachableServer.en))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(rateLimited.en)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId('address')).toHaveTextContent('/')
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('re-renders the shown message and hint in the new language without retrying', async () => {
+    const user = userEvent.setup()
+    const login = vi.fn().mockRejectedValue(new ApiError(401, 'INVALID_CREDENTIALS', 'invalid'))
+
+    function Switchable() {
+      const [locale, setLocale] = useState<Locale>('en')
+      const dialogRef = useRef<HTMLDialogElement>(null)
+      return (
+        <MemoryRouter>
+          <LocaleContext value={{ locale, setLocale }}>
+            <AuthContext
+              value={{
+                session: null,
+                initializing: false,
+                login,
+                forgetSession: () => undefined,
+                replaceSession: () => undefined,
+                renameUser: () => undefined,
+                logout: async () => undefined,
+                can: () => false,
+              }}
+            >
+              <button type="button" onClick={() => dialogRef.current?.showModal()}>open</button>
+              <button type="button" onClick={() => setLocale((prev) => (prev === 'en' ? 'th' : 'en'))}>switch-language</button>
+              <SignInDialog dialog={dialogRef} />
+            </AuthContext>
+          </LocaleContext>
+        </MemoryRouter>
+      )
+    }
+
+    render(<Switchable />)
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(forgotPasswordHint.en)
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'secret-pass')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(wrongCredentials.en)
+
+    await user.click(screen.getByRole('button', { name: 'switch-language' }))
+    expect(screen.getByRole('alert').textContent).toBe(wrongCredentials.th)
+    expect(screen.getByLabelText('รหัสผ่าน')).toHaveAccessibleDescription(forgotPasswordHint.th)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(login).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SignInDialog forgot-password hint', () => {
+  it.each([
+    ['en', forgotPasswordHint.en, 'Password', 'Email address', 'Sign in'],
+    ['th', forgotPasswordHint.th, 'รหัสผ่าน', 'อีเมล', 'เข้าสู่ระบบ'],
+  ] as const)('stands below the password field, above Sign in, and describes it before any submit (%s)', async (locale, hintText, passwordLabel, emailLabel, signInLabel) => {
+    const user = userEvent.setup()
+    renderDialog({ locale })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+
+    const passwordInput = screen.getByLabelText(passwordLabel)
+    const emailInput = screen.getByLabelText(emailLabel)
+    const hint = screen.getByText(hintText)
+    expect(hint.id).not.toBe('')
+    expect(passwordInput).toHaveAttribute('aria-describedby', hint.id)
+    expect(passwordInput).toHaveAccessibleDescription(hintText)
+    expect(emailInput).not.toHaveAttribute('aria-describedby')
+    expect(hint).not.toHaveAttribute('role', 'alert')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    expect(passwordInput.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(hint.compareDocumentPosition(screen.getByRole('button', { name: signInLabel })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  })
+
+  it('is absent when somebody is signed in', async () => {
+    const user = userEvent.setup()
+    renderDialog({ session: mockSession })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.queryByText(forgotPasswordHint.en)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 })

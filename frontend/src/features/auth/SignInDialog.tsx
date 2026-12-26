@@ -3,7 +3,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import emblem from '../../shared/assets/thammasat-emblem.webp'
-import { useLocale, type Locale } from '../../shared/i18n/locale'
+import { failureText, useLocale, type Locale } from '../../shared/i18n/locale'
 import { useAuth } from './auth'
 
 const en = {
@@ -11,11 +11,13 @@ const en = {
   subtitle: 'Use your invited researcher or administrator account.',
   email: 'Email address',
   password: 'Password',
+  forgotPassword: 'Forgot your password? Ask an administrator to reset it.',
   showPassword: 'Show password',
   hidePassword: 'Hide password',
   close: 'Close',
   working: 'Please wait…',
-  error: 'The request failed. Check your credentials or try again.',
+  invalidCredentials: 'The email or password is wrong.',
+  unreachable: 'The server cannot be reached. Check your connection and try again.',
   signOut: 'Sign out',
   myAccount: 'My account',
   temporaryExpired: 'Your temporary password has expired. Ask an administrator for a new one.',
@@ -35,11 +37,13 @@ const text = {
     subtitle: 'ใช้บัญชีนักวิจัยหรือผู้ดูแลระบบที่ได้รับเชิญเท่านั้น',
     email: 'อีเมล',
     password: 'รหัสผ่าน',
+    forgotPassword: 'ลืมรหัสผ่าน? ให้ผู้ดูแลระบบรีเซ็ตให้',
     showPassword: 'แสดงรหัสผ่าน',
     hidePassword: 'ซ่อนรหัสผ่าน',
     close: 'ปิด',
     working: 'กรุณารอสักครู่…',
-    error: 'ดำเนินการไม่สำเร็จ กรุณาตรวจข้อมูลบัญชีหรือลองใหม่',
+    invalidCredentials: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+    unreachable: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่',
     signOut: 'ออกจากระบบ',
     myAccount: 'บัญชีของฉัน',
     temporaryExpired: 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ',
@@ -51,7 +55,29 @@ const text = {
   },
 } as const satisfies Record<Locale, DialogText>
 
-type SubmitState = 'idle' | 'pending' | 'failed' | 'temporaryExpired' | 'serviceUnavailable'
+type FailureKind = 'invalidCredentials' | 'unreachable' | 'rate' | 'temporaryExpired' | 'serviceUnavailable' | 'failed'
+type SubmitState = 'idle' | 'pending' | FailureKind
+
+/** What went wrong. Signing out never mentions a password, whatever the server says. */
+function failureKind(error: unknown, signedIn: boolean): FailureKind {
+  if (!(error instanceof ApiError)) return 'unreachable'
+  if (error.status === 503) return 'serviceUnavailable'
+  if (error.status === 429) return 'rate'
+  if (signedIn) return 'failed'
+  if (error.code === 'TEMPORARY_PASSWORD_EXPIRED') return 'temporaryExpired'
+  if (error.code === 'INVALID_CREDENTIALS') return 'invalidCredentials'
+  return 'failed'
+}
+
+/** The one alert of the dialog: what became of the last try, or, before any, why Google sent the person back. */
+function alertMessage(state: SubmitState, googleError: string | null, locale: Locale): string | null {
+  const labels = text[locale]
+  if (state === 'pending') return null
+  if (state === 'rate' || state === 'failed') return failureText(state, locale)
+  if (state !== 'idle') return labels[state]
+  if (!googleError) return null
+  return googleError === 'ACCOUNT_NOT_INVITED' ? labels.googleNotInvited : labels.googleFailed
+}
 
 function readCredentials(form: HTMLFormElement): { readonly email: string; readonly password: string } | null {
   const credentials = new FormData(form)
@@ -112,11 +138,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
       setShowPassword(false)
       dialog.current?.close()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 503) {
-        setSubmitState('serviceUnavailable')
-        return
-      }
-      setSubmitState(error instanceof ApiError && error.code === 'TEMPORARY_PASSWORD_EXPIRED' ? 'temporaryExpired' : 'failed')
+      setSubmitState(failureKind(error, session !== null))
     }
   }
 
@@ -132,7 +154,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
 
     const credentials = readCredentials(form)
     if (!credentials) {
-      setSubmitState('failed')
+      setSubmitState('invalidCredentials')
       return
     }
 
@@ -145,6 +167,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
   const pending = submitState === 'pending'
   const actionLabel = session ? labels.signOut : labels.signIn
   const submitLabel = pending ? labels.working : actionLabel
+  const alertText = alertMessage(submitState, googleError, locale)
 
   return (
     <dialog
@@ -173,7 +196,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             <div className="grid text-xs font-semibold text-muted">
               <label htmlFor={`${titleId}-pw`}>{labels.password}</label>
               <div className="relative">
-                <Field id={`${titleId}-pw`} type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" />
+                <Field id={`${titleId}-pw`} type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" aria-describedby={`${titleId}-pw-hint`} />
                 <button
                   type="button"
                   aria-label={showPassword ? labels.hidePassword : labels.showPassword}
@@ -184,13 +207,11 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
                   {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                 </button>
               </div>
+              <p id={`${titleId}-pw-hint`} className="mt-1 font-normal">{labels.forgotPassword}</p>
             </div>
           </>
         )}
-        {googleError && <p role="alert" className="text-sm text-danger">{googleError === 'ACCOUNT_NOT_INVITED' ? labels.googleNotInvited : labels.googleFailed}</p>}
-        {submitState === 'failed' && <p role="alert" className="text-sm text-danger">{labels.error}</p>}
-        {submitState === 'temporaryExpired' && <p role="alert" className="text-sm text-danger">{labels.temporaryExpired}</p>}
-        {submitState === 'serviceUnavailable' && <p role="alert" className="text-sm text-danger">{labels.serviceUnavailable}</p>}
+        {alertText && <p role="alert" className="text-sm text-danger">{alertText}</p>}
         <div className={session ? 'flex flex-wrap items-center gap-2.5' : 'grid gap-3'}>
           <button type="submit" disabled={pending} className={`ws-control ws-primary${session ? '' : ' w-full'}`}>
             {submitLabel}
