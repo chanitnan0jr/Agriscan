@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
@@ -54,8 +54,10 @@ function Chips({ criteria, token, onChange, onRemoved }: RemovableProps) {
 
 const sampleOf = (criteria: URLSearchParams) => (criteria.get('resource_type') === 'sample' && criteria.get('resource_id')) || ''
 
-/** Committed on Enter or when focus leaves. */
-function SampleBox({ draft, onDraft, criteria, onChange }: FilterProps & { draft: string; onDraft: (text: string) => void }) {
+/** Committed on Enter or when focus leaves, but not when "Clear filters" takes it (`clearingRef`). */
+function SampleBox({ draft, onDraft, criteria, onChange, clearingRef }: FilterProps & {
+  draft: string; onDraft: (text: string) => void; clearingRef: RefObject<boolean>
+}) {
   const { locale } = useLocale()
   const t = auditCopy[locale]
 
@@ -69,11 +71,16 @@ function SampleBox({ draft, onDraft, criteria, onChange }: FilterProps & { draft
     if (event.key === 'Enter') commit()
   }
 
+  function leave() {
+    if (!clearingRef.current) commit()
+  }
+
   return (
     <label className="audit-filter">
       <span>{t.sampleId}</span>
       <input className="ws-field" name="sample_id" maxLength={128} value={draft} autoComplete="off" title={t.sampleIdHint}
-        onChange={(event) => onDraft(event.currentTarget.value)} onKeyDown={enter} onBlur={commit} />
+        onChange={(event) => onDraft(event.currentTarget.value)} onKeyDown={enter}
+        onFocus={() => { clearingRef.current = false }} onBlur={leave} />
     </label>
   )
 }
@@ -94,8 +101,14 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
   const panel = useFocusRequest(focusRequest)
   const [draft, setDraft] = useState(sampleOf(criteria))
   const [shown, send] = useSentFilters(criteria, (outside) => setDraft(sampleOf(outside)))
+  const clearingRef = useRef(false)
 
   const change = (next: URLSearchParams) => send(next, () => onChange(next))
+  function clear(event: MouseEvent) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return // opens elsewhere; this page keeps its filters
+    clearingRef.current = true
+    onRemoved()
+  }
 
   const chosen = new Set(shown.getAll('group'))
   return (
@@ -115,11 +128,14 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
           <DateField key={field} name={field} className="audit-filter" label={field === 'date_from' ? t.dateFrom : t.dateTo} calendarLabel={t.openCalendar}
             value={shown.get(field) ?? ''} onChange={(value) => change(withDate(shown, field, value))} />
         ))}
-        <SampleBox draft={draft} onDraft={setDraft} criteria={shown} onChange={change} />
+        <SampleBox draft={draft} onDraft={setDraft} criteria={shown} onChange={change} clearingRef={clearingRef} />
       </div>
       <div className="audit-chips">
         <Chips criteria={shown} token={token} onChange={change} onRemoved={onRemoved} />
-        {shown.size > 0 && <Link to="/audit" className="audit-clear" onClick={onRemoved}>{t.clear}</Link>}
+        {shown.size > 0 && (
+          // The press leaves the focus in the sample box, so only a finished click takes it away, and the box knows why.
+          <Link to="/audit" className="audit-clear" onMouseDown={(event) => event.preventDefault()} onClick={clear}>{t.clear}</Link>
+        )}
       </div>
     </section>
   )
