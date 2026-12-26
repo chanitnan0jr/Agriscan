@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useState, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -316,4 +316,253 @@ it('disables the text input and calendar button', () => {
   expect(button).toBeDisabled()
   fireEvent.click(button)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+function BlurHarness({ ariaInvalid, describedBy, locale = 'en' }: {
+  ariaInvalid?: boolean; describedBy?: string; locale?: Locale
+}) {
+  const [value, setValue] = useState('')
+  return inLocale(locale, <div>
+    {describedBy && <span id={describedBy}>Start hint</span>}
+    <DateField label="From date" name="date_from" className="audit-filter" value={value} calendarLabel="Open calendar"
+      {...(ariaInvalid === undefined ? {} : { 'aria-invalid': ariaInvalid })}
+      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+      onChange={(iso) => setValue(iso)} />
+    <button type="button" onClick={() => setValue('2027-03-04')}>Set valid externally</button>
+    <button type="button" onClick={() => setValue('')}>Clear externally</button>
+  </div>)
+}
+
+it('says nothing while typing or on the calendar button, then shows one described alert after focus leaves', async () => {
+  const user = userEvent.setup()
+  render(<BlurHarness describedBy="date-hint" />)
+  const field = screen.getByRole('textbox', { name: 'From date' })
+  await user.click(field)
+  await user.keyboard('31022026')
+  expect(field).toHaveValue('31/02/2026')
+  expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Open calendar' })).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Set valid externally' })).toHaveFocus()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
+  expect(screen.getAllByText('Enter a real date as dd/mm/yyyy.')).toHaveLength(1)
+  expect(field).toHaveAttribute('aria-invalid', 'true')
+  expect(field).toHaveAccessibleDescription('Start hint Enter a real date as dd/mm/yyyy.')
+  expect(field.compareDocumentPosition(screen.getByRole('alert')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('clears the message on real or empty text and on external value changes, without needing a description prop', async () => {
+  const user = userEvent.setup()
+  render(<BlurHarness />)
+  const field = screen.getByLabelText<HTMLInputElement>('From date')
+  await user.click(field)
+  await user.keyboard('120')
+  expect(field).toHaveValue('12/0')
+  await user.tab()
+  await user.tab()
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
+  expect(field).toHaveAccessibleDescription('Enter a real date as dd/mm/yyyy.')
+
+  await user.click(field)
+  await user.clear(field)
+  expect(field).toHaveValue('')
+  expect(field).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(field).not.toHaveAttribute('aria-invalid', 'true')
+
+  await user.keyboard('29022028')
+  expect(field).toHaveValue('29/02/2028')
+  expect(field).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await user.clear(field)
+  await user.keyboard('31022026')
+  await user.tab()
+  await user.tab()
+  expect(screen.getByRole('alert')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Set valid externally' }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(field).toHaveValue('04/03/2027')
+
+  await user.click(field)
+  await user.keyboard('{Backspace}')
+  expect(field).toHaveValue('04/03/202')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.tab()
+  await user.tab()
+  expect(screen.getByRole('alert')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Clear externally' }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(field).toHaveValue('')
+})
+
+it('announces the message in Thai and switches to English with the locale', async () => {
+  const user = userEvent.setup()
+  const view = render(<BlurHarness locale="th" />)
+  const field = screen.getByLabelText('From date')
+  await user.click(field)
+  await user.keyboard('120')
+  await user.tab()
+  await user.tab()
+  expect(screen.getByRole('alert')).toHaveTextContent('กรอกวันที่จริงในรูปแบบ วว/ดด/ปปปป')
+  expect(field).toHaveAccessibleDescription('กรอกวันที่จริงในรูปแบบ วว/ดด/ปปปป')
+  view.rerender(<BlurHarness locale="en" />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
+})
+
+it.each([true, false])('shows no message of its own when the caller passes aria-invalid=%s', async (ariaInvalid) => {
+  const user = userEvent.setup()
+  render(<BlurHarness ariaInvalid={ariaInvalid} describedBy="date-hint" />)
+  const field = screen.getByLabelText('From date')
+  await user.click(field)
+  await user.keyboard('120')
+  await user.tab()
+  await user.tab()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.queryByText('Enter a real date as dd/mm/yyyy.')).not.toBeInTheDocument()
+  expect(field).toHaveAttribute('aria-invalid', String(ariaInvalid))
+  expect(field).toHaveAccessibleDescription('Start hint')
+})
+
+it('shows only the caller message when aria-invalid is true and leaves focus moves inside the control quiet', async () => {
+  const user = userEvent.setup()
+  render(inLocale('en', <>
+    <DateField label="From date" name="date_from" value="" calendarLabel="Open calendar" aria-invalid aria-describedby="caller-msg"
+      onChange={vi.fn()} />
+    <p id="caller-msg" role="alert">Caller range error</p>
+    <button type="button">Outside</button>
+  </>))
+  const field = screen.getByLabelText('From date')
+  await user.click(field)
+  await user.keyboard('120')
+  await user.tab()
+  await user.tab({ shift: true })
+  expect(field).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Open calendar' })).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByRole('alert')).toHaveTextContent('Caller range error')
+  expect(field).toHaveAccessibleDescription('Caller range error')
+})
+
+it('clears the message when a day is chosen in the calendar after wrong text', async () => {
+  const user = userEvent.setup()
+  render(<BlurHarness />)
+  const field = screen.getByLabelText<HTMLInputElement>('From date')
+  await user.click(field)
+  await user.keyboard('120')
+  await user.tab()
+  await user.tab()
+  expect(screen.getByRole('alert')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  expect(screen.getByRole('dialog', { name: 'Choose date' })).toBeVisible()
+  await user.keyboard('{Enter}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(field.value).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)
+})
+
+it('waits again with the message when the box was left empty or a wrong date was put right', async () => {
+  const user = userEvent.setup()
+  render(<BlurHarness />)
+  const field = screen.getByLabelText('From date')
+  const leave = async () => { await user.click(document.body) }
+  await user.click(field)
+  await leave()
+  await user.type(field, '120')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await leave()
+  expect(screen.getByRole('alert')).toBeVisible()
+
+  await user.type(field, '52026')
+  expect(field).toHaveValue('12/05/2026')
+  await user.keyboard('{Backspace}')
+  expect(field).toHaveValue('12/05/202')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('keeps one message while the text is put right, until it is the applied date again', async () => {
+  const user = userEvent.setup()
+  render(inLocale('en', <DateField label="From date" name="date_from" value="2026-05-09" calendarLabel="Open calendar" onChange={vi.fn()} />))
+  const field = screen.getByLabelText('From date')
+  await user.type(field, '{Backspace}')
+  await user.click(document.body)
+  const message = screen.getByRole('alert')
+  await user.type(field, '{Backspace}')
+  expect(field).toHaveValue('09/05/20')
+  expect(screen.getByRole('alert')).toBe(message)
+  await user.type(field, '26')
+  expect(field).toHaveValue('09/05/2026')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('replaces a wrong text with the chosen day even when that day is the value already', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  render(inLocale('en', <DateField label="From date" name="date_from" value="2026-05-09" calendarLabel="Open calendar" onChange={onChange} />))
+  const field = screen.getByLabelText('From date')
+  await user.type(field, '{Backspace}')
+  expect(field).toHaveValue('09/05/202')
+  await user.click(document.body)
+  expect(screen.getByRole('alert')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: 'Saturday, 9 May 2026' }))
+  expect(field).toHaveValue('09/05/2026')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(document.body)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('stays quiet while someone presses beside the days of the open calendar', async () => {
+  const user = userEvent.setup()
+  render(<BlurHarness />)
+  await user.type(screen.getByLabelText('From date'), '120')
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('columnheader', { name: 'Mo' }))
+  expect(screen.getByRole('dialog', { name: 'Choose date' })).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(document.body)
+  expect(screen.getByRole('alert')).toBeVisible()
+})
+
+it('tells the caller that the control was left when a press beside it closes the calendar, and only then', async () => {
+  const user = userEvent.setup()
+  const onBlur = vi.fn()
+  render(inLocale('en', <>
+    <DateField label="From date" name="date_from" value="" calendarLabel="Open calendar" onChange={vi.fn()}
+      onBlur={(event) => { if (!event.relatedTarget) onBlur() }} />
+    <button type="button">Beside</button>
+  </>))
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(document.body)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(onBlur).toHaveBeenCalledOnce()
+
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  act(() => screen.getByRole('button', { name: 'Beside' }).focus())
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Beside' })).toHaveFocus()
+  expect(onBlur).toHaveBeenCalledOnce()
+})
+
+it('gives the focus back before a pop-up around it hears of the press beside', async () => {
+  const user = userEvent.setup()
+  let focused: Element | null = null
+  const popup = () => { focused = document.activeElement }
+  document.addEventListener('pointerdown', popup)
+  render(<BlurHarness />)
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(document.body)
+  document.removeEventListener('pointerdown', popup)
+  expect(focused).toBe(screen.getByRole('button', { name: 'Open calendar' }))
 })

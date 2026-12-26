@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDate } from '../i18n/date'
 import type { Locale } from '../i18n/locale'
@@ -38,6 +38,11 @@ const CALENDAR_COPY = {
   en: { dialog: 'Choose date', previous: 'Previous month', next: 'Next month', weekdays: ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] },
   th: { dialog: 'เลือกวันที่', previous: 'เดือนก่อนหน้า', next: 'เดือนถัดไป', weekdays: ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'] },
 } as const satisfies Record<Locale, { dialog: string; previous: string; next: string; weekdays: readonly string[] }>
+
+const DATE_FIELD_COPY = {
+  en: { invalidDate: 'Enter a real date as dd/mm/yyyy.' },
+  th: { invalidDate: 'กรอกวันที่จริงในรูปแบบ วว/ดด/ปปปป' },
+} as const satisfies Record<Locale, { invalidDate: string }>
 
 function formatters(locale: Locale) {
   const tag = GREGORIAN_LOCALE[locale]
@@ -121,7 +126,8 @@ function CalendarPopover({ selected, onPick }: { selected: string; onPick: (iso:
 
   const monthStart = cursor - (new Date(cursor).getUTCDate() - 1) * DAY_MS
   return (
-    <dialog ref={dialog} open aria-modal="false" aria-label={copy.dialog} className="ws-popover ws-calendar">
+    // Focusable, so that a press on a heading or a gap in it leaves the focus in the control.
+    <dialog ref={dialog} open tabIndex={-1} aria-modal="false" aria-label={copy.dialog} className="ws-popover ws-calendar">
       <div className="ws-calendar-head">
         <button type="button" className="ws-calendar-nav" aria-label={copy.previous} onClick={() => step(-1)}>
           <ChevronLeft aria-hidden="true" className="size-4" />
@@ -176,32 +182,37 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
   calendarLabel: string
   className?: string
   disabled?: boolean
-  'aria-invalid'?: boolean
+  /** `true`: the caller shows its own message. `false`: it decides when to. Left out: the field itself says that a text is no date. */
+  'aria-invalid'?: boolean | undefined
   'aria-describedby'?: string | undefined
   onChange: (iso: string) => void
   /** Fires when focus leaves the text field or the calendar button (blur bubbles from both). */
   onBlur?: FocusEventHandler<HTMLElement>
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>
 }) {
+  const { locale } = useLocale()
   const id = useId()
+  const errorId = `${id}-error`
   const textRef = useRef<HTMLInputElement>(null)
   const groupRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [state, setState] = useState({ text: isoToDisplay(value), seen: value })
+  // `left`: the text was no date when the focus went elsewhere. Not before, or the message would come while someone types.
+  const [state, setState] = useState({ text: isoToDisplay(value), seen: value, left: false })
   let { text } = state
   if (state.seen !== value) {
     text = value === displayToIso(text) ? text : isoToDisplay(value)
-    setState({ text, seen: value })
+    setState({ text, seen: value, left: false })
   }
   const invalid = text !== '' && displayToIso(text) === null
+  const showError = state.left && ariaInvalid === undefined
 
   useLayoutEffect(() => { textRef.current?.setCustomValidity(invalid ? PLACEHOLDER : '') }, [invalid])
 
   function type(raw: string) {
     const next = maskDate(raw, raw.length > text.length)
-    setState({ text: next, seen: value })
     const iso = displayToIso(next)
+    setState({ text: next, seen: value, left: state.left && next !== '' && iso === null })
     if (iso !== null && iso !== value) onChange(iso)
     else if (next === '' && value !== '') onChange('')
   }
@@ -209,22 +220,33 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
   useEffect(() => {
     if (!open) return
     function outside(event: PointerEvent) {
-      if (event.target instanceof Node && !groupRef.current?.contains(event.target)) setOpen(false)
+      const group = groupRef.current
+      if (!(event.target instanceof Node) || group?.contains(event.target)) return
+      // React tells no one of a blur when it takes the focused day away: with the focus on the button, the press that follows does.
+      if (group?.contains(document.activeElement)) buttonRef.current?.focus()
+      setOpen(false)
     }
     function escape(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape') return
       setOpen(false)
       buttonRef.current?.focus()
     }
-    document.addEventListener('pointerdown', outside)
+    document.addEventListener('pointerdown', outside, true) // before a pop-up around the field closes: nothing in it can take the focus then
     document.addEventListener('keydown', escape)
     return () => {
-      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('keydown', escape)
     }
   }, [open])
 
+  function leave(event: FocusEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setState((current) => ({ ...current, left: invalid }))
+    onBlur?.(event)
+  }
+
   function pick(iso: string) {
+    // The chosen day can be the one applied already: then `value` stays, and only this replaces a wrong text.
+    setState({ text: isoToDisplay(iso), seen: value, left: false })
     onChange(iso)
     setOpen(false)
     buttonRef.current?.focus()
@@ -233,10 +255,10 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
   return (
     <div className={className}>
       <label htmlFor={id}>{label}</label>
-      <div ref={groupRef} className="ws-date" onBlur={onBlur}>
+      <div ref={groupRef} className="ws-date" onBlur={leave}>
         <input ref={textRef} id={id} className="ws-field" type="text" name={name} value={text} inputMode="numeric"
           placeholder={PLACEHOLDER} autoComplete="off" maxLength={10} disabled={disabled}
-          aria-invalid={ariaInvalid} aria-describedby={describedBy}
+          aria-invalid={showError || ariaInvalid} aria-describedby={showError ? `${describedBy ?? ''} ${errorId}`.trim() : describedBy}
           onChange={(event) => type(event.currentTarget.value)} onKeyDown={onKeyDown} />
         <button ref={buttonRef} type="button" className="ws-date-button" aria-label={calendarLabel} aria-haspopup="dialog"
           aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
@@ -244,6 +266,7 @@ export function DateField({ label, name, value, calendarLabel, className, disabl
         </button>
         {open && <CalendarPopover selected={value} onPick={pick} />}
       </div>
+      {showError && <p id={errorId} role="alert" className="ws-form-error">{DATE_FIELD_COPY[locale].invalidDate}</p>}
     </div>
   )
 }

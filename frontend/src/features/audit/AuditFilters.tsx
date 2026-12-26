@@ -103,7 +103,11 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, onCleared, 
   const headingId = useId()
   const panel = useFocusRequest(focusRequest)
   const [draft, setDraft] = useState(sampleOf(criteria))
-  const [shown, send] = useSentFilters(criteria, (outside) => setDraft(sampleOf(outside)))
+  const [resets, setResets] = useState(0) // a new key empties the date boxes of a text that is no date, which only they know
+  const [shown, send] = useSentFilters(criteria, (outside) => {
+    setDraft(sampleOf(outside))
+    setResets(resets + 1)
+  })
 
   const change = (next: URLSearchParams) => send(next, () => onChange(next))
 
@@ -122,7 +126,7 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, onCleared, 
       </fieldset>
       <div className="audit-fields">
         {(['date_from', 'date_to'] as const).map((field) => (
-          <DateField key={field} name={field} className="audit-filter" label={field === 'date_from' ? t.dateFrom : t.dateTo} calendarLabel={t.openCalendar}
+          <DateField key={`${field}-${resets}`} name={field} className="audit-filter" label={field === 'date_from' ? t.dateFrom : t.dateTo} calendarLabel={t.openCalendar}
             value={shown.get(field) ?? ''} onChange={(value) => change(withDate(shown, field, value))} />
         ))}
         <SampleBox draft={draft} onDraft={setDraft} criteria={shown} onChange={change} clearingRef={clearingRef} />

@@ -6,6 +6,7 @@ import { formatDate } from '../../shared/i18n/date'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { MultiChoice } from '../../shared/ui/MultiChoice'
+import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
 import { criteriaParams, hasCriteria, parseDashboardCriteria, type DashboardCriteria } from './dashboardCriteria'
@@ -19,32 +20,42 @@ const emptyOptions: readonly string[] = []
 const quarterEnds = ['03-31', '06-30', '09-30', '12-31']
 const pill = 'db-pill'
 
-/** Filters apply as soon as they change. Only the two date fields keep a draft, so a half-typed or inverted range stays visible. */
-export function DashboardFilters({ criteria, options, onApply }: {
+const datesOf = ({ from, to }: Dates): Dates => ({ from, to })
+const accepted = (dates: Dates) => parseDashboardCriteria(new URLSearchParams(datesOf(dates))).valid
+
+/**
+ * Filters apply as soon as they change. Only the two date fields keep a draft: a range the wrong way round stays in them with a warning,
+ * and until it is put right the other filters go on with the dates applied last.
+ */
+export function DashboardFilters({ criteria, valid, options, onApply }: {
   criteria: DashboardCriteria
+  /** False when the address holds dates that cannot be used: the page itself says so then. */
+  valid: boolean
   options?: FilterOptions | undefined
   onApply: (query: string) => void
 }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  const appliedDates = criteria.from + '|' + criteria.to
-  const [seen, setSeen] = useState(appliedDates)
-  const [draft, setDraft] = useState<Dates>({ from: criteria.from, to: criteria.to })
-  const [invalid, setInvalid] = useState(false)
-  if (seen !== appliedDates) {
-    setSeen(appliedDates)
-    setDraft({ from: criteria.from, to: criteria.to })
-    setInvalid(false)
-  }
+  const [draft, setDraft] = useState(() => datesOf(criteria))
+  const [resets, setResets] = useState(0) // a new key empties the date boxes of a text that is no date, which only they know
+  const [params, send] = useSentFilters(criteriaParams(criteria), () => {
+    setDraft(datesOf(criteria))
+    setResets(resets + 1)
+  })
+  const shown = parseDashboardCriteria(params).criteria
 
   const apply: Change = (changes) => {
-    const next = parseDashboardCriteria(criteriaParams({ ...criteria, ...draft, ...changes }))
-    setInvalid(!next.valid)
-    if (next.valid) onApply(next.query)
+    const { query } = parseDashboardCriteria(criteriaParams({ ...shown, ...changes }))
+    send(new URLSearchParams(query), () => onApply(query))
   }
   const changeDates: Change = (changes) => {
-    setDraft((current) => ({ ...current, ...changes }))
-    apply(changes)
+    const dates = { ...draft, ...changes }
+    setDraft(dates)
+    if (accepted(dates)) apply(dates)
+  }
+  const chooseQuarter: Change = (dates) => {
+    setResets(resets + 1)
+    changeDates(dates)
   }
 
   return (
@@ -54,34 +65,34 @@ export function DashboardFilters({ criteria, options, onApply }: {
         <span>{t.filterTitle}</span>
       </div>
       <div className="db-filters-pills">
-        <DateFilter draft={draft} applied={criteria} onChange={changeDates} />
+        <DateFilter resets={resets} draft={draft} applied={shown} onChange={changeDates} />
         {multiSelects.map(([field, list]) => <MultiChoice key={field} name={field} label={t[field]} triggerLabel={`${t.filterBy} ${t[field]}`}
-          allLabel={t.all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} triggerClassName={pill} value={criteria[field]} options={options?.[list] ?? emptyOptions}
-          onChange={(update) => apply({ [field]: update(criteria[field]) })} />)}
-        <QuarterFilter range={options?.date_range} draft={draft} onChange={changeDates} />
-        {hasCriteria(criteria) && (
+          allLabel={t.all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} triggerClassName={pill} value={shown[field]} options={options?.[list] ?? emptyOptions}
+          onChange={(update) => apply({ [field]: update(shown[field]) })} />)}
+        <QuarterFilter range={options?.date_range} draft={draft} onChange={chooseQuarter} />
+        {hasCriteria(shown) && (
           <Link to="/dashboard" className={`ws-control ${pill}`}><X aria-hidden="true" className="size-4" />{t.clear}</Link>
         )}
       </div>
-      {criteria.province.length > 0 && (
+      {shown.province.length > 0 && (
         <ul aria-label={t.selectedProvinces} className="db-chips">
-          {criteria.province.map((name) => (
+          {shown.province.map((name) => (
             <li key={name} className="db-tag">
               {name}
               <button type="button" aria-label={t.removeFilter.replace('{x}', name)}
-                onClick={() => apply({ province: criteria.province.filter((item) => item !== name) })}>
+                onClick={() => apply({ province: shown.province.filter((item) => item !== name) })}>
                 <X aria-hidden="true" className="size-3" />
               </button>
             </li>
           ))}
         </ul>
       )}
-      {invalid && <p role="alert" className="db-filters-alert">{t.invalidDates}</p>}
+      {valid && !accepted(draft) && <p role="alert" className="db-filters-alert">{t.invalidDates}</p>}
     </form>
   )
 }
 
-function DateFilter({ draft, applied, onChange }: { draft: Dates; applied: DashboardCriteria; onChange: Change }) {
+function DateFilter({ resets, draft, applied, onChange }: { resets: number; draft: Dates; applied: DashboardCriteria; onChange: Change }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const value = applied.from || applied.to ? (applied.from ? formatDate(applied.from) : '…') + ' — ' + (applied.to ? formatDate(applied.to) : '…') : t.reset
@@ -90,9 +101,9 @@ function DateFilter({ draft, applied, onChange }: { draft: Dates; applied: Dashb
       <CalendarIcon aria-hidden="true" className="size-4 text-brand" />{value}<span aria-hidden="true" className="ws-chevron" />
     </>}>
       <div className="db-date-popover">
-        <DateField className="db-date-field" label={t.from} name="from" value={draft.from} calendarLabel={t.openCalendar}
+        <DateField key={`from-${resets}`} className="db-date-field" label={t.from} name="from" value={draft.from} calendarLabel={t.openCalendar}
           onChange={(from) => onChange({ from })} />
-        <DateField className="db-date-field" label={t.to} name="to" value={draft.to} calendarLabel={t.openCalendar}
+        <DateField key={`to-${resets}`} className="db-date-field" label={t.to} name="to" value={draft.to} calendarLabel={t.openCalendar}
           onChange={(to) => onChange({ to })} />
       </div>
     </Disclosure>
