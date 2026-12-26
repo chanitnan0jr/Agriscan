@@ -1,18 +1,54 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue, type AuthSession } from '../features/auth/auth'
 import apiSpecFixture from '../features/guide/__fixtures__/spec.json'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
 
+const faults = vi.hoisted(() => ({ account: false, forced: false, home: false }))
+
 vi.mock('../features/samples/ImportDialog', () => ({
   default: ({ onClose }: { onClose: () => void }) => (
     <section aria-label="Import pop-up"><button type="button" onClick={onClose}>Close import</button></section>
   ),
 }))
+
+vi.mock('../features/account/AccountPage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/account/AccountPage')>()
+  const { createElement } = await import('react')
+  return {
+    default: (props: Parameters<typeof actual.default>[0]) => {
+      if (faults.account) throw new Error('account page secret detail')
+      return createElement(actual.default, props)
+    },
+  }
+})
+
+vi.mock('../features/account/ForcedPasswordPage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/account/ForcedPasswordPage')>()
+  const { createElement } = await import('react')
+  return {
+    default: (props: Parameters<typeof actual.default>[0]) => {
+      if (faults.forced) throw new Error('forced page secret detail')
+      return createElement(actual.default, props)
+    },
+  }
+})
+
+vi.mock('../features/homepage/HomePage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/homepage/HomePage')>()
+  const { createElement } = await import('react')
+  return {
+    ...actual,
+    HomePage: (props: Parameters<typeof actual.HomePage>[0]) => {
+      if (faults.home) throw new Error('home page secret detail')
+      return createElement(actual.HomePage, props)
+    },
+  }
+})
 
 const permission = { action: 'sample:view_list_detail', data_scope: 'own_samples' }
 
@@ -47,6 +83,9 @@ beforeEach(() => vi.stubEnv('VITE_SNAPSHOT_URL', ''))
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
+  faults.account = false
+  faults.forced = false
+  faults.home = false
 })
 
 it('links Home hero and editorial nav to Dashboard and gates analytics for guests', async () => {
@@ -493,4 +532,87 @@ it('drops the notice once the user moves on', async () => {
   await screen.findByText(/^Your password was changed\./)
   await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Home' }))
   expect(screen.queryByText(/^Your password was changed\./)).not.toBeInTheDocument()
+})
+
+it('keeps the shell around a page that throws and shows the next page chosen in the menu', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  faults.account = true
+  open('/account', signedIn)
+  const alert = await screen.findByRole('alert', {}, pageTimeout)
+  expect(within(alert).getByRole('heading', { level: 1, name: 'This page could not be opened' })).toBeVisible()
+  expect(within(alert).getByRole('button', { name: 'Try again' })).toBeVisible()
+  expect(within(alert).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
+  expect(screen.queryByText(/account page secret detail/)).not.toBeInTheDocument()
+  expect(screen.getByRole('banner')).toBeVisible()
+  expect(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Guide' })).toBeVisible()
+  expect(screen.getByRole('contentinfo')).toBeVisible()
+  expect(document.title).toBe('This page could not be opened | AgriScan Pro')
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Workspace' })).getByRole('link', { name: 'Guide' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Guide' }, pageTimeout)).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.queryByText('This page could not be opened')).not.toBeInTheDocument()
+  expect(document.title).toBe('Guide | AgriScan Pro')
+})
+
+it('shows the page error on the forced-password screen in Thai with no home link', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  localStorage.setItem('agriscan-locale', 'th')
+  faults.forced = true
+  open('/samples', temporary)
+  const alert = await screen.findByRole('alert', {}, pageTimeout)
+  expect(within(alert).getByRole('heading', { level: 1, name: 'ไม่สามารถเปิดหน้านี้ได้' })).toBeVisible()
+  expect(within(alert).getByRole('button', { name: 'ลองใหม่' })).toBeVisible()
+  expect(within(alert).queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.getByRole('banner')).toBeVisible()
+  expect(screen.getByRole('contentinfo')).toBeVisible()
+  expect(screen.queryByText(/forced page secret detail/)).not.toBeInTheDocument()
+  expect(document.title).toBe('ไม่สามารถเปิดหน้านี้ได้ | AgriScan Pro')
+})
+
+it('clears the page error when only the search part of the address changes', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  faults.account = true
+  render(
+    <LocaleProvider><AuthContext value={signedIn}><MemoryRouter initialEntries={['/account?tab=a']}>
+      <AppRoutes />
+      <Link to="/account?tab=b">other tab</Link>
+    </MemoryRouter></AuthContext></LocaleProvider>,
+  )
+  expect(await screen.findByRole('alert', {}, pageTimeout)).toBeVisible()
+  faults.account = false
+  await userEvent.click(screen.getByRole('link', { name: 'other tab' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'My account' }, pageTimeout)).toBeVisible()
+  expect(screen.queryByText('This page could not be opened')).not.toBeInTheDocument()
+})
+
+it('shows the page error on Home without a home link', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  faults.home = true
+  open('/', { ...signedIn, session: null, can: () => false })
+  const alert = await screen.findByRole('alert', {}, pageTimeout)
+  expect(within(alert).getByRole('heading', { level: 1, name: 'This page could not be opened' })).toBeVisible()
+  expect(within(alert).queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.queryByText(/home page secret detail/)).not.toBeInTheDocument()
+  expect(screen.getByRole('banner')).toBeVisible()
+  expect(screen.getByRole('contentinfo')).toBeVisible()
+})
+
+it('keeps the samples page and its state when the search part or a pop-up address changes', async () => {
+  mockSamples()
+  open('/samples?province=Bangkok', allowed('sample:view_list_detail', 'sample:export_records', 'sample:import_create'))
+  expect(await screen.findByText('No samples match these filters.', {}, pageTimeout)).toBeVisible()
+  await userEvent.click(screen.getByLabelText('Customize view'))
+  const search = screen.getByRole('searchbox', { name: 'Search columns' })
+  await userEvent.type(search, 'District')
+  expect(search).toHaveValue('District')
+  const statusTabs = screen.getByRole('navigation', { name: 'Status' })
+  await userEvent.click(within(statusTabs).getByRole('link', { name: /In analysis/ }))
+  await waitFor(() => expect(within(statusTabs).getByRole('link', { name: /In analysis/ })).toHaveAttribute('aria-current', 'page'))
+  expect(screen.getByRole('searchbox', { name: 'Search columns' })).toHaveValue('District')
+  await userEvent.click(screen.getByRole('link', { name: 'Export' }))
+  expect(await screen.findByRole('heading', { name: 'Export samples' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('searchbox', { name: 'Search columns' })).toHaveValue('District')
+  await userEvent.click(screen.getByRole('link', { name: 'Import Data' }))
+  expect(await screen.findByRole('region', { name: 'Import pop-up' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('searchbox', { name: 'Search columns' })).toHaveValue('District')
 })
