@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
+import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { getPersonName } from './auditApi'
 import { auditCopy, auditGroupCopy } from './auditCopy'
 import { auditGroups, toggleGroup, withDate, withFilters } from './auditCriteria'
@@ -51,22 +52,17 @@ function Chips({ criteria, token, onChange, onRemoved }: RemovableProps) {
   )
 }
 
-/** Committed on Enter or when focus leaves. The box stays mounted, keeping focus, and follows the URL when that changes. */
-function SampleBox({ criteria, onChange }: FilterProps) {
+const sampleOf = (criteria: URLSearchParams) => (criteria.get('resource_type') === 'sample' && criteria.get('resource_id')) || ''
+
+/** Committed on Enter or when focus leaves. */
+function SampleBox({ draft, onDraft, criteria, onChange }: FilterProps & { draft: string; onDraft: (text: string) => void }) {
   const { locale } = useLocale()
   const t = auditCopy[locale]
-  const current = (criteria.get('resource_type') === 'sample' && criteria.get('resource_id')) || ''
-  const [seen, setSeen] = useState(current)
-  const [draft, setDraft] = useState(current)
-  if (seen !== current) {
-    setSeen(current)
-    setDraft(current)
-  }
 
   function commit() {
     const id = draft.trim()
-    setDraft(id)
-    if (id !== current) onChange(withFilters(criteria, { resource_type: id ? 'sample' : '', resource_id: id }))
+    onDraft(id)
+    if (id !== sampleOf(criteria)) onChange(withFilters(criteria, { resource_type: id ? 'sample' : '', resource_id: id }))
   }
 
   function enter(event: KeyboardEvent<HTMLInputElement>) {
@@ -77,7 +73,7 @@ function SampleBox({ criteria, onChange }: FilterProps) {
     <label className="audit-filter">
       <span>{t.sampleId}</span>
       <input className="ws-field" name="sample_id" maxLength={128} value={draft} autoComplete="off" title={t.sampleIdHint}
-        onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={enter} onBlur={commit} />
+        onChange={(event) => onDraft(event.currentTarget.value)} onKeyDown={enter} onBlur={commit} />
     </label>
   )
 }
@@ -96,7 +92,12 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
   const t = auditCopy[locale]
   const headingId = useId()
   const panel = useFocusRequest(focusRequest)
-  const chosen = new Set(criteria.getAll('group'))
+  const [draft, setDraft] = useState(sampleOf(criteria))
+  const [shown, send] = useSentFilters(criteria, (outside) => setDraft(sampleOf(outside)))
+
+  const change = (next: URLSearchParams) => send(next, () => onChange(next))
+
+  const chosen = new Set(shown.getAll('group'))
   return (
     <section ref={panel} tabIndex={-1} aria-labelledby={headingId} className="ws-surface audit-filters">
       <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
@@ -104,7 +105,7 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
         <legend>{t.groupsLegend}</legend>
         {auditGroups.map((group) => (
           <label key={group}>
-            <input type="checkbox" checked={chosen.has(group)} onChange={() => onChange(toggleGroup(criteria, group))} />
+            <input type="checkbox" checked={chosen.has(group)} onChange={() => change(toggleGroup(shown, group))} />
             {auditGroupCopy[locale][group]}
           </label>
         ))}
@@ -112,13 +113,13 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
       <div className="audit-fields">
         {(['date_from', 'date_to'] as const).map((field) => (
           <DateField key={field} name={field} className="audit-filter" label={field === 'date_from' ? t.dateFrom : t.dateTo} calendarLabel={t.openCalendar}
-            value={criteria.get(field) ?? ''} onChange={(value) => onChange(withDate(criteria, field, value))} />
+            value={shown.get(field) ?? ''} onChange={(value) => change(withDate(shown, field, value))} />
         ))}
-        <SampleBox criteria={criteria} onChange={onChange} />
+        <SampleBox draft={draft} onDraft={setDraft} criteria={shown} onChange={change} />
       </div>
       <div className="audit-chips">
-        <Chips criteria={criteria} token={token} onChange={onChange} onRemoved={onRemoved} />
-        {criteria.size > 0 && <Link to="/audit" className="audit-clear" onClick={onRemoved}>{t.clear}</Link>}
+        <Chips criteria={shown} token={token} onChange={change} onRemoved={onRemoved} />
+        {shown.size > 0 && <Link to="/audit" className="audit-clear" onClick={onRemoved}>{t.clear}</Link>}
       </div>
     </section>
   )
