@@ -93,8 +93,8 @@ function returnPath(): string {
   return url.pathname + url.search
 }
 
-function Field(props: ComponentProps<'input'>) {
-  return <input {...props} className="ws-field mt-1 w-full rounded-md border border-[var(--ws-border-strong)] bg-surface px-3 py-2 text-sm" required />
+function Field({ className = '', ...props }: ComponentProps<'input'>) {
+  return <input {...props} className={`ws-field ${className} mt-1 w-full rounded-md border border-[var(--ws-border-strong)] bg-surface px-3 py-2 text-sm`} required />
 }
 
 function GoogleMark() {
@@ -196,7 +196,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             <div className="grid text-xs font-semibold text-muted">
               <label htmlFor={`${titleId}-pw`}>{labels.password}</label>
               <div className="relative">
-                <Field id={`${titleId}-pw`} type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" aria-describedby={`${titleId}-pw-hint`} />
+                <Field id={`${titleId}-pw`} className="pe-11!" type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" aria-describedby={`${titleId}-pw-hint`} />
                 <button
                   type="button"
                   aria-label={showPassword ? labels.hidePassword : labels.showPassword}

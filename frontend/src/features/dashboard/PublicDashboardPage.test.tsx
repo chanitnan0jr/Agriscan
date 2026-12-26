@@ -78,7 +78,12 @@ it('shows a loading status inside the workspace frame until the snapshot arrives
   vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
   render(page())
   expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' }).closest('section')).toHaveClass('ws-page')
-  expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Loading the public snapshot…')
+  const loading = screen.getByRole('status', { name: '' })
+  expect(loading).toHaveTextContent('Loading the public snapshot…')
+  const spinner = loading.previousElementSibling
+  expect(spinner).toHaveClass('ws-spinner', 'size-5')
+  expect(spinner).toHaveAttribute('aria-hidden', 'true')
+  expect(spinner?.querySelector('path')).toBeInTheDocument()
   expect(await screen.findByText('Samples reported')).toBeVisible()
 })
 

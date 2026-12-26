@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { Loader2 } from 'lucide-react'
 import { formatDateTime } from '../../shared/i18n/date'
 import { appCopy, fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
@@ -158,7 +159,7 @@ function Body({ url, query }: { url: string; query: UseQueryResult<PublicSnapsho
       </div>
     )
   }
-  if (!query.data) return <p className="public-notice"><span className="ws-spinner" aria-hidden="true" /><output>{t.loading}</output></p>
+  if (!query.data) return <p className="public-notice"><Loader2 aria-hidden="true" className="ws-spinner size-5 text-brand" /><output>{t.loading}</output></p>
   return <Content result={query.data} />
 }
 
