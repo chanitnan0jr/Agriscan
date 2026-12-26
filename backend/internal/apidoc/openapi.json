@@ -3087,8 +3087,8 @@
                     },
                     "heatmap": {"cells": [], "regions": [], "commodities": []},
                     "co_contamination": {
-                      "summary": {"avg_toxins_per_sample": 0.3, "pct_two_plus": 0, "pct_three_plus": 0, "most_common_pair": "None"},
-                      "toxins_per_sample": {"0": 8, "1": 4},
+                      "summary": {"avg_toxins_per_sample": 1, "pct_two_plus": 0, "pct_three_plus": 0, "most_common_pair": "None"},
+                      "toxins_per_sample": {"1": 4, "2": 0, "3": 0, "4+": 0},
                       "intersections": [],
                       "network": {"nodes": [], "links": []}
                     }
