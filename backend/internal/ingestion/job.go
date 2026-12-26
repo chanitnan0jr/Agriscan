@@ -151,6 +151,9 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 		if err != nil {
 			return Job{}, err
 		}
+		if len(req.ConfirmedDuplicateIDs) > claims.Rows { // a preview finds at most one duplicate per row
+			return Job{}, ErrPreviewInvalid
+		}
 		in.TotalRows, in.DuplicatePolicy, in.ConfirmedIDs = claims.Rows, req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
 		var existing map[string]ExistingSample
 		if len(in.ConfirmedIDs) > 0 {
