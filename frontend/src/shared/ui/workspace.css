@@ -294,7 +294,7 @@
 .ws-calendar-grid td[aria-selected="true"] .ws-calendar-day { border-color: var(--color-brand); background: var(--color-brand); color: var(--color-surface); font-weight: 650; }
 
 /* Confirmation dialog (shared/ui/ConfirmDialog) and success notice. */
-.ws-dialog { margin: auto; width: min(92vw, 26rem); padding: 1.25rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); color: var(--color-body); }
+.ws-dialog { margin: auto; width: min(92vw, 26rem); padding: 1.25rem; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--color-surface); color: var(--color-body); overflow-wrap: anywhere; }
 .ws-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .ws-dialog > * + * { margin-top: 0.75rem; }
 .ws-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }

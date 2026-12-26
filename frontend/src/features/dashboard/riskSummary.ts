@@ -18,6 +18,8 @@ export const riskLevels: readonly RiskLevel[] = levels
 /** Groups under this many samples are shown de-emphasised and never ranked (the public snapshot suppresses them). */
 export const MIN_GROUP_SIZE = 5
 export const isSmallGroup = (sampleCount: number) => sampleCount < MIN_GROUP_SIZE
+/** For a sort: small groups after the others. */
+export const smallGroupLast = (a: number, b: number) => Number(isSmallGroup(a)) - Number(isSmallGroup(b))
 
 export const riskLevel = (pct: number): RiskLevel => pct <= 0 ? 'none' : levels[rateLevel(pct)] as RiskLevel
 
@@ -35,9 +37,7 @@ const compareRisk = (a: CommodityRow, b: CommodityRow) =>
 export function topMycotoxins(rows: readonly ToxinRow[]): ToxinRow[] {
   const byRate = (a: ToxinRow, b: ToxinRow) =>
     b.positive_pct - a.positive_pct || b.tested_count - a.tested_count || a.toxin_code.localeCompare(b.toxin_code, 'en')
-  const regular = rows.filter((row) => !isSmallGroup(row.tested_count)).toSorted(byRate)
-  const small = rows.filter((row) => isSmallGroup(row.tested_count)).toSorted(byRate)
-  return [...regular, ...small].slice(0, 10)
+  return rows.toSorted((a, b) => smallGroupLast(a.tested_count, b.tested_count) || byRate(a, b)).slice(0, 10)
 }
 
 const fill = (template: string, value: string) => template.replace('{x}', value)
