@@ -84,6 +84,22 @@ it('filters by a date range typed as dd/mm/yyyy', async () => {
   expect(last()).toBe('date_from=2026-02-01&date_to=2026-02-28')
 })
 
+it('says that a text is no date, leaves it out of the filters, and empties it on Clear filters', async () => {
+  const { onChange } = open('group=sample')
+  const user = userEvent.setup()
+  const box = () => screen.getByRole('textbox', { name: 'From date' })
+  await user.type(box(), '31022026')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('textbox', { name: 'To date' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a real date as dd/mm/yyyy.')
+  expect(box()).toHaveValue('31/02/2026')
+  expect(onChange).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+  expect(box()).toHaveValue('')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('takes a sample id on Enter or on leaving the box, and only when it changed', async () => {
   const { onChange, last } = open('resource_type=sample&resource_id=A-1')
   const box = screen.getByRole('textbox', { name: 'Sample ID' })

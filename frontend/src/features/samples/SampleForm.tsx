@@ -437,6 +437,11 @@ function focusFirstProblem(form: HTMLFormElement | null) {
   target?.focus()
 }
 
+/** DateField keeps a text that is no date to itself: `values` still holds the date before it, and only the box is invalid. */
+function dateProblems(form: HTMLFormElement): FieldError[] {
+  return form.querySelector('[name="collection_date"]:invalid') ? [{ field: 'collection_date', code: 'INVALID_DATE', message: '' }] : []
+}
+
 export function SampleForm({ mode, initial, stored = noStored, updatedAt, options, pending, failure, cancelTo, onSubmit, onReload, onRetryOptions, onSignIn }: {
   mode: SampleFormMode
   initial: SampleFormValues
@@ -507,7 +512,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending || body === null || toxins.kind !== 'ready') return
-    const problems = validateSampleValues(values, mode, initial)
+    const problems = [...validateSampleValues(values, mode, initial), ...dateProblems(event.currentTarget)]
     setClientErrors(problems)
     if (problems.length === 0) onSubmit(body)
     else setAttempt((count) => count + 1)
@@ -562,7 +567,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
         <div className="sample-form-grid">
           <div className="ws-form-field">
             <DateField className="ws-form-field" label={t.collectionDate} name="collection_date" value={values.collection_date} calendarLabel={sample.openCalendar}
-              aria-invalid={dateError !== undefined} aria-describedby="sample-date-hint"
+              aria-invalid={dateError ? true : undefined} aria-describedby="sample-date-hint"
               onChange={(value) => change('collection_date', value)} />
             <p id="sample-date-hint" className={dateError ? 'ws-form-error' : 'ws-section-note'}>{dateError ?? t.collectionDateHint}</p>
           </div>

@@ -274,6 +274,7 @@
 .ws-chip-remove:hover { background: var(--ws-border); color: var(--color-body); }
 .ws-date { position: relative; }
 .ws-date .ws-field { padding-inline-end: 2.75rem; }
+.ws-date .ws-field[aria-invalid="true"] { border-color: var(--color-danger); }
 .ws-date-button { position: absolute; inset-block: 0; inset-inline-end: 0; display: grid; width: 2.75rem; place-items: center; border-radius: 6px; color: var(--color-muted); cursor: pointer; }
 .ws-date-button:hover { color: var(--color-brand); }
 .ws-date-button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
@@ -308,7 +309,7 @@
 .ws-form-field [aria-invalid="true"] { border-color: var(--color-danger); }
 .ws-form-field textarea.ws-field { resize: vertical; }
 .ws-page .ws-field.ws-field-readonly { border-style: dashed; background: color-mix(in srgb, var(--color-body) 6%, var(--color-surface)); color: var(--color-muted); cursor: default; }
-.ws-form-error { color: var(--color-danger); font-size: 0.8125rem; }
+.ws-form-error { color: var(--color-danger); font-size: 0.8125rem; font-weight: 400; }
 @media (width < 640px) {
   .ws-page .ws-form-field .ws-field { font-size: 1rem; }
 }

@@ -83,7 +83,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
   return (
     <section className="ws-page db-page">
       <h1 className="sr-only">{t.title}</h1>
-      <DashboardFilters criteria={criteria} options={sections?.filter_options} onApply={setSearch} />
+      <DashboardFilters criteria={criteria} valid={valid} options={sections?.filter_options} onApply={setSearch} />
       {!valid && <p role="alert" className="ws-surface ws-surface-body text-danger">{t.invalidDates}</p>}
       {valid && (result.isPending || result.isPlaceholderData) && <DashboardLoading />}
       {valid && result.isError && <DashboardError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />}
