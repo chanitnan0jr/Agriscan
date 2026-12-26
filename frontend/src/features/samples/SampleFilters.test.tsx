@@ -399,19 +399,19 @@ it('restores every editable value from a deep link and updates control text when
   await user.click(screen.getByLabelText('01/05/2026 – 06/05/2026'))
   const search = screen.getByRole('textbox', { name: /Search by sample ID/ })
   const variety = box('Variety', 'Maize')
-  const from = screen.getByLabelText('Start date')
-  const to = screen.getByLabelText('End date')
+  const from = () => screen.getByLabelText('Start date')
+  const to = () => screen.getByLabelText('End date')
   expect(search).toHaveValue('Rice')
   expect(variety).toBeChecked()
-  expect(from).toHaveValue('01/05/2026')
-  expect(to).toHaveValue('06/05/2026')
+  expect(from()).toHaveValue('01/05/2026')
+  expect(to()).toHaveValue('06/05/2026')
 
   await user.click(screen.getByRole('button', { name: /^Remove filter: End date / }))
-  expect(to).toHaveValue('')
-  expect(from).toHaveValue('01/05/2026')
+  expect(to()).toHaveValue('')
+  expect(from()).toHaveValue('01/05/2026')
   expect(variety).toBeChecked()
   expect(search).toHaveValue('Rice')
-  expect(from).toHaveAttribute('aria-invalid', 'false')
+  expect(from()).toHaveAttribute('aria-invalid', 'false')
   expect(change).toHaveBeenLastCalledWith('search=Rice&sub_type=Maize&from=2026-05-01', false)
 
   await user.click(screen.getByRole('button', { name: /^Remove filter: Search / }))
@@ -638,15 +638,54 @@ it('clears the URL and the partial date text with one click on Clear filters', a
   expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
 })
 
-it('removes a chip in one click while another date holds partial text', async () => {
+it.each([
+  { url: 'from=2026-05-20', summary: '20/05/2026 – …', removed: 'Start date', partial: 'End date' },
+  { url: 'to=2026-05-20', summary: '… – 20/05/2026', removed: 'End date', partial: 'Start date' },
+])('removes the $removed chip in one click while the $partial box holds partial text', async ({ url, summary, removed, partial }) => {
   const user = userEvent.setup()
-  const { change } = open('/samples?from=2026-05-20')
-  await user.click(screen.getByLabelText('20/05/2026 – …'))
-  await user.type(screen.getByLabelText('End date'), '120')
-  await user.click(screen.getByRole('button', { name: /^Remove filter: Start date / }))
+  const { change } = open(`/samples?${url}`)
+  await user.click(screen.getByLabelText(summary))
+  await user.type(screen.getByLabelText(partial), '120')
+  await user.click(screen.getByRole('button', { name: new RegExp(`^Remove filter: ${removed} `) }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(change).toHaveBeenLastCalledWith('', false)
-  expect(screen.getByLabelText('Start date')).toHaveValue('')
+  expect(screen.getByLabelText(removed)).toHaveValue('')
+  expect(screen.getByLabelText(partial)).toHaveValue('')
+})
+
+it('leaves an unfinished date alone when the chip of another filter goes', async () => {
+  const user = userEvent.setup()
+  const { change } = open('/samples?search=Rice&from=2026-05-20')
+  await user.click(screen.getByLabelText('20/05/2026 – …'))
+  await user.type(screen.getByLabelText('End date'), '120')
+  await user.click(screen.getByRole('button', { name: /^Remove filter: Search / }))
+  expect(change).toHaveBeenLastCalledWith('from=2026-05-20', false)
+  expect(screen.getByLabelText('End date')).toHaveValue('12/0')
+})
+
+it.each([
+  { removed: 'End date', edited: 'Start date', text: '01062026', applied: '01/05/2026', left: 'from=2026-05-01' },
+  { removed: 'Start date', edited: 'End date', text: '30042026', applied: '31/05/2026', left: 'to=2026-05-31' },
+])('puts the applied date back when the $removed chip goes while the $edited box holds a refused one', async ({ removed, edited, text, applied, left }) => {
+  const user = userEvent.setup({ delay: null }) // faster than the search text is sent by itself
+  const { change } = open('/samples?from=2026-05-01&to=2026-05-31')
+  await user.type(screen.getByRole('textbox', { name: /Search by sample ID/ }), 'LAB')
+  await user.click(screen.getByLabelText('01/05/2026 – 31/05/2026'))
+  const box = () => screen.getByLabelText(edited)
+  await user.type(box(), `{Control>}a{/Control}${text}{Enter}`)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid collection date range.')
+  expect(change).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: new RegExp(`^Remove filter: ${removed} `) }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(change).toHaveBeenLastCalledWith(`search=LAB&${left}`, false)
+  expect(screen.getByRole('textbox', { name: /Search by sample ID/ })).toHaveValue('LAB')
+  expect(screen.getByLabelText(removed)).toHaveValue('')
+  expect(box()).toHaveValue(applied)
+
+  const calls = change.mock.calls.length
+  await user.type(box(), '{Enter}')
+  expect(change).toHaveBeenCalledTimes(calls)
 })
 
 it('drops partial date text when an external navigation resets the filters', async () => {

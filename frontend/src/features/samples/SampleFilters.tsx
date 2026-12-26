@@ -244,8 +244,12 @@ export function SampleFilters({ criteria, options, onChange }: {
   }
 
   function remove(field: ChipField, value: string) {
-    if (field === 'from' || field === 'to') setDateError(false)
-    if (field in draft) setDraft({ ...draft, [field]: '' })
+    if (field === 'from' || field === 'to') {
+      // The other box can hold a text that was not applied: it goes back to the date that is.
+      setDateError(false)
+      setDraft({ ...draft, from: shown.get('from') ?? '', to: shown.get('to') ?? '', [field]: '' })
+      setResets(resets + 1)
+    } else if (field in draft) setDraft({ ...draft, [field]: '' })
     change(field, shown.getAll(field).filter((item) => item !== value))
   }
 
