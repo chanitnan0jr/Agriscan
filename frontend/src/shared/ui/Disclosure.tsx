@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type ToggleEvent } from 'react'
 
-export function Disclosure({ label, children, className = '', triggerClassName = '', icon }: {
+export function Disclosure({ label, children, className = '', triggerClassName = '', icon, onOpenChange }: {
   label: string
   children: ReactNode
   className?: string
   triggerClassName?: string
   icon?: ReactNode
+  onOpenChange?: (open: boolean) => void
 }) {
   const details = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
@@ -30,8 +31,13 @@ export function Disclosure({ label, children, className = '', triggerClassName =
     }
   }, [open])
 
+  function toggled(event: ToggleEvent<HTMLDetailsElement>) {
+    setOpen(event.currentTarget.open)
+    onOpenChange?.(event.currentTarget.open)
+  }
+
   return (
-    <details ref={details} className={`ws-disclosure ${className}`} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details ref={details} className={`ws-disclosure ${className}`} onToggle={toggled}>
       <summary ref={trigger} className={`ws-control ${triggerClassName}`.trimEnd()} aria-label={label}>
         {icon ?? <>{label}<span aria-hidden="true" className="ws-chevron" /></>}
       </summary>

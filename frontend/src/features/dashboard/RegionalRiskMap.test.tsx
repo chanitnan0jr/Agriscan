@@ -85,7 +85,7 @@ it('renders local province geometry, styled from current detection rates, and na
   view.close()
 })
 
-it('uses count intensity and switches to an environmental layer for the active province', async () => {
+it('uses count intensity and keeps it, its legend and the ranking when a weather value is shown for the active province', async () => {
   const data = { location: { label: 'Ayutthaya' }, summary: { temperature_c: 29.36, relative_humidity_pct: null,
     precipitation_mm_hour: 0, precipitation_total_mm: 0, soil_temperature_c: 27.5 }, points: [] }
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'fresh', data }))
@@ -98,14 +98,37 @@ it('uses count intensity and switches to an environmental layer for the active p
   expect(Array.from(view.container.querySelectorAll('.db-legend i[data-count]')).map((item) => item.getAttribute('data-count'))).toEqual(['1', '2', '3', '4', '5'])
   const selector = screen.getByRole('combobox', { name: 'Map layer' })
   expect(selector).toHaveValue('count')
+  const colors = () => Array.from(view.container.querySelectorAll('.leaflet-overlay-pane path')).map((path) => path.getAttribute('fill'))
+  const before = colors()
   await userEvent.selectOptions(selector, 'temperature_c')
-  expect(view.onModeChange).toHaveBeenCalledWith(false)
   expect(selector).toHaveValue('temperature_c')
-  expect(view.container.querySelector('path[stroke-width="2.5"]')).toHaveAttribute('fill', 'var(--dashboard-chart-humidity)')
+  expect(view.onModeChange).not.toHaveBeenCalled()
+  expect(colors()).toEqual(before)
+  expect(screen.getByText('Color mapped to positive sample count per province')).toHaveClass('db-sub-strong')
+  expect(view.container.querySelectorAll('.db-legend i[data-count]')).toHaveLength(5)
   expect(await screen.findByText('29.36')).toBeVisible()
   expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard/weather?province=Ayutthaya', expect.any(Object))
+  expect(await screen.findByText('Air temperature (°C)', { selector: 'p' })).toBeVisible()
   await userEvent.selectOptions(selector, 'relative_humidity_pct')
   expect(screen.getByText('—')).toBeVisible()
+  expect(screen.getByText('Humidity (%)', { selector: 'p' })).toBeVisible()
+  view.close()
+})
+
+it('keeps the detection rate colours under a weather value, and goes back from it to the rate', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'fresh', data: null }))
+  const view = open({ province: ['Chiang Mai'] })
+  const selector = screen.getByRole('combobox', { name: 'Map layer' })
+  await userEvent.selectOptions(selector, 'temperature_c')
+  expect(view.container.querySelector('path[stroke-width="2.5"]')).toHaveAttribute('fill', 'var(--dashboard-chart-risk-critical)')
+  expect(view.container.querySelectorAll('.db-legend i[data-level]')).toHaveLength(5)
+  expect(screen.getByText('Color mapped to % detection rate per province')).toHaveClass('db-sub-strong')
+  expect(view.onModeChange).not.toHaveBeenCalled()
+  expect(screen.getByText(/^NASA POWER/)).toBeVisible()
+  await userEvent.selectOptions(selector, 'rate')
+  expect(view.onModeChange).toHaveBeenCalledExactlyOnceWith(false)
+  expect(selector).toHaveValue('rate')
+  expect(screen.queryByText(/^NASA POWER/)).not.toBeInTheDocument()
   view.close()
 })
 
@@ -286,7 +309,7 @@ it('shows the layer picker as a pill and describes the count and weather layers'
   expect(screen.getByText('Color mapped to positive sample count per province')).toBeVisible()
   expect(screen.getByText('Positive samples', { selector: '.db-legend-title' })).toBeVisible()
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Map layer' }), 'soil_temperature_c')
-  expect(screen.getByText('Soil temperature (°C)', { selector: '.db-sub-strong' })).toBeVisible()
+  expect(screen.getByText('Color mapped to positive sample count per province', { selector: '.db-sub-strong' })).toBeVisible()
   view.close()
 })
 

@@ -480,6 +480,32 @@ it('treats an incomplete typed date as invalid on blur and applies a calendar-pi
   vi.useRealTimers()
 })
 
+it.each([
+  ['a press beside it', '01052026', (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('textbox', { name: /Search by sample ID/ }))],
+  ['Escape', '01052026', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+  ['Escape on a day that does not exist', '31062026', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+])('still shows that the dates are wrong after %s has closed them', async (_way, end, leave) => {
+  const user = userEvent.setup()
+  const { change } = open('/samples')
+  const dates = screen.getByLabelText('Date range')
+  await user.click(dates)
+  await user.type(screen.getByLabelText('Start date'), '31052026')
+  await user.type(screen.getByLabelText('End date'), end)
+  await leave(user)
+  const details = dates.closest('details') as HTMLDetailsElement
+  await waitFor(() => expect(details).not.toContainElement(screen.getByRole('alert')))
+  expect(details).not.toHaveAttribute('open')
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid collection date range.')
+  expect(screen.getByRole('alert').previousElementSibling).toHaveClass('samples-filter-bar')
+  expect(change).not.toHaveBeenCalled()
+  await user.click(dates)
+  await waitFor(() => expect(details).toContainElement(screen.getByRole('alert')))
+  expect(screen.getByLabelText('End date')).toHaveAccessibleDescription('Enter a valid collection date range.')
+  await user.type(screen.getByLabelText('End date'), '{Control>}a{/Control}30062026{Enter}')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(change).toHaveBeenLastCalledWith('from=2026-05-31&to=2026-06-30', false)
+})
+
 it('clears the URL and the partial date text with one click on Clear filters', async () => {
   const user = userEvent.setup()
   open('/samples?from=2026-05-20')
