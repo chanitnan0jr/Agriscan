@@ -72,6 +72,55 @@ func TestPublishCoContaminationNeedsFivePositiveSamples(t *testing.T) {
 	}
 }
 
+func TestBuildSummaryRequiresVisiblePositiveTotal(t *testing.T) {
+	rows := group("North", "A", "Corn", 6, 6)
+	for i := range rows {
+		rows[i].TestedToxins = []string{"AFB1", "OTA"}
+		rows[i].PositiveToxins = rows[i].TestedToxins
+	}
+	negative := group("North", "A", "Corn", 1, 0)
+	negative[0].TestedToxins = []string{"DON"}
+	s := buildFrom(rows, group("North", "A", "Corn", 5, 5), negative)
+	co := s.CoContamination
+	if s.KPIs.PositiveSamples != nil || co.Summary != nil || len(co.Intersections) != 1 || len(co.Network.Links) != 1 {
+		t.Fatalf("masked total must omit the summary and keep the published pair: %s", mustJSON(t, co))
+	}
+	if co.Intersections[0].SampleCount != 6 || co.Network.Links[0].Value != 6 || len(co.Network.Nodes) != 2 {
+		t.Fatalf("expected the larger combination and its network: %s", mustJSON(t, co))
+	}
+	if got := buildFrom(group("North", "A", "Corn", 6, 0)).CoContamination.Summary; got != nil {
+		t.Fatalf("zero positives must have no summary: %s", mustJSON(t, got))
+	}
+}
+
+func TestBuildMaskedPositiveTotalRequiresFiveUnlistedSamples(t *testing.T) {
+	rows := group("North", "A", "Corn", 5, 5)
+	for i := range rows {
+		rows[i].TestedToxins = []string{"AFB1", "OTA"}
+		rows[i].PositiveToxins = rows[i].TestedToxins
+	}
+	for n := 1; n <= MinGroupSize; n++ {
+		negative := group("North", "A", "Corn", n, 0)
+		for i := range negative {
+			negative[i].TestedToxins = []string{"DON"}
+		}
+		s := buildFrom(rows, negative)
+		co := s.CoContamination
+		if v := payloadViolation(s); v != "" {
+			t.Fatalf("%d negatives: %s", n, v)
+		}
+		if len(co.Network.Nodes) != 2 || len(co.Network.Links) != 1 || co.Network.Links[0].Value != 5 {
+			t.Fatalf("%d negatives: expected the published network: %s", n, mustJSON(t, co))
+		}
+		if n < MinGroupSize && (s.KPIs.PositiveSamples != nil || len(co.Intersections) != 0) {
+			t.Fatalf("%d negatives: expected masked total and no combinations: %s", n, mustJSON(t, co))
+		}
+		if n == MinGroupSize && (s.KPIs.PositiveSamples == nil || len(co.Intersections) != 1 || co.Summary == nil) {
+			t.Fatalf("expected visible total, combination and summary: %s", mustJSON(t, co))
+		}
+	}
+}
+
 func TestPublishBuckets(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -151,6 +200,23 @@ func TestPublishIntersectionsPerSizeRemainder(t *testing.T) {
 	}
 }
 
+func TestPublishIntersectionsPerToxinRemainder(t *testing.T) {
+	in := []dashboard.ToxinIntersection{
+		{Toxins: []string{"A"}, SampleCount: 6},
+		{Toxins: []string{"B"}, SampleCount: 5},
+		{Toxins: []string{"C"}, SampleCount: 5},
+	}
+	toxins := []Toxin{
+		{ToxinCode: "A", TestedCount: 21, PositiveCount: ip(7)},
+		{ToxinCode: "B", TestedCount: 21, PositiveCount: ip(10)},
+		{ToxinCode: "C", TestedCount: 21, PositiveCount: ip(5)},
+	}
+	got := publishIntersections(in, dashboard.KPIs{TotalSamples: 22, PositiveSamples: 21}, Buckets{}, false, toxins)
+	if mustJSON(t, got) != `[{"toxins":["B"],"sample_count":5,"pct":null},{"toxins":["C"],"sample_count":5,"pct":null}]` {
+		t.Fatalf("remainders of five and zero must be kept: %s", mustJSON(t, got))
+	}
+}
+
 func TestPublishIntersectionsHideSmallComplementForHiddenToxinCount(t *testing.T) {
 	in := dashboard.CoContaminationSection{
 		ToxinsPerSample: map[string]int{"1": 10, "2": 10, "3": 0, "4+": 0},
@@ -197,6 +263,9 @@ func TestPublishNodesNeedVisiblePositiveCountOfFive(t *testing.T) {
 func payloadViolation(s Sections) string {
 	k := s.KPIs
 	if k == nil {
+		if s.CoContamination.Summary != nil {
+			return "summary published without totals"
+		}
 		return ""
 	}
 	published := map[string]bool{}
@@ -223,11 +292,22 @@ func payloadViolation(s Sections) string {
 		}
 	}
 	co := s.CoContamination
+	if k.PositiveSamples == nil && co.Summary != nil {
+		return "summary published while the positive total is masked"
+	}
+	if k.PositiveSamples == nil && len(co.Intersections) > 0 && k.TotalSamples-listed(co.Intersections) < MinGroupSize {
+		return "masked positive total requires at least five unlisted samples"
+	}
 	for _, tx := range s.Toxins.Distribution {
+		n := listed(co.Intersections, tx.ToxinCode)
 		if tx.PositiveCount == nil {
-			if rest := tx.TestedCount - listed(co.Intersections, tx.ToxinCode); smallCount(rest) {
+			if rest := tx.TestedCount - n; smallCount(rest) {
 				return fmt.Sprintf("toxin %s leaves %d unlisted tested samples", tx.ToxinCode, rest)
 			}
+			continue
+		}
+		if rest := *tx.PositiveCount - n; rest != 0 && rest < MinGroupSize {
+			return fmt.Sprintf("toxin %s leaves %d unlisted positive samples", tx.ToxinCode, rest)
 		}
 	}
 	if v := networkViolation(co); v != "" {
@@ -286,12 +366,18 @@ func payloadViolation(s Sections) string {
 func TestBuildRandomCoContaminationKeepsWholePayloadSafe(t *testing.T) {
 	rng := rand.New(rand.NewPCG(21, 34))
 	codes := []string{"AFB1", "OTA", "DON", "ZEN"}
-	published := 0
-	for range 400 {
+	published, masked := 0, 0
+	for n := range 400 {
 		rows := make([]dashboard.SampleRow, 0, 120)
-		for range 8 + rng.IntN(100) {
+		for i := range 8 + rng.IntN(100) {
 			row := dashboard.SampleRow{Region: "North", Province: "A", SubType: "Corn", CollectionDate: "2026-02-03", TestedToxins: codes}
-			if rng.IntN(3) > 0 {
+			if n%4 == 0 { // one to four samples without a toxin, not tested for the first two: only the positive total is masked
+				if i > n/4%4 {
+					row.PositiveToxins = codes[:1+rng.IntN(2)]
+				} else {
+					row.TestedToxins = codes[2:]
+				}
+			} else if rng.IntN(3) > 0 {
 				for _, c := range codes {
 					if rng.IntN(1+rng.IntN(3)) == 0 {
 						row.PositiveToxins = append(row.PositiveToxins, c)
@@ -307,15 +393,25 @@ func TestBuildRandomCoContaminationKeepsWholePayloadSafe(t *testing.T) {
 		if _, ok := s.CoContamination.ToxinsPerSample.(Buckets); ok {
 			published++
 		}
+		if s.KPIs.PositiveSamples == nil && len(s.CoContamination.Intersections) > 0 {
+			masked++
+		}
 	}
-	if published < 50 {
-		t.Fatalf("generator exercised the bucket rules only %d times", published)
+	if published < 50 || masked < 50 {
+		t.Fatalf("generator exercised the bucket rules %d times and a masked total with combinations %d times", published, masked)
 	}
 }
 
 func TestCheckPayloadInvariantsRejectsKnownLeaks(t *testing.T) {
 	// The attacks reported against the first version, expressed as payloads the checker must refuse.
 	leaky := []Sections{
+		{KPIs: &KPIs{TotalSamples: 12, PositiveSamples: ip(12), ActiveToxinsDetected: 1},
+			Toxins:          Toxins{Distribution: []Toxin{{ToxinCode: "AFB1", TestedCount: 12, PositiveCount: ip(7)}}},
+			CoContamination: CoContamination{Intersections: []Intersection{{Toxins: []string{"AFB1"}, SampleCount: 6}}}},
+		{CoContamination: CoContamination{Summary: &Summary{}}},
+		{KPIs: &KPIs{TotalSamples: 6}, CoContamination: CoContamination{Summary: &Summary{}}},
+		{KPIs: &KPIs{TotalSamples: 6}, CoContamination: CoContamination{
+			Intersections: []Intersection{{Toxins: []string{"AFB1", "OTA"}, SampleCount: 5}}}},
 		{KPIs: &KPIs{TotalSamples: 40, PositiveSamples: ip(22)}, CoContamination: CoContamination{ToxinsPerSample: Buckets{One: ip(10), FourPlus: ip(9)}}},
 		{KPIs: &KPIs{TotalSamples: 40, PositiveSamples: ip(18)}, CoContamination: CoContamination{
 			ToxinsPerSample: Buckets{Three: ip(0), FourPlus: ip(0)}, Summary: &Summary{AvgToxinsPerSample: fp(1.17)}}},
