@@ -1,6 +1,6 @@
 # AgriScan Pro — Frontend (`frontend/`)
 
-ส่วนหน้า **AgriScan Pro (Rewrite MVP)** พัฒนาด้วย **React 19 + TypeScript 7 strict + Vite 8 + Tailwind CSS v4 + Bun 1.4** พร้อม static hosting และ reverse proxy ผ่าน **Caddy 2.10**
+ส่วนหน้า **AgriScan Pro (Rewrite MVP)** พัฒนาด้วย **React 19 + React Router 8 + TypeScript (strict) + Vite + Tailwind CSS + Bun** พร้อม static hosting และ reverse proxy ผ่าน **Caddy** (เวอร์ชันที่ใช้จริงดู [`package.json`](./package.json) และ [`Dockerfile`](./Dockerfile))
 
 > **เอกสารอ้างอิง:** [Frontend AGENTS.md](./AGENTS.md) · [Frontend Tech Stack](../doc/TechStack/Frontend.md) · [API Contract](../doc/APIContract/README.md) · [Homepage User Stories](../doc/UserStory/Homepage.md)
 
@@ -34,7 +34,7 @@ flowchart LR
 
 | ชั้น / โมดูล | เอกสาร | หน้าที่หลัก |
 |---|---|---|
-| **App Shell & Router** | [`src/app/README.md`](./src/app/README.md) | `AppRoutes` (React Router v7), `AppLayout` (`mainRef` focus), `AppHeader`/`AppFooter` (SPA `<Link>`), `useTheme` (`.app-dark`) |
+| **App Shell & Router** | [`src/app/README.md`](./src/app/README.md) | `AppRoutes` (React Router 8), `AppLayout` (`mainRef` focus), `AppHeader`/`AppFooter` (SPA `<Link>`), `useTheme` (`.app-dark`) |
 | **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (Strict Mode safe refresh + `forgetSession` + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` |
 | **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม) และหน้าบังคับตั้งรหัสผ่านเอง |
 | **Users Feature** | [`src/features/users/README.md`](./src/features/users/README.md) | `/users` สำหรับ `user:manage`: ค้นหา/กรอง, สร้าง, แก้ไข, รีเซ็ตรหัสผ่าน, ปิด/เปิดใช้งาน, ลบ |
@@ -54,16 +54,16 @@ flowchart LR
 
 ## 2. Tech Stack & Runtime Versions
 
-อ้างอิงจาก [`package.json`](./package.json) และ [`Dockerfile`](./Dockerfile):
+เลขเวอร์ชันเต็มดูใน [`package.json`](./package.json) และ [`Dockerfile`](./Dockerfile) ตารางนี้บอกเฉพาะรุ่นหลักที่ต้องรู้ก่อนเปิดเอกสารของไลบรารี:
 
-| รายการ | เวอร์ชัน / เครื่องมือ |
+| รายการ | เครื่องมือ |
 |---|---|
-| Package Manager / Runner | Bun `1.4` (`oven/bun:1.4-slim`) |
-| UI Framework & Routing | React `^19.3.1`, React DOM `^19.3.1`, React Router `^7.18.4`, TanStack Query `^5.83.0` |
-| Language & Linter | TypeScript `~7.0.2` (strict + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`), Oxlint `^1.90.0` (`--deny-warnings`, `correctness: error`, `perf: error`, `jsx-a11y`) |
-| Testing & Mutation | Vitest `^5.1.1` (**100.0%** per-file v8 coverage), Testing Library (`@testing-library/react`, `user-event`), StrykerJS `^10.1.1` (gate `>= 90%`) |
-| Bundler & Styling | Vite `^8.3.6` (`@vitejs/plugin-react`), Tailwind CSS `^4.3.5` (`@tailwindcss/vite`) |
-| Container Web Server (Local) | Caddy `2.10.0-alpine` ([`Caddyfile`](./Caddyfile)) |
+| Package Manager / Runner | Bun |
+| UI Framework & Routing | React `19`, React Router `8`, TanStack Query `5`, Recharts `3` |
+| Language & Linter | TypeScript (strict + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`), Oxlint (`--deny-warnings`, `correctness: error`, `perf: error`, `jsx-a11y`) |
+| Testing & Mutation | Vitest (**100.0%** per-file v8 coverage), Testing Library (`@testing-library/react`, `user-event`), StrykerJS (gate `>= 90%`) |
+| Bundler & Styling | Vite (`@vitejs/plugin-react`), Tailwind CSS `4` (`@tailwindcss/vite`) |
+| Container Web Server (Local) | Caddy ([`Caddyfile`](./Caddyfile)) |
 
 ---
 
@@ -80,7 +80,7 @@ bun install --frozen-lockfile
 | `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config และ [`.env.example`](../.env.example) คือ `8082`) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ตาม [`.oxlintrc.json`](./.oxlintrc.json) (`correctness`/`perf` เป็น error + plugin `jsx-a11y`) (`0 errors, 0 warnings`) |
-| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`112` ไฟล์ `*.test.ts(x)` ใน `src/`, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
+| `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมดใน `src/` (**100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
 | `bun run test:mutation` | `stryker run` | รัน mutation testing ด้วย [`stryker.config.mjs`](./stryker.config.mjs) (gate `>= 90%`, ปิด TS checker เพราะ TS 7 native ไม่มี JS API `parseConfigFileTextToJson` โดยแยกตรวจผ่าน `typecheck`) |
 | `bun run build` | `tsc --noEmit && bunx --bun vite build` | ตรวจ typecheck และ build static assets ลง `dist/` |
 | `bun run preview` | `bunx --bun vite preview` | พรีวิวผล `dist/` ในเครื่อง |
@@ -98,7 +98,7 @@ bun install --frozen-lockfile
   - Hardened runtime: non-root `uid 10001` (`app`), `no-new-privileges:true`, `cap_drop: [ALL]` (strip `cap_net_bind_service` ใน [`Dockerfile`](./Dockerfile)), `read_only: true`, `mem_limit: 128m`
 - **ตรวจ compiled Caddy config หลังแก้ไข `Caddyfile`:**
   ```bash
-  docker run --rm -i caddy:2.10.0-alpine caddy adapt --adapter caddyfile --config /dev/stdin --pretty < frontend/Caddyfile
+  docker run --rm -i "$(sed -n 's/^FROM \(caddy:.*\) AS runtime$/\1/p' frontend/Dockerfile)" caddy adapt --adapter caddyfile --config /dev/stdin --pretty < frontend/Caddyfile
   ```
 - **Production Deployment:** Build static assets ไปยัง S3 + CloudFront (OAC) โดยไม่ต้องรัน container frontend บน EC2
 

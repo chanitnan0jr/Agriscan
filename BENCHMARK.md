@@ -88,6 +88,8 @@ Fixtures generated via [`generate-import-files.py`](./scripts/bench/generate-imp
 | **Two-Phase CSV Atomic Commit** (`preview` → `commit`) | `0.40 MiB` (`2,000` rows → +80,000 toxin rows) | 1 VU | `200=1` (`2,000` created, `0` failed) | `7,590.5 ms` *(~263 samples/s)* | `20.8%` | **`133.0 MiB`** | **`0.00 MiB`** | `60.1%` / `101.7 MiB` |
 | **Two-Phase XLSX Atomic Commit** (`preview` → `commit`) | `0.08 MiB` (`1,000` rows → +40,000 toxin rows) | 1 VU | `200=1` (`1,000` created, `0` failed) | `3,962.6 ms` *(~252 samples/s)* | `10.0%` | **`25.8 MiB`** | **`0.00 MiB`** | `61.2%` / `108.4 MiB` |
 
+**The two `Two-Phase` rows are older than the background import:** `POST /api/v1/imports` still saved every row before it answered `200`, so the latency is that of the whole import. It now answers `202` and saves in the background; [`k6-import-go.js`](./scripts/bench/k6-import-go.js) reports both times (`import_admitted_duration`, `import_job_duration`). They have not been measured again.
+
 **Verified Invariants:**
 - **Zero OOM / Restarts:** `OOMKilled=false`, `RestartCount=0` on both `api` and `db` after 1,500+ upload requests and committing 3,000 new samples (`6,000` total samples, `138,000` mycotoxin results, `3,000` audit logs).
 - **Exact 1.0× `/tmp` Cap Under Concurrency:** `MaxConcurrentUploads = 1` rejects overlapping uploads with HTTP `429` **before** `ParseMultipartForm`, holding `/tmp` strictly at `11.65 MiB` (for the `11.65 MiB` CSV) and `18.37 MiB` (for the `18.37 MiB` CSV) — never multiplying across 5 concurrent VUs and leaving `0.00 MiB` behind after completion.
