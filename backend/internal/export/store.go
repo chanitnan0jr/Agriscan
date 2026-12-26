@@ -120,12 +120,16 @@ func preflightExport(ctx context.Context, tx pgx.Tx, where string, args []any) (
 	preflightQ := fmt.Sprintf(`
 		SELECT
 			EXISTS (SELECT 1 FROM samples s WHERE %s),
-			COALESCE(
-				(SELECT ARRAY_AGG(DISTINCT UPPER(BTRIM(mr.toxin_code)))
-				 FROM mycotoxin_results mr
-				 JOIN samples s ON s.id = mr.sample_id
-				 WHERE %s),
-				'{}'::text[]
+			-- Grouped as stored first: UPPER and BTRIM then run once per code, not once per result.
+			ARRAY(
+				SELECT DISTINCT UPPER(BTRIM(toxin_code))
+				FROM (
+					SELECT mr.toxin_code
+					FROM mycotoxin_results mr
+					JOIN samples s ON s.id = mr.sample_id
+					WHERE %s
+					GROUP BY 1
+				) stored
 			)
 	`, where, where)
 
