@@ -20,21 +20,15 @@ import (
 )
 
 type fakeSource struct {
-	rows       []dashboard.SampleRow
-	options    dashboard.FilterOptions
-	rowsErr    error
-	optionsErr error
-	scopes     []rbac.DataScope
+	rows    []dashboard.SampleRow
+	options dashboard.FilterOptions
+	err     error
+	scopes  []rbac.DataScope
 }
 
-func (f *fakeSource) LoadFilterOptions(_ context.Context, scope rbac.ScopeFilter) (dashboard.FilterOptions, error) {
-	f.scopes = append(f.scopes, scope.Scope)
-	return f.options, f.optionsErr
-}
-
-func (f *fakeSource) LoadSamples(_ context.Context, q samples.QueryFilter) ([]dashboard.SampleRow, error) {
+func (f *fakeSource) Load(_ context.Context, q samples.QueryFilter) ([]dashboard.SampleRow, dashboard.FilterOptions, error) {
 	f.scopes = append(f.scopes, q.Scope.Scope)
-	return f.rows, f.rowsErr
+	return f.rows, f.options, f.err
 }
 
 type fakePublisher struct {
@@ -127,10 +121,8 @@ func TestServicePublishBuildsReleaseThatMatchesTheContract(t *testing.T) {
 		manifest.GeneratedAt != "2026-05-03T20:02:01Z" || manifest.ExpiresAt != "2026-05-03T21:32:01Z" {
 		t.Fatalf("manifest = %+v", manifest)
 	}
-	for _, scope := range src.scopes {
-		if scope != rbac.ScopeLabAllSamples {
-			t.Fatalf("snapshot read with scope %q", scope)
-		}
+	if len(src.scopes) != 1 || src.scopes[0] != rbac.ScopeLabAllSamples {
+		t.Fatalf("snapshot read with scopes %q, want one read of the whole lab", src.scopes)
 	}
 }
 
@@ -234,13 +226,8 @@ func TestServiceWeatherEndsOnDataThroughAndWithoutItIsUnavailable(t *testing.T) 
 func TestServicePublishErrors(t *testing.T) {
 	boom := errors.New("boom")
 	src := richSource()
-	src.rowsErr = boom
+	src.err = boom
 	if _, err := NewService(src, nil, &fakePublisher{}, Config{}).Publish(t.Context()); !errors.Is(err, boom) || !strings.Contains(err.Error(), "load samples") {
-		t.Fatalf("err = %v", err)
-	}
-	src = richSource()
-	src.optionsErr = boom
-	if _, err := NewService(src, nil, &fakePublisher{}, Config{}).Publish(t.Context()); !errors.Is(err, boom) || !strings.Contains(err.Error(), "load filter options") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := NewService(richSource(), nil, &fakePublisher{err: boom}, Config{}).Publish(t.Context()); !errors.Is(err, boom) || !strings.Contains(err.Error(), "publish snapshot") {
@@ -366,12 +353,7 @@ func TestServicePublishesEverySmallGroupWithoutSampleOrUserData(t *testing.T) {
 			t.Errorf("published private value %q", value)
 		}
 	}
-	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
-	rows, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
-	options, err := store.LoadFilterOptions(ctx, scope)
+	rows, options, err := store.Load(ctx, samples.QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}})
 	if err != nil {
 		t.Fatal(err)
 	}

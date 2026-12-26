@@ -17,7 +17,7 @@ func NewService(store Store, maxFilterValues int) *Service {
 	return &Service{store: store, maxFilterValues: maxFilterValues}
 }
 
-// GetDashboard validates f, queries scoped filter options and matching sample rows, and builds the v2 payload.
+// GetDashboard validates f, loads the matching sample rows and the filter options of the scope, and builds the v2 payload.
 func (s *Service) GetDashboard(ctx context.Context, f samples.QueryFilter) (Response, error) {
 	if err := f.NormalizeAndValidate(); err != nil {
 		return Response{}, err
@@ -26,12 +26,7 @@ func (s *Service) GetDashboard(ctx context.Context, f samples.QueryFilter) (Resp
 		return Response{}, err
 	}
 
-	filterOpts, err := s.store.LoadFilterOptions(ctx, f.Scope)
-	if err != nil {
-		return Response{}, err
-	}
-
-	rows, err := s.store.LoadSamples(ctx, f)
+	rows, filterOpts, err := s.store.Load(ctx, f)
 	if err != nil {
 		return Response{}, err
 	}

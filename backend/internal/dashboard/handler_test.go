@@ -79,7 +79,7 @@ func TestHandlerGetDashboard(t *testing.T) {
 	}
 
 	// 4. ErrScopeForbidden from store -> 403 SCOPE_FORBIDDEN.
-	muxForbidden := buildMux(stubDashboardStore{filterErr: samples.ErrScopeForbidden})
+	muxForbidden := buildMux(stubDashboardStore{err: samples.ErrScopeForbidden})
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
 	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
 	rec = httptest.NewRecorder()
@@ -89,7 +89,7 @@ func TestHandlerGetDashboard(t *testing.T) {
 	}
 
 	// 5. Unexpected DB error -> 503 SERVICE_UNAVAILABLE.
-	muxDBDown := buildMux(stubDashboardStore{rowsErr: errors.New("db down")})
+	muxDBDown := buildMux(stubDashboardStore{err: errors.New("db down")})
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
 	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
 	rec = httptest.NewRecorder()

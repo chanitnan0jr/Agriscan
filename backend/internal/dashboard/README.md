@@ -16,7 +16,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require(ActionDashboardInternal)`), parse filter ผ่าน `samples.ParseQueryFilter` และตอบ JSON / RFC 9457 |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสอบ `samples.QueryFilter.NormalizeAndValidate`, โหลด `filter_options` ตาม `DataScope` แยกจากแถวที่กรอง และประกอบ payload `schema_version: 2` |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`LoadFilterOptions`, `LoadSamples` ด้วย `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample) บน PostgreSQL 16 จริง |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`Load` อ่านแถวและตัวเลือกใน transaction เดียวแบบ `REPEATABLE READ READ ONLY` แถวใช้ `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample) บน PostgreSQL 16 จริง |
 | Aggregation | [`aggregator.go`](./aggregator.go) | [`aggregator_test.go`](./aggregator_test.go) | คำนวณ `kpis`, `regional`, `commodities`, `toxins`, `heatmap` และ `co_contamination` (`buildIntersections`, `buildCoOccurrenceNetwork`) |
 
 ---
@@ -28,8 +28,7 @@ flowchart LR
     REQ["GET /api/v1/dashboard"] --> MW["NoStore -> IPRateLimiter (5 req/s, burst 10) -> rbac.Require (dashboard:view_internal)"]
     MW --> H["handler.go (samples.ParseQueryFilter)"]
     H --> S["service.go (NormalizeAndValidate)"]
-    S -->|"1. LoadFilterOptions (DataScope)"| PG["PostgreSQL 16"]
-    S -->|"2. LoadSamples (BuildWhere + LATERAL)"| PG
+    S -->|"Load: ตัวเลือก (DataScope) และแถว (BuildWhere + LATERAL) ใน transaction เดียว"| PG["PostgreSQL 16"]
     PG --> AGG["aggregator.go (BuildSections -> schema_version: 2)"]
     AGG --> RESP["200 JSON (snake_case)"]
 ```
@@ -45,7 +44,7 @@ flowchart LR
 ## 3. Domain & Hot-Path Performance Guarantees
 
 - **Positive Sample Rule:** นับ Positive Sample เฉพาะตัวอย่างที่มีอย่างน้อย 1 สารที่ `concentration_ug_kg > 0 AND is_below_lod = FALSE` และไม่มีการคำนวณหรือส่งออก EU Risk Level ใน MVP
-- **Filter Options Isolation:** `LoadFilterOptions` ดึงตัวเลือกทั้งหมดภายใน `DataScope` ของผู้ใช้แยกจากแถวที่ถูกกรอง เพื่อให้แถบตัวกรองบน UI ยังใช้งานได้แม้ผลกรองเป็น `0` แถว
+- **Filter Options Isolation:** `Load` ดึงตัวเลือกทั้งหมดภายใน `DataScope` ของผู้ใช้แยกจากแถวที่ถูกกรอง เพื่อให้แถบตัวกรองบน UI ยังใช้งานได้แม้ผลกรองเป็น `0` แถว
 - **Zero-Alloc Struct Keys & Lightweight Accumulators ([`aggregator.go`](./aggregator.go)):**
   - ใช้ value struct `countPair` (`add(bool)`) และ `provinceAccumulator` แทนโครงสร้างที่มี map ว่างไม่ได้ใช้งาน
   - `sections.heatmap.cells[]` คืน `{ region, commodity, sample_count, positive_count, positive_pct }` โดย `positive_count` เป็นจำนวนเต็มแม่นยำจาก `countPair` เดียวกับ `positive_pct` (เฉพาะ Internal Dashboard)

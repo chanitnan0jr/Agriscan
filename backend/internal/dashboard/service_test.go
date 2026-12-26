@@ -11,17 +11,12 @@ import (
 
 type stubDashboardStore struct {
 	filterOpts FilterOptions
-	filterErr  error
 	rows       []SampleRow
-	rowsErr    error
+	err        error
 }
 
-func (s stubDashboardStore) LoadFilterOptions(context.Context, rbac.ScopeFilter) (FilterOptions, error) {
-	return s.filterOpts, s.filterErr
-}
-
-func (s stubDashboardStore) LoadSamples(context.Context, samples.QueryFilter) ([]SampleRow, error) {
-	return s.rows, s.rowsErr
+func (s stubDashboardStore) Load(context.Context, samples.QueryFilter) ([]SampleRow, FilterOptions, error) {
+	return s.rows, s.filterOpts, s.err
 }
 
 func TestServiceGetDashboard(t *testing.T) {
@@ -33,20 +28,13 @@ func TestServiceGetDashboard(t *testing.T) {
 		t.Fatalf("expected ErrValidation, got %v", err)
 	}
 
-	// 2. LoadFilterOptions error propagation.
-	svc = NewService(stubDashboardStore{filterErr: samples.ErrScopeForbidden}, 20)
+	// 2. The error of the store reaches the caller as it is.
+	svc = NewService(stubDashboardStore{err: samples.ErrScopeForbidden}, 20)
 	if _, err := svc.GetDashboard(t.Context(), samples.QueryFilter{}); !errors.Is(err, samples.ErrScopeForbidden) {
-		t.Fatalf("expected ErrScopeForbidden from LoadFilterOptions, got %v", err)
+		t.Fatalf("expected ErrScopeForbidden from Load, got %v", err)
 	}
 
-	// 3. LoadSamples error propagation.
-	dbErr := errors.New("query failed")
-	svc = NewService(stubDashboardStore{rowsErr: dbErr}, 20)
-	if _, err := svc.GetDashboard(t.Context(), samples.QueryFilter{}); !errors.Is(err, dbErr) {
-		t.Fatalf("expected dbErr from LoadSamples, got %v", err)
-	}
-
-	// 4. Happy path preserves filter_options even when rows is empty.
+	// 3. Happy path preserves filter_options even when rows is empty.
 	svc = NewService(stubDashboardStore{
 		filterOpts: FilterOptions{
 			Commodities: []string{"Corn"},

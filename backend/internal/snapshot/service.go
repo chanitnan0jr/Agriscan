@@ -26,8 +26,7 @@ var unavailableWeather = json.RawMessage(`{"status":"unavailable","data":null}`)
 
 // Source is the read side of the snapshot: lab-wide sample rows and filter options (implemented by dashboard.PGStore).
 type Source interface {
-	LoadFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (dashboard.FilterOptions, error)
-	LoadSamples(ctx context.Context, f samples.QueryFilter) ([]dashboard.SampleRow, error)
+	Load(ctx context.Context, f samples.QueryFilter) ([]dashboard.SampleRow, dashboard.FilterOptions, error)
 }
 
 // WeatherSource returns the public weather JSON ({"status","data"}) for a published province, ending on through.
@@ -112,14 +111,9 @@ func (s *Service) Publish(ctx context.Context) (Release, error) {
 }
 
 func (s *Service) sections(ctx context.Context) (dashboard.Sections, error) {
-	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}
-	rows, err := s.source.LoadSamples(ctx, samples.QueryFilter{Scope: scope})
+	rows, options, err := s.source.Load(ctx, samples.QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}})
 	if err != nil {
 		return dashboard.Sections{}, fmt.Errorf("load samples: %w", err)
-	}
-	options, err := s.source.LoadFilterOptions(ctx, scope)
-	if err != nil {
-		return dashboard.Sections{}, fmt.Errorf("load filter options: %w", err)
 	}
 	return dashboard.BuildSections(rows, options), nil
 }
