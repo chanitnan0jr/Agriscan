@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,16 +15,17 @@ const page = (data: AuditEntry[], next_before: number | null) => Response.json({
 
 function open(query = '') {
   const onSignIn = vi.fn()
+  const onCleared = vi.fn()
   render(
     <MemoryRouter>
       <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <AuditList query={query} token="token" onSignIn={onSignIn} onCleared={() => undefined} />
+          <AuditList query={query} token="token" onSignIn={onSignIn} onCleared={onCleared} />
         </QueryClientProvider>
       </LocaleContext>
     </MemoryRouter>,
   )
-  return { onSignIn }
+  return { onSignIn, onCleared }
 }
 
 const older = () => screen.getByRole('button', { name: 'Load older' })
@@ -112,6 +113,19 @@ it('offers sign-in when the first page finds the session ended', async () => {
   const { onSignIn } = open()
   await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
   expect(onSignIn).toHaveBeenCalledOnce()
+})
+
+it('links to /audit and calls onCleared on a click from the empty result, but not on a click that opens elsewhere', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(page([], null))
+  const { onCleared } = open('group=sign_in')
+  const link = await screen.findByRole('link', { name: 'Clear filters' })
+  expect(link).toHaveAttribute('href', '/audit')
+  expect(link).toHaveClass('ws-control')
+  link.addEventListener('click', (event) => event.preventDefault(), { once: true }) // jsdom cannot open a tab
+  fireEvent.click(link, { metaKey: true })
+  expect(onCleared).not.toHaveBeenCalled()
+  fireEvent.click(link)
+  expect(onCleared).toHaveBeenCalledOnce()
 })
 
 it('focuses the time of the first older row when that row has nothing to open', async () => {

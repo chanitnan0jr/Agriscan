@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -112,4 +112,21 @@ it.each([
   await userEvent.click(link)
   expect(location()).toHaveTextContent(/\/audit$/)
   await waitFor(() => expect(filters()).toHaveFocus())
+})
+
+it.each([
+  ['the filter panel', 0],
+  ['an empty log', 1],
+])('throws away an id typed but not sent when a screen reader clicks "Clear filters" in %s', async (_, index) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => empty())
+  open('/audit?group=sign_in')
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.type(box, 'B-2')
+  const link = screen.getAllByRole('link', { name: 'Clear filters' })[index]
+  if (!link) throw new Error('Expected a clear link')
+  fireEvent.click(link)
+  await waitFor(() => expect(filters()).toHaveFocus())
+  expect(box).toHaveValue('')
+  expect(location()).toHaveTextContent(/^\/audit$/)
 })

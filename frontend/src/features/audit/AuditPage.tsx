@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { AuthGate } from '../auth/AuthGate'
 import { useAuth, type AuthSession } from '../auth/auth'
 import { auditCopy } from './auditCopy'
 import { parseAuditCriteria } from './auditCriteria'
+import { AuditClearLink } from './AuditClearLink'
 import { AuditFilters } from './AuditFilters'
 import { AuditList } from './AuditList'
 import './Audit.css'
@@ -24,19 +25,25 @@ function AuditSession({ session, onSignIn }: { session: AuthSession; onSignIn: (
   // Counts the times a filter control removed itself; the filter panel takes focus each time.
   const [focusRequest, setFocusRequest] = useState(0)
   const focusFilters = () => setFocusRequest((count) => count + 1)
+  const clearingRef = useRef(false)
+  function clearFilters() {
+    clearingRef.current = true
+    focusFilters()
+  }
   return (
     <QueryClientProvider client={client}>
       <section className="ws-page">
         <PageHeading title={t.title} description={t.subtitle} />
         {criteria ? (
           <>
-            <AuditFilters criteria={criteria} token={token} onChange={setCurrent} onRemoved={focusFilters} focusRequest={focusRequest} />
-            <AuditList key={criteria.toString()} query={criteria.toString()} token={token} onSignIn={onSignIn} onCleared={focusFilters} />
+            <AuditFilters criteria={criteria} token={token} onChange={setCurrent} onRemoved={focusFilters} onCleared={clearFilters}
+              clearingRef={clearingRef} focusRequest={focusRequest} />
+            <AuditList key={criteria.toString()} query={criteria.toString()} token={token} onSignIn={onSignIn} onCleared={clearFilters} />
           </>
         ) : (
           <section role="alert" className="ws-alert ws-alert-split">
             <p className="ws-alert-title">{t.invalidFilters}</p>
-            <Link to="/audit" className="ws-control" onClick={focusFilters}>{t.clear}</Link>
+            <AuditClearLink className="ws-control" onCleared={focusFilters} />
           </section>
         )}
       </section>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
+import { AuditClearLink } from './AuditClearLink'
 import { listAudit } from './auditApi'
 import { auditCopy } from './auditCopy'
 import { AuditTable } from './AuditTable'
@@ -74,7 +74,7 @@ export function AuditList({ query, token, onSignIn, onCleared }: { query: string
     return (
       <div className="ws-state">
         <output className="ws-state-title">{query ? t.noMatches : t.empty}</output>
-        {query && <Link to="/audit" className="ws-control" onClick={onCleared}>{t.clear}</Link>}
+        {query && <AuditClearLink className="ws-control" onCleared={onCleared} />}
       </div>
     )
   }

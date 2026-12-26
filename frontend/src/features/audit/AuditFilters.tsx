@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
 import { useLocale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
 import { useSentFilters } from '../../shared/ui/useSentFilters'
+import { AuditClearLink } from './AuditClearLink'
 import { getPersonName } from './auditApi'
 import { auditCopy, auditGroupCopy } from './auditCopy'
 import { auditGroups, toggleGroup, withDate, withFilters } from './auditCriteria'
@@ -94,21 +94,18 @@ function useFocusRequest(request: number) {
   return panel
 }
 
-export function AuditFilters({ criteria, token, onChange, onRemoved, focusRequest }: RemovableProps & { focusRequest: number }) {
+/** `onCleared` sets `clearingRef` at once: the page may take a while to follow, and the focus can leave the sample box before it does. */
+export function AuditFilters({ criteria, token, onChange, onRemoved, onCleared, clearingRef, focusRequest }: RemovableProps & {
+  onCleared: () => void; clearingRef: RefObject<boolean>; focusRequest: number
+}) {
   const { locale } = useLocale()
   const t = auditCopy[locale]
   const headingId = useId()
   const panel = useFocusRequest(focusRequest)
   const [draft, setDraft] = useState(sampleOf(criteria))
   const [shown, send] = useSentFilters(criteria, (outside) => setDraft(sampleOf(outside)))
-  const clearingRef = useRef(false)
 
   const change = (next: URLSearchParams) => send(next, () => onChange(next))
-  function clear(event: MouseEvent) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return // opens elsewhere; this page keeps its filters
-    clearingRef.current = true
-    onRemoved()
-  }
 
   const chosen = new Set(shown.getAll('group'))
   return (
@@ -132,10 +129,7 @@ export function AuditFilters({ criteria, token, onChange, onRemoved, focusReques
       </div>
       <div className="audit-chips">
         <Chips criteria={shown} token={token} onChange={change} onRemoved={onRemoved} />
-        {shown.size > 0 && (
-          // The press leaves the focus in the sample box, so only a finished click takes it away, and the box knows why.
-          <Link to="/audit" className="audit-clear" onMouseDown={(event) => event.preventDefault()} onClick={clear}>{t.clear}</Link>
-        )}
+        {shown.size > 0 && <AuditClearLink className="audit-clear" onCleared={onCleared} />}
       </div>
     </section>
   )

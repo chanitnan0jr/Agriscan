@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, MemoryRouter, UNSAFE_createMemoryHistory, unstable_HistoryRouter as HistoryRouter, useNavigate, useSearchParams } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuditFilters } from './AuditFilters'
+import { AuditList } from './AuditList'
 import { parseAuditCriteria } from './auditCriteria'
 
 // While it is set, a navigation stays on its way, as on a page that takes long to render.
@@ -25,12 +26,14 @@ type HostProps = { onChange: (next: URLSearchParams) => void; onRemoved: () => v
 function Host({ onChange, onRemoved }: HostProps) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  const clearingRef = useRef(false)
   if (slow) throw slow
   const criteria = useMemo(() => parseAuditCriteria(params), [params])
   return (
     <>
       {criteria && (
-        <AuditFilters criteria={criteria} token="token" onChange={(next) => { onChange(next); setParams(next) }} onRemoved={onRemoved} focusRequest={0} />
+        <AuditFilters criteria={criteria} token="token" onChange={(next) => { onChange(next); setParams(next) }} onRemoved={onRemoved}
+          onCleared={() => { clearingRef.current = true }} clearingRef={clearingRef} focusRequest={0} />
       )}
       <output aria-label="url">{params.toString()}</output>
       <Link to="/audit?resource_type=sample&resource_id=C-3">Sample C-3</Link>
@@ -203,23 +206,31 @@ it('never brings typed text back after "Clear filters", Back, or a link to anoth
   expect(url()).toBe('resource_type=sample&resource_id=C-3&group=export')
 })
 
-function HistoryHost({ onChange, onRemoved }: HostProps) {
+function HistoryHost({ onChange, onRemoved, withList = false }: HostProps & { withList?: boolean }) {
   const [params, setParams] = useSearchParams()
   const [focusRequest, setFocusRequest] = useState(0)
+  const clearingRef = useRef(false)
   if (slow) throw slow
   const criteria = useMemo(() => parseAuditCriteria(params), [params])
+  const focusFilters = () => { onRemoved(); setFocusRequest((count) => count + 1) }
+  const clearFilters = () => { clearingRef.current = true; focusFilters() }
   return (
     <>
       {criteria && (
-        <AuditFilters criteria={criteria} token="token" onChange={(next) => { onChange(next); setParams(next) }}
-          onRemoved={() => { onRemoved(); setFocusRequest((count) => count + 1) }} focusRequest={focusRequest} />
+        <>
+          <AuditFilters criteria={criteria} token="token" onChange={(next) => { onChange(next); setParams(next) }}
+            onRemoved={focusFilters} onCleared={clearFilters} clearingRef={clearingRef} focusRequest={focusRequest} />
+          {withList && (
+            <AuditList key={criteria.toString()} query={criteria.toString()} token="token" onSignIn={() => undefined} onCleared={clearFilters} />
+          )}
+        </>
       )}
       <p>Log entries</p>
     </>
   )
 }
 
-function openHistory(query = '') {
+function openHistory(query = '', withList = false) {
   const history = UNSAFE_createMemoryHistory({ initialEntries: [`/audit?${query}`], v5Compat: true })
   const onChange = vi.fn<(next: URLSearchParams) => void>()
   const onRemoved = vi.fn()
@@ -227,7 +238,7 @@ function openHistory(query = '') {
     <HistoryRouter history={history}>
       <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <HistoryHost onChange={onChange} onRemoved={onRemoved} />
+          <HistoryHost onChange={onChange} onRemoved={onRemoved} withList={withList} />
         </QueryClientProvider>
       </LocaleContext>
     </HistoryRouter>,
@@ -277,34 +288,6 @@ it('empties text typed into the box when nothing in the box itself was applied (
   expect(box).toHaveValue('')
 })
 
-it.each(['[MouseRight]', '[MouseMiddle]', '[MouseLeft>]'])('keeps text that was typed when "Clear filters" is pressed but not clicked (%s)', async (keys) => {
-  const { onChange, address } = openHistory('resource_type=sample&resource_id=A-1')
-  const box = screen.getByRole('textbox', { name: 'Sample ID' })
-  await userEvent.type(box, 'B')
-  await userEvent.pointer({ keys, target: screen.getByRole('link', { name: 'Clear filters' }) })
-  expect(box).toHaveValue('A-1B')
-  expect(box).toHaveFocus()
-  expect(address()).toBe('/audit?resource_type=sample&resource_id=A-1')
-
-  await userEvent.tab()
-  expect(onChange.mock.lastCall?.[0].toString()).toBe('resource_type=sample&resource_id=A-1B')
-})
-
-it.each(['ctrlKey', 'metaKey', 'shiftKey', 'altKey'])('keeps text that was typed when "Clear filters" opens elsewhere (%s)', async (key) => {
-  const { onChange, onRemoved, address } = openHistory('group=sign_in')
-  const box = screen.getByRole('textbox', { name: 'Sample ID' })
-  await userEvent.type(box, 'B-2')
-  const link = screen.getByRole('link', { name: 'Clear filters' })
-  link.addEventListener('click', (event) => event.preventDefault()) // jsdom cannot open a tab
-  fireEvent.click(link, { [key]: true })
-  expect(box).toHaveValue('B-2')
-  expect(onRemoved).not.toHaveBeenCalled()
-  expect(address()).toBe('/audit?group=sign_in')
-
-  await userEvent.tab()
-  expect(onChange.mock.lastCall?.[0].toString()).toBe('group=sign_in&resource_type=sample&resource_id=B-2')
-})
-
 it('sends nothing either when a screen reader clicks "Clear filters", and sends again once the box was entered', async () => {
   const { onChange, index, address } = openHistory('resource_type=sample&resource_id=A-1')
   const box = screen.getByRole('textbox', { name: 'Sample ID' })
@@ -312,10 +295,8 @@ it('sends nothing either when a screen reader clicks "Clear filters", and sends 
   await userEvent.type(box, 'B-2')
   const finish = slowPage()
 
-  // No press before the click, and the focus leaves while the page is still on its way.
+  // No press before the click.
   fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
-  expect(box).toHaveFocus()
-  fireEvent.blur(box, { relatedTarget: null })
   expect(onChange).not.toHaveBeenCalled()
   expect(index()).toBe(1)
   expect(address()).toBe('/audit')
@@ -379,4 +360,258 @@ it('sends the box on Tab, a click beside it, a group click and a date click (als
   await userEvent.type(box, 'B{Enter}')
   expect(box).toHaveFocus()
   expect(search().get('resource_id')).toBe('Date1B')
+})
+
+function clearLink(index: number) {
+  const link = screen.getAllByRole('link', { name: 'Clear filters' })[index]
+  if (!link) throw new Error('Expected a clear link')
+  return link
+}
+
+const filtersPanel = () => screen.getByRole('region', { name: 'Filters' })
+
+/** A real press, one event per act: mousedown and the focus it moves unless prevented, then mouseup and click only while the link is still in the document. */
+async function pressDown(link: HTMLElement) {
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+  await act(async () => { link.dispatchEvent(down) })
+  if (!down.defaultPrevented) await act(async () => { link.focus() })
+}
+
+async function pressUp(link: HTMLElement) {
+  if (link.isConnected) await act(async () => { fireEvent.mouseUp(link, { button: 0 }) })
+}
+
+async function clickIfConnected(link: HTMLElement) {
+  if (link.isConnected) await act(async () => { fireEvent.click(link, { button: 0 }) })
+}
+
+function mockEmptyLog() {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ data: [], next_before: null }))
+}
+
+it.each([
+  ['the filter panel', 0],
+  ['an empty result', 1],
+])('a real press on "Clear filters" in %s clears to /audit in one history entry, with focus on the panel and Back clean', async (_, index) => {
+  mockEmptyLog()
+  const { onChange, history, index: at, address } = openHistory('group=sign_in', true)
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  await userEvent.type(box, 'B-2')
+  const link = clearLink(index)
+  expect(screen.getAllByRole('link', { name: 'Clear filters' })).toHaveLength(2)
+  expect(at()).toBe(0)
+
+  await pressDown(link)
+  // After mousedown and React's work, the focus and the URL have not moved and the link is still there.
+  expect(link.isConnected).toBe(true)
+  expect(box).toHaveFocus()
+  expect(box).toHaveValue('B-2')
+  expect(address()).toBe('/audit?group=sign_in')
+  expect(onChange).not.toHaveBeenCalled()
+
+  await pressUp(link)
+  await clickIfConnected(link)
+  expect(onChange).not.toHaveBeenCalled()
+  expect(address()).toBe('/audit')
+  expect(at()).toBe(1)
+
+  await screen.findByText('No activity has been recorded yet.')
+  expect(box).toHaveValue('')
+  await waitFor(() => expect(filtersPanel()).toHaveFocus())
+  expect(at()).toBe(1)
+  expect(onChange).not.toHaveBeenCalled()
+
+  await act(async () => { history.go(-1) })
+  expect(address()).toBe('/audit?group=sign_in')
+  expect(at()).toBe(0)
+  expect(box).toHaveValue('')
+  expect(screen.getByRole('checkbox', { name: 'Sign-in' })).toBeChecked()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['the filter panel', 0],
+  ['an empty result', 1],
+])('while /audit is still on its way after a press from %s, leaving the box by Tab sends nothing and nothing typed comes back', async (_, index) => {
+  mockEmptyLog()
+  const { onChange, history, index: at, address } = openHistory('group=sign_in', true)
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  await userEvent.type(box, 'B-2')
+  const link = clearLink(index)
+  const finish = slowPage()
+
+  await pressDown(link)
+  expect(link.isConnected).toBe(true)
+  expect(box).toHaveFocus()
+  expect(address()).toBe('/audit?group=sign_in')
+  await pressUp(link)
+  await clickIfConnected(link)
+  expect(box).toHaveFocus()
+  await userEvent.tab()
+
+  expect(box).not.toHaveFocus()
+  expect(address()).toBe('/audit')
+  expect(at()).toBe(1)
+  expect(onChange).not.toHaveBeenCalled()
+
+  await finish()
+  expect(address()).toBe('/audit')
+  expect(box).toHaveValue('')
+  await waitFor(() => expect(filtersPanel()).toHaveFocus())
+  expect(at()).toBe(1)
+  expect(onChange).not.toHaveBeenCalled()
+
+  await act(async () => { history.go(-1) })
+  expect(address()).toBe('/audit?group=sign_in')
+  expect(box).toHaveValue('')
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it.each<[index: number, keys: string]>([
+  [0, '[MouseRight]'], [0, '[MouseMiddle]'], [0, '[MouseLeft>]'],
+  [1, '[MouseRight]'], [1, '[MouseMiddle]'], [1, '[MouseLeft>]'],
+])('keeps typed text when "Clear filters" link #%s is pressed without a click (%s)', async (index, keys) => {
+  mockEmptyLog()
+  const { onChange, onRemoved, address } = openHistory('resource_type=sample&resource_id=A-1', true)
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.type(box, 'B')
+
+  await userEvent.pointer({ keys, target: clearLink(index) })
+  expect(box).toHaveValue('A-1B')
+  expect(box).toHaveFocus()
+  expect(address()).toBe('/audit?resource_type=sample&resource_id=A-1')
+  expect(onChange).not.toHaveBeenCalled()
+  expect(onRemoved).not.toHaveBeenCalled()
+
+  await userEvent.tab()
+  expect(onChange.mock.lastCall?.[0].toString()).toBe('resource_type=sample&resource_id=A-1B')
+})
+
+it.each([
+  ['the filter panel', 0],
+  ['an empty result', 1],
+])('keeps typed text when "Clear filters" in %s opens elsewhere, and Tab then sends it', async (_, index) => {
+  mockEmptyLog()
+  const { onChange, onRemoved, address } = openHistory('group=sign_in', true)
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.type(box, 'B-2')
+  const link = clearLink(index)
+  link.addEventListener('click', (event) => event.preventDefault()) // jsdom cannot open a tab
+
+  for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
+    fireEvent.click(link, { [key]: true })
+    expect(box).toHaveValue('B-2')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onRemoved).not.toHaveBeenCalled()
+    expect(address()).toBe('/audit?group=sign_in')
+  }
+
+  await userEvent.tab()
+  expect(onChange.mock.lastCall?.[0].toString()).toBe('group=sign_in&resource_type=sample&resource_id=B-2')
+})
+
+it('keeps and commits typed text when a chip is removed by mouse, as today', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ user: { name: 'Bee' } }))
+  const { history, onChange } = openHistory('user_id=2&group=export')
+  const chip = await screen.findByRole('button', { name: /Person: Bee/ })
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  await userEvent.type(box, 'B-2')
+
+  await userEvent.click(chip)
+  await waitFor(() => expect(filtersPanel()).toHaveFocus())
+  expect(history.location.search).toBe('?group=export&resource_type=sample&resource_id=B-2')
+  expect(box).toHaveValue('B-2')
+  expect(onChange.mock.lastCall?.[0].toString()).toBe('group=export&resource_type=sample&resource_id=B-2')
+  expect(screen.queryByRole('button', { name: /Person:/ })).not.toBeInTheDocument()
+})
+
+it('keeps and commits typed text when a chip is removed by keyboard, as today', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ user: { name: 'Bee' } }))
+  const { history, onChange } = openHistory('user_id=2&group=export')
+  const chip = await screen.findByRole('button', { name: /Person: Bee/ })
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  await userEvent.type(box, 'B-2')
+
+  await userEvent.tab()
+  expect(chip).toHaveFocus()
+  expect(onChange.mock.lastCall?.[0].toString()).toBe('group=export&user_id=2&resource_type=sample&resource_id=B-2')
+  await userEvent.keyboard('{Enter}')
+
+  await waitFor(() => expect(filtersPanel()).toHaveFocus())
+  expect(history.location.search).toBe('?group=export&resource_type=sample&resource_id=B-2')
+  expect(box).toHaveValue('B-2')
+  expect(screen.queryByRole('button', { name: /Person:/ })).not.toBeInTheDocument()
+})
+
+it('keeps and commits typed text when a screen reader removes a chip', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ user: { name: 'Bee' } }))
+  const { address } = openHistory('user_id=2&group=export')
+  const chip = await screen.findByRole('button', { name: /Person: Bee/ })
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.type(box, 'B-2')
+
+  fireEvent.click(chip)
+  await waitFor(() => expect(filtersPanel()).toHaveFocus())
+  expect(box).toHaveValue('B-2')
+  expect(address()).toBe('/audit?group=export&resource_type=sample&resource_id=B-2')
+})
+
+it('sends nothing from the box when a screen reader clicks "Clear filters" in the empty result, and sends again once the box is entered', async () => {
+  mockEmptyLog()
+  const { onChange, index: at, address } = openHistory('group=sign_in', true)
+  await screen.findByText('No activity matches these filters.')
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  await userEvent.type(box, 'B-2')
+
+  fireEvent.click(clearLink(1))
+  expect(onChange).not.toHaveBeenCalled()
+  expect(address()).toBe('/audit')
+  expect(at()).toBe(1)
+
+  await screen.findByText('No activity has been recorded yet.')
+  await waitFor(() => expect(box).toHaveValue(''))
+  expect(filtersPanel()).toHaveFocus()
+
+  await userEvent.click(box)
+  await userEvent.type(box, 'C-9')
+  await userEvent.tab()
+  expect(onChange.mock.lastCall?.[0].toString()).toBe('resource_type=sample&resource_id=C-9')
+})
+
+it('takes focus on a focus request only, not again when the language changes', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = (locale: Locale) => (
+    <MemoryRouter initialEntries={['/audit?group=sign_in']}>
+      <LocaleContext value={{ locale, setLocale: () => undefined }}>
+        <QueryClientProvider client={client}>
+          <HistoryHost onChange={() => undefined} onRemoved={() => undefined} />
+        </QueryClientProvider>
+      </LocaleContext>
+    </MemoryRouter>
+  )
+  const view = render(tree('en'))
+  const panel = filtersPanel()
+  expect(panel).not.toHaveFocus()
+
+  await userEvent.click(screen.getByRole('link', { name: 'Clear filters' }))
+  await waitFor(() => expect(panel).toHaveFocus())
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+
+  const box = screen.getByRole('textbox', { name: 'Sample ID' })
+  await userEvent.click(box)
+  expect(box).toHaveFocus()
+
+  await view.rerender(tree('th'))
+  expect(screen.getByRole('textbox', { name: 'รหัสตัวอย่าง' })).toBe(box)
+  expect(box).toHaveFocus()
+  expect(panel).not.toHaveFocus()
 })
