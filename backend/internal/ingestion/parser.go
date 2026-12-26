@@ -389,15 +389,17 @@ const (
 )
 
 type columnDef struct {
-	name      string
-	kind      colKind
-	toxinCode string
+	name          string
+	kind          colKind
+	repeatedToxin bool
+	toxinCode     string
 }
 
 type headerSpec struct {
 	cols           []columnDef
 	ignoredColumns []string
 	sampleColumn   int
+	toxinCount     int
 	hasUpdatable   bool
 }
 
@@ -432,6 +434,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	width := max(len(row1), len(row2))
 	spec := headerSpec{cols: make([]columnDef, width), sampleColumn: -1}
 	usedNames := make(map[string]struct{}, width)
+	seenToxins := make(map[string]struct{})
 	var seen [colToxin + 1]bool
 	sampleIDFallback := -1
 	groupCode := ""
@@ -446,8 +449,12 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		}
 		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
 		def.name = diagnosticColumnName(usedNames, def.name, i+1)
-		spec.cols[i] = def
 		seen[def.kind] = true
+		if def.kind == colToxin {
+			_, def.repeatedToxin = seenToxins[def.toxinCode]
+			seenToxins[def.toxinCode] = struct{}{}
+		}
+		spec.cols[i] = def
 		if def.kind == colSampleID {
 			spec.sampleColumn = i
 		}
@@ -465,6 +472,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	if mode == ModeCreate && (!seen[colSubType] || !seen[colRegion] || !seen[colProvince]) {
 		return headerSpec{}, false, fmt.Errorf("%w: sub_type, region, and province columns are required in create mode", ErrInvalidFileFormat)
 	}
+	spec.toxinCount = len(seenToxins)
 	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
 	spec.ignoredColumns = findIgnored(spec, row1, twoRow, mode)
 	return spec, twoRow, nil
@@ -476,7 +484,6 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 // title are left out, because no result is lost with them.
 func findIgnored(spec headerSpec, titles []string, twoRow bool, mode Mode) []string {
 	ignored := []string{}
-	seenToxins := make(map[string]struct{})
 	title, used, repeated := "", true, false
 	report := func() {
 		if !used || repeated {
@@ -490,12 +497,9 @@ func findIgnored(spec headerSpec, titles []string, twoRow bool, mode Mode) []str
 			title, repeated = label, false
 			used = label == "" || (twoRow && token != "" && isSampleHeaderGroup(token))
 		}
-		if _, again := seenToxins[def.toxinCode]; again {
+		if def.repeatedToxin {
 			repeated = true
 			continue
-		}
-		if def.kind == colToxin {
-			seenToxins[def.toxinCode] = struct{}{}
 		}
 		used = used || (def.importedIn(mode) && (def.kind != colSampleID || i == spec.sampleColumn))
 	}
@@ -613,13 +617,12 @@ func validCellText(val string) bool {
 }
 
 func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs map[string]int, workbook *workbookRow) (ParsedRow, *FailedRow) {
-	rawRow := make(map[string]string, min(16, max(len(spec.cols), len(rec))))
+	rawRow := make(map[string]string, max(len(spec.cols), len(rec)))
 	out := ParsedRow{
 		RowNumber: rowNum,
 		SampleID:  cellAt(rec, spec.sampleColumn),
 		RawRow:    rawRow,
 	}
-	seenToxins := make(map[string]struct{})
 	var rowErrCode, rowErrMsg string
 
 	setErr := func(code, msg string) {
@@ -644,7 +647,7 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 	for i, def := range spec.cols {
 		val := cellAt(rec, i)
 		rawRow[def.name] = val
-		applyColumnCell(def, val, rowNum, i+1, workbook, &out, seenToxins, setErr)
+		applyColumnCell(def, val, rowNum, i+1, workbook, &out, spec.toxinCount, setErr)
 	}
 
 	validateParsedRow(mode, &out, spec.hasUpdatable, seenIDs, setErr)
@@ -667,7 +670,7 @@ func applyColumnCell(
 	rowNum, colNum int,
 	workbook *workbookRow,
 	out *ParsedRow,
-	seenToxins map[string]struct{},
+	toxinCount int,
 	setErr func(string, string),
 ) {
 	switch def.kind {
@@ -697,7 +700,7 @@ func applyColumnCell(
 	case colScreeningResult:
 		assignOptionalEnum(val, "screening_result", samples.ValidScreening, &out.ScreeningResult, setErr)
 	case colToxin:
-		appendParsedToxin(def.toxinCode, val, out, seenToxins, setErr)
+		appendParsedToxin(def, val, out, toxinCount, setErr)
 	}
 }
 
@@ -713,21 +716,24 @@ func assignOptionalDate(val string, rowNum, colNum int, workbook *workbookRow, d
 	*dst = &parsedDate
 }
 
-func appendParsedToxin(code, val string, out *ParsedRow, seenToxins map[string]struct{}, setErr func(string, string)) {
+func appendParsedToxin(def columnDef, val string, out *ParsedRow, toxinCount int, setErr func(string, string)) {
 	cell, err := samples.ParseToxinCell(val)
 	if err != nil {
-		setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", code, val))
+		setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", def.toxinCode, val))
 		return
 	}
-	if _, dup := seenToxins[code]; dup {
+	// Repeated columns must still pass validation, but only the first contributes a result.
+	if def.repeatedToxin {
 		return
 	}
-	seenToxins[code] = struct{}{}
+	if out.Results == nil {
+		out.Results = make([]ParsedToxin, 0, toxinCount)
+	}
 	if val == "" {
 		out.BlankToxinCells++
 	}
 	out.Results = append(out.Results, ParsedToxin{
-		Code:       code,
+		Code:       def.toxinCode,
 		Value:      cell.Value,
 		IsBelowLOD: cell.IsBelowLOD,
 	})

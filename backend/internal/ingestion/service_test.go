@@ -17,6 +17,7 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/audit"
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
 func TestServicePreviewQueriesBatches(t *testing.T) {
@@ -210,6 +211,28 @@ func BenchmarkPreviewCSV20MB(b *testing.B) {
 		count++
 		fmt.Fprintf(&buf, "LAB-2026-%06d,food,Rice,Central,Bangkok,Chatuchak,2026-05-12,0.00001,0,500,<LOD,1.25,,2.5,ND\n", count)
 	}
+	benchmarkPreviewCSV(b, buf.Bytes(), count)
+}
+
+func BenchmarkPreviewCSVFullPanel(b *testing.B) {
+	const count = 20_000
+	var buf bytes.Buffer
+	buf.Write(utf8BOM)
+	buf.WriteString("sample_id,food_feed_type,sub_type,region,province,district,collection_date,")
+	codes := samples.TemplateToxinCodes()
+	buf.WriteString(strings.Join(codes, ",") + "\n")
+	cells := []string{",0.1", ",0", ",<LOD", ",", ",2"}
+	var panel strings.Builder
+	for i := range codes {
+		panel.WriteString(cells[i%len(cells)])
+	}
+	for i := range count {
+		fmt.Fprintf(&buf, "LAB-2026-%06d,food,Rice,Central,Bangkok,Chatuchak,2026-05-12%s\n", i, panel.String())
+	}
+	benchmarkPreviewCSV(b, buf.Bytes(), count)
+}
+
+func benchmarkPreviewCSV(b *testing.B, data []byte, count int) {
 	signer, err := platform.NewHMACSigner(strings.Repeat("s", 32))
 	if err != nil {
 		b.Fatal(err)
@@ -220,9 +243,9 @@ func BenchmarkPreviewCSV20MB(b *testing.B) {
 	svc := NewService(store, signer, Config{})
 	actor := rbac.Identity{UserID: 4, Role: rbac.RoleResearcher}
 	b.ReportAllocs()
-	b.SetBytes(int64(buf.Len()))
+	b.SetBytes(int64(len(data)))
 	for b.Loop() {
-		preview, err := svc.Preview(b.Context(), actor, true, ModeCreate, "bench.csv", bytes.NewReader(buf.Bytes()))
+		preview, err := svc.Preview(b.Context(), actor, true, ModeCreate, "bench.csv", bytes.NewReader(data))
 		if err != nil || preview.ValidRows != count || len(preview.FailedRows) != 0 {
 			b.Fatalf("bulk preview: valid=%d failures=%d err=%v", preview.ValidRows, len(preview.FailedRows), err)
 		}

@@ -508,6 +508,43 @@ func TestCSVRecordValidationAndPhysicalLines(t *testing.T) {
 	}
 }
 
+func TestShortRowWithWideHeader(t *testing.T) {
+	t.Parallel()
+	header := make([]string, excelize.MaxColumns)
+	header[0], header[1], header[2], header[len(header)-1] = "sample_id", "AFB1", "Aflatoxin B1", "DON"
+	spec, _, err := buildHeaderSpec(header, nil, ModeUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := []string{"LAB-SHORT", "0.00001"}
+	_, failure := parseDataRow(2, rec, spec, ModeUpdate, nil, nil)
+	if failure == nil || failure.Code != "INVALID_COLUMN_COUNT" || len(failure.RawRow) != len(header) {
+		t.Fatal("short CSV row must fail and keep every header field")
+	}
+	row, failure := parseDataRow(2, rec, spec, ModeUpdate, nil, &workbookRow{})
+	want := []ParsedToxin{{"AFB1", "0.00001", false}, {"DON", "0", true}}
+	if failure != nil || !slices.Equal(row.Results, want) || row.BlankToxinCells != 1 {
+		t.Fatalf("short XLSX row: results=%v blanks=%d failure=%v", row.Results, row.BlankToxinCells, failure != nil)
+	}
+	for _, name := range []string{"Aflatoxin B1", "col_4", "DON"} {
+		if val, ok := row.RawRow[name]; !ok || val != "" {
+			t.Errorf("missing cell %q: value=%q present=%t", name, val, ok)
+		}
+	}
+}
+
+func TestToxinResultCapacity(t *testing.T) {
+	t.Parallel()
+	csvText := "sample_id,AFB1,Aflatoxin B1,AFB2,DON\nLAB-1,1,2,,<LOD\n"
+	res, err := parseFile("panel.csv", strings.NewReader(csvText), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 {
+		t.Fatalf("panel: %+v error=%v", res, err)
+	}
+	if got := cap(res.ValidRows[0].Results); got != 3 {
+		t.Fatalf("result capacity = %d, want one slot per distinct toxin (3)", got)
+	}
+}
+
 func TestCSVColumnLimitAndScanCallback(t *testing.T) {
 	t.Parallel()
 
