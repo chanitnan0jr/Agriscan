@@ -88,7 +88,7 @@ flowchart TD
 |---|---|
 | รหัสไม่อยู่ในชุดที่ยืนยัน | สร้างใหม่ (`created_count`); ถ้าชนกันระหว่างทาง → `DUPLICATE_REQUIRES_CONFIRMATION` ให้ Preview ใหม่ |
 | ยืนยัน และ policy `skip` | ตรวจว่ารหัสยังอยู่ แล้วนับ `skipped_count` |
-| ยืนยัน และ policy `overwrite` | ล็อกแถว ตรวจขอบเขต (`own_samples` / `lab_all_samples`) แล้วเขียนทับ คง `recorded_by_id` และ `received_at`; นอกขอบเขต → `SCOPE_FORBIDDEN` |
+| ยืนยัน และ policy `overwrite` | ล็อกแถว ตรวจขอบเขต (`research_assistant` ได้เฉพาะ `own_samples` บทบาทแล็บอื่นได้ `lab_all_samples`) แล้วเขียนทับ คง `recorded_by_id` และ `received_at`; นอกขอบเขต → `SCOPE_FORBIDDEN` |
 | ไม่ระบุ `skip` หรือ `overwrite` | `400 VALIDATION_ERROR` |
 
 โหมด `update` ไม่มี token: จับคู่ด้วย `sample_id` ไม่พบ → `unmatched_sample_ids` นอกขอบเขต → `SCOPE_FORBIDDEN` เขียนเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ ช่องว่าง/`LOD`/`ND`/`BDL`/`<x` → `<LOD` (`0`, `is_below_lod = true`) แต่ `0` ตรง ๆ → `is_below_lod = false` ค่าติดลบ → `INVALID_TOXIN_VALUE`
@@ -113,7 +113,7 @@ flowchart TD
     B -->|"มี filter region province sub_type วันที่ หรือ sample_id"| FIL["Filter เฉพาะที่ตรง"]
     BULK --> Q["GET /api/v1/samples/export พร้อม format csv หรือ xlsx"]
     FIL --> Q
-    Q --> SC["rbac.Require และ ScopeFilter own_samples หรือ lab_all_samples"]
+    Q --> SC["rbac.Require และ ScopeFilter lab_all_samples ของบทบาทแล็บทั้งสี่"]
     SC --> V{"format และ filter ถูกต้อง และ slot ว่าง"}
     V -->|"ไม่"| ER["400 VALIDATION_ERROR หรือ 429 RATE_LIMIT_EXCEEDED"]
     V -->|"ใช่"| ST["สตรีมแถว: ค่า is_below_lod แสดง LOD ในรูปข้อความ"]
@@ -122,7 +122,7 @@ flowchart TD
     N -->|"มี"| AU["เขียน audit_logs แล้วส่งไฟล์ attachment"]
 ```
 
-- `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์เดียว AND ข้ามฟิลด์ AND `own_samples`) ค่าสูงสุดต่อฟิลด์ตาม `SAMPLES_MAX_FILTER_VALUES` (เกิน → `400`) `sample_id` และ `sample_ids` ใช้พร้อมกันไม่ได้ (`400`) ขอบเขตรหัสนอกสิทธิ์ → `403 SCOPE_FORBIDDEN`
+- `region`/`province`/`sub_type` ซ้ำได้ (OR ในฟิลด์เดียว AND ข้ามฟิลด์ AND ขอบเขตของบัญชี) ค่าสูงสุดต่อฟิลด์ตาม `SAMPLES_MAX_FILTER_VALUES` (เกิน → `400`) `sample_id` และ `sample_ids` ใช้พร้อมกันไม่ได้ (`400`) บทบาทที่ไม่มีสิทธิ์ส่งออก → `403 INSUFFICIENT_PERMISSION`
 - XLSX มีเพดานจำนวนแถว เกิน → `400` ให้ใช้ CSV หรือกรองให้แคบ ถ้าสตรีมขาดกลางทางจะบันทึก audit แบบ aborted
 - ต้นทาง: [`export/handler.go`](../../backend/internal/export/handler.go) (`export`, `parseRequest`), [`export/service.go`](../../backend/internal/export/service.go) (`Export`, `validateAndNormalize`), [`SampleExportDialog.tsx`](../../frontend/src/features/samples/SampleExportDialog.tsx) (สลับ `bulk`), [`SampleExportButton.tsx`](../../frontend/src/features/samples/SampleExportButton.tsx)
 - ไม่มีส่วน **API only** นอกจากการเรียก `GET /api/v1/samples/export` ตรง
@@ -141,14 +141,14 @@ flowchart TD
     INT --> FL["ตัวกรอง Commodity และ Region เลือกได้หลายค่า วันที่ ไตรมาส และจังหวัดจากแผนที่"]
     FL --> URL["URL ซ้ำ region province sub_type: trim ตัดว่างและซ้ำ เรียงลำดับ"]
     URL --> API["GET /api/v1/dashboard และ /api/v1/dashboard/weather"]
-    API --> SCOPE["OR ในฟิลด์ AND ข้ามฟิลด์ AND own_samples"]
+    API --> SCOPE["OR ในฟิลด์ AND ข้ามฟิลด์ AND lab_all_samples"]
     SCOPE --> LIM{"จำนวนค่าเกิน SAMPLES_MAX_FILTER_VALUES"}
     LIM -->|"เกิน"| E400["400 VALIDATION_ERROR"]
     LIM -->|"ไม่เกิน"| DATA["ข้อมูลรวม พร้อม heatmap cell ที่มี positive_count"]
     DATA --> N5{"sample_count ของกลุ่ม น้อยกว่า 5"}
     N5 -->|"ใช่"| SMALL["แสดงจางพร้อมป้าย n<5 และไม่นับใน top-3 ประโยค highest detection rate และ KPI Highest-risk commodity"]
     N5 -->|"ไม่"| FULL["แสดงปกติ ระดับความเสี่ยงจาก riskLevel"]
-    PUB --> SN["กลุ่ม n<5 ถูกปกปิดที่ฝั่งสร้าง snapshot: KPI เป็น null หรืออาร์เรย์ว่าง และแสดงจำนวนกลุ่มที่ซ่อน"]
+    PUB --> SN["แสดงทุกกลุ่มพร้อมจำนวนตัวอย่าง ไม่มีป้าย n<5"]
 ```
 
 กติการะดับความเสี่ยงใน [`riskSummary.ts`](../../frontend/src/features/dashboard/riskSummary.ts) (`riskLevel`, `MIN_GROUP_SIZE = 5`, `isSmallGroup`): `none` = 0% พอดี, `low` < 25, `medium` ≥ 25, `high` ≥ 50, `critical` ≥ 75 ใช้ร่วมกันทั้งแผนที่ legend อันดับ และ pill สรุป KPI "Highest-risk commodity" เลือกจากกลุ่ม n ≥ 5 ที่ `positive_pct` สูงสุด (เสมอให้ n มากกว่า แล้วเรียงชื่อ) ไม่มีกลุ่มผ่านเกณฑ์ → `—` / "Not enough samples" การคลิกจังหวัดบนแผนที่สลับค่าใน `province` โดยไม่ล้าง `region` (`dashboardProvinceQuery`) และไม่มีตัวชี้วัดเกณฑ์ EU (Q5)
@@ -157,7 +157,7 @@ flowchart TD
 |---|---|---|
 | Dashboard ภายใน (กรองหลายค่า, n<5 แบบจาง, KPI, แผนที่) | `IMPLEMENTED` | [`dashboardCriteria.ts`](../../frontend/src/features/dashboard/dashboardCriteria.ts), [`DashboardPage.tsx`](../../frontend/src/features/dashboard/DashboardPage.tsx), [`dashboard/service.go`](../../backend/internal/dashboard/service.go) |
 | Public Dashboard ฝั่งอ่าน (ตรวจ Zod และ SHA-256, cache, แจ้ง stale) | `IMPLEMENTED` | [`snapshotApi.ts`](../../frontend/src/features/dashboard/snapshotApi.ts), [`PublicDashboardPage.tsx`](../../frontend/src/features/dashboard/PublicDashboardPage.tsx) |
-| ตัวสร้าง Snapshot v2 พร้อมปกปิด n<5 และ complementary suppression | `IMPLEMENTED` | [`internal/snapshot`](../../backend/internal/snapshot/README.md) · คำสั่ง `agriscan snapshot publish` ([`snapshot.go`](../../backend/cmd/agriscan/snapshot.go)) ฝั่ง frontend ไม่คำนวณการปกปิดเอง |
+| ตัวสร้าง Snapshot v2 (ยอดสรุปของทุกกลุ่ม) | `IMPLEMENTED` | [`internal/snapshot`](../../backend/internal/snapshot/README.md) · คำสั่ง `agriscan snapshot publish` ([`snapshot.go`](../../backend/cmd/agriscan/snapshot.go)) |
 | การเผยแพร่ขึ้น S3/CloudFront รายชั่วโมง | ยังไม่ยืนยันการ deploy | [`publish-snapshot`](../../infra/aws/publish-snapshot) · [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) (ทำงานเมื่อ `SNAPSHOT_ENABLED == true`) |
 
 - ต้นทางเพิ่มเติม: [`samples/query.go`](../../backend/internal/samples/query.go) (`ParseQueryFilter`, `ValidateFilterLimits`), [`dashboard/README.md`](../../backend/internal/dashboard/README.md)

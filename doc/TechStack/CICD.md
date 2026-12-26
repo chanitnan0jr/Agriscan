@@ -126,7 +126,7 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 - หากเป็นรอบแรก รุ่นเดิมไม่มี SCHEMA_VERSION, schema เปลี่ยน หรือ rollback ไม่ผ่าน ให้หยุดเขียน ตรวจ log และเทียบ schema กับ image ที่จะใช้ก่อนกู้ด้วยมือ ดู [วิธีกู้ฐาน](../../infra/aws/README.md#ซ้อมกู้คืน-postgresql-16) การตรวจ CloudFront ซ้ำจาก runner หลัง SSM สำเร็จเป็นการตรวจภายนอกเท่านั้น
 - ECR เก็บ digest ที่ติด `keep-live` และ `keep-previous` โดยยกเว้นสอง tag นี้จาก immutability รูปแบบ `ci-*` เข้าเกณฑ์ลบหลัง 30 วันและ untagged หลัง 7 วัน ตรวจ lifecycle preview ก่อนใช้กับ repository เดิมและติด tag ป้องกัน image ที่ใช้งานก่อนเปิด policy
 - หาก frontend ล้มเหลวหลังเปลี่ยน index ให้ใช้ dist ที่ผ่านการตรวจของรุ่นก่อนจาก GitHub ภายใน 7 วัน อัปโหลด assets ตามด้วย index และ invalidate ตาม workflow
-- ใช้ [ตัวตรวจ v2](../../scripts/ci/snapshot.py) ทั้งบน host ก่อนอัปโหลดและผ่าน CloudFront หลังเผยแพร่ คำสั่ง `agriscan snapshot publish --stdout` ส่งเฉพาะ payload JSON v2 ที่ปกปิดแล้วทาง stdout ตัวตรวจเช็กจำนวน สัดส่วน กลุ่มเล็ก และยอดส่วนต่างที่อนุมานได้ จากนั้นเขียนไฟล์ version แบบห้ามทับก่อนเปลี่ยน manifest การเลือกกลุ่มเสริมจากข้อมูลดิบ การปกปิดป้ายและ weather ยังเป็นหน้าที่ของ publisher ตาม [API Contract](../APIContract/README.md#public-privacy) คง `SNAPSHOT_ENABLED=false` ไว้จนกว่าจะทดสอบ publish และตรวจ v2 ผ่าน CloudFront
+- ใช้ [ตัวตรวจ v2](../../scripts/ci/snapshot.py) ทั้งบน host ก่อนอัปโหลดและผ่าน CloudFront หลังเผยแพร่ คำสั่ง `agriscan snapshot publish --stdout` ส่งเฉพาะ payload JSON v2 ทาง stdout ตัวตรวจเช็กฟิลด์ จำนวน สัดส่วน ผลรวมของกลุ่ม และ `suppressed_count` ที่ต้องเป็น `0` จากนั้นเขียนไฟล์ version แบบห้ามทับก่อนเปลี่ยน manifest รูปของไฟล์อยู่ใน [API Contract](../APIContract/README.md#public-privacy) คง `SNAPSHOT_ENABLED=false` ไว้จนกว่าจะทดสอบ publish และตรวจ v2 ผ่าน CloudFront
 
 ## ตรวจรับและแก้ปัญหา
 
@@ -134,4 +134,4 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 - [ ] ทดลอง deploy ด้วยแต่ละ Environment ถ้า AssumeRole ล้มเหลวให้เทียบชื่อ repo, branch rules, suffix และ role ARN
 - [ ] ยืนยัน backup ใน S3 และทดสอบ rollback บนเครื่องทดสอบทั้งกรณี schema เดิมและเปลี่ยนรุ่น ตรวจ `docker compose --env-file .env.ec2 -f docker-compose.ec2.yml ps`
 - [ ] ตรวจหน้าเว็บจริงและ API ผ่าน CloudFront หากได้ 502 ให้ตรวจ TLS origin และพอร์ต loopback
-- [ ] ตั้ง `SNAPSHOT_ENABLED=true` เมื่อทดสอบการปกปิดก่อนเผยแพร่สำเร็จและตรวจ manifest, SHA-256, อายุข้อมูลและข้อมูลกลุ่มเล็กผ่าน CloudFront แล้ว
+- [ ] ตั้ง `SNAPSHOT_ENABLED=true` เมื่อดูรายชื่อสินค้าในไฟล์แล้วว่าเผยแพร่ได้ (`sub_type` เป็นข้อความที่ผู้ใช้พิมพ์เอง) และตรวจ manifest, SHA-256 และอายุข้อมูลผ่าน CloudFront แล้ว

@@ -22,7 +22,7 @@
 |---|---|---|
 | **HTTP Router & JSON** | **Go 1.22+ stdlib `net/http.ServeMux`** + `encoding/json` | รองรับ method routing และ path params (`"GET /api/v1/samples/{sample_id}"`) ในตัวแล้ว — 0 external router deps สำหรับ route ตาม [API Contract](../APIContract/README.md); ตรวจ `X-Origin-Verify` และจำกัดขนาด multipart request โดยเผื่อ metadata จากเพดานไฟล์ 20 MB |
 | **PostgreSQL Driver** | **`jackc/pgx/v5` v5.13.0** (`pgxpool`) | เขียน SQL จริงโดยตรงและ scan ด้วย `rows.Scan` / `pgx.CollectRows` (`RowToStructByPos` ใน `ingestion/store.go`) โดยไม่ต้องเพิ่ม `sqlc` codegen pipeline |
-| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00008`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ตาม [README](../../README.md) และ [`ci.yml`](../../.github/workflows/ci.yml) ไม่ถูกเรียกจาก Go code หรือ image |
+| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00009`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ตาม [README](../../README.md) และ [`ci.yml`](../../.github/workflows/ci.yml) ไม่ถูกเรียกจาก Go code หรือ image |
 | **Excel & CSV Processing** | **`encoding/csv`** + **`github.com/xuri/excelize/v2` v2.11.1** (ตรงกับ `go.mod`) | ล็อกเวอร์ชันใน `go.mod` และ `go.sum` รุ่นนี้กำหนด Go ขั้นต่ำ 1.26.0 ใช้ตัวอ่านและรายการ 41 สารชุดเดียวกันสำหรับ Preview และ Commit [Excelize go.mod](https://github.com/xuri/excelize/blob/v2.11.1/go.mod) |
 | **Auth & Security** | **`crypto/hmac` (`platform.HMACSigner`)** · `golang.org/x/crypto` v0.62.0 (`argon2`) · stdlib `net/http` Google OAuth code flow (token + userinfo endpoint) · `golang.org/x/time` v0.16.0 (`rate`) | Access (`15m`) / Refresh (`7d`) / OAuth state (`10m`) tokens ด้วย HMAC-SHA256 stdlib (`user_sessions` เพิกถอนทีละอุปกรณ์, `users.token_version` เพิกถอนทั้งบัญชี), Greenfield Argon2id, Google OIDC (invite-only) และ rate limit |
 | **Object Storage (S3)** | AWS CLI ในสคริปต์บน host ([`publish-snapshot`](../../infra/aws/publish-snapshot), [`backup-db`](../../infra/aws/backup-db)) Go ไม่ใช้ AWS SDK | อัปโหลด Public Dashboard Snapshot JSON (version-first / `manifest.json`-last) และไฟล์ `pg_dump` ขึ้น S3 (ยังไม่มีหลักฐานการ deploy) |
@@ -36,7 +36,7 @@
 แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 3 คำสั่ง (IMPLEMENTED):
 - `agriscan serve` — HTTP API server (มี debounce timer ของ On-Demand Backup ใน process)
 - `agriscan healthcheck` — GET `/health` บน loopback
-- `agriscan snapshot publish (--stdout | --out-dir DIR)` — สร้าง Public Snapshot v2 (suppression `< 5` + complementary suppression) เป็น `versions/<id>.json` (+ `manifest.json` ในโหมด `--out-dir`); การอัปโหลด S3 ทำโดย `infra/aws/publish-snapshot`
+- `agriscan snapshot publish (--stdout | --out-dir DIR)` — สร้าง Public Snapshot v2 (ยอดสรุปของทุกกลุ่มทั้งแล็บ) เป็น `versions/<id>.json` (+ `manifest.json` ในโหมด `--out-dir`); การอัปโหลด S3 ทำโดย `infra/aws/publish-snapshot`
 
 ส่วน `pg_dump -Fc` + `pg_restore --list` + S3 ทำโดยสคริปต์ host `infra/aws/backup-db` ไม่มี CLI `backup` ใน binary เพราะ container ไม่เข้าถึง instance metadata
 
@@ -54,14 +54,14 @@ backend/
 │   ├── export/              # [IMPLEMENTED] Streaming Bulk/Filter CSV (UTF-8 BOM) & XLSX พร้อม "<LOD" + AuditLog
 │   ├── dashboard/           # [IMPLEMENTED] Internal KPI (> 0, ไม่มี EU threshold), Filter, Co-contamination
 │   ├── weather/             # [IMPLEMENTED] NASA POWER client (timeout 8s) + DB cache (TTL 6h) + stale fallback + window cap
-│   ├── snapshot/            # [IMPLEMENTED] Public Snapshot builder/publisher (suppression >= 5 ปิด fallback leak) + SHA-256; อัปโหลด S3 โดย infra/aws/publish-snapshot
+│   ├── snapshot/            # [IMPLEMENTED] Public Snapshot publisher (ยอดสรุปของทุกกลุ่ม) + SHA-256; อัปโหลด S3 โดย infra/aws/publish-snapshot
 │   └── backup/              # [IMPLEMENTED] Debounced (+5m/15m cap, sync.Mutex + time.AfterFunc) marker file; pg_dump -> S3 ทำโดย infra/aws/backup-db
-└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions); รันด้วย goose CLI ภายนอก
+└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions, 00009_legacy_roles); รันด้วย goose CLI ภายนอก
 ```
 
 ### 3.1 การบังคับสิทธิ์ Action + Data Scope (Q3)
 - Policy อยู่ใน Go map (`map[Role][]Permission` ใน [`internal/rbac/policy.go`](../../backend/internal/rbac/policy.go)) แยก 13 Actions ([Permission Matrix](../PermissionMatrix/README.md#matrix)) (โดย `dashboard:view_internal` แยกจาก `sample:export_records`) และย้ายขึ้น DB ได้ทันทีเมื่อสร้างหน้าจอ Custom Role UI ในอนาคต
-- Middleware ใส่ `DataScope` ของ Action ที่กำลังทำใน `context.Context` ขอบเขต `own_samples` กรอง `s.recorded_by_id` ส่วน `lab_all_samples` ครอบคลุมฐานข้อมูลของแล็บนั้นตามสมมติฐานหนึ่งแล็บต่อฐานข้อมูล การเขียนทับรหัสเดิมต้องตรวจ `sample:import_results` เพิ่มใน transaction ของแถว
+- Middleware ใส่ `DataScope` ของ Action ที่กำลังทำใน `context.Context` ขอบเขต `own_samples` กรอง `s.recorded_by_id` ส่วน `lab_all_samples` ครอบคลุมฐานข้อมูลของแล็บนั้นตามสมมติฐานหนึ่งแล็บต่อฐานข้อมูล งานอ่าน ส่งออก และ Dashboard ของบทบาทแล็บทั้งสี่ใช้ `lab_all_samples` ส่วน `own_samples` ใช้กับการแก้ไขและนำเข้าผลของ `research_assistant` การเขียนทับรหัสเดิมต้องตรวจ `sample:import_results` เพิ่มใน transaction ของแถว
 
 ระบบใช้ Greenfield Authentication (**Argon2id** ล้วนสำหรับรหัสผ่าน + Invite-Only **Google OIDC** ที่ล็อก `provider_user_id`) โดยไม่มี legacy Django PBKDF2 password migration [รายละเอียด `internal/auth`](../../backend/internal/auth/README.md) · [รายละเอียด `internal/rbac`](../../backend/internal/rbac/README.md)
 

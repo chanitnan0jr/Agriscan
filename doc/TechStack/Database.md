@@ -1,6 +1,6 @@
 # Tech Stack: Database (AgriScan Pro รุ่น Rewrite)
 
-> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **9 ตารางหลัก** (25 ธันวาคม 2026; ตรวจกับ migration `00001`–`00008` แล้ว)  
+> **สถานะเอกสาร**: บันทึกการตัดสินใจ Database ฉบับกระชับสำหรับรุ่น MVP — ลดจาก 26 ตารางระบบเดิมเหลือ **9 ตารางหลัก** (25 ธันวาคม 2026; ตรวจกับ migration `00001`–`00009` แล้ว)  
 > **เอกสารที่เกี่ยวข้อง**: [บันทึกส่งต่อ](../agent.md) · [Backend](./Backend.md) · [Database ERD & SQL](../DatabaseERD/README.md) · [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
 ---
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **Primary RDBMS** | **PostgreSQL 16** | `[ทีมยืนยัน]` | ฐานข้อมูลหนึ่งชุดต่อแล็บสำหรับแบบ MVP ใช้ client major 16 สำหรับ dump/restore |
 | **Go Driver & Pool** | **`pgx/v5`** (`pgxpool.New` ใน [`cmd/agriscan/main.go`](../../backend/cmd/agriscan/main.go) ใช้ค่า pool เริ่มต้น + `pgx.CollectRows` ใน `dashboard`/`export`; ไม่พบการใช้ `pgx.CopyFrom` — ingestion ใช้ `INSERT ... SELECT FROM unnest(...)`) | `[IMPLEMENTED]` | เขียน SQL แบบ parameterized ตรง ๆ โดยไม่ต้องมี ORM หรือ `sqlc` codegen pipeline |
-| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00008` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งแปดไฟล์ |
+| **Migrations** | **`pressly/goose/v3`** CLI (ไม่ได้ import เป็น library ใน `backend/go.mod`; แอปไม่รัน migration เอง) | `[IMPLEMENTED]` | ไฟล์ [`backend/db/migrations/`](../../backend/db/migrations/) `00001`–`00009` รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` (ดู [README](../../README.md) และ [ci.yml](../../.github/workflows/ci.yml)); [schema.sql](../DatabaseERD/schema.sql) เป็นสำเนาเอกสารของทั้งเก้าไฟล์ |
 | **Test Parity** | **PostgreSQL 16 จริง** ผ่าน `DATABASE_URL` (CI ใช้ service container `postgres:16-alpine` แล้วรัน `goose up` ก่อน `scripts/verify.sh`; ไม่พบการใช้ `testcontainers-go` ในโค้ด) | `[IMPLEMENTED]` | `store_test.go` ทดสอบกับ PostgreSQL จริง (ค่าเริ่มต้นเมื่อไม่ตั้ง `DATABASE_URL` คือ `127.0.0.1:5436`) แต่ละเทสใช้ schema ของตัวเองจาก [`internal/testdb`](../../backend/internal/testdb/testdb.go) แก้ปัญหาของระบบเดิมที่รัน CI บน SQLite |
 
 ---
@@ -37,13 +37,13 @@
 ## 3. Indexing และ Performance
 
 ```sql
--- 1. ขอบเขต Researcher (own_samples) และ Default Sort สำหรับตาราง Sample, Export และ Dashboard ภายใน
+-- 1. ขอบเขต own_samples (recorded_by_id) และ Default Sort ของตาราง Sample
 CREATE INDEX idx_samples_owner_date ON samples (recorded_by_id, collection_date DESC NULLS LAST);
 CREATE INDEX idx_samples_owner_province ON samples (recorded_by_id, province);
 CREATE INDEX idx_samples_owner_received ON samples (recorded_by_id, received_at DESC, id DESC);
 CREATE INDEX idx_samples_received_desc ON samples (received_at DESC, id DESC);
 
--- 2. ตัวกรอง Dashboard ภายในและ Public Snapshot (Administrator / lab_all_samples)
+-- 2. ตัวกรองของรายการ, Export, Dashboard ภายใน และ Public Snapshot (lab_all_samples)
 CREATE INDEX idx_samples_region_province_date ON samples (region, province, collection_date);
 CREATE INDEX idx_samples_sub_type ON samples (sub_type);
 
@@ -106,7 +106,7 @@ FROM counts;
 
 1. **รวมชนิดสินค้า:** `COALESCE(NULLIF(sub_type, ''), vegetation_variety)` → `samples.sub_type`
 2. **บัญชีและ Role:** ใช้ Greenfield **Argon2id** สำหรับบัญชี email/password และ Google-only (`password_hash IS NULL`) แบบ invite-only โดยไม่มีการย้ายรหัสผ่าน PBKDF2 จากระบบเดิม ([`internal/auth`](../../backend/internal/auth/README.md))
-3. **Sample เก่าที่ `recorded_by IS NULL`:** ให้ `Administrator` กำหนดเจ้าของก่อนย้าย หรือคงให้เห็นได้เฉพาะ `Administrator` ([USER_STORIES.md#follow-ups](../UserStory/USER_STORIES.md#follow-ups))
+3. **Sample เก่าที่ `recorded_by IS NULL`:** บทบาทแล็บทั้งสี่เห็นได้ แต่ `research_assistant` แก้ไม่ได้จนกว่า `Administrator` จะกำหนดเจ้าของ ([USER_STORIES.md#follow-ups](../UserStory/USER_STORIES.md#follow-ups))
 4. **ความสะอาดของผลสารพิษ:** ตรวจแถวที่มีค่า `< 0` จาก CSV เดิมก่อนนำเข้า `CHECK (value >= 0)` และตรวจ `is_below_lod` ให้ตรงกับ `chk_below_lod_zero`
 5. **คง `sample_id` ตรงต้นฉบับทุกอักขระ** เพื่อรักษา End-to-End Traceability (`US-EXP-01`)
 
