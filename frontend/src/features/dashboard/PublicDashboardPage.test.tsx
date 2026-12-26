@@ -6,11 +6,32 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
 import PublicDashboardPage from './PublicDashboardPage'
+import { publicCopy } from './publicCopy'
 import snapshotFixture from './__fixtures__/publicSnapshot.json'
-import suppressedFixture from './__fixtures__/publicSnapshotSuppressed.json'
 import { clearSnapshotMemoryCache } from './snapshotApi'
 
 const BASE = 'https://snapshot.test/v2/'
+
+const emptySnapshot = {
+  ...snapshotFixture,
+  snapshot_id: '20261125-070000Z-empty01',
+  data_through: null,
+  sections: {
+    filter_options: { commodities: [], regions: [], provinces: [], date_range: null },
+    kpis: { total_samples: 0, positive_samples: 0, positive_pct: 0, provinces_covered: 0, active_toxins_detected: 0 },
+    regional: { provinces: [], regions: [], suppressed_count: 0 },
+    commodities: { distribution: [], suppressed_count: 0 },
+    toxins: { distribution: [] },
+    heatmap: { regions: [], commodities: [], cells: [] },
+    co_contamination: {
+      summary: { avg_toxins_per_sample: 0, pct_two_plus: 0, pct_three_plus: 0, most_common_pair: 'None' },
+      toxins_per_sample: { '1': 0, '2': 0, '3': 0, '4+': 0 },
+      intersections: [],
+      network: { nodes: [], links: [] },
+    },
+  },
+  weather: null,
+}
 
 function serve(snapshot: { snapshot_id: string; generated_at: string; expires_at: string; sections: unknown }) {
   const body = JSON.stringify(snapshot)
@@ -29,16 +50,22 @@ function down(_input?: URL | string) {
   return Promise.resolve(new Response('x', { status: 503 }))
 }
 
+function localized(locale: 'en' | 'th'): ReactNode {
+  return <LocaleContext value={{ locale, setLocale: () => undefined }}><PublicDashboardPage /></LocaleContext>
+}
+
 function page(locale: 'en' | 'th' = 'en'): ReactNode {
-  if (locale === 'th') return <LocaleContext value={{ locale, setLocale: () => undefined }}><PublicDashboardPage /></LocaleContext>
+  if (locale === 'th') return localized('th')
   return <LocaleProvider><PublicDashboardPage /></LocaleProvider>
 }
+
+const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent)
 
 beforeEach(() => {
   clearSnapshotMemoryCache()
   vi.stubEnv('VITE_SNAPSHOT_URL', BASE)
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-11-25T12:00:00Z'))
+  vi.setSystemTime(new Date('2026-11-25T07:00:00Z'))
 })
 
 afterEach(() => {
@@ -55,41 +82,65 @@ it('shows a loading status inside the workspace frame until the snapshot arrives
   expect(await screen.findByText('Samples reported')).toBeVisible()
 })
 
-it('renders the published snapshot in overview-then-detail order with data time, withheld cells and privacy note', async () => {
+it('renders every group of the snapshot in overview-then-detail order with real numbers and the sample-count note', async () => {
   vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
   render(page())
   await screen.findByText('Samples reported')
   expect(screen.getByText('Current')).toBeVisible()
-  expect(screen.getByText(/Data through/)).toHaveTextContent('Data through: 25/11/2026 01:30')
-  expect(screen.getByText(/Groups with fewer than 5 samples/)).toBeVisible()
+  expect(screen.getByText(/Data through/)).toHaveTextContent('Data through: 25/11/2026 07:00')
+  expect(screen.getByText(publicCopy.en.groupNote)).toBeVisible()
+  expect(screen.getByText('Published public aggregate of mycotoxin surveillance.')).toBeVisible()
+  expect(screen.getByText(publicCopy.en.heatmapNote)).toBeVisible()
   expect(screen.queryByText(/expired on/)).toBeNull()
-  expect(screen.getByText('Samples reported').nextElementSibling).toHaveTextContent('42')
-  expect(screen.getByText('Positive share', { selector: 'dt' }).nextElementSibling).toHaveTextContent('42.9%')
+  expect(screen.getByText('Samples reported').nextElementSibling).toHaveTextContent('9')
+  expect(screen.getByText('Positive share', { selector: 'dt' }).nextElementSibling).toHaveTextContent('44.4%')
   const order = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
   expect(order).toEqual(['Regional detections', 'Commodities', 'Mycotoxins', 'Region by commodity', 'Co-contamination', 'Environmental conditions'])
-  expect(screen.getByText('Groups withheld (fewer than 5 samples): 2')).toBeVisible()
-  expect(screen.getByText('Groups withheld (fewer than 5 samples): 1')).toBeVisible()
-  expect(within(screen.getByRole('row', { name: /Nan \(North\)/ })).getAllByText('Withheld').length).toBeGreaterThan(0)
-  expect(screen.getByRole('row', { name: /Aflatoxin B1 \(AFB1\)/ })).toHaveTextContent('35.7%')
+  expect(screen.getByRole('row', { name: /Aflatoxin B1 \(AFB1\)/ })).toHaveTextContent('33.3%')
   expect(screen.queryByText(/Sign in with a laboratory account/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
   expect(screen.getByText('Current')).toHaveAttribute('data-tone', 'completed')
   expect(screen.queryByText(/verified copy saved earlier/)).toBeNull()
-  expect(screen.getByText('Positive samples', { selector: 'dt' }).nextElementSibling).toHaveTextContent('18')
-  expect(screen.getByText('Provinces covered', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3')
-  expect(screen.getByText('Toxins detected', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3')
+  expect(screen.getByText('Positive samples', { selector: 'dt' }).nextElementSibling).toHaveTextContent('4')
+  expect(screen.getByText('Provinces covered', { selector: 'dt' }).nextElementSibling).toHaveTextContent('4')
+  expect(screen.getByText('Toxins detected', { selector: 'dt' }).nextElementSibling).toHaveTextContent('2')
   const regionsTable = screen.getByRole('table', { name: 'Regions' })
   expect(within(regionsTable).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Region', 'Samples', 'Positive', 'Positive share'])
-  expect(within(regionsTable).getByRole('row', { name: /Central/ })).toHaveTextContent('20')
-  expect(within(screen.getByRole('table', { name: 'Provinces' })).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Province', 'Dominant toxin', 'Samples', 'Positive', 'Positive share'])
+  expect(within(regionsTable).getByRole('row', { name: /Central/ })).toHaveTextContent('4')
+  const provincesTable = screen.getByRole('table', { name: 'Provinces' })
+  expect(within(provincesTable).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Province', 'Dominant toxin', 'Samples', 'Positive', 'Positive share'])
   const commoditiesTable = screen.getByRole('table', { name: 'Commodities' })
   expect(within(commoditiesTable).getByRole('columnheader', { name: 'Commodity' })).toBeVisible()
-  expect(within(commoditiesTable).getByRole('row', { name: /Maize/ })).toHaveTextContent('26')
+  expect(within(commoditiesTable).getByRole('row', { name: /Maize/ })).toHaveTextContent('5')
   expect(within(screen.getByRole('table', { name: 'Mycotoxins' })).getByRole('columnheader', { name: 'Toxin' })).toBeVisible()
   expect(screen.getByRole('table', { name: 'Region by commodity' })).toBeVisible()
   expect(screen.getByText('Average toxins per sample')).toBeVisible()
-  expect(screen.getByText('Groups withheld (fewer than 5 samples): 2')).toHaveClass('ws-section-note')
-  expect(screen.getAllByText(/Groups withheld \(fewer than 5 samples\):/)).toHaveLength(2)
+
+  // Groups of 1, 2 and 4 samples are shown with their numbers, never marked or withheld.
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /Nan \(North\)/ }))).toEqual(['AFB1', '1', '1', '100%'])
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /Chiang Mai \(North\)/ }))).toEqual(['DON', '2', '1', '50%'])
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /Bangkok \(Central\)/ }))).toEqual(['AFB1', '4', '2', '50%'])
+
+  // A province without a region shows its name with no brackets and None as on the internal dashboard.
+  expect(within(provincesTable).getByRole('rowheader', { name: 'Phrae' })).toBeVisible()
+  expect(within(provincesTable).getByRole('row', { name: /^Phrae/ })).toBeVisible()
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /^Phrae/ }))).toEqual(['None detected', '2', '0', '0%'])
+  expect(screen.queryByText(/Phrae \(/)).toBeNull()
+
+  // Sample types without positives show 0 counts and 0%.
+  expect(cellsOf(within(commoditiesTable).getByRole('row', { name: /Sorghum/ }))).toEqual(['2', '0', '0%'])
+  expect(cellsOf(within(commoditiesTable).getByRole('row', { name: /Cassava/ }))).toEqual(['1', '0', '0%'])
+  expect(cellsOf(within(screen.getByRole('table', { name: 'Mycotoxins' })).getByRole('row', { name: /Ochratoxin A \(OTA\)/ }))).toEqual(['3', '0', '0%'])
+
+  // Heatmap: present cells show their share (including 0%), combinations without samples show —; None pair and null weather too.
+  const heatmapTable = screen.getByRole('table', { name: 'Region by commodity' })
+  expect(cellsOf(within(heatmapTable).getByRole('row', { name: /Central/ }))).toEqual(['0% n=1', '—No data', '66.7% n=3'])
+  expect(cellsOf(within(heatmapTable).getByRole('row', { name: /North/ }))).toEqual(['—No data', '0% n=1', '100% n=2'])
+  expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
+  expect(screen.getByText('Location: Bangkok')).toBeVisible()
+  expect(screen.getByText('Soil temperature (°C)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—No data')
+  expect(screen.getAllByText('No data')).toHaveLength(4)
+  expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
 })
 
 it('offers anonymous visitors a sign-in button that opens the sign-in dialog', async () => {
@@ -103,31 +154,71 @@ it('offers anonymous visitors a sign-in button that opens the sign-in dialog', a
 })
 
 it('marks an expired snapshot as stale and says which version is shown', async () => {
-  vi.setSystemTime(new Date('2026-11-27T00:00:00Z'))
+  vi.setSystemTime(new Date('2026-11-25T12:00:00Z'))
   vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
   render(page())
   await screen.findByText('Samples reported')
   expect(screen.getByText('Stale')).toHaveAttribute('data-tone', 'in_progress')
-  expect(screen.getByText(/expired on 26\/11\/2026 13:00/)).toBeVisible()
+  expect(screen.getByText(/expired on 25\/11\/2026 15:00/)).toBeVisible()
 })
 
-it('never shows zero for an all-withheld snapshot and says the period is unpublished', async () => {
-  vi.stubGlobal('fetch', vi.fn(serve(suppressedFixture)))
+it.each(['en', 'th'] as const)('shows zeros and no published data for a sample-free %s snapshot, without a warning', async (locale) => {
+  vi.stubGlobal('fetch', vi.fn(serve(emptySnapshot)))
+  render(localized(locale))
+  const t = publicCopy[locale]
+  expect(await screen.findByText(t.totalSamples)).toBeVisible()
+  expect(screen.getByText(t.totalSamples).nextElementSibling).toHaveTextContent('0')
+  expect(screen.getByText(t.positiveSamples, { selector: 'dt' }).nextElementSibling).toHaveTextContent('0')
+  expect(screen.getByText(t.positivePct, { selector: 'dt' }).nextElementSibling).toHaveTextContent('0%')
+  expect(screen.getByText(t.provincesCovered, { selector: 'dt' }).nextElementSibling).toHaveTextContent('0')
+  expect(screen.getByText(t.toxinsDetected, { selector: 'dt' }).nextElementSibling).toHaveTextContent('0')
+  expect(screen.getByText(`${t.periodNotPublished} · ${t.generatedAt}`, { exact: false })).toHaveTextContent(`${t.periodNotPublished} · ${t.generatedAt}: 25/11/2026 13:00`)
+  expect(screen.getAllByText(t.noData)).toHaveLength(5)
+  expect(screen.getByText(t.weatherUnavailable)).toBeVisible()
+  expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
+  expect(screen.queryByText(/expired on|หมดอายุเมื่อ/)).toBeNull()
+})
+
+it('lists the provinces when no sample names a region', async () => {
+  const provinces = [{ province: 'Phrae', region: '', sample_count: 2, positive_count: 0, positive_pct: 0, dominant_toxin: 'None', dominant_commodity: 'Rice' }]
+  vi.stubGlobal('fetch', vi.fn(serve({ ...emptySnapshot, sections: { ...emptySnapshot.sections, kpis: { ...emptySnapshot.sections.kpis, total_samples: 2 }, regional: { provinces, regions: [], suppressed_count: 0 } } })))
   render(page())
-  await screen.findByText('Samples reported')
-  expect(screen.getByText(/Every group in this snapshot is withheld/)).toBeVisible()
-  expect(screen.getByText(/Data period not published · Published/)).toBeVisible()
-  expect(screen.getByText('Samples reported').nextElementSibling).toHaveTextContent('—')
-  expect(screen.getAllByText('Some groups may be withheld; the number is not published.')).toHaveLength(2)
-  expect(screen.getAllByText('No published data in this section.')).toHaveLength(5)
-  expect(screen.getByText('Weather data is not included in this snapshot.')).toBeVisible()
+  expect(cellsOf(within(await screen.findByRole('table', { name: 'Provinces' })).getByRole('row', { name: /^Phrae/ }))).toEqual(['None detected', '2', '0', '0%'])
 })
 
-it('renders Thai copy', async () => {
+it('renders Thai copy for the group of 1 sample, the province without region, None and missing values', async () => {
   vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
   render(page('th'))
   expect(await screen.findByText('ตัวอย่างที่รายงาน')).toBeVisible()
   expect(screen.getByText('เป็นปัจจุบัน')).toBeVisible()
+  expect(screen.getByText(publicCopy.th.groupNote)).toBeVisible()
+  expect(screen.getByText(publicCopy.th.description)).toBeVisible()
+  const provincesTable = screen.getByRole('table', { name: 'จังหวัด' })
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /Nan \(North\)/ }))).toEqual(['AFB1', '1', '1', '100%'])
+  expect(within(provincesTable).getByRole('rowheader', { name: 'Phrae' })).toBeVisible()
+  expect(cellsOf(within(provincesTable).getByRole('row', { name: /^Phrae/ }))).toEqual(['ไม่พบสาร', '2', '0', '0%'])
+  expect(screen.getByText('คู่ที่พบบ่อยที่สุด').nextElementSibling).toHaveTextContent('ไม่พบสาร')
+  expect(screen.getAllByText('ไม่มีข้อมูล')).toHaveLength(4)
+  expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
+})
+
+it('switches languages in place without loading the file again', async () => {
+  const fetchMock = vi.fn(serve(snapshotFixture))
+  vi.stubGlobal('fetch', fetchMock)
+  const view = render(localized('en'))
+  expect(await screen.findByText('Samples reported')).toBeVisible()
+  expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
+
+  view.rerender(localized('th'))
+  expect(screen.getByText(publicCopy.th.groupNote)).toBeVisible()
+  expect(screen.getByText('คู่ที่พบบ่อยที่สุด').nextElementSibling).toHaveTextContent('ไม่พบสาร')
+  expect(screen.queryByText('None detected')).toBeNull()
+
+  view.rerender(localized('en'))
+  expect(screen.getByText(publicCopy.en.groupNote)).toBeVisible()
+  expect(screen.queryByText('คู่ที่พบบ่อยที่สุด')).toBeNull()
+  expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
 it('shows an alert with retry when the snapshot is unreachable and no verified copy exists', async () => {
@@ -161,65 +252,4 @@ it('reports a missing snapshot URL without calling the network', () => {
   render(page())
   expect(screen.getByRole('alert')).toHaveTextContent('not configured')
   expect(fetchMock).not.toHaveBeenCalled()
-})
-
-it('shows no withheld-groups note when the snapshot says zero groups were withheld', async () => {
-  const sections = { ...snapshotFixture.sections, regional: { ...snapshotFixture.sections.regional, suppressed_count: 0 } }
-  vi.stubGlobal('fetch', vi.fn(serve({ ...snapshotFixture, sections })))
-  render(page())
-  await screen.findByText('Samples reported')
-  expect(screen.queryByText('Groups withheld (fewer than 5 samples): 2')).toBeNull()
-  expect(screen.queryByText('Groups withheld (fewer than 5 samples): 0')).toBeNull()
-  expect(screen.getByText('Groups withheld (fewer than 5 samples): 1')).toBeVisible()
-})
-
-it.each([
-  {
-    table: 'Provinces',
-    snapshot: {
-      ...suppressedFixture,
-      sections: {
-        ...suppressedFixture.sections,
-        regional: { provinces: snapshotFixture.sections.regional.provinces, regions: [], suppressed_count: null },
-        commodities: { distribution: snapshotFixture.sections.commodities.distribution, suppressed_count: null },
-        heatmap: snapshotFixture.sections.heatmap,
-      },
-    },
-  },
-  {
-    table: 'Regions',
-    snapshot: {
-      ...suppressedFixture,
-      sections: {
-        ...suppressedFixture.sections,
-        kpis: snapshotFixture.sections.kpis,
-        regional: { provinces: [], regions: snapshotFixture.sections.regional.regions, suppressed_count: null },
-        toxins: { distribution: snapshotFixture.sections.toxins.distribution },
-        co_contamination: snapshotFixture.sections.co_contamination,
-      },
-    },
-  },
-])('does not claim an all-withheld snapshot when a $table is published', async ({ table, snapshot }) => {
-  vi.stubGlobal('fetch', vi.fn(serve(snapshot)))
-  const { unmount } = render(page())
-  expect(await screen.findByText('Samples reported')).toBeVisible()
-  expect(screen.queryByText(/Every group in this snapshot is withheld/)).toBeNull()
-  expect(screen.getByRole('table', { name: table })).toBeVisible()
-  unmount()
-})
-
-it.each([
-  { sections: { ...suppressedFixture.sections, kpis: snapshotFixture.sections.kpis } },
-  { sections: { ...suppressedFixture.sections, regional: { provinces: snapshotFixture.sections.regional.provinces, regions: [], suppressed_count: null } } },
-  { sections: { ...suppressedFixture.sections, regional: { provinces: [], regions: snapshotFixture.sections.regional.regions, suppressed_count: null } } },
-  { sections: { ...suppressedFixture.sections, commodities: { distribution: snapshotFixture.sections.commodities.distribution, suppressed_count: null } } },
-  { sections: { ...suppressedFixture.sections, toxins: { distribution: snapshotFixture.sections.toxins.distribution } } },
-  { sections: { ...suppressedFixture.sections, heatmap: snapshotFixture.sections.heatmap } },
-  { sections: { ...suppressedFixture.sections, co_contamination: snapshotFixture.sections.co_contamination } },
-])('does not show the all-withheld banner when any single section has data', async ({ sections }) => {
-  vi.stubGlobal('fetch', vi.fn(serve({ ...suppressedFixture, sections })))
-  const { unmount } = render(page())
-  expect(await screen.findByText('Samples reported')).toBeVisible()
-  expect(screen.queryByText(/Every group in this snapshot is withheld/)).toBeNull()
-  unmount()
 })

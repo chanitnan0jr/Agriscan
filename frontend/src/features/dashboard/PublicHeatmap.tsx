@@ -1,6 +1,6 @@
 import { useLocale } from '../../shared/i18n/locale'
 import type { PublicSnapshot } from './snapshotApi'
-import { formatPercent, publicCopy } from './publicCopy'
+import { formatCount, formatPercent, publicCopy } from './publicCopy'
 import { PublicTableScroll } from './PublicTableScroll'
 import { PublicValue } from './PublicValue'
 
@@ -8,9 +8,8 @@ type Heatmap = PublicSnapshot['sections']['heatmap']
 
 const levelLimits = [0, 10, 25, 50] as const
 
-/** Colour bucket 0–4 for a positive share; null (withheld) has no bucket. */
-function heatLevel(pct: number | null): number | undefined {
-  if (pct === null) return undefined
+/** Colour bucket 0–4 for a positive share. */
+function heatLevel(pct: number): number {
   const index = levelLimits.findIndex((limit) => pct <= limit)
   return index === -1 ? levelLimits.length : index
 }
@@ -18,7 +17,7 @@ function heatLevel(pct: number | null): number | undefined {
 export function PublicHeatmap({ heatmap }: { heatmap: Heatmap }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
-  const byCell = new Map(heatmap.cells.map((cell) => [`${cell.region}\u0000${cell.commodity}`, cell.positive_pct]))
+  const byCell = new Map(heatmap.cells.map((cell) => [`${cell.region}\u0000${cell.commodity}`, cell]))
   return (
     <PublicTableScroll label={t.heatmap} className="public-heatmap">
         <thead>
@@ -32,8 +31,13 @@ export function PublicHeatmap({ heatmap }: { heatmap: Heatmap }) {
             <tr key={region}>
               <th scope="row">{region}</th>
               {heatmap.commodities.map((commodity) => {
-                const pct = byCell.get(`${region}\u0000${commodity}`) ?? null
-                return <td key={commodity} data-level={heatLevel(pct)}><PublicValue value={formatPercent(locale, pct)} /></td>
+                const cell = byCell.get(`${region}\u0000${commodity}`)
+                return (
+                  <td key={commodity} data-level={cell && heatLevel(cell.positive_pct)}>
+                    <PublicValue value={cell ? formatPercent(locale, cell.positive_pct) : null} />
+                    {cell && <small> n={formatCount(locale, cell.sample_count)}</small>}
+                  </td>
+                )
               })}
             </tr>
           ))}

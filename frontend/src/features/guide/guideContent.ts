@@ -97,7 +97,6 @@ function roles({ locale, t, say }: Context): GuideSection {
   }
 }
 
-/** What is left out: MinGroupSize and shrink in backend snapshot/builder.go. */
 function publicDashboard({ locale, t, say }: Context): GuideSection {
   return {
     id: 'dashboard',
@@ -108,15 +107,15 @@ function publicDashboard({ locale, t, say }: Context): GuideSection {
         'ผู้เยี่ยมชมและผู้ใช้ทั่วไปที่เข้าสู่ระบบจะเห็นแดชบอร์ดสาธารณะ ซึ่งเป็นข้อมูลสรุปของห้องปฏิบัติการที่เผยแพร่แล้ว ไม่แสดงตัวอย่างรายตัว',
       )),
       p(say('A sample counts as positive when at least one toxin was measured above zero.', 'นับว่าตัวอย่างพบสารพิษเมื่อมีสารอย่างน้อยหนึ่งชนิดวัดได้มากกว่าศูนย์')),
-      h(say('Why the public dashboard leaves things out', 'ทำไมแดชบอร์ดสาธารณะจึงไม่แสดงบางส่วน')),
+      h(say('How to read the public rates', 'การอ่านสัดส่วนบนแดชบอร์ดสาธารณะ')),
       p(say(
-        'To protect participants, small groups (fewer than 5 samples), and sometimes a few more so that a hidden one cannot be worked out by subtraction, are left out of the lists. The region and commodity parts of the page say how many groups were left out, or only that some may be missing when the number could give something away. A hidden value shows as —, which is not zero.',
-        'เพื่อคุ้มครองผู้เข้าร่วม กลุ่มเล็ก (ตัวอย่างน้อยกว่า 5) และบางครั้งกลุ่มอื่นอีกจำนวนหนึ่ง เพื่อไม่ให้คำนวณย้อนกลับหากลุ่มที่ปกปิดได้ จะไม่อยู่ในรายการ ส่วนภูมิภาคและส่วนชนิดสินค้าของหน้าจะบอกจำนวนกลุ่มที่ปกปิด หรือบอกเพียงว่าอาจมีบางกลุ่มถูกปกปิดหากตัวเลขนั้นอาจเปิดเผยข้อมูล ค่าที่ปกปิดแสดงเป็น — ซึ่งไม่ใช่ศูนย์',
+        'Every group is shown, whatever its size. A rate from only a few samples says little: check the number of samples.',
+        'แสดงทุกกลุ่มไม่ว่ามีกี่ตัวอย่าง สัดส่วนจากตัวอย่างเพียงไม่กี่รายการบอกอะไรได้น้อย ควรดูจำนวนตัวอย่างประกอบ',
       )),
       h(say('After signing in', 'เมื่อเข้าสู่ระบบแล้ว')),
       note(`${say(
-        'Laboratory accounts see figures for the whole laboratory. This dashboard does not hide small groups.',
-        'บัญชีห้องปฏิบัติการเห็นตัวเลขจากตัวอย่างทั้งห้องปฏิบัติการ แดชบอร์ดนี้ไม่ปกปิดกลุ่มเล็ก',
+        'Laboratory accounts see figures for the whole laboratory.',
+        'บัญชีห้องปฏิบัติการเห็นตัวเลขจากตัวอย่างทั้งห้องปฏิบัติการ',
       )} ${t.dashboard.smallGroupNote}`),
       link('/dashboard', appCopy[locale].dashboard),
     ],

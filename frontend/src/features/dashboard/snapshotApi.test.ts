@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ZodError } from 'zod'
 import publicSnapshotFixture from './__fixtures__/publicSnapshot.json'
-import suppressedSnapshotFixture from './__fixtures__/publicSnapshotSuppressed.json'
 import {
   clearSnapshotMemoryCache,
   getConfiguredSnapshotUrl,
@@ -94,31 +94,53 @@ describe('snapshotApi', () => {
     expect(getSnapshotFreshness(publicSnapshotFixture, expiresMs + 1)).toBe('stale')
   })
 
-  it('loads and verifies fresh and all-suppressed v2 snapshots without credentials or redirects', async () => {
+  it('loads and verifies fresh and sample-free v2 snapshots without credentials or redirects', async () => {
     const cacheStorage = createMemoryCacheStorage()
     vi.stubGlobal('caches', cacheStorage.api)
 
     const bodyText = JSON.stringify(publicSnapshotFixture)
     const manifest = manifestFor(publicSnapshotFixture, bodyText)
-    const suppressedBody = JSON.stringify(suppressedSnapshotFixture)
-    const suppressedManifest = manifestFor(suppressedSnapshotFixture, suppressedBody, {
-      snapshot_url: `versions/${suppressedSnapshotFixture.snapshot_id}.json`,
-      checksum_sha256: sha256(suppressedBody).toUpperCase(),
+    const emptySnapshot = {
+      ...publicSnapshotFixture,
+      snapshot_id: '20261125-070000Z-empty01',
+      data_through: null,
+      sections: {
+        filter_options: { commodities: [], regions: [], provinces: [], date_range: null },
+        kpis: { total_samples: 0, positive_samples: 0, positive_pct: 0, provinces_covered: 0, active_toxins_detected: 0 },
+        regional: { provinces: [], regions: [], suppressed_count: 0 },
+        commodities: { distribution: [], suppressed_count: 0 },
+        toxins: { distribution: [] },
+        heatmap: { regions: [], commodities: [], cells: [] },
+        co_contamination: {
+          summary: { avg_toxins_per_sample: 0, pct_two_plus: 0, pct_three_plus: 0, most_common_pair: 'None' },
+          toxins_per_sample: { '1': 0, '2': 0, '3': 0, '4+': 0 },
+          intersections: [],
+          network: { nodes: [], links: [] },
+        },
+      },
+      weather: null,
+    }
+    const emptyBody = JSON.stringify(emptySnapshot)
+    const emptyManifest = manifestFor(emptySnapshot, emptyBody, {
+      snapshot_url: `versions/${emptySnapshot.snapshot_id}.json`,
+      checksum_sha256: sha256(emptyBody).toUpperCase(),
     })
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(manifest))
       .mockResolvedValueOnce(jsonResponse(bodyText))
-      .mockResolvedValueOnce(jsonResponse(suppressedManifest))
-      .mockResolvedValueOnce(jsonResponse(suppressedBody))
+      .mockResolvedValueOnce(jsonResponse(emptyManifest))
+      .mockResolvedValueOnce(jsonResponse(emptyBody))
     vi.stubGlobal('fetch', fetchMock)
 
     const freshResult = await loadPublicSnapshot('https://cdn.example.test/v2?ignored=1#hash', {
-      nowMs: Date.parse('2026-11-25T12:00:00Z'),
+      nowMs: Date.parse('2026-11-25T07:00:00Z'),
     })
     expect(freshResult.source).toBe('network')
     expect(freshResult.freshness).toBe('fresh')
-    expect(freshResult.snapshot.sections.kpis?.total_samples).toBe(42)
+    expect(freshResult.snapshot.sections.kpis.total_samples).toBe(9)
+    expect(freshResult.snapshot.sections.regional.provinces.map((row) => row.region)).toContain('')
+    expect(freshResult.snapshot.sections.heatmap.cells[0]).toEqual(expect.objectContaining({ positive_count: expect.any(Number) }))
     expect(fetchMock).toHaveBeenNthCalledWith(1, new URL('https://cdn.example.test/v2/manifest.json'), expect.objectContaining({
       credentials: 'omit',
       redirect: 'error',
@@ -129,13 +151,89 @@ describe('snapshotApi', () => {
       redirect: 'error',
     }))
 
-    const suppressedResult = await loadPublicSnapshot('/snapshots/v2/', {
-      nowMs: Date.parse('2026-11-26T00:00:01Z'),
+    const emptyResult = await loadPublicSnapshot('/snapshots/v2/', {
+      nowMs: Date.parse('2026-11-25T12:00:00Z'),
     })
-    expect(suppressedResult.source).toBe('network')
-    expect(suppressedResult.freshness).toBe('stale')
-    expect(suppressedResult.snapshot.sections.kpis).toBeNull()
-    expect(suppressedResult.snapshot.sections.co_contamination.toxins_per_sample).toEqual([])
+    expect(emptyResult.source).toBe('network')
+    expect(emptyResult.freshness).toBe('stale')
+    expect(emptyResult.snapshot.sections.kpis.total_samples).toBe(0)
+    expect(emptyResult.snapshot.sections.co_contamination.toxins_per_sample).toEqual({ '1': 0, '2': 0, '3': 0, '4+': 0 })
+    expect(emptyResult.snapshot.weather).toBeNull()
+  })
+
+  const weatherCases: [string, PublicSnapshot['weather']][] = [
+    ['null weather', null],
+    ['an unavailable weather envelope', { status: 'unavailable', data: null }],
+    ['null weather readings', {
+      status: 'stale',
+      data: {
+        location: { label: 'Bangkok' },
+        summary: { temperature_c: null, relative_humidity_pct: null, precipitation_mm_hour: null, soil_temperature_c: null, precipitation_total_mm: null },
+        points: [{ date: '2026-11-24', temperature_c: null, relative_humidity_pct: null, precipitation_mm_hour: null, soil_temperature_c: null }],
+      },
+    }],
+  ]
+  it.each(weatherCases)('accepts %s as the command can write it', async (_label, weather) => {
+    const candidate = { ...publicSnapshotFixture, weather }
+    const bodyText = JSON.stringify(candidate)
+    const manifest = manifestFor(candidate, bodyText)
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(manifest)).mockResolvedValueOnce(jsonResponse(bodyText))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await loadPublicSnapshot('https://cdn.example.test/v2/')
+    expect(result.snapshot.weather).toEqual(weather)
+  })
+
+  it('accepts toxins that were found together, as links between nodes', async () => {
+    const network = {
+      nodes: [{ id: 'AFB1', label: 'Aflatoxin B1', frequency: 2 }, { id: 'DON', label: 'Deoxynivalenol', frequency: 1 }],
+      links: [{ source: 'AFB1', target: 'DON', value: 1 }],
+    }
+    const sections = { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, network } }
+    const bodyText = JSON.stringify({ ...publicSnapshotFixture, sections })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(manifestFor(publicSnapshotFixture, bodyText))).mockResolvedValueOnce(jsonResponse(bodyText)))
+    const result = await loadPublicSnapshot('https://cdn.example.test/v2/')
+    expect(result.snapshot.sections.co_contamination.network).toEqual(network)
+  })
+
+  const invalidCases: [string, unknown][] = [
+    ['null kpis', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, kpis: null } }],
+    ['null total_samples', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, kpis: { ...publicSnapshotFixture.sections.kpis, total_samples: null } } }],
+    ['null province positive_count', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, positive_count: null } : row) } } }],
+    ['null province positive_pct', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, positive_pct: null } : row) } } }],
+    ['null dominant_toxin', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, dominant_toxin: null } : row) } } }],
+    ['null dominant_commodity', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, dominant_commodity: null } : row) } } }],
+    ['null province region', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, region: null } : row) } } }],
+    ['null region positive_count', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, regions: publicSnapshotFixture.sections.regional.regions.map((row, i) => i === 0 ? { ...row, positive_count: null } : row) } } }],
+    ['null regional suppressed_count', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, suppressed_count: null } } }],
+    ['null commodity positive_pct', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, commodities: { ...publicSnapshotFixture.sections.commodities, distribution: publicSnapshotFixture.sections.commodities.distribution.map((row, i) => i === 0 ? { ...row, positive_pct: null } : row) } } }],
+    ['null commodities suppressed_count', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, commodities: { ...publicSnapshotFixture.sections.commodities, suppressed_count: null } } }],
+    ['empty dominant_toxin', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, dominant_toxin: '' } : row) } } }],
+    ['empty dominant_commodity', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, dominant_commodity: '' } : row) } } }],
+    ['empty most_common_pair', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, summary: { ...publicSnapshotFixture.sections.co_contamination.summary, most_common_pair: '' } } } }],
+    ['withheld regions', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, suppressed_count: 1 } } }],
+    ['withheld commodities', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, commodities: { ...publicSnapshotFixture.sections.commodities, suppressed_count: 1 } } }],
+    ['null toxin positive_count', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, toxins: { distribution: publicSnapshotFixture.sections.toxins.distribution.map((row, i) => i === 0 ? { ...row, positive_count: null } : row) } } }],
+    ['missing heatmap positive_count', (() => {
+      const [first, ...rest] = publicSnapshotFixture.sections.heatmap.cells
+      if (!first) throw new Error('fixture has heatmap cells')
+      const { positive_count: _omitted, ...withoutPositiveCount } = first
+      return { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, heatmap: { ...publicSnapshotFixture.sections.heatmap, cells: [withoutPositiveCount, ...rest] } } }
+    })()],
+    ['null heatmap positive_pct', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, heatmap: { ...publicSnapshotFixture.sections.heatmap, cells: publicSnapshotFixture.sections.heatmap.cells.map((row, i) => i === 0 ? { ...row, positive_pct: null } : row) } } }],
+    ['extra heatmap cell field', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, heatmap: { ...publicSnapshotFixture.sections.heatmap, cells: publicSnapshotFixture.sections.heatmap.cells.map((row, i) => i === 0 ? { ...row, note: 'x' } : row) } } }],
+    ['null co summary', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, summary: null } } }],
+    ['null most_common_pair', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, summary: { ...publicSnapshotFixture.sections.co_contamination.summary, most_common_pair: null } } } }],
+    ['null avg_toxins_per_sample', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, summary: { ...publicSnapshotFixture.sections.co_contamination.summary, avg_toxins_per_sample: null } } } }],
+    ['array toxins_per_sample', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, toxins_per_sample: [] } } }],
+    ['null toxins_per_sample bucket', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, toxins_per_sample: { '1': 4, '2': 0, '3': 0, '4+': null } } } }],
+    ['null intersection pct', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, co_contamination: { ...publicSnapshotFixture.sections.co_contamination, intersections: [{ toxins: ['AFB1'], sample_count: 1, pct: null }] } } }],
+    ['unknown province field', { ...publicSnapshotFixture, sections: { ...publicSnapshotFixture.sections, regional: { ...publicSnapshotFixture.sections.regional, provinces: publicSnapshotFixture.sections.regional.provinces.map((row, i) => i === 0 ? { ...row, sample_ids: ['S-1'] } : row) } } }],
+  ]
+  it.each(invalidCases)('refuses a file with %s', async (_name, payload) => {
+    const bodyText = JSON.stringify(payload)
+    const manifest = manifestFor(publicSnapshotFixture, bodyText)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(manifest)).mockResolvedValueOnce(jsonResponse(bodyText)))
+    await expect(loadPublicSnapshot('https://cdn.example.test/v2/')).rejects.toThrow(ZodError)
   })
 
   it.each([
@@ -228,7 +326,7 @@ describe('snapshotApi', () => {
     clearSnapshotMemoryCache()
     vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('offline')))
     const fromCacheStorage = await loadPublicSnapshot('https://cdn.example.test/v2/', {
-      nowMs: Date.parse('2026-11-25T10:00:00Z'),
+      nowMs: Date.parse('2026-11-25T07:00:00Z'),
     })
     expect(fromCacheStorage.source).toBe('cache')
     expect(fromCacheStorage.freshness).toBe('fresh')

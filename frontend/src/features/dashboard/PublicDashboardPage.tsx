@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { formatDateTime } from '../../shared/i18n/date'
-import { appCopy, fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
+import { appCopy, fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { PublicCoContamination } from './PublicCoContamination'
@@ -9,19 +9,13 @@ import { PublicHeatmap } from './PublicHeatmap'
 import { PublicRateTable } from './PublicRateTable'
 import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
+import { dashboardCopy } from './copy'
 import { formatCount, formatPercent, publicCopy } from './publicCopy'
 import { getConfiguredSnapshotUrl, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
 import './chartTokens.css'
 import './PublicDashboard.css'
 
 type Sections = PublicSnapshotResult['snapshot']['sections']
-
-function isFullySuppressed(sections: Sections): boolean {
-  return sections.kpis === null &&
-    sections.regional.provinces.length === 0 && sections.regional.regions.length === 0 &&
-    sections.commodities.distribution.length === 0 && sections.toxins.distribution.length === 0 &&
-    sections.heatmap.cells.length === 0 && sections.co_contamination.summary === null
-}
 
 function DataTime({ result }: { result: PublicSnapshotResult }) {
   const { locale } = useLocale()
@@ -45,28 +39,19 @@ function Notices({ result }: { result: PublicSnapshotResult }) {
     <output className="public-notices">
       {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fillTemplate(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
       {result.source === 'cache' && <p className="public-notice" data-tone="info">{t.cachedNote}</p>}
-      <p className="public-notice">{t.privacyNote}</p>
-      {isFullySuppressed(result.snapshot.sections) && <p className="public-notice" data-tone="warning">{t.allSuppressed}</p>}
+      <p className="public-notice">{t.groupNote}</p>
     </output>
   )
 }
 
-function suppressedNote(locale: Locale, count: number | null | undefined): string | null {
-  if (count === undefined || count === 0) return null
-  const t = publicCopy[locale]
-  return count === null ? t.suppressedUnknown : fillTemplate(t.suppressedGroups, { count: new Intl.NumberFormat(locale).format(count) })
-}
-
-function Section({ id, title, suppressed, empty, children }: {
-  id: string; title: string; suppressed?: number | null; empty: boolean; children: ReactNode
+function Section({ id, title, empty, children }: {
+  id: string; title: string; empty: boolean; children: ReactNode
 }) {
   const { locale } = useLocale()
-  const note = suppressedNote(locale, suppressed)
   return (
     <section className="ws-surface" aria-labelledby={id}>
       <div className="ws-surface-body">
         <h2 id={id} className="ws-section-title">{title}</h2>
-        {note && <p className="ws-section-note">{note}</p>}
       </div>
       {empty ? <div className="ws-surface-body"><p className="ws-section-note">{publicCopy[locale].noData}</p></div> : children}
     </section>
@@ -76,14 +61,14 @@ function Section({ id, title, suppressed, empty, children }: {
 function Summary({ kpis }: { kpis: Sections['kpis'] }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
-  const cell = (value: string | null) => <PublicValue value={value} />
+  const cell = (value: string) => <PublicValue value={value} />
   return (
     <StatStrip stats={[
-      { label: t.totalSamples, value: cell(formatCount(locale, kpis?.total_samples ?? null)) },
-      { label: t.positiveSamples, value: cell(formatCount(locale, kpis?.positive_samples ?? null)) },
-      { label: t.positivePct, value: cell(formatPercent(locale, kpis?.positive_pct ?? null)) },
-      { label: t.provincesCovered, value: cell(formatCount(locale, kpis?.provinces_covered ?? null)) },
-      { label: t.toxinsDetected, value: cell(formatCount(locale, kpis?.active_toxins_detected ?? null)) },
+      { label: t.totalSamples, value: cell(formatCount(locale, kpis.total_samples)) },
+      { label: t.positiveSamples, value: cell(formatCount(locale, kpis.positive_samples)) },
+      { label: t.positivePct, value: cell(formatPercent(locale, kpis.positive_pct)) },
+      { label: t.provincesCovered, value: cell(formatCount(locale, kpis.provinces_covered)) },
+      { label: t.toxinsDetected, value: cell(formatCount(locale, kpis.active_toxins_detected)) },
     ]} />
   )
 }
@@ -91,16 +76,23 @@ function Summary({ kpis }: { kpis: Sections['kpis'] }) {
 function Regional({ sections }: { sections: Sections }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
-  const { provinces, regions, suppressed_count: suppressed } = sections.regional
+  const { provinces, regions } = sections.regional
   return (
-    <Section id="public-regional" title={t.regional} suppressed={suppressed} empty={provinces.length === 0 && regions.length === 0}>
+    <Section id="public-regional" title={t.regional} empty={provinces.length === 0 && regions.length === 0}>
       <div className="ws-surface-body">
         <PublicRateTable caption={t.regions} labels={{ name: t.region, total: t.samples }}
           rows={regions.map((row) => ({ key: row.region, name: row.region, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
       </div>
       <div className="ws-surface-body">
         <PublicRateTable caption={t.provinces} labels={{ name: t.province, detail: t.dominantToxin, total: t.samples }}
-          rows={provinces.map((row) => ({ key: row.province, name: `${row.province} (${row.region})`, detail: row.dominant_toxin, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
+          rows={provinces.map((row) => ({
+            key: row.province,
+            name: row.region ? `${row.province} (${row.region})` : row.province,
+            detail: row.dominant_toxin === 'None' ? dashboardCopy[locale].noneDetected : row.dominant_toxin,
+            total: row.sample_count,
+            positive: row.positive_count,
+            pct: row.positive_pct,
+          }))} />
       </div>
     </Section>
   )
@@ -112,7 +104,7 @@ function Breakdowns({ sections }: { sections: Sections }) {
   const { commodities, toxins, heatmap, co_contamination: co } = sections
   return (
     <>
-      <Section id="public-commodities" title={t.commodities} suppressed={commodities.suppressed_count} empty={commodities.distribution.length === 0}>
+      <Section id="public-commodities" title={t.commodities} empty={commodities.distribution.length === 0}>
         <div className="ws-surface-body">
           <PublicRateTable caption={t.commodities} labels={{ name: t.commodity, total: t.samples }}
             rows={commodities.distribution.map((row) => ({ key: row.commodity, name: row.commodity, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
@@ -130,7 +122,7 @@ function Breakdowns({ sections }: { sections: Sections }) {
           <PublicHeatmap heatmap={heatmap} />
         </div>
       </Section>
-      <Section id="public-co" title={t.coContamination} empty={false}>
+      <Section id="public-co" title={t.coContamination} empty={sections.kpis.total_samples === 0}>
         <div className="ws-surface-body"><PublicCoContamination data={co} /></div>
       </Section>
     </>

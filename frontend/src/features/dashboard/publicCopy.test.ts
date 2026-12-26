@@ -3,28 +3,25 @@ import { formatCount, formatDecimal, formatPercent, publicCopy } from './publicC
 
 it('pins the exact English copy shown to visitors', () => {
   expect(publicCopy.en).toEqual({
-    description: 'Published public aggregate of mycotoxin surveillance. Small groups are withheld for privacy.',
+    description: 'Published public aggregate of mycotoxin surveillance.',
     dataThrough: 'Data through', generatedAt: 'Published', periodNotPublished: 'Data period not published',
     statusCurrent: 'Current', statusStale: 'Stale',
     staleNote: 'This snapshot expired on {time}. You are viewing the last published version, which may be out of date.',
     cachedNote: 'The snapshot service is unreachable, so a verified copy saved earlier is shown.',
-    privacyNote: 'Groups with fewer than 5 samples are withheld to protect participants. A withheld value is shown as — and is never a zero.',
-    suppressed: 'Withheld',
-    suppressedGroups: 'Groups withheld (fewer than 5 samples): {count}',
-    suppressedUnknown: 'Some groups may be withheld; the number is not published.',
-    allSuppressed: 'Every group in this snapshot is withheld for privacy, so no figures can be shown yet.',
+    groupNote: 'Every group is shown, whatever its size. A rate from only a few samples says little: check the number of samples.',
+    noValue: 'No data',
     signInHint: 'Sign in with a laboratory account to see laboratory data and filters.',
     loading: 'Loading the public snapshot…', notConfigured: 'The public snapshot is not configured for this deployment.',
     error: 'The public snapshot could not be loaded.', retry: 'Try again',
-    kpiSummary: 'Summary', totalSamples: 'Samples reported', positiveSamples: 'Positive samples',
+    totalSamples: 'Samples reported', positiveSamples: 'Positive samples',
     positivePct: 'Positive share', provincesCovered: 'Provinces covered', toxinsDetected: 'Toxins detected',
     regional: 'Regional detections', provinces: 'Provinces', regions: 'Regions',
     commodities: 'Commodities', toxins: 'Mycotoxins', heatmap: 'Region by commodity',
-    heatmapNote: 'Share of positive samples per region and commodity. — means the cell is withheld or not published.',
+    heatmapNote: 'Share of positive samples per region and commodity; n is the number of samples. — means the cell has no samples.',
     coContamination: 'Co-contamination', weather: 'Environmental conditions',
     region: 'Region', province: 'Province', commodity: 'Commodity', toxin: 'Toxin',
     samples: 'Samples', tested: 'Tested', positive: 'Positive', rate: 'Positive share',
-    dominantToxin: 'Dominant toxin', dominantCommodity: 'Main commodity',
+    dominantToxin: 'Dominant toxin',
     noData: 'No published data in this section.',
     avgToxins: 'Average toxins per sample', twoPlus: 'Two or more toxins', threePlus: 'Three or more toxins',
     commonPair: 'Most common pair', toxinsPerSample: 'Samples by number of toxins',
@@ -39,28 +36,25 @@ it('pins the exact English copy shown to visitors', () => {
 
 it('pins the exact Thai copy shown to visitors', () => {
   expect(publicCopy.th).toEqual({
-    description: 'ข้อมูลเฝ้าระวังสารพิษจากเชื้อราในภาพรวมที่เผยแพร่สู่สาธารณะ กลุ่มขนาดเล็กจะถูกปกปิดเพื่อความเป็นส่วนตัว',
+    description: 'ข้อมูลเฝ้าระวังสารพิษจากเชื้อราในภาพรวมที่เผยแพร่สู่สาธารณะ',
     dataThrough: 'ข้อมูลถึง', generatedAt: 'เผยแพร่เมื่อ', periodNotPublished: 'ไม่ได้เผยแพร่ช่วงเวลาของข้อมูล',
     statusCurrent: 'เป็นปัจจุบัน', statusStale: 'ล้าสมัย',
     staleNote: 'ข้อมูลชุดนี้หมดอายุเมื่อ {time} กำลังแสดงเวอร์ชันล่าสุดที่เผยแพร่ ซึ่งอาจไม่เป็นปัจจุบัน',
     cachedNote: 'เชื่อมต่อบริการข้อมูลไม่ได้ จึงแสดงสำเนาที่ตรวจสอบแล้วซึ่งบันทึกไว้ก่อนหน้า',
-    privacyNote: 'กลุ่มที่มีตัวอย่างน้อยกว่า 5 ตัวอย่างจะถูกปกปิดเพื่อคุ้มครองผู้เข้าร่วม ค่าที่ปกปิดแสดงเป็น — และไม่ใช่ศูนย์',
-    suppressed: 'ปกปิด',
-    suppressedGroups: 'กลุ่มที่ปกปิด (ตัวอย่างน้อยกว่า 5): {count}',
-    suppressedUnknown: 'อาจมีบางกลุ่มถูกปกปิด แต่ไม่ได้เผยแพร่จำนวน',
-    allSuppressed: 'ทุกกลุ่มในรอบข้อมูลนี้ถูกปกปิดเพื่อความเป็นส่วนตัว จึงยังไม่มีตัวเลขให้แสดง',
+    groupNote: 'แสดงทุกกลุ่มไม่ว่ามีกี่ตัวอย่าง สัดส่วนจากตัวอย่างเพียงไม่กี่รายการบอกอะไรได้น้อย ควรดูจำนวนตัวอย่างประกอบ',
+    noValue: 'ไม่มีข้อมูล',
     signInHint: 'เข้าสู่ระบบด้วยบัญชีห้องปฏิบัติการเพื่อดูข้อมูลและตัวกรอง',
     loading: 'กำลังโหลดข้อมูลสาธารณะ…', notConfigured: 'ระบบนี้ยังไม่ได้ตั้งค่าข้อมูลสาธารณะ',
     error: 'ไม่สามารถโหลดข้อมูลสาธารณะได้', retry: 'ลองอีกครั้ง',
-    kpiSummary: 'สรุปภาพรวม', totalSamples: 'ตัวอย่างที่รายงาน', positiveSamples: 'ตัวอย่างที่ตรวจพบ',
+    totalSamples: 'ตัวอย่างที่รายงาน', positiveSamples: 'ตัวอย่างที่ตรวจพบ',
     positivePct: 'สัดส่วนที่ตรวจพบ', provincesCovered: 'จังหวัดที่ครอบคลุม', toxinsDetected: 'สารพิษที่ตรวจพบ',
     regional: 'การตรวจพบรายพื้นที่', provinces: 'จังหวัด', regions: 'ภูมิภาค',
     commodities: 'สินค้าเกษตร', toxins: 'สารพิษจากเชื้อรา', heatmap: 'ภูมิภาคตามสินค้า',
-    heatmapNote: 'สัดส่วนตัวอย่างที่ตรวจพบแยกตามภูมิภาคและสินค้า — หมายถึงช่องนั้นถูกปกปิดหรือไม่ได้เผยแพร่',
+    heatmapNote: 'สัดส่วนตัวอย่างที่ตรวจพบแยกตามภูมิภาคและสินค้า n คือจำนวนตัวอย่าง — หมายถึงช่องนั้นไม่มีตัวอย่าง',
     coContamination: 'การปนเปื้อนร่วม', weather: 'สภาพแวดล้อม',
     region: 'ภูมิภาค', province: 'จังหวัด', commodity: 'สินค้า', toxin: 'สารพิษ',
     samples: 'ตัวอย่าง', tested: 'ตรวจ', positive: 'ตรวจพบ', rate: 'สัดส่วนที่ตรวจพบ',
-    dominantToxin: 'สารพิษเด่น', dominantCommodity: 'สินค้าหลัก',
+    dominantToxin: 'สารพิษเด่น',
     noData: 'ไม่มีข้อมูลที่เผยแพร่ในส่วนนี้',
     avgToxins: 'จำนวนสารพิษเฉลี่ยต่อตัวอย่าง', twoPlus: 'ตั้งแต่สองสารขึ้นไป', threePlus: 'ตั้งแต่สามสารขึ้นไป',
     commonPair: 'คู่ที่พบบ่อยที่สุด', toxinsPerSample: 'ตัวอย่างแยกตามจำนวนสารพิษ',
@@ -73,12 +67,10 @@ it('pins the exact Thai copy shown to visitors', () => {
   })
 })
 
-it('formats numbers per locale and keeps null as null (never zero)', () => {
+it('formats numbers per locale and keeps a missing reading as null (never zero)', () => {
   expect(formatCount('en', 1234)).toBe('1,234')
   expect(formatCount('en', 0)).toBe('0')
-  expect(formatCount('th', null)).toBeNull()
   expect(formatPercent('en', 42.94)).toBe('42.9%')
-  expect(formatPercent('en', null)).toBeNull()
   expect(formatDecimal('en', 29.55)).toBe('29.6')
   expect(formatDecimal('en', null)).toBeNull()
 })

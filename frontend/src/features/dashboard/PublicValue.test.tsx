@@ -10,14 +10,15 @@ import { PublicValue } from './PublicValue'
 it('shows a published value, including zero', () => {
   render(th('en', <PublicValue value="0" />))
   expect(screen.getByText('0')).toBeVisible()
-  expect(screen.queryByText('Withheld')).toBeNull()
+  expect(screen.queryByText('No data')).toBeNull()
 })
 
-it('shows a dash with an accessible withheld label for null, in both languages', () => {
+it('shows a dash with an accessible no-data label for a missing value, in both languages', () => {
   const { unmount } = render(th('en', <PublicValue value={null} />))
-  expect(screen.getByText('Withheld')).toHaveClass('sr-only')
-  expect(screen.getByTitle('Withheld')).toHaveTextContent('—')
+  expect(screen.getByText('No data')).toHaveClass('sr-only')
+  expect(screen.getByTitle('No data')).toHaveTextContent('—')
   unmount()
   render(th('th', <PublicValue value={null} />))
-  expect(screen.getByText('ปกปิด')).toHaveClass('sr-only')
+  expect(screen.getByText('ไม่มีข้อมูล')).toHaveClass('sr-only')
+  expect(screen.getByTitle('ไม่มีข้อมูล')).toHaveTextContent('—')
 })

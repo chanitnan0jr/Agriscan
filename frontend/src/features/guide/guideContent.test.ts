@@ -32,7 +32,7 @@ describe('guideSections', () => {
     expect(of('export')).toContain('“samples.exportCsv”')
     expect(of('admin')).toContain('“users.addUser”')
     expect(of('account')).toContain('account.passwordRule')
-    expect(of('dashboard')).toContain('This dashboard does not hide small groups. dashboard.smallGroupNote')
+    expect(of('dashboard')).toContain('Laboratory accounts see figures for the whole laboratory. dashboard.smallGroupNote')
   })
 
   const english = (id: string) => text(en.find((section) => section.id === id)?.blocks ?? [])
@@ -60,7 +60,7 @@ describe('guideSections', () => {
     expect(text(th.flatMap(({ blocks }) => blocks))).toContain('คอลัมน์ที่สะกดชื่อผิดหรือระบบไม่รู้จัก และคอลัมน์ที่สองของสารพิษเดียวกันจะไม่ถูกนำเข้า ขั้น “imports.stepReview” แสดงคอลัมน์เหล่านี้ที่ “imports.ignoredColumns” ให้ดูว่าไม่มีสารพิษที่ตรวจอยู่ในนั้น')
   })
 
-  it('says who sees which dashboard and what the public one leaves out', () => {
+  it('says who sees which dashboard and how to read the rates of the public one', () => {
     const table = en[0]?.blocks.find((block) => block.kind === 'table')
     const rows = table?.kind === 'table' ? table.rows : []
     const thaiTable = th[0]?.blocks.find((block) => block.kind === 'table')
@@ -85,9 +85,11 @@ describe('guideSections', () => {
       'หน้าแรก', 'แดชบอร์ดสาธารณะ (แสดงสำหรับผู้เยี่ยมชมและผู้ใช้ทั่วไป)', 'แดชบอร์ดข้อมูลห้องปฏิบัติการ', 'ดูตัวอย่าง', 'samples.export',
       'เพิ่มตัวอย่างทีละรายการ หรือนำเข้าตัวอย่างใหม่', 'แก้ไขตัวอย่างหรือนำเข้าผลตรวจ', 'ลบตัวอย่าง อนุมัติขั้นตอน', 'ผู้ใช้ / ประวัติการใช้งาน',
     ])
-    for (const part of ['fewer than 5 samples', 'sometimes a few more', 'say how many groups were left out', 'shows as —', 'Laboratory accounts see figures for the whole laboratory']) {
+    for (const part of ['Every group is shown, whatever its size. A rate from only a few samples says little: check the number of samples.', 'Laboratory accounts see figures for the whole laboratory']) {
       expect(english('dashboard')).toContain(part)
     }
+    const thaiDashboard = text(th.find(({ id }) => id === 'dashboard')?.blocks ?? [])
+    expect(thaiDashboard).toContain('แสดงทุกกลุ่มไม่ว่ามีกี่ตัวอย่าง สัดส่วนจากตัวอย่างเพียงไม่กี่รายการบอกอะไรได้น้อย ควรดูจำนวนตัวอย่างประกอบ')
   })
 
   it('tells a new researcher what a file and the list will and will not do', () => {
@@ -136,9 +138,6 @@ describe('guideSections', () => {
     expect(english('export')).toContain('With only a sort order set it is called “samples.exportCurrentSort”')
     expect(english('account')).toContain('Press “account.signOut” there, or “account.title” to open a page')
     expect(english('account')).toContain('a Gmail address or belongs to an organization that uses Google Workspace')
-    // The number of hidden groups is held back exactly when it would point at one group; the guide must not say so.
-    expect(english('dashboard')).toContain('or only that some may be missing')
-    expect(english('dashboard')).not.toMatch(/one group|single group/)
   })
 
   it('states the rules that are easy to get wrong', () => {
