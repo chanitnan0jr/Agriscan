@@ -9,8 +9,9 @@ import { emptySampleValues, storedResults, valuesFromDetail, type SampleFormValu
 
 const toxins: ToxinState = {
   kind: 'ready', toxins: [
-    { code: 'AFB1', label: 'Aflatoxin B1' }, { code: 'AFB2', label: 'Aflatoxin B2' }, { code: 'DON', label: 'Deoxynivalenol' },
-    { code: 'OTA', label: 'Ochratoxin A' }, { code: 'ZEA', label: 'Zearalenone' },
+    { code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' }, { code: 'AFB2', label: 'Aflatoxin B2', family: 'aflatoxin' },
+    { code: 'DON', label: 'Deoxynivalenol', family: 'trichothecene' }, { code: 'OTA', label: 'Ochratoxin A', family: 'ochratoxin' },
+    { code: 'ZEA', label: 'Zearalenone', family: 'other' },
   ],
 }
 const options = {
@@ -44,7 +45,8 @@ function renderForm({ mode = 'create', initial = emptySampleValues, failure = nu
   const ui = (next: { failure?: WriteFailure | null; pending?: boolean }) => (
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
-        <SampleForm mode={mode} initial={initial} {...(stored ? { stored } : {})} updatedAt={mode === 'edit' ? 'v1' : ''} options={{ ...options, toxins: toxinState }}
+        <SampleForm mode={mode} initial={initial} {...(stored ? { stored } : {})} updatedAt={mode === 'edit' ? 'v1' : ''}
+          options={{ ...options, toxins: toxinState }}
           pending={next.pending ?? pending} failure={next.failure === undefined ? failure : next.failure} cancelTo="/samples/detail?sample_id=A" {...handlers} />
       </LocaleContext>
     </MemoryRouter>
@@ -61,17 +63,35 @@ async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
 
 afterEach(() => vi.restoreAllMocks())
 
+function saveBar() {
+  return screen.getByRole('region', { name: 'Save sample' })
+}
+
+function regionOutput() {
+  const field = screen.getByLabelText(/^Province|^จังหวัด/).parentElement
+  if (!field) throw new Error('Province field container missing')
+  return within(field).getByRole('status')
+}
+
+function toxinGridOf(input: HTMLElement) {
+  const grid = input.parentElement?.parentElement?.parentElement
+  if (!grid) throw new Error('Toxin grid missing')
+  return grid
+}
+
 it('renders the create form with required markers, exact-decimal toxin inputs, and an optional district-required rule', () => {
   renderForm()
   const form = screen.getByRole('form', { name: 'Add sample' })
   for (const name of [/^Commodity/, /^Province/, /^District/]) {
     expect(within(form).getByLabelText(name)).toHaveAttribute('aria-required', 'true')
   }
-  const region = within(form).getByLabelText('Region')
-  expect(region).toHaveAttribute('readonly')
-  expect(region).not.toHaveAttribute('aria-required')
-  expect(region).toHaveValue('')
-  expect(region).toHaveAccessibleDescription('Set automatically from the province.')
+  const province = screen.getByLabelText(/^Province/)
+  expect(province).toHaveAccessibleName(/^Province\s*\(required\)$/)
+  expect(province).not.toHaveAccessibleName(/Region/)
+  expect(province).toHaveAccessibleDescription('The region is set automatically from the province.')
+  expect(regionOutput().tagName).toBe('OUTPUT')
+  expect(regionOutput()).toBeEmptyDOMElement()
+  expect(screen.queryByLabelText('Region')).not.toBeInTheDocument()
   expect(screen.getByLabelText(/^Commodity/)).toHaveAccessibleName(/^Commodity \/ sub-type.*\(required\)$/)
   expect(screen.getByLabelText('Sample ID')).not.toHaveAttribute('aria-required')
   expect(screen.getByLabelText('Sample ID')).toBeEnabled()
@@ -80,7 +100,7 @@ it('renders the create form with required markers, exact-decimal toxin inputs, a
   expect(screen.getAllByRole('textbox', { name: /\(.+\)$/ }).filter((input) => input.getAttribute('name')?.startsWith('toxin-'))).toHaveLength(5)
   const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
   expect(afb1).toHaveAttribute('inputmode', 'decimal')
-  expect(afb1).toHaveAttribute('placeholder', 'e.g. 0.00001 or <LOD')
+  expect(afb1).toHaveAttribute('placeholder', 'e.g. 0.00001')
   expect(screen.getByText(/Enter a number, <LOD or ND\. Leave blank to skip a toxin\./)).toBeVisible()
   expect(screen.getByLabelText('Collection date')).toHaveValue('')
   expect(screen.getByText('Leave empty if unknown. It is never filled in automatically.')).toBeVisible()
@@ -102,8 +122,8 @@ it('blocks an incomplete create locally, names every missing field, and clears n
     'Province: This field is required.', 'District: This field is required.',
   ])
   expect(screen.getByLabelText(/^Province/)).toHaveAttribute('aria-invalid', 'true')
-  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('This field is required.')
-  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('The region is set automatically from the province. This field is required.')
+  expect(screen.queryByLabelText('Region')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toHaveValue('0.00001')
 })
 
@@ -173,22 +193,25 @@ it('shows Thai names followed by the English ones in brackets, in Thai alphabeti
   expect(within(select).getAllByRole('group').map((group) => group.getAttribute('label')))
     .toEqual(['ภาคกลาง (Central)', 'ภาคเหนือ (Northern)', 'ภาคตะวันออก (Eastern)'])
   await user.selectOptions(select, 'เชียงใหม่ (Chiang Mai)')
-  expect(screen.getByLabelText('ภูมิภาค')).toHaveValue('ภาคเหนือ (Northern)')
-  expect(screen.getByLabelText('ภูมิภาค')).toHaveAttribute('readonly')
+  expect(regionOutput()).toHaveTextContent('ภูมิภาค: ภาคเหนือ (Northern)')
+  expect(within(regionOutput()).getByText('ภูมิภาค: ภาคเหนือ (Northern)')).toHaveClass('ws-badge')
+  expect(screen.queryByLabelText('ภูมิภาค')).not.toBeInTheDocument()
 })
 
-it('keeps the region read-only and following the province, and submits the English catalog names', async () => {
+it('shows the region as a badge beside the province label following the province, and submits the English catalog names', async () => {
   const user = userEvent.setup()
   const { onSubmit } = renderForm()
-  const region = screen.getByLabelText('Region')
-  await user.type(region, 'Northern')
-  expect(region).toHaveValue('')
+  const region = regionOutput()
+  expect(region).toHaveClass('sample-region-output')
+  expect(region).toBeEmptyDOMElement()
   await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
-  expect(region).toHaveValue('Northern')
+  expect(within(region).getByText('Region: Northern')).toHaveClass('ws-badge')
+  expect(region).toHaveTextContent('Region: Northern')
+  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleName(/^Province\s*\(required\)$/)
   await user.selectOptions(screen.getByLabelText(/^Province/), 'Nonthaburi')
-  expect(region).toHaveValue('Central')
+  expect(region).toHaveTextContent('Region: Central')
   await user.selectOptions(screen.getByLabelText(/^Province/), 'Choose a province')
-  expect(region).toHaveValue('')
+  expect(region).toBeEmptyDOMElement()
   await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
   await user.type(screen.getByLabelText(/^Commodity/), 'Rice')
   await user.type(screen.getByLabelText(/^District/), 'Fang')
@@ -234,7 +257,8 @@ describe('a stored province that is not in the catalog', () => {
     expect(select).toHaveValue('Krung Thep')
     expect(within(select).getByRole('option', { name: 'Krung Thep (not in the list)' })).toHaveProperty('selected', true)
     expect(select).toHaveAccessibleDescription(/not in the official list/)
-    expect(screen.getByLabelText('Region')).toHaveValue('Middle')
+    expect(select).not.toHaveAccessibleDescription('The region is set automatically from the province.')
+    expect(regionOutput()).toHaveTextContent('Region: Middle')
     expect(screen.getByLabelText(/^District/)).not.toHaveAttribute('list')
     await user.type(screen.getByLabelText('Collected by'), ' B')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -246,11 +270,13 @@ describe('a stored province that is not in the catalog', () => {
     renderForm({ mode: 'edit', initial: legacy })
     const select = screen.getByLabelText(/^Province/)
     await user.selectOptions(select, 'Trat')
-    expect(screen.getByLabelText('Region')).toHaveValue('Eastern')
+    expect(regionOutput()).toHaveTextContent('Region: Eastern')
     expect(select).not.toHaveAccessibleDescription(/not in the official list/)
+    expect(select).toHaveAccessibleDescription('The region is set automatically from the province.')
     expect(within(select).getByRole('option', { name: 'Krung Thep (not in the list)' })).toBeVisible()
     await user.selectOptions(select, 'Krung Thep (not in the list)')
-    expect(screen.getByLabelText('Region')).toHaveValue('Middle')
+    expect(regionOutput()).toHaveTextContent('Region: Middle')
+    expect(select).toHaveAccessibleDescription(/not in the official list/)
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
@@ -266,15 +292,15 @@ it('puts a server region mismatch on the province select, focuses it, and says n
   const province = screen.getByLabelText(/^Province/)
   expect(province).toHaveFocus()
   expect(province).toHaveAttribute('aria-invalid', 'true')
-  expect(province).toHaveAccessibleDescription('The region does not match this province. Choose the province again.')
-  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
+  expect(province).toHaveAccessibleDescription('The region is set automatically from the province. The region does not match this province. Choose the province again.')
+  expect(screen.queryByLabelText('Region')).not.toBeInTheDocument()
   expect(within(screen.getByRole('alert')).getAllByRole('listitem').map((item) => item.textContent))
     .toEqual(['Province: The region does not match this province. Choose the province again.'])
 })
 
 it('localizes an unknown province from the server', () => {
   renderForm({ failure: { kind: 'invalid', errors: [{ field: 'province', code: 'INVALID_ENUM', message: 'unknown province' }] } })
-  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('Choose one of the listed values.')
+  expect(screen.getByLabelText(/^Province/)).toHaveAccessibleDescription('The region is set automatically from the province. Choose one of the listed values.')
 })
 
 it('prefills the edit form, locks the sample id, shows the flag checkbox, and keeps Save off until something changes', async () => {
@@ -496,12 +522,18 @@ it('maps 422 field errors onto their inputs, toxins and the summary, localizing 
   ])
 })
 
-it('keeps the input visible on a version conflict and offers Reload latest', async () => {
+it('keeps the input visible on a version conflict, shows it inside the save bar above the buttons, and offers Reload latest', async () => {
   const { onReload } = renderForm({ mode: 'edit', initial: detail, failure: { kind: 'conflict' } })
-  const alert = screen.getByRole('alert')
+  const bar = saveBar()
+  const alert = within(bar).getByRole('alert')
+  expect(alert).toBe(screen.getByRole('alert'))
   expect(within(alert).getByText('Someone else saved this sample first')).toBeVisible()
   expect(within(alert).getByText(/Reload the latest version to keep editing/)).toBeVisible()
-  expect(screen.getByLabelText('Region')).toHaveValue('Central')
+  const cancel = within(bar).getByRole('link', { name: 'Cancel' })
+  const save = within(bar).getByRole('button', { name: 'Save changes' })
+  expect(alert.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  expect(alert.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  expect(regionOutput()).toHaveTextContent('Region: Central')
   await userEvent.click(within(alert).getByRole('button', { name: 'Reload latest' }))
   expect(onReload).toHaveBeenCalledOnce()
 })
@@ -509,9 +541,10 @@ it('keeps the input visible on a version conflict and offers Reload latest', asy
 it.each([
   ['denied', 'You do not have permission to save this sample.'], ['missing', 'This sample no longer exists.'],
   ['failed', 'Could not save the sample. Try again.'], ['expired', 'Your session has expired. Sign in again to continue.'],
-] as const)('explains a %s failure', async (kind, message) => {
+] as const)('explains a %s failure inside the save bar', async (kind, message) => {
   const { onSignIn } = renderForm({ failure: { kind } })
-  const alert = screen.getByRole('alert')
+  const alert = within(saveBar()).getByRole('alert')
+  expect(alert).toBe(screen.getByRole('alert'))
   expect(alert).toHaveTextContent(message)
   if (kind === 'expired') {
     await userEvent.click(within(alert).getByRole('button', { name: 'Sign in' }))
@@ -565,4 +598,441 @@ it('shows the flag checkbox checked for a flagged sample, sends flagged:false on
   cleanup()
   renderForm()
   expect(screen.queryByRole('checkbox', { name: 'Flag for review' })).not.toBeInTheDocument()
+})
+
+function pillGroup(name = 'Filter toxins') {
+  return screen.getByRole('group', { name })
+}
+
+function pill(name: string | RegExp, groupName?: string) {
+  return within(pillGroup(groupName)).getByRole('button', { name })
+}
+
+function toxinSearch(name = 'Search toxins') {
+  return screen.getByRole('searchbox', { name })
+}
+
+describe('toxin search and family pills', () => {
+  it('renders a labelled search input and family pills with counts, hiding pills for families without toxins', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    const search = toxinSearch()
+    expect(search).toHaveAttribute('type', 'search')
+    expect(search).toHaveClass('ws-field', 'ws-field-search')
+    expect(search).toHaveAttribute('placeholder', 'Search 5 toxins, e.g. AFB1')
+    expect(pillGroup()).toHaveClass('sample-result-pills')
+    expect(pill('All (5)')).toHaveClass('sample-result-pill')
+    expect(pill('All (5)')).toHaveAttribute('aria-pressed', 'true')
+    expect(pill('Aflatoxins (2)')).toHaveAttribute('aria-pressed', 'false')
+    expect(pill('Trichothecenes (1)')).toBeVisible()
+    expect(pill('Ochratoxins (1)')).toBeVisible()
+    expect(pill('Other (1)')).toBeVisible()
+    expect(pill('Entered (0)')).toHaveAttribute('aria-pressed', 'false')
+    expect(within(pillGroup()).queryByRole('button', { name: /Fumonisins/ })).not.toBeInTheDocument()
+
+    await user.click(pill('Other (1)'))
+    expect(screen.getByLabelText('Zearalenone (ZEA)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+    await user.click(pill('All (5)'))
+
+    const withFumonisin: ToxinState = {
+      kind: 'ready',
+      toxins: [
+        { code: 'FB1', label: 'Fumonisin B1', family: 'fumonisin' },
+        { code: 'FB2', label: 'Fumonisin B2', family: 'fumonisin' },
+        { code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' },
+      ],
+    }
+    cleanup()
+    renderForm({ toxinState: withFumonisin })
+    expect(toxinSearch()).toHaveAttribute('placeholder', 'Search 3 toxins, e.g. AFB1')
+    expect(pill('Fumonisins (2)')).toBeVisible()
+    await user.click(pill('Fumonisins (2)'))
+    expect(pill('Fumonisins (2)')).toHaveAttribute('aria-pressed', 'true')
+    expect(pill('All (3)')).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByLabelText('Fumonisin B1 (FB1)')).toBeVisible()
+    expect(screen.getByLabelText('Fumonisin B2 (FB2)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+  })
+
+  it('matches code or label ignoring case, spaces and hyphens, including t2, ht-2 and aflatoxin b', async () => {
+    const user = userEvent.setup()
+    const catalog: ToxinState = {
+      kind: 'ready',
+      toxins: [
+        { code: 'T-2', label: 'T-2 Toxin', family: 'trichothecene' },
+        { code: 'HT2', label: 'HT2', family: 'trichothecene' },
+        { code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' },
+        { code: 'AFB2', label: 'Aflatoxin B2', family: 'aflatoxin' },
+        { code: 'DON', label: 'Deoxynivalenol', family: 'trichothecene' },
+        { code: 'XYZ', label: 'Plain toxin', family: 'other' },
+      ],
+    }
+    renderForm({ toxinState: catalog })
+    const search = toxinSearch()
+
+    await user.type(search, 't2')
+    expect(screen.getByLabelText('T-2 Toxin (T-2)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'ht-2')
+    expect(screen.getByLabelText('HT2 (HT2)')).toBeVisible()
+    expect(screen.queryByLabelText('T-2 Toxin (T-2)')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, '  ht - 2  ')
+    expect(screen.getByLabelText('HT2 (HT2)')).toBeVisible()
+
+    await user.clear(search)
+    await user.type(search, 'aflatoxin b')
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+    expect(screen.getByLabelText('Aflatoxin B2 (AFB2)')).toBeVisible()
+    expect(screen.queryByLabelText('HT2 (HT2)')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'DEOXY')
+    expect(screen.getByLabelText('Deoxynivalenol (DON)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'xyz')
+    expect(screen.getByLabelText('Plain toxin (XYZ)')).toBeVisible()
+    expect(screen.queryByLabelText('Deoxynivalenol (DON)')).not.toBeInTheDocument()
+  })
+
+  it('does not submit the form on Enter in the search field, while normal submit still works', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm()
+    await fillRequired(user)
+    const search = toxinSearch()
+    await user.type(search, 'AFB1{enter}')
+    expect(search).toHaveValue('AFB1')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false)
+    expect(fireEvent.keyDown(search, { key: 'x' })).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Create sample' }))
+    expect(onSubmit).toHaveBeenCalledOnce()
+  })
+
+  it('combines pill and search, keeps filter controls on zero results, and one button clears both', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    await user.type(toxinSearch(), '2')
+    expect(screen.getByLabelText('Aflatoxin B2 (AFB2)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+
+    await user.click(pill('Aflatoxins (2)'))
+    expect(pill('Aflatoxins (2)')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Aflatoxin B2 (AFB2)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Deoxynivalenol (DON)')).not.toBeInTheDocument()
+
+    await user.click(pill('Other (1)'))
+    expect(pill('Other (1)')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('Zearalenone (ZEA)')).not.toBeInTheDocument()
+    const clear = screen.getByRole('button', { name: 'Clear search and filter' })
+    expect(clear).toBeVisible()
+    const message = screen.getByText('No toxins match the current search and filter.')
+    expect(message).toBeVisible()
+    const panel = message.parentElement
+    if (!panel) throw new Error('Empty state panel missing')
+    expect(within(panel).getAllByRole('button')).toEqual([clear])
+
+    await user.click(clear)
+    expect(toxinSearch()).toHaveFocus()
+    expect(toxinSearch()).toHaveValue('')
+    expect(pill('All (5)')).toHaveAttribute('aria-pressed', 'true')
+    expect(pill('Other (1)')).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getAllByRole('textbox').filter((input) => input.getAttribute('name')?.startsWith('toxin-'))).toHaveLength(5)
+    expect(screen.queryByText('No toxins match the current search and filter.')).not.toBeInTheDocument()
+  })
+
+  it('keeps a value typed in a filtered-out input and submits it exactly as typed', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm()
+    await fillRequired(user)
+    await user.type(screen.getByLabelText('Aflatoxin B1 (AFB1)'), '0.00001000')
+    await user.type(toxinSearch(), 'DON')
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '<LOD: Deoxynivalenol (DON)' }))
+    await user.click(screen.getByRole('button', { name: 'Create sample' }))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Muang',
+      mycotoxin_results: { AFB1: '0.00001000', DON: '<LOD' },
+    }))
+  })
+
+  it('always shows a toxin with a 422 error whatever the filter says and gives it focus, and keeps StoredOnlyResults visible', async () => {
+    const user = userEvent.setup()
+    const { rerender } = renderForm({
+      mode: 'edit',
+      initial: { ...detail, toxins: { ...detail.toxins, UNKNOWN: '3.5' } },
+      stored: [...storedResults(detailRecord), { code: 'UNKNOWN', label: 'Unknown toxin', value: '3.5' }],
+    })
+    const search = toxinSearch()
+    await user.type(search, 'OTA')
+    await user.click(pill('Ochratoxins (1)'))
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+    expect(screen.getByText('Unknown toxin (UNKNOWN)')).toBeVisible()
+
+    rerender({ failure: { kind: 'invalid', errors: [{ field: 'mycotoxin_results.AFB1', code: 'INVALID_TOXIN_VALUE', message: 'bad number' }] } })
+    const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
+    expect(afb1).toBeVisible()
+    expect(afb1).toHaveFocus()
+    expect(afb1).toHaveAttribute('aria-invalid', 'true')
+    expect(afb1).toHaveAccessibleDescription('Enter a number, <LOD, or ND.')
+    expect(toxinSearch()).toHaveValue('OTA')
+    expect(screen.getByLabelText('Ochratoxin A (OTA)')).toBeVisible()
+
+    await user.clear(toxinSearch())
+    await user.type(toxinSearch(), 'no-such-toxin-zzz')
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+    expect(screen.queryByText('No toxins match the current search and filter.')).not.toBeInTheDocument()
+    expect(screen.getByText('Unknown toxin (UNKNOWN)')).toBeVisible()
+
+    cleanup()
+    renderForm({
+      mode: 'edit', initial: { ...detail, toxins: { ...detail.toxins, UNKNOWN: '3.5' } },
+      stored: [...storedResults(detailRecord), { code: 'UNKNOWN', label: 'Unknown toxin', value: '3.5' }],
+    })
+    await user.type(toxinSearch(), 'no-such-toxin-zzz')
+    expect(screen.getByText('No toxins match the current search and filter.')).toBeVisible()
+    expect(screen.getByText('Unknown toxin (UNKNOWN)')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Remove: Unknown toxin (UNKNOWN)' })).toBeVisible()
+  })
+
+  it('shows Thai toolbar labels, counts and clear-filter text', async () => {
+    const user = userEvent.setup()
+    renderForm({ locale: 'th' })
+    const search = toxinSearch('ค้นหาสารพิษ')
+    expect(search).toHaveAttribute('placeholder', 'ค้นหาสารพิษ 5 ชนิด เช่น AFB1')
+    expect(pill('ทั้งหมด (5)', 'กรองสารพิษ')).toHaveAttribute('aria-pressed', 'true')
+    expect(pill('อะฟลาทอกซิน (2)', 'กรองสารพิษ')).toBeVisible()
+    expect(pill('กรอกแล้ว (0)', 'กรองสารพิษ')).toBeVisible()
+    await user.type(search, 'ไม่พบสารตัวนี้')
+    expect(screen.getByText('ไม่พบสารพิษที่ตรงกับคำค้นและตัวกรองที่เลือก')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'ล้างคำค้นและตัวกรอง' }))
+    expect(search).toHaveValue('')
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+  })
+})
+
+describe('Entered filter and entered count', () => {
+  it('snapshots entered toxins when pressed, never hides an input being emptied, and refreshes on re-press', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    await user.type(screen.getByLabelText('Aflatoxin B1 (AFB1)'), '0.00001')
+    await user.type(screen.getByLabelText('Deoxynivalenol (DON)'), '0')
+    await user.type(screen.getByLabelText('Aflatoxin B2 (AFB2)'), '   ')
+    expect(pill('Entered (2)')).toBeVisible()
+    expect(within(saveBar()).getByText('2 / 5 toxins entered')).toBeVisible()
+
+    await user.click(pill('Entered (2)'))
+    expect(pill('Entered (2)')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+    const don = screen.getByLabelText('Deoxynivalenol (DON)')
+    expect(don).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B2 (AFB2)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ochratoxin A (OTA)')).not.toBeInTheDocument()
+
+    await user.clear(don)
+    expect(don).toBeInTheDocument()
+    expect(don).toHaveValue('')
+    expect(pill('Entered (1)')).toBeVisible()
+    expect(within(saveBar()).getByText('1 / 5 toxins entered')).toBeVisible()
+
+    await user.click(pill('Entered (1)'))
+    expect(screen.queryByLabelText('Deoxynivalenol (DON)')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+
+    await user.click(pill('All (5)'))
+    await user.type(screen.getByLabelText('Ochratoxin A (OTA)'), '4.2')
+    await user.click(pill('Ochratoxins (1)'))
+    expect(screen.getByLabelText('Ochratoxin A (OTA)')).toBeVisible()
+    expect(screen.queryByLabelText('Aflatoxin B1 (AFB1)')).not.toBeInTheDocument()
+    await user.click(pill('Entered (2)'))
+    expect(screen.getByLabelText('Ochratoxin A (OTA)')).toBeVisible()
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+    expect(screen.queryByLabelText('Zearalenone (ZEA)')).not.toBeInTheDocument()
+  })
+
+  it('counts only non-blank and non-removed inputs in both the pill and save bar, and shows the unchanged note on edit only', async () => {
+    const user = userEvent.setup()
+    renderForm({ mode: 'edit', initial: detail })
+    expect(within(saveBar()).getByText('2 / 5 toxins entered')).toBeVisible()
+    expect(within(saveBar()).getByText('Nothing has changed yet.')).toBeVisible()
+    expect(pill('Entered (2)')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Remove: Deoxynivalenol (DON)' }))
+    expect(screen.getByLabelText('Deoxynivalenol (DON)')).toHaveValue('<LOD')
+    expect(pill('Entered (1)')).toBeVisible()
+    expect(within(saveBar()).getByText('1 / 5 toxins entered')).toBeVisible()
+    expect(within(saveBar()).queryByText('Nothing has changed yet.')).not.toBeInTheDocument()
+    await user.click(pill('Entered (1)'))
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toBeVisible()
+    expect(screen.queryByLabelText('Deoxynivalenol (DON)')).not.toBeInTheDocument()
+    await user.click(pill('All (5)'))
+
+    await user.clear(screen.getByLabelText('Aflatoxin B1 (AFB1)'))
+    expect(pill('Entered (0)')).toBeVisible()
+    expect(within(saveBar()).getByText('0 / 5 toxins entered')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Keep: Deoxynivalenol (DON)' }))
+    expect(pill('Entered (1)')).toBeVisible()
+    expect(within(saveBar()).getByText('1 / 5 toxins entered')).toBeVisible()
+  })
+
+  it('shows no toxin number in the save bar while the toxin list is loading or failed to load, in Thai too', () => {
+    renderForm({ toxinState: { kind: 'loading' }, locale: 'th' })
+    const loadingBar = screen.getByRole('region', { name: 'บันทึกตัวอย่าง' })
+    expect(within(loadingBar).queryByText(/กรอกแล้ว/)).not.toBeInTheDocument()
+    expect(within(loadingBar).getByRole('button', { name: 'สร้างตัวอย่าง' })).toBeDisabled()
+    expect(within(loadingBar).getByRole('link', { name: 'ยกเลิก' })).toBeVisible()
+
+    cleanup()
+    renderForm({ toxinState: { kind: 'error' } })
+    expect(within(saveBar()).queryByText(/toxins entered/)).not.toBeInTheDocument()
+    expect(within(saveBar()).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(saveBar()).getByRole('button', { name: 'Create sample' })).toBeDisabled()
+  })
+
+  it('renders the Thai count text and button names in the bar, updating live as values are typed', async () => {
+    const user = userEvent.setup()
+    renderForm({ locale: 'th' })
+    const bar = screen.getByRole('region', { name: 'บันทึกตัวอย่าง' })
+    expect(within(bar).getByText('กรอกแล้ว 0 / 5 ชนิด')).toBeVisible()
+    await user.type(screen.getByLabelText('Aflatoxin B1 (AFB1)'), '1234.56789')
+    expect(within(bar).getByText('กรอกแล้ว 1 / 5 ชนิด')).toBeVisible()
+    expect(screen.getByLabelText('Aflatoxin B1 (AFB1)')).toHaveAttribute('placeholder', 'เช่น 0.00001')
+    await user.click(screen.getByRole('button', { name: '<LOD: Deoxynivalenol (DON)' }))
+    expect(screen.getByLabelText('Deoxynivalenol (DON)')).toHaveValue('<LOD')
+    expect(within(bar).getByRole('button', { name: 'สร้างตัวอย่าง' })).toBeEnabled()
+  })
+})
+
+describe('<LOD one-click button and row layout', () => {
+  it('turns <LOD on, off, over a typed number, is exact-case, skips Tab order and keeps mouse focus for the next Tab', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
+    const afb2 = screen.getByLabelText('Aflatoxin B2 (AFB2)')
+    const lod = screen.getByRole('button', { name: '<LOD: Aflatoxin B1 (AFB1)' })
+    expect(lod).toHaveTextContent('<LOD')
+    expect(lod).toHaveClass('ws-control')
+    expect(lod).toHaveAttribute('type', 'button')
+    expect(lod).toHaveAttribute('tabindex', '-1')
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(lod)
+    expect(afb1).toHaveValue('<LOD')
+    expect(lod).toHaveAttribute('aria-pressed', 'true')
+    expect(lod).toHaveFocus()
+    await user.tab()
+    expect(afb2).toHaveFocus()
+
+    await user.clear(afb1)
+    await user.type(afb1, '0.25')
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+    await user.click(lod)
+    expect(afb1).toHaveValue('<LOD')
+    expect(lod).toHaveAttribute('aria-pressed', 'true')
+    await user.click(lod)
+    expect(afb1).toHaveValue('')
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+
+    await user.type(afb1, '<lod')
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+    await user.click(lod)
+    expect(afb1).toHaveValue('<LOD')
+    expect(lod).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('lets keyboard users Tab from toxin input to toxin input without stopping at <LOD buttons', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
+    afb1.focus()
+    await user.keyboard('{Tab}')
+    expect(screen.getByLabelText('Aflatoxin B2 (AFB2)')).toHaveFocus()
+    await user.keyboard('{Tab}')
+    expect(screen.getByLabelText('Deoxynivalenol (DON)')).toHaveFocus()
+  })
+
+  it('disables the <LOD button while marked for removal and re-enables it when kept, and submits a replacement <LOD', async () => {
+    const user = userEvent.setup()
+    const { onSubmit } = renderForm({ mode: 'edit', initial: detail })
+    const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
+    const lod = screen.getByRole('button', { name: '<LOD: Aflatoxin B1 (AFB1)' })
+    expect(lod).toBeEnabled()
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'Remove: Aflatoxin B1 (AFB1)' }))
+    expect(lod).toBeDisabled()
+    await user.click(lod)
+    expect(afb1).toHaveValue('0.00001')
+    expect(lod).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'Keep: Aflatoxin B1 (AFB1)' }))
+    expect(lod).toBeEnabled()
+    await user.click(lod)
+    expect(afb1).toHaveValue('<LOD')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ updated_at: 'v1', mycotoxin_results: { AFB1: '<LOD' } })
+  })
+
+  it('puts input, unit, <LOD and Remove in one nowrap row and widens columns only for a form with saved results', () => {
+    renderForm({ mode: 'edit', initial: { ...detail, toxins: { AFB1: '0.00001' } } })
+    const afb1 = screen.getByLabelText('Aflatoxin B1 (AFB1)')
+    const grid = toxinGridOf(afb1)
+    expect(grid).toHaveClass('sample-toxin-grid', 'sample-toxin-grid-saved')
+    const row = afb1.parentElement
+    expect(row).toHaveClass('sample-toxin-input')
+    if (!row) throw new Error('Toxin row missing')
+    expect(within(row).getByText('µg/kg')).toBeVisible()
+    expect(within(row).getByRole('button', { name: '<LOD: Aflatoxin B1 (AFB1)' })).toBeVisible()
+    expect(within(row).getByRole('button', { name: 'Remove: Aflatoxin B1 (AFB1)' })).toBeVisible()
+
+    cleanup()
+    renderForm()
+    const createGrid = toxinGridOf(screen.getByLabelText('Aflatoxin B1 (AFB1)'))
+    expect(createGrid).toHaveClass('sample-toxin-grid')
+    expect(createGrid).not.toHaveClass('sample-toxin-grid-saved')
+  })
+
+  it('keeps the wide columns while a filter hides the saved rows, and the narrow ones when no saved result has an input', async () => {
+    const user = userEvent.setup()
+    renderForm({ mode: 'edit', initial: { ...detail, toxins: { AFB1: '0.00001' } } })
+    await user.click(pill('Other (1)'))
+    expect(toxinGridOf(screen.getByLabelText('Zearalenone (ZEA)'))).toHaveClass('sample-toxin-grid-saved')
+
+    cleanup()
+    renderForm({ mode: 'edit', initial: { ...detail, toxins: { UNKNOWN: '3.5' } }, stored: [{ code: 'UNKNOWN', label: 'Unknown toxin', value: '3.5' }] })
+    expect(toxinGridOf(screen.getByLabelText('Zearalenone (ZEA)'))).not.toHaveClass('sample-toxin-grid-saved')
+  })
+})
+
+describe('save bar and error placement', () => {
+  it('keeps the field error summary above the bar in the page flow and outside the bar', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    await user.click(screen.getByRole('button', { name: 'Create sample' }))
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveAttribute('data-error-summary')
+    expect(alert).toHaveAttribute('tabindex', '-1')
+    const bar = saveBar()
+    expect(bar.contains(alert)).toBe(false)
+    expect(within(bar).queryByRole('alert')).not.toBeInTheDocument()
+    expect(alert.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  })
+
+  it.each(['failed', 'conflict', 'expired'] as const)('replaces an earlier %s failure in the bar by the field errors of the next attempt', async (kind) => {
+    const user = userEvent.setup()
+    renderForm({ failure: { kind } })
+    expect(within(saveBar()).getByRole('alert')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Create sample' }))
+    expect(screen.getByRole('alert')).toHaveAttribute('data-error-summary')
+    expect(within(saveBar()).queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

@@ -5,7 +5,7 @@ import {
   canEditSample, classifyWriteError, clearedToxinCodes, createBody, isDistrictRequired, emptySampleValues, invalidateSampleQueries, noticeState, patchBody,
   readSampleNotice, splitFieldErrors, storedResults, suggestionOptions, validateSampleValues, valuesFromDetail, withProvince,
 } from './sampleWrite'
-import type { ProvinceOption, SampleDetail } from './samplesApi'
+import type { ProvinceOption, SampleDetail, ToxinOption } from './samplesApi'
 
 const detail: SampleDetail = {
   sample_id: 'RIC-2026-001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Chatuchak', food_feed_type: 'food',
@@ -272,7 +272,7 @@ it('lets administrators edit everything and researchers only their own samples',
 })
 
 it('turns filter options into suggestions plus the toxin catalog, or a loading or error toxin state while unavailable', () => {
-  const toxins = [{ code: 'AFB1', label: 'Aflatoxin B1' }]
+  const toxins: ToxinOption[] = [{ code: 'AFB1', label: 'Aflatoxin B1', family: 'aflatoxin' }]
   const provinces = [{ province: 'Bangkok', province_th: 'กรุงเทพมหานคร', region: 'Central', districts: ['Dusit'] }]
   const locations = [{ region: 'Central', province: 'Bangkok' }]
   expect(suggestionOptions({ locations, sub_types: ['Rice'], toxins, provinces }, false))

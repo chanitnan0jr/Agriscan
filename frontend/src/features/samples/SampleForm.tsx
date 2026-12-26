@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { Search } from 'lucide-react'
 import { Link } from 'react-router'
 import type { FieldError } from '../../shared/api/client'
-import { useLocale, type Locale } from '../../shared/i18n/locale'
+import { fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { DateField } from '../../shared/ui/DateField'
 import { FormField } from '../../shared/ui/FormField'
 import { foodCopy, sampleCopy } from './copy'
@@ -10,7 +11,7 @@ import {
   clearedToxinCodes, createBody, isDistrictRequired, patchBody, sampleFormTextFields, splitFieldErrors, toxinFieldPrefix, validateSampleValues, withProvince,
   type SampleFormMode, type SampleFormOptions, type SampleFormTextField, type SampleFormValues, type StoredResult, type ToxinState, type WriteFailure,
 } from './sampleWrite'
-import type { ProvinceOption, SampleWriteBody, ToxinOption } from './samplesApi'
+import { toxinFamilies, type ProvinceOption, type SampleWriteBody, type ToxinFamily, type ToxinOption } from './samplesApi'
 
 type Copy = (typeof formCopy)[Locale]
 type CopyKey = keyof Copy
@@ -30,13 +31,13 @@ function errorText(error: FieldError, t: Copy): string {
 
 type ControlProps = Parameters<ComponentProps<typeof FormField>['children']>[0]
 
-export function Field({ label, required, hint, error, className, children }: {
+export function Field({ label, required, hint, error, className, aside, children }: {
   label: string; required?: boolean | undefined; hint?: string | undefined; error?: string | undefined; className?: string
-  children: (props: ControlProps) => ReactNode
+  aside?: ReactNode; children: (props: ControlProps) => ReactNode
 }) {
   const { locale } = useLocale()
   return (
-    <FormField label={label} requiredLabel={formCopy[locale].required} required={required} hint={hint} error={error} {...(className ? { className } : {})}>
+    <FormField label={label} requiredLabel={formCopy[locale].required} required={required} hint={hint} error={error} aside={aside} {...(className ? { className } : {})}>
       {children}
     </FormField>
   )
@@ -100,38 +101,33 @@ function groupByRegion(provinces: readonly ProvinceOption[], locale: Locale): [s
 }
 
 /** Province is chosen from the canonical catalog. A stored province outside it stays selectable, marked, so the row can still be saved. */
-function ProvinceField({ value, storedProvince, provinces, ready, error, onChange }: {
-  value: string; storedProvince: string; provinces: readonly ProvinceOption[]; ready: boolean; error: string | undefined; onChange: (value: string) => void
+function ProvinceField({ value, storedProvince, region, provinces, ready, error, onChange }: {
+  value: string; storedProvince: string; region: string; provinces: readonly ProvinceOption[]; ready: boolean; error: string | undefined; onChange: (value: string) => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
   const groups = useMemo(() => groupByRegion(provinces, locale), [provinces, locale])
   const orphan = storedProvince !== '' && !provinces.some((item) => item.province === storedProvince)
   const marked = orphan && ready
+  // The <output> live region stays mounted even when empty so screen readers announce the new region.
+  const badge = (
+    <output className="sample-region-output">
+      {region === '' ? null : <span className="ws-badge">{`${t.region}: ${regionLabel(locale, region)}`}</span>}
+    </output>
+  )
   return (
-    <Field label={t.province} required hint={marked && value === storedProvince ? t.provinceNotInListHint : undefined} error={error}>
+    <Field label={t.province} required hint={marked && value === storedProvince ? t.provinceNotInListHint : t.regionHint} error={error} aside={badge}>
       {(props) => (
         <select {...props} className="ws-field" name="province" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
           <option value="">{t.chooseProvince}</option>
           {orphan && <option value={storedProvince}>{marked ? `${storedProvince} (${t.notInList})` : storedProvince}</option>}
-          {groups.map(([region, items]) => (
-            <optgroup key={region} label={regionLabel(locale, region)}>
+          {groups.map(([regionName, items]) => (
+            <optgroup key={regionName} label={regionLabel(locale, regionName)}>
               {items.map((item) => <option key={item.province} value={item.province}>{provinceLabel(locale, item)}</option>)}
             </optgroup>
           ))}
         </select>
       )}
-    </Field>
-  )
-}
-
-/** Read-only mirror of the province's region. A readonly input keeps the label, the grid cell and the "read only" announcement of its siblings. */
-function RegionField({ value }: { value: string }) {
-  const { locale } = useLocale()
-  const t = formCopy[locale]
-  return (
-    <Field label={t.region} hint={t.regionHint}>
-      {(props) => <input {...props} className="ws-field ws-field-readonly" name="region" value={value === '' ? '' : regionLabel(locale, value)} readOnly />}
     </Field>
   )
 }
@@ -164,26 +160,33 @@ type ToxinInputsProps = {
   errors: Readonly<Record<string, FieldError>>; onChange: (code: string, text: string) => void; onToggleRemoved: (code: string, saved: string) => void
 }
 
-function ToxinInputs({ toxins, values, saved, removed, errors, onChange, onToggleRemoved }: ToxinInputsProps & { toxins: readonly ToxinOption[] }) {
+function ToxinInputs({ toxins, wide, values, saved, removed, errors, onChange, onToggleRemoved }: ToxinInputsProps & { toxins: readonly ToxinOption[]; wide: boolean }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
   const cleared = clearedToxinCodes(saved, values)
   return (
-    <div className="sample-toxin-grid">
+    <div className={wide ? 'sample-toxin-grid sample-toxin-grid-saved' : 'sample-toxin-grid'}>
       {toxins.map(({ code, label }) => {
         const error = errors[toxinFieldPrefix + code]
         const name = `${label} (${code})`
         const savedValue = saved[code]
         const gone = removed.includes(code)
+        const text = values[code] ?? ''
+        const lodPressed = text === '<LOD'
         const blankHint = cleared.has(code) ? t.toxinClearedHint : undefined
         return (
           <Field key={code} label={name} hint={gone ? t.toxinRemovedHint : blankHint} error={error ? errorText(error, t) : undefined}>
             {(props) => (
               <span className="sample-toxin-input">
                 <input {...props} className={gone ? 'ws-field ws-field-readonly sample-toxin-removed font-mono' : 'ws-field font-mono'} name={`toxin-${code}`}
-                  value={values[code] ?? ''} inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} readOnly={gone}
+                  value={text} inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={t.toxinPlaceholder} readOnly={gone}
                   onChange={(event) => onChange(code, event.currentTarget.value)} />
                 <span className="sample-toxin-unit">{t.toxinUnit}</span>
+                {/* Out of Tab order: people type 40 values with Tab, and can type <LOD or ND. Mouse focus stays on the button. */}
+                <button type="button" tabIndex={-1} className="ws-control sample-lod-button" aria-label={`${t.lodMarker}: ${name}`}
+                  aria-pressed={lodPressed} disabled={gone} onClick={() => onChange(code, lodPressed ? '' : '<LOD')}>
+                  {t.lodMarker}
+                </button>
                 {savedValue !== undefined && <RemoveResultButton name={name} removed={gone} onToggle={() => onToggleRemoved(code, savedValue)} />}
               </span>
             )}
@@ -222,8 +225,124 @@ function StoredOnlyResults({ results, removed, onToggleRemoved }: { results: rea
   )
 }
 
+type ToxinFilter = 'all' | 'entered' | ToxinFamily
+
+const familyCopyKeys: Readonly<Record<ToxinFamily, CopyKey>> = {
+  aflatoxin: 'familyAflatoxin', trichothecene: 'familyTrichothecene', fumonisin: 'familyFumonisin',
+  ochratoxin: 'familyOchratoxin', other: 'familyOther',
+}
+const searchStripPattern = /[\s-]/g
+
+function normalizeToxinSearch(text: string): string {
+  return text.toLowerCase().replace(searchStripPattern, '')
+}
+
+function matchesToxinSearch(toxin: ToxinOption, needle: string): boolean {
+  return normalizeToxinSearch(toxin.code).includes(needle) || normalizeToxinSearch(toxin.label).includes(needle)
+}
+
+function isToxinEntered(code: string, values: Readonly<Record<string, string>>, removed: readonly string[]): boolean {
+  return (values[code] ?? '').trim() !== '' && !removed.includes(code)
+}
+
+function matchesToxinFilter(toxin: ToxinOption, filter: ToxinFilter, entered: ReadonlySet<string>): boolean {
+  if (filter === 'all') return true
+  if (filter === 'entered') return entered.has(toxin.code)
+  return toxin.family === filter
+}
+
+function ToxinSearch({ ref, value, total, onChange }: { ref: Ref<HTMLInputElement>; value: string; total: number; onChange: (text: string) => void }) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const id = useId()
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') event.preventDefault()
+  }
+  return (
+    <label className="sample-toxin-search" htmlFor={id}>
+      <span className="sr-only">{t.toxinSearchLabel}</span>
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+      <input ref={ref} id={id} type="search" className="ws-field ws-field-search" value={value} autoComplete="off"
+        placeholder={fillTemplate(t.toxinSearchPlaceholder, { count: String(total) })}
+        onChange={(event) => onChange(event.currentTarget.value)} onKeyDown={onKeyDown} />
+    </label>
+  )
+}
+
+function ToxinPills({ pills, active, onSelect }: {
+  pills: readonly { key: ToxinFilter; label: string; count: number }[]; active: ToxinFilter; onSelect: (key: ToxinFilter) => void
+}) {
+  const { locale } = useLocale()
+  return (
+    <fieldset className="sample-result-pills">
+      <legend className="sr-only">{formCopy[locale].toxinFilterLegend}</legend>
+      {pills.map(({ key, label, count }) => (
+        <button key={key} type="button" aria-pressed={active === key} className="sample-result-pill" onClick={() => onSelect(key)}>
+          {`${label} (${count})`}
+        </button>
+      ))}
+    </fieldset>
+  )
+}
+
+function ToxinCatalog({ toxins, values, saved, removed, errors, stored, hint, enteredCount, onChange, onToggleRemoved }: ToxinInputsProps & {
+  toxins: readonly ToxinOption[]; stored: readonly StoredResult[]; hint: string; enteredCount: number
+}) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<ToxinFilter>('all')
+  const [enteredSnapshot, setEnteredSnapshot] = useState<ReadonlySet<string>>(noToxinCodes)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const counts: Record<ToxinFamily, number> = { aflatoxin: 0, trichothecene: 0, fumonisin: 0, ochratoxin: 0, other: 0 }
+  for (const { family } of toxins) counts[family] += 1
+  const pills: readonly { key: ToxinFilter; label: string; count: number }[] = [
+    { key: 'all', label: t.filterAll, count: toxins.length },
+    ...toxinFamilies.filter((family) => counts[family] > 0).map((family) => ({ key: family, label: t[familyCopyKeys[family]], count: counts[family] })),
+    { key: 'entered', label: t.filterEntered, count: enteredCount },
+  ]
+  const needle = normalizeToxinSearch(search)
+  // A toxin with an error is always shown: the focus goes to it after a refused save.
+  const visible = toxins.filter((toxin) => errors[toxinFieldPrefix + toxin.code] !== undefined
+    || (matchesToxinSearch(toxin, needle) && matchesToxinFilter(toxin, filter, enteredSnapshot)))
+  const known = new Set(toxins.map(({ code }) => code))
+  // Read from the whole list, so the columns keep their width while filtering.
+  const wide = toxins.some(({ code }) => saved[code] !== undefined)
+
+  // Every pill press refreshes the snapshot, so "Entered" always filters by what was entered when it was pressed.
+  function chooseFilter(next: ToxinFilter) {
+    setFilter(next)
+    setEnteredSnapshot(new Set(toxins.filter(({ code }) => isToxinEntered(code, values, removed)).map(({ code }) => code)))
+  }
+  /** The button goes away with the message, so the focus moves to the search field. */
+  function clearFilters() {
+    setSearch('')
+    setFilter('all')
+    searchRef.current?.focus()
+  }
+
+  return (
+    <>
+      <p className="ws-section-note">{hint}</p>
+      <div className="sample-toxin-toolbar">
+        <ToxinSearch ref={searchRef} value={search} total={toxins.length} onChange={setSearch} />
+        <ToxinPills pills={pills} active={filter} onSelect={chooseFilter} />
+      </div>
+      {visible.length === 0 ? (
+        <div className="ws-state sample-toxin-empty">
+          <output>{t.toxinNoMatches}</output>
+          <button type="button" className="ws-control" onClick={clearFilters}>{t.toxinClearFilters}</button>
+        </div>
+      ) : (
+        <ToxinInputs toxins={visible} wide={wide} values={values} saved={saved} removed={removed} errors={errors} onChange={onChange} onToggleRemoved={onToggleRemoved} />
+      )}
+      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} removed={removed} onToggleRemoved={onToggleRemoved} />
+    </>
+  )
+}
+
 function ToxinFields({ state, stored, hint, onRetry, ...inputs }: ToxinInputsProps & {
-  state: ToxinState; stored: readonly StoredResult[]; hint: string; onRetry: () => void
+  state: ToxinState; stored: readonly StoredResult[]; hint: string; enteredCount: number; onRetry: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
@@ -236,29 +355,25 @@ function ToxinFields({ state, stored, hint, onRetry, ...inputs }: ToxinInputsPro
       </section>
     )
   }
-  const known = new Set(state.toxins.map(({ code }) => code))
+  return <ToxinCatalog toxins={state.toxins} hint={hint} stored={stored} {...inputs} />
+}
+
+function FieldErrorsSummary({ rows }: { rows: readonly { key: string; text: string }[] }) {
+  const { locale } = useLocale()
+  if (rows.length === 0) return null
   return (
-    <>
-      <p className="ws-section-note">{hint}</p>
-      <ToxinInputs toxins={state.toxins} {...inputs} />
-      <StoredOnlyResults results={stored.filter(({ code }) => !known.has(code))} removed={inputs.removed} onToggleRemoved={inputs.onToggleRemoved} />
-    </>
+    <section role="alert" tabIndex={-1} data-error-summary="" className="ws-alert sample-form-alert">
+      <p className="ws-alert-title">{formCopy[locale].summaryTitle}</p>
+      <ul className="sample-error-list">{rows.map(({ key, text }) => <li key={key}>{text}</li>)}</ul>
+    </section>
   )
 }
 
-function FailureAlert({ failure, rows, onReload, onSignIn }: {
-  failure: WriteFailure | null; rows: readonly { key: string; text: string }[]; onReload: () => void; onSignIn: () => void
+function SaveFailureAlert({ failure, onReload, onSignIn }: {
+  failure: WriteFailure | null; onReload: () => void; onSignIn: () => void
 }) {
   const { locale } = useLocale()
   const t = formCopy[locale]
-  if (rows.length > 0) {
-    return (
-      <section role="alert" tabIndex={-1} data-error-summary="" className="ws-alert sample-form-alert">
-        <p className="ws-alert-title">{t.summaryTitle}</p>
-        <ul className="sample-error-list">{rows.map(({ key, text }) => <li key={key}>{text}</li>)}</ul>
-      </section>
-    )
-  }
   if (failure?.kind === 'conflict') {
     return (
       <section role="alert" className="ws-alert sample-form-alert">
@@ -274,6 +389,29 @@ function FailureAlert({ failure, rows, onReload, onSignIn }: {
     <section role="alert" className="ws-alert sample-form-alert">
       <p className="ws-alert-title">{messages[failure.kind]}</p>
       {failure.kind === 'expired' && <button type="button" className="ws-control ws-primary" onClick={onSignIn}>{t.signIn}</button>}
+    </section>
+  )
+}
+
+function SaveBar({ ready, enteredCount, totalCount, unchanged, cancelTo, pending, disabled, submitLabel, failure, onReload, onSignIn }: {
+  ready: boolean; enteredCount: number; totalCount: number; unchanged: boolean; cancelTo: string; pending: boolean; disabled: boolean
+  submitLabel: string; failure: WriteFailure | null; onReload: () => void; onSignIn: () => void
+}) {
+  const { locale } = useLocale()
+  const t = formCopy[locale]
+  return (
+    <section className="sample-save-bar" aria-label={t.saveBarLabel}>
+      <SaveFailureAlert failure={failure} onReload={onReload} onSignIn={onSignIn} />
+      <div className="sample-save-bar-main">
+        <div className="sample-save-bar-status">
+          {ready && <p className="sample-save-count">{fillTemplate(t.toxinsEnteredCount, { entered: String(enteredCount), total: String(totalCount) })}</p>}
+          {unchanged && <p className="ws-section-note">{t.nothingChanged}</p>}
+        </div>
+        <div className="sample-save-bar-buttons">
+          <Link to={cancelTo} className="ws-control">{t.cancel}</Link>
+          <button type="submit" className="ws-control ws-primary" disabled={disabled} aria-busy={pending}>{submitLabel}</button>
+        </div>
+      </div>
     </section>
   )
 }
@@ -326,6 +464,7 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
   const toxins = options.toxins
   const toxinList = toxins.kind === 'ready' ? toxins.toxins : []
   const toxinCodes = useMemo(() => (toxins.kind === 'ready' ? new Set(toxins.toxins.map(({ code }) => code)) : noToxinCodes), [toxins])
+  const enteredCount = toxinList.filter(({ code }) => isToxinEntered(code, values.toxins, values.removed)).length
   const body = editing ? patchBody(initial, values, updatedAt) : createBody(values)
   const serverErrors = failure?.kind === 'invalid' ? failure.errors : []
   const { byField, general } = splitFieldErrors(clientErrors.length > 0 ? clientErrors : serverErrors, toxinCodes)
@@ -413,10 +552,9 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
         </div>
       </Section>
       <Section title={t.sectionLocation}>
-        <div className="sample-form-grid">
-          <ProvinceField value={values.province} storedProvince={initial.province} provinces={options.provinces} ready={toxins.kind === 'ready'}
+        <div className="sample-form-grid sample-location-grid">
+          <ProvinceField value={values.province} storedProvince={initial.province} region={values.region} provinces={options.provinces} ready={toxins.kind === 'ready'}
             error={errorFor('province')} onChange={changeProvince} />
-          <RegionField value={values.region} />
           {place('district', districts && districts.length > 0 ? districts : undefined, isDistrictRequired(mode, initial))}
         </div>
       </Section>
@@ -438,16 +576,12 @@ export function SampleForm({ mode, initial, stored = noStored, updatedAt, option
       </Section>
       <Section title={t.sectionResults}>
         <ToxinFields state={toxins} values={values.toxins} saved={initial.toxins} removed={values.removed} errors={byField} stored={stored}
-          hint={editing ? t.toxinsHintEdit : t.toxinsHint} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
+          hint={editing ? t.toxinsHintEdit : t.toxinsHint} enteredCount={enteredCount} onChange={changeToxin} onToggleRemoved={toggleRemoved} onRetry={onRetryOptions} />
       </Section>
-      <FailureAlert failure={failure} rows={rows} onReload={onReload} onSignIn={onSignIn} />
-      <div className="sample-form-actions">
-        <Link to={cancelTo} className="ws-control">{t.cancel}</Link>
-        <button type="submit" className="ws-control ws-primary" disabled={pending || body === null || toxins.kind !== 'ready'} aria-busy={pending}>
-          {submitLabel}
-        </button>
-        {editing && body === null && <p className="ws-section-note">{t.nothingChanged}</p>}
-      </div>
+      <FieldErrorsSummary rows={rows} />
+      <SaveBar ready={toxins.kind === 'ready'} enteredCount={enteredCount} totalCount={toxinList.length} unchanged={editing && body === null}
+        cancelTo={cancelTo} pending={pending} disabled={pending || body === null || toxins.kind !== 'ready'} submitLabel={submitLabel}
+        failure={rows.length > 0 ? null : failure} onReload={onReload} onSignIn={onSignIn} />
     </form>
   )
 }

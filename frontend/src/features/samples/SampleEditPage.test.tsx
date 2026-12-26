@@ -77,7 +77,7 @@ it('loads the sample, saves only the changed field with updated_at, and returns 
   expect(screen.getByRole('heading', { level: 1, name: 'Edit sample' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await user.selectOptions(screen.getByLabelText(/^Province/), 'Chiang Mai')
-  expect(screen.getByLabelText('Region')).toHaveValue('Northern')
+  expect(screen.getByText('Region: Northern')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByText('/samples/detail?sample_id=A%2FB&province=Bangkok&page=2')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent('Sample A/B was saved.')
@@ -114,7 +114,7 @@ it('keeps the typed input on a 409, then reloads the latest version on request',
 
   latest = { ...detail, region: 'East', updated_at: '2026-05-04T00:00:00Z' }
   await user.click(within(alert).getByRole('button', { name: 'Reload latest' }))
-  expect(await screen.findByDisplayValue('East')).toBeVisible()
+  expect(await screen.findByText('Region: East')).toBeVisible()
   expect(screen.getByLabelText(/^Province/)).toHaveValue('Bangkok')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(request.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2)
@@ -144,9 +144,9 @@ it('maps 422 errors onto the fields', async () => {
   await user.type(await screen.findByLabelText('Collected by'), 'x')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   const province = await screen.findByLabelText(/^Province/)
-  expect(province).toHaveAccessibleDescription('The region does not match this province. Choose the province again.')
+  expect(province).toHaveAccessibleDescription('The region is set automatically from the province. The region does not match this province. Choose the province again.')
   expect(province).toHaveFocus()
-  expect(screen.getByLabelText('Region')).not.toHaveAttribute('aria-invalid')
+  expect(screen.queryByLabelText('Region')).not.toBeInTheDocument()
 })
 
 it.each([
