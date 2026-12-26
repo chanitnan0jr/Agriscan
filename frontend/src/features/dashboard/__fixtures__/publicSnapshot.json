@@ -1,183 +1,239 @@
 {
   "schema_version": 2,
-  "snapshot_id": "20261125-060000Z-def456",
+  "snapshot_id": "2026-11-25T06-00-00Z-01df5ff01ef0",
   "generated_at": "2026-11-25T06:00:00Z",
-  "data_through": "2026-11-24T18:30:00Z",
-  "expires_at": "2026-11-26T06:00:00Z",
+  "data_through": "2026-11-25T00:00:00Z",
+  "expires_at": "2026-11-25T08:00:00Z",
   "sections": {
     "filter_options": {
-      "commodities": ["Maize", "Chili"],
-      "regions": ["Central", "North"],
-      "provinces": ["Bangkok", "Chiang Mai", "Nan"],
+      "commodities": [
+        "Cassava",
+        "Chili",
+        "Maize",
+        "Sorghum"
+      ],
+      "regions": [
+        "Central",
+        "North"
+      ],
+      "provinces": [
+        "Bangkok",
+        "Chiang Mai",
+        "Nan",
+        "Phrae"
+      ],
       "date_range": {
-        "from": "2026-01-01",
+        "from": "2026-11-20",
         "to": "2026-11-24"
       }
     },
     "kpis": {
-      "total_samples": 42,
-      "positive_samples": 18,
-      "positive_pct": 42.9,
-      "provinces_covered": 3,
-      "active_toxins_detected": 3
+      "total_samples": 9,
+      "positive_samples": 4,
+      "positive_pct": 44.4,
+      "provinces_covered": 4,
+      "active_toxins_detected": 2
     },
     "regional": {
       "provinces": [
         {
-          "region": "Central",
           "province": "Bangkok",
-          "sample_count": 20,
-          "positive_count": 12,
-          "positive_pct": 60,
+          "region": "Central",
+          "sample_count": 4,
+          "positive_count": 2,
+          "positive_pct": 50,
           "dominant_toxin": "AFB1",
           "dominant_commodity": "Maize"
         },
         {
-          "region": "North",
           "province": "Chiang Mai",
-          "sample_count": 14,
-          "positive_count": 0,
-          "positive_pct": 0,
-          "dominant_toxin": null,
+          "region": "North",
+          "sample_count": 2,
+          "positive_count": 1,
+          "positive_pct": 50,
+          "dominant_toxin": "DON",
           "dominant_commodity": "Chili"
         },
         {
-          "region": "North",
+          "province": "Phrae",
+          "region": "",
+          "sample_count": 2,
+          "positive_count": 0,
+          "positive_pct": 0,
+          "dominant_toxin": "None",
+          "dominant_commodity": "Sorghum"
+        },
+        {
           "province": "Nan",
-          "sample_count": 8,
-          "positive_count": null,
-          "positive_pct": null,
-          "dominant_toxin": null,
-          "dominant_commodity": null
+          "region": "North",
+          "sample_count": 1,
+          "positive_count": 1,
+          "positive_pct": 100,
+          "dominant_toxin": "AFB1",
+          "dominant_commodity": "Maize"
         }
       ],
       "regions": [
         {
-          "region": "Central",
-          "sample_count": 20,
-          "positive_count": 12,
-          "positive_pct": 60
+          "region": "North",
+          "sample_count": 3,
+          "positive_count": 2,
+          "positive_pct": 66.7
         },
         {
-          "region": "North",
-          "sample_count": 22,
-          "positive_count": 6,
-          "positive_pct": 27.3
+          "region": "Central",
+          "sample_count": 4,
+          "positive_count": 2,
+          "positive_pct": 50
         }
       ],
-      "suppressed_count": 2
+      "suppressed_count": 0
     },
     "commodities": {
       "distribution": [
         {
           "commodity": "Maize",
-          "sample_count": 26,
-          "positive_count": 14,
-          "positive_pct": 53.8
+          "sample_count": 5,
+          "positive_count": 4,
+          "positive_pct": 80
+        },
+        {
+          "commodity": "Sorghum",
+          "sample_count": 2,
+          "positive_count": 0,
+          "positive_pct": 0
+        },
+        {
+          "commodity": "Cassava",
+          "sample_count": 1,
+          "positive_count": 0,
+          "positive_pct": 0
         },
         {
           "commodity": "Chili",
-          "sample_count": 16,
-          "positive_count": null,
-          "positive_pct": null
+          "sample_count": 1,
+          "positive_count": 0,
+          "positive_pct": 0
         }
       ],
-      "suppressed_count": 1
+      "suppressed_count": 0
     },
     "toxins": {
       "distribution": [
         {
           "toxin_code": "AFB1",
           "label": "Aflatoxin B1",
-          "tested_count": 42,
-          "positive_count": 15,
-          "positive_pct": 35.7
-        },
-        {
-          "toxin_code": "OTA",
-          "label": "Ochratoxin A",
-          "tested_count": 40,
-          "positive_count": 0,
-          "positive_pct": 0
+          "tested_count": 9,
+          "positive_count": 3,
+          "positive_pct": 33.3
         },
         {
           "toxin_code": "DON",
           "label": "Deoxynivalenol",
-          "tested_count": 18,
-          "positive_count": null,
-          "positive_pct": null
+          "tested_count": 1,
+          "positive_count": 1,
+          "positive_pct": 100
+        },
+        {
+          "toxin_code": "OTA",
+          "label": "Ochratoxin A",
+          "tested_count": 3,
+          "positive_count": 0,
+          "positive_pct": 0
+        },
+        {
+          "toxin_code": "ZEN",
+          "label": "ZEN",
+          "tested_count": 2,
+          "positive_count": 0,
+          "positive_pct": 0
         }
       ]
     },
     "heatmap": {
-      "regions": ["Central", "North"],
-      "commodities": ["Maize", "Chili"],
       "cells": [
         {
           "region": "Central",
+          "commodity": "Cassava",
+          "sample_count": 1,
+          "positive_count": 0,
+          "positive_pct": 0
+        },
+        {
+          "region": "Central",
           "commodity": "Maize",
-          "sample_count": 20,
-          "positive_pct": 60
+          "sample_count": 3,
+          "positive_count": 2,
+          "positive_pct": 66.7
         },
         {
           "region": "North",
           "commodity": "Chili",
-          "sample_count": 14,
+          "sample_count": 1,
+          "positive_count": 0,
           "positive_pct": 0
         },
         {
           "region": "North",
           "commodity": "Maize",
-          "sample_count": 6,
-          "positive_pct": null
+          "sample_count": 2,
+          "positive_count": 2,
+          "positive_pct": 100
         }
+      ],
+      "regions": [
+        "Central",
+        "North"
+      ],
+      "commodities": [
+        "Cassava",
+        "Chili",
+        "Maize"
       ]
     },
     "co_contamination": {
       "summary": {
-        "avg_toxins_per_sample": 1.4,
-        "pct_two_plus": 25,
+        "avg_toxins_per_sample": 1,
+        "pct_two_plus": 0,
         "pct_three_plus": 0,
-        "most_common_pair": "AFB1 + FB1"
+        "most_common_pair": "None"
       },
       "toxins_per_sample": {
-        "1": 10,
-        "2": 6,
+        "1": 4,
+        "2": 0,
         "3": 0,
-        "4+": null
+        "4+": 0
       },
       "intersections": [
         {
-          "toxins": ["AFB1", "FB1"],
-          "sample_count": 6,
-          "pct": 14.3
+          "toxins": [
+            "AFB1"
+          ],
+          "sample_count": 3,
+          "pct": 75
         },
         {
-          "toxins": ["AFB1", "ZEN"],
-          "sample_count": 5,
-          "pct": null
+          "toxins": [
+            "DON"
+          ],
+          "sample_count": 1,
+          "pct": 25
         }
       ],
       "network": {
         "nodes": [
           {
             "id": "AFB1",
-            "label": "AFB1",
-            "frequency": 15
+            "label": "Aflatoxin B1",
+            "frequency": 3
           },
           {
-            "id": "FB1",
-            "label": "FB1",
-            "frequency": 8
+            "id": "DON",
+            "label": "Deoxynivalenol",
+            "frequency": 1
           }
         ],
-        "links": [
-          {
-            "source": "AFB1",
-            "target": "FB1",
-            "value": 6
-          }
-        ]
+        "links": []
       }
     }
   },
@@ -185,13 +241,13 @@
     "status": "fresh",
     "data": {
       "location": {
-        "label": "Central Region"
+        "label": "Bangkok"
       },
       "summary": {
         "temperature_c": 29.5,
         "relative_humidity_pct": 74,
         "precipitation_mm_hour": 0.4,
-        "soil_temperature_c": 27.1,
+        "soil_temperature_c": null,
         "precipitation_total_mm": 12.6
       },
       "points": [
@@ -205,7 +261,7 @@
         {
           "date": "2026-11-24",
           "temperature_c": 29.5,
-          "relative_humidity_pct": 74,
+          "relative_humidity_pct": null,
           "precipitation_mm_hour": 0.4,
           "soil_temperature_c": 27.1
         }
@@ -213,4 +269,3 @@
     }
   }
 }
-

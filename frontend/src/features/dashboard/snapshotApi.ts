@@ -6,9 +6,7 @@ const SNAPSHOT_CACHE_NAME = 'agriscan-public-snapshot-v2'
 const SNAPSHOT_TIMEOUT_MS = 15_000
 
 const count = z.int().nonnegative()
-const nullableCount = count.nullable()
 const percent = z.number().min(0).max(100)
-const nullablePercent = percent.nullable()
 const isoDate = z.iso.date()
 const isoDatetime = z.iso.datetime({ offset: true })
 const names = z.array(z.string())
@@ -23,64 +21,65 @@ const publicManifestSchema = z.strictObject({
 })
 
 const publicKpisSchema = z.strictObject({
-  total_samples: nullableCount,
-  positive_samples: nullableCount,
-  positive_pct: nullablePercent,
-  provinces_covered: nullableCount,
-  active_toxins_detected: nullableCount,
+  total_samples: count,
+  positive_samples: count,
+  positive_pct: percent,
+  provinces_covered: count,
+  active_toxins_detected: count,
 })
 
 const publicProvinceSchema = z.strictObject({
-  region: z.string().min(1),
+  region: z.string(),
   province: z.string().min(1),
   sample_count: count,
-  positive_count: nullableCount,
-  positive_pct: nullablePercent,
-  dominant_toxin: z.string().nullable(),
-  dominant_commodity: z.string().nullable(),
+  positive_count: count,
+  positive_pct: percent,
+  dominant_toxin: z.string().min(1),
+  dominant_commodity: z.string().min(1),
 })
 
 const publicRegionSchema = z.strictObject({
   region: z.string().min(1),
   sample_count: count,
-  positive_count: nullableCount,
-  positive_pct: nullablePercent,
+  positive_count: count,
+  positive_pct: percent,
 })
 
 const publicCommoditySchema = z.strictObject({
   commodity: z.string().min(1),
   sample_count: count,
-  positive_count: nullableCount,
-  positive_pct: nullablePercent,
+  positive_count: count,
+  positive_pct: percent,
 })
 
 const publicToxinSchema = z.strictObject({
   toxin_code: z.string().min(1),
   label: z.string().min(1),
   tested_count: count,
-  positive_count: nullableCount,
-  positive_pct: nullablePercent,
+  positive_count: count,
+  positive_pct: percent,
 })
 
 const publicHeatmapCellSchema = z.strictObject({
   region: z.string().min(1),
   commodity: z.string().min(1),
   sample_count: count,
-  positive_pct: nullablePercent,
+  positive_count: count,
+  positive_pct: percent,
 })
 
 const publicCoSummarySchema = z.strictObject({
-  avg_toxins_per_sample: z.number().nonnegative().nullable(),
-  pct_two_plus: nullablePercent,
-  pct_three_plus: nullablePercent,
-  most_common_pair: z.string().nullable(),
+  avg_toxins_per_sample: z.number().nonnegative(),
+  pct_two_plus: percent,
+  pct_three_plus: percent,
+  most_common_pair: z.string().min(1),
 })
 
 const toxinsPerSampleBucketsSchema = z.strictObject({
-  '1': nullableCount,
-  '2': nullableCount,
-  '3': nullableCount,
-  '4+': nullableCount,
+  '1': count,
+  '2': count,
+  '3': count,
+  '4+': count,
 })
 
 const publicSnapshotSchema = z.strictObject({
@@ -96,15 +95,15 @@ const publicSnapshotSchema = z.strictObject({
       provinces: names,
       date_range: z.strictObject({ from: isoDate, to: isoDate }).nullable(),
     }),
-    kpis: publicKpisSchema.nullable(),
+    kpis: publicKpisSchema,
     regional: z.strictObject({
       provinces: z.array(publicProvinceSchema),
       regions: z.array(publicRegionSchema),
-      suppressed_count: nullableCount,
+      suppressed_count: z.literal(0),
     }),
     commodities: z.strictObject({
       distribution: z.array(publicCommoditySchema),
-      suppressed_count: nullableCount,
+      suppressed_count: z.literal(0),
     }),
     toxins: z.strictObject({
       distribution: z.array(publicToxinSchema),
@@ -115,12 +114,12 @@ const publicSnapshotSchema = z.strictObject({
       cells: z.array(publicHeatmapCellSchema),
     }),
     co_contamination: z.strictObject({
-      summary: publicCoSummarySchema.nullable(),
-      toxins_per_sample: z.union([toxinsPerSampleBucketsSchema, z.tuple([])]),
+      summary: publicCoSummarySchema,
+      toxins_per_sample: toxinsPerSampleBucketsSchema,
       intersections: z.array(z.strictObject({
         toxins: names,
         sample_count: count,
-        pct: nullablePercent,
+        pct: percent,
       })),
       network: z.strictObject({
         nodes: z.array(z.strictObject({ id: z.string().min(1), label: z.string().min(1), frequency: count })),

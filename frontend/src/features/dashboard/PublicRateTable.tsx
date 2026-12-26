@@ -8,14 +8,13 @@ export type PublicRateRow = {
   readonly name: string
   readonly detail?: string | null
   readonly total: number
-  readonly positive: number | null
-  readonly pct: number | null
+  readonly positive: number
+  readonly pct: number
 }
 
 type Labels = { name: string; detail?: string; total: string }
 
-function RateBar({ pct }: { pct: number | null }) {
-  if (pct === null) return null
+function RateBar({ pct }: { pct: number }) {
   return <span className="public-bar" aria-hidden="true"><i style={{ inlineSize: `${String(pct)}%` }} /></span>
 }
 
