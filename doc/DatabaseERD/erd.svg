@@ -30,7 +30,7 @@
     <text x="80" y="188" font-size="11" fill="#0f172a" font-weight="600">password_hash</text>
     <text x="326" y="188" font-size="10" fill="#64748b" text-anchor="end">TEXT NULL · Argon2id</text>
     <text x="80" y="206" font-size="11" fill="#0f172a" font-weight="600">role</text>
-    <text x="326" y="206" font-size="10" fill="#64748b" text-anchor="end">administrator / researcher</text>
+    <text x="326" y="206" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(32) -- 5 บทบาท</text>
     <text x="80" y="224" font-size="11" fill="#0f172a" font-weight="600">token_version</text>
     <text x="326" y="224" font-size="10" fill="#64748b" text-anchor="end">INT DEFAULT 1 -- revoke</text>
     <text x="80" y="242" font-size="11" fill="#0f172a" font-weight="600">is_active</text>
@@ -41,7 +41,7 @@
     <text x="326" y="278" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
   </g>
   <g id="tbl-user_auth_providers">
-    <rect x="36" y="336" width="298" height="130" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
+    <rect x="36" y="336" width="298" height="146" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
     <path d="M 36 364 L 36 342 Q 36 336 42 336 L 328 336 Q 334 336 334 342 L 334 364 Z" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.2" />
     <text x="46" y="355" font-size="13" fill="#0f3a54" font-weight="700">user_auth_providers</text>
     <text x="44" y="380" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
@@ -58,6 +58,8 @@
     <text x="326" y="434" font-size="10" fill="#64748b" text-anchor="end">VARCHAR(255)</text>
     <text x="80" y="452" font-size="11" fill="#0f172a" font-weight="600">email / last_used_at</text>
     <text x="326" y="452" font-size="10" fill="#64748b" text-anchor="end">VARCHAR / TIMESTAMPTZ</text>
+    <text x="80" y="470" font-size="11" fill="#0f172a" font-weight="600">created_at</text>
+    <text x="326" y="470" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
   </g>
   <g id="tbl-samples">
     <rect x="402" y="90" width="384" height="256" rx="6" fill="#ffffff" stroke="#1d7a5f" stroke-width="1.6" />
