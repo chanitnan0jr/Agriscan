@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
 		VALUES
 			($1, ' afb1 ', 12.50, FALSE),
+			($1, 'AFB1', 5.00, FALSE),
 			($1, 'OTA', 0, TRUE),
 			($1, 'DON', 0, FALSE),
 			($2, 'OTA', 0, TRUE)
@@ -79,7 +81,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("LoadFilterOptions A = (%+v, %v)", foA, err)
 	}
 	rowsA, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scopeA})
-	if err != nil || len(rowsA) != 1 || len(rowsA[0].TestedToxins) != 3 || len(rowsA[0].PositiveToxins) != 1 || rowsA[0].PositiveToxins[0] != "AFB1" {
+	if err != nil || len(rowsA) != 1 || !slices.Equal(rowsA[0].TestedToxins, []string{"AFB1", "DON", "OTA"}) || !slices.Equal(rowsA[0].PositiveToxins, []string{"AFB1"}) {
 		t.Fatalf("LoadSamples A = (%+v, %v)", rowsA, err)
 	}
 
@@ -90,7 +92,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("LoadFilterOptions B = (%+v, %v)", foB, err)
 	}
 	rowsB, err := store.LoadSamples(ctx, samples.QueryFilter{Scope: scopeB})
-	if err != nil || len(rowsB) != 1 || len(rowsB[0].PositiveToxins) != 0 {
+	if err != nil || len(rowsB) != 1 || !slices.Equal(rowsB[0].TestedToxins, []string{"OTA"}) || len(rowsB[0].PositiveToxins) != 0 {
 		t.Fatalf("LoadSamples B = (%+v, %v)", rowsB, err)
 	}
 

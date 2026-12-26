@@ -181,7 +181,7 @@ func TestAuthHandlersFlow(t *testing.T) {
 
 	// 6. Rate limiting triggers 429 RATE_LIMIT_EXCEEDED on both /login and /refresh.
 	rlMux := http.NewServeMux()
-	h.Register(rlMux, platform.NewIPRateLimiter(0.5, 1, 0), platform.NewIPRateLimiter(0.5, 1, 0))
+	h.Register(rlMux, platform.NewIPRateLimiter(0.001, 1, 0), platform.NewIPRateLimiter(0.001, 1, 0))
 	for i := range 2 {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"a@lab.th","password":"researcherPass"}`))
 		req.RemoteAddr = "198.51.100.55:9999"

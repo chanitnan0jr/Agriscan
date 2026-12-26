@@ -233,7 +233,7 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		}
 
 		// trustedProxyHops=0 ignores spoofed XFF completely and limits on RemoteAddr.
-		hNoTrust := platform.NewIPRateLimiter(0.5, 1, 0).Wrap(okHandler)
+		hNoTrust := platform.NewIPRateLimiter(0.001, 1, 0).Wrap(okHandler)
 		if rec := send(hNoTrust, "192.0.2.20:5000", "198.51.100.1"); rec.Code != http.StatusOK {
 			t.Fatalf("trustedProxyHops=0 first req got %d", rec.Code)
 		}
@@ -242,7 +242,7 @@ func TestMiddlewareAndProblem(t *testing.T) {
 		}
 
 		// trustedProxyHops=2 with too few hops or blank hop falls back cleanly to RemoteAddr.
-		hTwoHops := platform.NewIPRateLimiter(0.5, 1, 2).Wrap(okHandler)
+		hTwoHops := platform.NewIPRateLimiter(0.001, 1, 2).Wrap(okHandler)
 		if rec := send(hTwoHops, "192.0.2.30:1000", "203.0.113.5"); rec.Code != http.StatusOK {
 			t.Fatalf("short XFF fallback first req got %d", rec.Code)
 		}

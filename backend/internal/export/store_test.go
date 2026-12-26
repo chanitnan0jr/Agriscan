@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,7 @@ func TestPGStoreIntegration(t *testing.T) {
 		INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
 		VALUES
 			($1, ' afb1 ', 8.000, FALSE),
+			($1, 'AFB1', 8.000, FALSE),
 			($1, 'DON', 500.00, FALSE),
 			($1, 'FB1', 0.00001, FALSE),
 			($1, 'FB2', 0.0, FALSE),
@@ -83,11 +85,13 @@ func TestPGStoreIntegration(t *testing.T) {
 	// 2. Researcher A bulk export gets only sidA (1 row), excludes B's ZEA from toxins, and normalizes ' afb1 ' -> AFB1.
 	var (
 		gotToxins []string
+		rawToxins []string
 		gotRows   []Row
 	)
 	if err := store.StreamSamples(ctx, Filter{
 		QueryFilter: samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}},
 	}, func(toxins []string) error {
+		rawToxins = slices.Clone(toxins)
 		gotToxins = samples.OrderToxinCodes(toxins)
 		return nil
 	}, func(r Row) error {
@@ -99,6 +103,10 @@ func TestPGStoreIntegration(t *testing.T) {
 	if !slices.Equal(gotToxins, []string{"AFB1", "DON", "FB1", "FB2", "OTA"}) || len(gotRows) != 1 || gotRows[0].Meta[0] != sidA {
 		t.Fatalf("own_samples got toxins=%v rows=%+v", gotToxins, gotRows)
 	}
+	slices.Sort(rawToxins) // the store promises no order
+	if !slices.Equal(rawToxins, []string{"AFB1", "DON", "FB1", "FB2", "OTA"}) {
+		t.Fatalf("own_samples raw toxins = %q", rawToxins)
+	}
 	r0 := gotRows[0]
 	if r0.Meta[1] != "food" || r0.Meta[2] != "Rice" || r0.Meta[3] != "Central" || r0.Meta[4] != "Bangkok" ||
 		r0.Meta[5] != "Chatuchak" || r0.Meta[6] != "2026-05-20" || r0.Meta[7] != "research" ||
@@ -107,10 +115,15 @@ func TestPGStoreIntegration(t *testing.T) {
 		r0.Meta[13] != "completed" || r0.Meta[14] != "Researcher A" || r0.Meta[15] == "" {
 		t.Fatalf("metadata mismatch: %+v", r0)
 	}
-	if r0.Results["AFB1"] != (Cell{Value: "8"}) || r0.Results["DON"] != (Cell{Value: "500"}) ||
-		r0.Results["FB1"] != (Cell{Value: "0.00001"}) || r0.Results["FB2"] != (Cell{Value: "0"}) ||
-		r0.Results["OTA"] != (Cell{Value: "0", IsBelowLOD: true}) {
-		t.Fatalf("results mismatch: %+v", r0.Results)
+	wantResults := map[string]Cell{
+		"AFB1": {Value: "8"},
+		"DON":  {Value: "500"},
+		"FB1":  {Value: "0.00001"},
+		"FB2":  {Value: "0"},
+		"OTA":  {Value: "0", IsBelowLOD: true},
+	}
+	if !maps.Equal(r0.Results, wantResults) {
+		t.Fatalf("results = %+v, want %+v", r0.Results, wantResults)
 	}
 
 	// 3. Cross-owner sample_ids guard for Researcher A (both other user and unowned NULL owner).
