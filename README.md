@@ -49,7 +49,7 @@
 
 ### สำหรับนักพัฒนา (Golden Path Quick Start)
 
-1. คัดลอกไฟล์ environment และตั้งค่า `JWT_SECRET` (อย่างน้อย `32` ตัวอักษร) รวมถึงพอร์ต local (`DB_PORT=5436`, `API_PORT=8082`, `FRONTEND_PORT=5173`):
+1. คัดลอกไฟล์ environment และตั้งค่า `JWT_SECRET` (อย่างน้อย `32` ตัวอักษร):
 
    ```bash
    cp .env.example .env
