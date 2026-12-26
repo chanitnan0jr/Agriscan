@@ -77,7 +77,7 @@ bun install --frozen-lockfile
 
 | คำสั่ง | สคริปต์เบื้องหลัง | หน้าที่ / เกณฑ์ผ่าน |
 |---|---|---|
-| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config คือ `8082` แต่ `.env.example` ตั้งตัวอย่างเป็น `8080` ให้ตั้งเป็น `8082` ตามพอร์ตโปรเจกต์) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server |
+| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config และ [`.env.example`](../.env.example) คือ `8082`) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ตาม [`.oxlintrc.json`](./.oxlintrc.json) (`correctness`/`perf` เป็น error + plugin `jsx-a11y`) (`0 errors, 0 warnings`) |
 | `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมด (`112` ไฟล์ `*.test.ts(x)` ใน `src/`, **100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |
