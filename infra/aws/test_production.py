@@ -102,6 +102,33 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(behaviors[path]["TargetOriginId"], "api")
             self.assertEqual(behaviors[path]["CachePolicyId"], "4135ea2d-6df8-44a3-9df3-4b5a84be39ad")
 
+    def test_frontend_headers(self):
+        """The page gets the headers of the local web server, may read the public data file and stays on HTTPS."""
+        behavior = properties("FrontendCdn")["DistributionConfig"]["DefaultCacheBehavior"]
+        self.assertEqual(behavior["ResponseHeadersPolicyId"], {"Ref": "FrontendHeaders"})
+        config = properties("FrontendHeaders")["ResponseHeadersPolicyConfig"]
+        security, custom = config["SecurityHeadersConfig"], config["CustomHeadersConfig"]["Items"]
+        for header in (*security.values(), *custom):
+            self.assertTrue(header["Override"])
+        sent = {
+            "X-Frame-Options": security["FrameOptions"]["FrameOption"],
+            "Referrer-Policy": security["ReferrerPolicy"]["ReferrerPolicy"],
+            "Content-Security-Policy": security["ContentSecurityPolicy"]["ContentSecurityPolicy"]["Fn::Sub"],
+            **{header["Header"]: header["Value"] for header in custom},
+        }
+        self.assertEqual(len(custom), len({header["Header"].lower() for header in custom}))
+        if "ContentTypeOptions" in security:
+            sent["X-Content-Type-Options"] = "nosniff"
+        caddyfile = (REPO / "frontend" / "Caddyfile").read_text()
+        block = re.search(r"\(security_headers\) \{\s*header \{(.*?)\n\t\}", caddyfile, re.S).group(1)
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        expected = dict(re.fullmatch(r'([A-Za-z-]+) "(.*)"', line).groups() for line in lines)
+        self.assertEqual(len(lines), len(expected))
+        self.assertNotIn("connect-src", expected["Content-Security-Policy"])
+        expected["Content-Security-Policy"] += "; connect-src 'self' https://${SnapshotCdn.DomainName}"
+        self.assertEqual(sent, expected)
+        self.assertGreaterEqual(security["StrictTransportSecurity"]["AccessControlMaxAgeSec"], 31536000)
+
     def test_ssm_scope(self):
         statements = properties("HostRole")["Policies"][0]["PolicyDocument"]["Statement"]
         for action in ("ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory"):

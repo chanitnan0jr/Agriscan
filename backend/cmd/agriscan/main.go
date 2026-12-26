@@ -93,8 +93,7 @@ func resolveBoundedInt(name, raw string, def, lo, hi int) (int, error) {
 }
 
 func resolveWeatherWindow() (int, error) {
-	const name = "WEATHER_MAX_WINDOW_DAYS"
-	return resolveBoundedInt(name, os.Getenv(name), 30, 1, 366)
+	return resolveBoundedInt("WEATHER_MAX_WINDOW_DAYS", os.Getenv("WEATHER_MAX_WINDOW_DAYS"), 30, 1, 366)
 }
 
 func runServe(ctx context.Context) error {
