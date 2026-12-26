@@ -1,7 +1,20 @@
 /* Workspace design system — rules: .agents/rules/frontend-design-system.md
    Shared by every feature page; feature-only rules stay in features/<name>/<Name>.css. */
-:root { --ws-border: #e5dfd6; --ws-border-strong: #d3cac0; --ws-surface-subtle: #f3efe9; }
-.app-dark { --ws-border: rgb(244 236 230 / 11%); --ws-border-strong: rgb(244 236 230 / 21%); --ws-surface-subtle: #262123; }
+:root {
+  --ws-border: #e5dfd6;
+  --ws-border-strong: #d3cac0;
+  --ws-surface-subtle: #f3efe9;
+  --ws-primary-bg: #7a1f28;
+  --ws-primary-hover: #5e151d;
+  --ws-primary-ink: #ffffff;
+}
+.app-dark {
+  --ws-border: rgb(244 236 230 / 11%);
+  --ws-border-strong: rgb(244 236 230 / 21%);
+  --ws-surface-subtle: #262123;
+  --ws-primary-bg: #c43c4a;
+  --ws-primary-hover: #cd4452;
+}
 [data-tone="brand"] { --tone: var(--color-brand); }
 [data-tone="completed"], [data-tone="negative"], [data-tone="success"] { --tone: var(--color-success); }
 [data-tone="in_progress"], [data-tone="warning"] { --tone: var(--color-warning); }
@@ -56,9 +69,6 @@
 .ws-shell {
   --color-brand: #7a1f28;
   --color-brand-hover: #5e151d;
-  --ws-primary-bg: #7a1f28;
-  --ws-primary-hover: #5e151d;
-  --ws-primary-ink: #ffffff;
   --color-body: #1f1c1b;
   --color-editorial: #1f1c1b;
   --color-muted: #6e6763;
@@ -83,9 +93,6 @@
 .app-dark .ws-shell {
   --color-brand: #f0a1ab;
   --color-brand-hover: #f7c2c9;
-  --ws-primary-bg: #c43c4a;
-  --ws-primary-hover: #cd4452;
-  --ws-primary-ink: #ffffff;
   --color-body: #f4efea;
   --color-editorial: #f7f2ee;
   --color-muted: #9e938c;

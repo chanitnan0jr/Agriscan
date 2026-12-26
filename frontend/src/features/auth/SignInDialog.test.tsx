@@ -120,6 +120,8 @@ describe('SignInDialog', () => {
 
     const passwordInput = screen.getByLabelText('Password')
     expect(passwordInput).toHaveAttribute('type', 'password')
+    expect(passwordInput).toHaveClass('ws-field', 'pe-11!') // room for the button over its end
+    expect(screen.getByLabelText('Email address')).not.toHaveClass('pe-11!')
     const toggle = screen.getByRole('button', { name: 'Show password' })
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
