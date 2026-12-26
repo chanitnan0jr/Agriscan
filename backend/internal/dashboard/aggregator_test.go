@@ -2,7 +2,11 @@ package dashboard
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
 func TestBuildSectionsInternalAndEmpty(t *testing.T) {
@@ -144,5 +148,80 @@ func TestBuildSectionsInternalAndEmpty(t *testing.T) {
 	capped := BuildSections(manyCombos, FilterOptions{})
 	if len(capped.CoContamination.Intersections) != maxIntersections {
 		t.Fatalf("intersections len = %d, want %d", len(capped.CoContamination.Intersections), maxIntersections)
+	}
+}
+
+func TestUniqueSorted(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"out of order", []string{"DON", "T1", "T-2"}, []string{"DON", "T-2", "T1"}},
+		{"duplicate", []string{"DON", "DON"}, []string{"DON"}},
+		{"lowercase", []string{"DON", "ota"}, []string{"DON", "OTA"}},
+		{"spaces", []string{" OTA "}, []string{"OTA"}},
+		{"empty code", []string{"", "DON"}, []string{"DON"}},
+		{"nil", nil, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := slices.Clone(tc.in)
+			if got := uniqueSorted(tc.in); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("uniqueSorted(%q) = %#v, want %#v", before, got, tc.want)
+			}
+			if !slices.Equal(tc.in, before) {
+				t.Errorf("input changed from %q to %q", before, tc.in)
+			}
+		})
+	}
+}
+
+func TestUniqueSortedNoAlloc(t *testing.T) {
+	in := []string{"AFB1", "DON", "T-2", "Ω"}
+	want := slices.Clone(in)
+	var got []string
+	allocs := testing.AllocsPerRun(100, func() { got = uniqueSorted(in) })
+	if !slices.Equal(got, want) || allocs != 0 {
+		t.Fatalf("uniqueSorted = %q, %.2f allocs/run, want %q, zero allocs", got, allocs, want)
+	}
+}
+
+func TestBuildSectionsToxinOrder(t *testing.T) {
+	t.Parallel()
+
+	tested, positive := []string{"DON", "T-2", "T1"}, []string{"T-2", "T1"}
+	row := SampleRow{
+		Region: "North", Province: "Chiang Mai", SubType: "Corn",
+		TestedToxins:   slices.Clone(tested),
+		PositiveToxins: slices.Clone(positive),
+	}
+	want := BuildSections([]SampleRow{row}, FilterOptions{})
+	if !slices.Equal(row.TestedToxins, tested) || !slices.Equal(row.PositiveToxins, positive) {
+		t.Fatalf("BuildSections modified caller's lists: %+v", row)
+	}
+	row.TestedToxins = []string{"T1", "DON", "T-2"}
+	row.PositiveToxins = []string{"T1", "T-2"}
+	if got := BuildSections([]SampleRow{row}, FilterOptions{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("toxin order changed sections: got %+v, want %+v", got, want)
+	}
+}
+
+func BenchmarkBuildSections(b *testing.B) {
+	codes := samples.TemplateToxinCodes()
+	slices.Sort(codes)
+	rows := make([]SampleRow, 50_000)
+	for i := range rows {
+		start := i % (len(codes) - 2)
+		rows[i] = SampleRow{
+			Region: "North", Province: "Chiang Mai", SubType: "Corn", CollectionDate: "2026-03-01",
+			TestedToxins:   slices.Clone(codes),
+			PositiveToxins: slices.Clone(codes[start : start+3]),
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		BuildSections(rows, FilterOptions{})
 	}
 }
