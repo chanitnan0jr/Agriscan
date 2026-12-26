@@ -30,6 +30,24 @@ aws sts get-caller-identity
 | CloudFrontPrefixList | ID ของ prefix list สำหรับ CloudFront origin ใน Region นี้ |
 | MonthlyBudgetUsd | งบทั้งบัญชีต่อเดือน หน่วย USD ขั้นต่ำ 1 |
 
+## Local AWS Emulator
+
+เทสนี้รันบนเครื่องของผู้พัฒนาเท่านั้น CI ไม่ได้รัน ให้รันเองเมื่อแก้ไฟล์ใน `infra/aws` หรือ migration
+
+บน Linux ให้ดาวน์โหลด [แพ็กเกจ AWS Emulator รุ่น 1.0.1397](https://docs.aws.amazon.com/emulator/latest/userguide/versioning.html) พร้อมไฟล์ `.sig` ตามสถาปัตยกรรมเครื่อง เทียบ fingerprint ของกุญแจ AWS และรัน `gpg --verify "$PACKAGE_FILE.sig" "$PACKAGE_FILE"` ตาม [คู่มือตรวจลายเซ็นของ AWS](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html) ก่อนติดตั้ง จากนั้นตรวจรุ่นด้วย `aws-emulator -v`
+
+ให้ AWS CLI v2 และเครื่องมือ PostgreSQL 16 (`initdb`, `pg_ctl`, `postgres`, `pg_isready`, `psql`, `pg_dump`, `pg_restore`) อยู่ใน PATH แล้วรันจาก root ของ repo ด้วย Python 3 ที่มี PyYAML หากติดตั้ง `goose` เทสจะเรียกใช้จริง หากไม่มีก็ใช้ `psql` รัน SQL ของ migration
+
+```bash
+python3 scripts/ci/test_local_aws.py
+# ถ้า binary อยู่นอก PATH
+AWS_EMULATOR=/path/to/aws-emulator python3 scripts/ci/test_local_aws.py
+```
+
+เทสเปิด emulator ด้วย `--telemetry off` ใช้พอร์ตชั่วคราวและ credentials ของ emulator แล้วตรวจการสร้าง stack, backup และ restore, deploy ซ้ำ, การหยุดก่อน migration เมื่อถัง backup หาย และการเผยแพร่ snapshot แบบห้ามเขียนทับ version เก่า โดยใช้ Docker stand-in เรียกเครื่องมือ PostgreSQL ในเครื่อง
+
+การยืนยันสิทธิ์ของ IAM roles, การรัน SSM บน EC2, การใช้งาน EBS และ CloudFront และการส่ง ECR exclusion filters ผ่าน CloudFormation ต้องตรวจบน AWS จริง เทสนี้ตั้ง filters ผ่าน ECR API หลังสร้าง stack เพื่อรองรับข้อจำกัดของ emulator
+
 ## สร้างครั้งแรก
 
 - เลือก AWS Region และ public Route 53 hosted zone ที่ใช้งานอยู่ เตรียมชื่อ DNS สำหรับ API origin ใน zone นั้น และใช้ ID ของ managed prefix list ชื่อ `com.amazonaws.global.cloudfront.origin-facing` ใน Region ที่เลือก
