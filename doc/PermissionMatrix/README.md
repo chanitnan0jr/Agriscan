@@ -16,7 +16,7 @@
 | นำเข้าผลตรวจหรือเขียนทับ Sample เดิม `sample:import_results` | — | ตน | แล็บ |
 | ลงทะเบียน Sample ทีละตัว `sample:create` | — | สร้างในชื่อตน | สร้างในชื่อตน |
 | แก้ไข Sample และผลตรวจทีละตัว `sample:edit` | — | ตน | แล็บ |
-| ลบ Sample ทีละตัว `sample:delete` | — | — | แล็บ |
+| ลบ Sample ทีละตัวหรือหลายตัวพร้อมกัน `sample:delete` | — | — | แล็บ |
 | อนุมัติขั้นตอนถัดไปของ Sample `sample:advance_process` | — | — | แล็บ |
 | เปิดรายการและรายละเอียดรายตัวอย่าง `sample:view_list_detail` | — | ตน | แล็บ |
 | ส่งออกข้อมูลรายตัวอย่าง `sample:export_records` | — | ตน | แล็บ |

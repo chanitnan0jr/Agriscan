@@ -1,26 +1,45 @@
 package samples
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/locations"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
+// DefaultMaxDelete is the default cap on distinct sample IDs in one bulk delete request.
+const DefaultMaxDelete = 100
+
+// Config configures the samples service limits.
+type Config struct {
+	// MaxFilterValues caps repeated region/province/sub_type values per field (default DefaultMaxFilterValues).
+	MaxFilterValues int
+	// MaxDelete caps distinct sample IDs deleted in one request (default DefaultMaxDelete).
+	MaxDelete int
+}
+
 // Service implements scoped sample listing and detail business logic.
 type Service struct {
 	store           Store
 	maxFilterValues int
+	maxDelete       int
 	now             func() time.Time
 }
 
-// NewService constructs a samples Service backed by store, capping repeated filter values per field at maxFilterValues.
-func NewService(store Store, maxFilterValues int) *Service {
-	return &Service{store: store, maxFilterValues: maxFilterValues, now: time.Now}
+// NewService constructs a samples Service backed by store with the limits in cfg.
+func NewService(store Store, cfg Config) *Service {
+	return &Service{
+		store:           store,
+		maxFilterValues: cfg.MaxFilterValues,
+		maxDelete:       cmp.Or(max(0, cfg.MaxDelete), DefaultMaxDelete),
+		now:             time.Now,
+	}
 }
 
 // List normalizes pagination, validates query filters, and fetches scoped samples.
@@ -160,6 +179,42 @@ func (s *Service) Delete(ctx context.Context, scope rbac.ScopeFilter, sampleID s
 		return fmt.Errorf("%w: sample_id is required", ErrValidation)
 	}
 	return s.store.DeleteSample(ctx, id, scope)
+}
+
+// DeleteSamples removes several samples in one all-or-nothing transaction after trimming and deduplicating their IDs.
+// DataScope is enforced by the store under lock.
+func (s *Service) DeleteSamples(ctx context.Context, scope rbac.ScopeFilter, req DeleteSamplesRequest) error {
+	ids, err := normalizeDeleteIDs(req.SampleIDs, s.maxDelete)
+	if err != nil {
+		return err
+	}
+	return s.store.DeleteSamples(ctx, ids, scope)
+}
+
+func normalizeDeleteIDs(raw []string, maxIDs int) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("%w: sample_ids must contain at least one sample_id", ErrValidation)
+	}
+	ids := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, rawID := range raw {
+		id := strings.TrimSpace(rawID)
+		switch {
+		case id == "":
+			return nil, fmt.Errorf("%w: sample_ids must not contain an empty sample_id", ErrValidation)
+		case !utf8.ValidString(id) || strings.ContainsRune(id, 0):
+			return nil, fmt.Errorf("%w: sample_ids must be valid UTF-8 without NUL", ErrValidation)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) > maxIDs {
+		return nil, fmt.Errorf("%w: sample_ids accepts at most %d values", ErrValidation, maxIDs)
+	}
+	return ids, nil
 }
 
 // AdvanceProcess approves the next process step of one sample; order, version and DataScope are enforced by the store under lock.

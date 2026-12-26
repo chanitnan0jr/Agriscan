@@ -64,6 +64,8 @@ func (stubSamplesStore) UpdateSample(context.Context, string, rbac.ScopeFilter, 
 
 func (stubSamplesStore) DeleteSample(context.Context, string, rbac.ScopeFilter) error { return nil }
 
+func (stubSamplesStore) DeleteSamples(context.Context, []string, rbac.ScopeFilter) error { return nil }
+
 func (stubSamplesStore) AdvanceProcess(context.Context, string, rbac.ScopeFilter, samples.ProcessStepInput) (samples.SampleDetail, error) {
 	return samples.SampleDetail{}, nil
 }
@@ -77,7 +79,7 @@ func testHandlers(t *testing.T) appHandlers {
 	}
 	return appHandlers{
 		auth:      auth.NewHandler(auth.NewService(nil, auth.NewTokenManager(signer), nil), false),
-		samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, 20)),
+		samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, samples.Config{MaxFilterValues: 20})),
 		users:     users.NewHandler(users.NewService(nil, users.Config{})),
 		audit:     audit.NewHandler(audit.NewService(nil)),
 		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
@@ -314,6 +316,9 @@ func TestRunServe(t *testing.T) {
 		{"WEATHER_MAX_WINDOW_DAYS", "abc"},
 		{"SAMPLES_MAX_FILTER_VALUES", "0"},
 		{"SAMPLES_MAX_FILTER_VALUES", "x"},
+		{"SAMPLES_MAX_DELETE", "0"},
+		{"SAMPLES_MAX_DELETE", "251"},
+		{"SAMPLES_MAX_DELETE", "x"},
 	} {
 		t.Setenv(tc.name, tc.value)
 		if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid "+tc.name) {
@@ -430,7 +435,7 @@ func TestAccountFlowThroughRealMux(t *testing.T) {
 	usersSvc := users.NewService(users.NewPGStore(pool), users.Config{})
 	h := newHandler(pool.Ping, "", slog.New(slog.NewJSONHandler(&logs, nil)), appHandlers{
 		auth:      auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false),
-		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), 20)),
+		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), samples.Config{MaxFilterValues: 20})),
 		users:     users.NewHandler(usersSvc),
 		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
 		export:    export.NewHandler(export.NewService(nil, export.Config{})),

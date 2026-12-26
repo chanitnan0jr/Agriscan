@@ -56,7 +56,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		},
 	}
 
-	h := NewHandler(NewService(store, 20))
+	h := NewHandler(NewService(store, Config{MaxFilterValues: 20}))
 	mux := http.NewServeMux()
 	h.Register(mux)
 
@@ -141,7 +141,7 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 			t.Fatalf("multi-value forwarding: code=%d filter=%+v", rec.Code, lastFilter)
 		}
 		strict := http.NewServeMux()
-		NewHandler(NewService(store, 2)).Register(strict)
+		NewHandler(NewService(store, Config{MaxFilterValues: 2})).Register(strict)
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/samples?region=a&region=b&region=c", nil)
 		req = req.WithContext(rbac.WithIdentity(req.Context(), researcher))
 		over := httptest.NewRecorder()
@@ -260,7 +260,7 @@ func TestListFilterOptionsHTTP(t *testing.T) {
 			return FilterOptions{}, errors.New("database unavailable")
 		}
 	}}
-	NewHandler(NewService(store, 20)).Register(mux)
+	NewHandler(NewService(store, Config{MaxFilterValues: 20})).Register(mux)
 	for _, tc := range []struct {
 		id     int64
 		role   rbac.Role
@@ -357,7 +357,7 @@ func TestHandlerWrites(t *testing.T) {
 		},
 	}
 	mux := http.NewServeMux()
-	NewHandler(NewService(store, 20)).Register(mux)
+	NewHandler(NewService(store, Config{MaxFilterValues: 20})).Register(mux)
 
 	do := func(method, target, body string, actor *rbac.Identity) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
@@ -375,7 +375,7 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("RBAC: guest 401, researcher cannot delete, unknown role 403", func(t *testing.T) {
 		t.Parallel()
-		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}, {"POST", "/api/v1/samples/A/process-steps"}} {
+		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}, {"POST", "/api/v1/samples/A/process-steps"}, {"POST", "/api/v1/sample-deletions"}} {
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", nil), http.StatusUnauthorized, "MISSING_TOKEN")
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", &rbac.Identity{UserID: 5, Role: "none"}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 		}
@@ -476,5 +476,105 @@ func TestHandlerWrites(t *testing.T) {
 		assertSampleProblem(t, do("PATCH", "/api/v1/samples/DUP", patchBody, admin), http.StatusConflict, "DUPLICATE_SAMPLE_ID")
 		assertSampleProblem(t, do("PATCH", "/api/v1/samples/%20", patchBody, admin), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertSampleProblem(t, do("DELETE", "/api/v1/samples/%20", "", admin), http.StatusBadRequest, "VALIDATION_ERROR")
+	})
+}
+
+func TestHandlerDeleteSamples(t *testing.T) {
+	t.Parallel()
+	var gotIDs []string
+	var gotScope rbac.ScopeFilter
+	calls := 0
+	var fail error
+	store := &stubStore{deleteManyFn: func(_ context.Context, ids []string, sc rbac.ScopeFilter) error {
+		calls++
+		gotIDs, gotScope = ids, sc
+		return fail
+	}}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, Config{MaxFilterValues: 20, MaxDelete: 2})).Register(mux)
+	do := func(body string, actor *rbac.Identity) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/sample-deletions", strings.NewReader(body))
+		if actor != nil {
+			req = req.WithContext(rbac.WithIdentity(req.Context(), *actor))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	researcher := &rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
+	admin := &rbac.Identity{UserID: 1, Role: rbac.RoleAdministrator}
+
+	t.Run("checks authentication and permission before reading the body", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			actor  *rbac.Identity
+			status int
+			code   string
+		}{
+			{"guest", nil, http.StatusUnauthorized, "MISSING_TOKEN"},
+			{"unknown role", &rbac.Identity{UserID: 5, Role: "none"}, http.StatusForbidden, "INSUFFICIENT_PERMISSION"},
+			{"researcher", researcher, http.StatusForbidden, "INSUFFICIENT_PERMISSION"},
+		} {
+			assertSampleProblem(t, do(`{`, tc.actor), tc.status, tc.code)
+		}
+		if calls != 0 {
+			t.Fatalf("store called %d times for refused requests", calls)
+		}
+	})
+
+	t.Run("admin deletes trimmed unique IDs and answers 204", func(t *testing.T) {
+		gotIDs, calls, fail = nil, 0, nil
+		rec := do(`{"sample_ids":[" A ","B","A"]}`, admin)
+		if rec.Code != http.StatusNoContent || rec.Header().Get("Cache-Control") != "no-store" || rec.Body.Len() != 0 || !slices.Equal(gotIDs, []string{"A", "B"}) ||
+			gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || calls != 1 {
+			t.Fatalf("delete: code=%d body=%q ids=%v scope=%+v calls=%d", rec.Code, rec.Body.String(), gotIDs, gotScope, calls)
+		}
+	})
+
+	t.Run("malformed request bodies, blank IDs and over-limit lists are 400", func(t *testing.T) {
+		gotIDs, calls, fail = nil, 0, nil
+		for _, tc := range []struct {
+			body string
+			want string
+		}{
+			{`{`, "valid JSON"},
+			{`{"sample_ids":["A"]} {}`, "exactly one JSON object"},
+			{`{"nope":1}`, "unknown field"},
+			{`{"sample_ids":"A"}`, "wrong type"},
+			{`{"sample_ids":[]}`, "sample_ids"},
+			{`{"sample_ids":["A"," "]}`, "sample_ids"},
+			{`{"sample_ids":["A","B","C"]}`, "at most 2 values"},
+		} {
+			rec := do(tc.body, admin)
+			assertSampleProblem(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+			if !strings.Contains(rec.Body.String(), tc.want) {
+				t.Errorf("%s: body = %s, want %q", tc.body, rec.Body.String(), tc.want)
+			}
+		}
+		if calls != 0 {
+			t.Fatalf("store called %d times for malformed requests", calls)
+		}
+	})
+
+	t.Run("missing IDs answer 404 with every missing ID in errors[]", func(t *testing.T) {
+		gotIDs, calls, fail = nil, 0, &MissingSamplesError{IDs: []string{"A", "B"}}
+		rec := do(`{"sample_ids":["A","B"]}`, admin)
+		assertSampleProblem(t, rec, http.StatusNotFound, "RESOURCE_NOT_FOUND")
+		var prob platform.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		want := []platform.FieldError{{Field: "sample_ids", Code: "NOT_FOUND", Message: "A"}, {Field: "sample_ids", Code: "NOT_FOUND", Message: "B"}}
+		if !slices.Equal(prob.Errors, want) || calls != 1 || !slices.Equal(gotIDs, []string{"A", "B"}) {
+			t.Fatalf("problem=%+v errors=%+v ids=%v calls=%d", prob, prob.Errors, gotIDs, calls)
+		}
+	})
+
+	t.Run("scope and database errors map like the other writes", func(t *testing.T) {
+		gotIDs, calls = nil, 0
+		fail = ErrScopeForbidden
+		assertSampleProblem(t, do(`{"sample_ids":["A"]}`, admin), http.StatusForbidden, "SCOPE_FORBIDDEN")
+		fail = errors.New("db down")
+		assertSampleProblem(t, do(`{"sample_ids":["A"]}`, admin), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 	})
 }

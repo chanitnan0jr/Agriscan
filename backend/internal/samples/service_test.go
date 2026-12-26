@@ -3,6 +3,7 @@ package samples
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -13,13 +14,14 @@ import (
 )
 
 type stubStore struct {
-	listFn    func(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error)
-	getFn     func(ctx context.Context, sampleID string) (SampleDetail, error)
-	optionsFn func(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
-	createFn  func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
-	updateFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
-	deleteFn  func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
-	advanceFn func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
+	listFn       func(ctx context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error)
+	getFn        func(ctx context.Context, sampleID string) (SampleDetail, error)
+	optionsFn    func(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error)
+	createFn     func(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error)
+	updateFn     func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, patch SamplePatch) (SampleDetail, error)
+	deleteFn     func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
+	deleteManyFn func(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error
+	advanceFn    func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
 }
 
 func (s *stubStore) AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
@@ -36,6 +38,10 @@ func (s *stubStore) UpdateSample(ctx context.Context, sampleID string, scope rba
 
 func (s *stubStore) DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error {
 	return s.deleteFn(ctx, sampleID, scope)
+}
+
+func (s *stubStore) DeleteSamples(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error {
+	return s.deleteManyFn(ctx, sampleIDs, scope)
 }
 
 func (s *stubStore) ListFilterOptions(ctx context.Context, scope rbac.ScopeFilter) (FilterOptions, error) {
@@ -67,7 +73,7 @@ func TestServiceList(t *testing.T) {
 				}
 				return []SampleListItem{wantRow}, 1, wantCounts, nil
 			},
-		}, 20)
+		}, Config{MaxFilterValues: 20})
 
 		res, err := svc.List(ctx, ListFilter{Page: 0, PageSize: 0})
 		if err != nil || res.Page != 1 || res.PageSize != 25 || res.Data == nil || len(res.Data) != 0 {
@@ -102,7 +108,7 @@ func TestServiceList(t *testing.T) {
 				t.Fatalf("unexpected offset boundary filter: %+v", f)
 			}
 			return nil, 0, StatusCounts{}, nil
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		if _, err := svc.List(ctx, ListFilter{Page: math.MaxInt/100 + 2, PageSize: 500}); !errors.Is(err, ErrValidation) || called != 0 {
 			t.Fatalf("overflow should fail before store: error=%v calls=%d", err, called)
 		}
@@ -113,7 +119,7 @@ func TestServiceList(t *testing.T) {
 
 	t.Run("rejects invalid filter enums and date range", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(&stubStore{}, 20)
+		svc := NewService(&stubStore{}, Config{MaxFilterValues: 20})
 		from := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
 		to := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
@@ -139,7 +145,7 @@ func TestServiceList(t *testing.T) {
 			listFn: func(context.Context, ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 				return nil, 0, StatusCounts{}, dbErr
 			},
-		}, 20)
+		}, Config{MaxFilterValues: 20})
 		if _, err := svc.List(ctx, ListFilter{}); !errors.Is(err, dbErr) {
 			t.Fatalf("expected dbErr, got %v", err)
 		}
@@ -159,7 +165,7 @@ func TestServiceGetBySampleID(t *testing.T) {
 				gotID = sid
 				return SampleDetail{}, ErrNotFound
 			},
-		}, 20)
+		}, Config{MaxFilterValues: 20})
 		if _, err := svc.GetBySampleID(ctx, rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeOwnSamples}, "   "); !errors.Is(err, ErrValidation) {
 			t.Fatalf("expected ErrValidation for blank id")
 		}
@@ -184,7 +190,7 @@ func TestServiceGetBySampleID(t *testing.T) {
 					}, nil
 				}
 			},
-		}, 20)
+		}, Config{MaxFilterValues: 20})
 
 		for _, tc := range []struct {
 			name  string
@@ -222,7 +228,7 @@ func TestServiceListFilterOptions(t *testing.T) {
 		}
 		return FilterOptions{Locations: []SampleLocation{want}, SubTypes: []string{"Maize", "Rice"}}, nil
 	}}
-	service := NewService(store, 20)
+	service := NewService(store, Config{MaxFilterValues: 20})
 	options, err := service.ListFilterOptions(t.Context(), scope)
 	if err != nil || len(options.Locations) != 1 || options.Locations[0] != want || len(options.SubTypes) != 2 || options.SubTypes[1] != "Rice" {
 		t.Fatalf("options = %+v, err = %v", options, err)
@@ -268,7 +274,7 @@ func TestServiceListRejectsTooManyFilterValues(t *testing.T) {
 	svc := NewService(&stubStore{listFn: func(context.Context, ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
 		called++
 		return nil, 0, StatusCounts{}, nil
-	}}, 2)
+	}}, Config{MaxFilterValues: 2})
 	over := ListFilter{QueryFilter: QueryFilter{Province: []string{"A", "B", "C"}}}
 	if _, err := svc.List(t.Context(), over); !errors.Is(err, ErrValidation) || called != 0 ||
 		err.Error() != "invalid query parameter: province accepts at most 2 values" {
@@ -295,7 +301,7 @@ func TestServiceWrites(t *testing.T) {
 		svc := NewService(&stubStore{createFn: func(_ context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
 			gotIn, gotActor = in, actorID
 			return SampleDetail{MycotoxinResults: []MycotoxinResult{{ToxinCode: "AFB1"}}}, nil
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		svc.now = func() time.Time { return clock }
 		detail, err := svc.Create(ctx, scope, CreateRequest{SubType: "Rice", Region: "Northern", Province: "Chiang Mai", MycotoxinResults: map[string]ToxinInput{"AFB1": "1.5"}})
 		if err != nil || gotActor != 7 || gotIn.IDPrefix != "RIC-2026-" || gotIn.Fields.Status != "completed" || detail.MycotoxinResults[0].Label == "" {
@@ -307,7 +313,7 @@ func TestServiceWrites(t *testing.T) {
 		t.Parallel()
 		svc := NewService(&stubStore{createFn: func(context.Context, CreateInput, int64) (SampleDetail, error) {
 			return SampleDetail{}, ErrDuplicateSampleID
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		if _, err := svc.Create(ctx, scope, CreateRequest{}); issueFields(t, err)["sub_type"] == "" {
 			t.Errorf("expected validation issues, got %v", err)
 		}
@@ -327,7 +333,7 @@ func TestServiceWrites(t *testing.T) {
 				return SampleDetail{}, boom
 			}
 			return SampleDetail{}, nil
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		if _, err := svc.Update(ctx, scope, "  ", PatchRequest{}); !errors.Is(err, ErrValidation) {
 			t.Errorf("blank id err = %v", err)
 		}
@@ -356,7 +362,7 @@ func TestServiceWrites(t *testing.T) {
 				return SampleDetail{}, ErrProcessComplete
 			}
 			return SampleDetail{}, nil
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		if _, err := svc.AdvanceProcess(ctx, scope, " ", ProcessStepRequest{}); !errors.Is(err, ErrValidation) {
 			t.Errorf("blank id err = %v", err)
 		}
@@ -381,12 +387,113 @@ func TestServiceWrites(t *testing.T) {
 		svc := NewService(&stubStore{deleteFn: func(_ context.Context, id string, _ rbac.ScopeFilter) error {
 			gotID = id
 			return ErrNotFound
-		}}, 20)
+		}}, Config{MaxFilterValues: 20})
 		if err := svc.Delete(ctx, scope, " "); !errors.Is(err, ErrValidation) {
 			t.Errorf("blank id err = %v", err)
 		}
 		if err := svc.Delete(ctx, scope, " X-1 "); !errors.Is(err, ErrNotFound) || gotID != "X-1" {
 			t.Errorf("Delete err=%v id=%q", err, gotID)
+		}
+	})
+}
+
+func TestServiceDeleteSamples(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scope := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeLabAllSamples}
+
+	t.Run("trims and deduplicates IDs, keeping first-seen order, and forwards scope", func(t *testing.T) {
+		t.Parallel()
+		var gotIDs []string
+		var gotScope rbac.ScopeFilter
+		svc := NewService(&stubStore{deleteManyFn: func(_ context.Context, ids []string, sc rbac.ScopeFilter) error {
+			gotIDs, gotScope = ids, sc
+			return nil
+		}}, Config{MaxFilterValues: 20})
+		err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: []string{" B ", "A", "B", " A "}})
+		if err != nil || !slices.Equal(gotIDs, []string{"B", "A"}) || gotScope != scope {
+			t.Fatalf("DeleteSamples: ids=%v scope=%+v err=%v", gotIDs, gotScope, err)
+		}
+	})
+
+	t.Run("rejects empty, blank, invalid UTF-8 and NUL IDs before the store", func(t *testing.T) {
+		t.Parallel()
+		called := 0
+		svc := NewService(&stubStore{deleteManyFn: func(context.Context, []string, rbac.ScopeFilter) error {
+			called++
+			return nil
+		}}, Config{MaxFilterValues: 20})
+		for _, req := range []DeleteSamplesRequest{
+			{},
+			{SampleIDs: []string{}},
+			{SampleIDs: []string{"A", " "}},
+			{SampleIDs: []string{"bad\xff"}},
+			{SampleIDs: []string{"bad\x00id"}},
+		} {
+			if err := svc.DeleteSamples(ctx, scope, req); !errors.Is(err, ErrValidation) {
+				t.Errorf("DeleteSamples(%+v) err = %v, want ErrValidation", req, err)
+			}
+		}
+		if called != 0 {
+			t.Fatalf("store called %d times for malformed requests", called)
+		}
+	})
+
+	t.Run("caps distinct IDs at the configured limit and counts duplicates once", func(t *testing.T) {
+		t.Parallel()
+		var got []string
+		svc := NewService(&stubStore{deleteManyFn: func(_ context.Context, ids []string, _ rbac.ScopeFilter) error {
+			got = ids
+			return nil
+		}}, Config{MaxFilterValues: 20, MaxDelete: 2})
+		if err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: []string{"A", "B", "A", "B"}}); err != nil || !slices.Equal(got, []string{"A", "B"}) {
+			t.Fatalf("duplicates at the limit: ids=%v err=%v", got, err)
+		}
+		err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: []string{"A", "B", "C"}})
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "sample_ids accepts at most 2 values") {
+			t.Fatalf("over the limit err = %v", err)
+		}
+	})
+
+	t.Run("defaults to 100 distinct IDs for zero or negative config", func(t *testing.T) {
+		t.Parallel()
+		ids := make([]string, DefaultMaxDelete+1)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("ID-%03d", i)
+		}
+		for _, cfg := range []Config{{MaxFilterValues: 20}, {MaxFilterValues: 20, MaxDelete: -1}} {
+			called := 0
+			svc := NewService(&stubStore{deleteManyFn: func(context.Context, []string, rbac.ScopeFilter) error {
+				called++
+				return nil
+			}}, cfg)
+			if err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: ids[:DefaultMaxDelete]}); err != nil || called != 1 {
+				t.Fatalf("at default limit: called=%d err=%v", called, err)
+			}
+			err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: ids})
+			if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), fmt.Sprintf("at most %d values", DefaultMaxDelete)) {
+				t.Fatalf("over default limit: err=%v", err)
+			}
+		}
+	})
+
+	t.Run("propagates store and missing-ID errors", func(t *testing.T) {
+		t.Parallel()
+		missing := &MissingSamplesError{IDs: []string{"B", "C"}}
+		boom := errors.New("db down")
+		svc := NewService(&stubStore{deleteManyFn: func(_ context.Context, _ []string, _ rbac.ScopeFilter) error {
+			if len(missing.IDs) > 0 {
+				return missing
+			}
+			return boom
+		}}, Config{MaxFilterValues: 20})
+		err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: []string{"A", "B", "C"}})
+		if !errors.Is(err, missing) {
+			t.Fatalf("missing err = %v", err)
+		}
+		missing.IDs = nil
+		if err := svc.DeleteSamples(ctx, scope, DeleteSamplesRequest{SampleIDs: []string{"A"}}); !errors.Is(err, boom) {
+			t.Fatalf("store err = %v, want boom", err)
 		}
 	})
 }

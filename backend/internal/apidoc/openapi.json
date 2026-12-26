@@ -1733,6 +1733,69 @@
         }
       }
     },
+    "/api/v1/sample-deletions": {
+      "post": {
+        "tags": ["Samples"],
+        "operationId": "deleteSamples",
+        "summary": "Delete several samples",
+        "x-summary-th": "ลบหลายตัวอย่างพร้อมกัน",
+        "description": "Deletes every named sample and its results in one transaction. IDs are trimmed and duplicates count once. If any ID is missing nothing is deleted and errors[] lists every missing ID. An administrator may delete at most 100 distinct IDs per request unless the server is configured otherwise.",
+        "x-description-th": "ลบตัวอย่างและผลตรวจทั้งหมดที่ระบุใน transaction เดียว รหัสถูกลบช่องว่างและค่าซ้ำนับครั้งเดียว ถ้ามีรหัสใดไม่พบจะไม่ลบอะไรเลยและ errors[] แสดงทุกรหัสที่ขาด ผู้ดูแลระบบลบได้ไม่เกิน 100 รหัสที่ไม่ซ้ำต่อคำขอ เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:delete"],
+        "security": [{"bearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/DeleteSamplesRequest"},
+              "example": {"sample_ids": ["DEMO-2026-001", "DEMO-2026-002"]}
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "204": {"description": "Deleted.", "x-description-th": "ลบแล้ว"},
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SCOPE_FORBIDDEN", "ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "One or more sample IDs do not exist. errors[] names every missing ID.",
+            "x-description-th": "ไม่พบรหัสตัวอย่างอย่างน้อยหนึ่งรายการ errors[] แสดงทุกรหัสที่ขาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
     "/api/v1/samples/{sample_id}": {
       "get": {
         "tags": ["Samples"],
@@ -3387,8 +3450,8 @@
           "errors": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/FieldError"},
-            "description": "Sent only with field-level 422 answers.",
-            "x-description-th": "ส่งเฉพาะคำตอบ 422 ที่ระบุรายฟิลด์"
+            "description": "Sent with field-level 422 answers, and with 404 when bulk delete lists every missing sample ID.",
+            "x-description-th": "ส่งกับคำตอบ 422 ที่ระบุรายฟิลด์ และกับ 404 เมื่อลบหลายตัวอย่างแล้วมีรหัสที่ขาด"
           }
         },
         "required": ["type", "title", "status", "code", "detail"]
@@ -4090,6 +4153,20 @@
           }
         },
         "required": ["updated_at"]
+      },
+      "DeleteSamplesRequest": {
+        "type": "object",
+        "properties": {
+          "sample_ids": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 64},
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Sample IDs to delete. Trimmed, duplicates count once; at most 100 distinct IDs unless the server is configured otherwise.",
+            "x-description-th": "รหัสตัวอย่างที่จะลบ ตัดช่องว่าง ค่าซ้ำนับครั้งเดียว ไม่เกิน 100 รหัสที่ไม่ซ้ำ เว้นแต่เซิร์ฟเวอร์ตั้งค่าไว้อย่างอื่น"
+          }
+        },
+        "required": ["sample_ids"]
       },
       "ProcessStepRequest": {
         "type": "object",
@@ -4837,7 +4914,7 @@
       "description": "What you asked for is outside your data scope (a researcher reaches only their own samples).",
       "x-description-th": "สิ่งที่ขออยู่นอกขอบเขตข้อมูลของคุณ (นักวิจัยเข้าถึงได้เฉพาะตัวอย่างของตน)"
     },
-    "RESOURCE_NOT_FOUND": {"status": [404], "description": "No sample has this ID.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้"},
+    "RESOURCE_NOT_FOUND": {"status": [404], "description": "No sample has this ID, or some IDs in a bulk delete do not exist.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้ หรือมีบางรหัสที่ระบุให้ลบพร้อมกันไม่มีอยู่"},
     "USER_NOT_FOUND": {"status": [404], "description": "No account has this id.", "x-description-th": "ไม่พบบัญชีนี้"},
     "NO_RECORDS_TO_EXPORT": {
       "status": [404],
@@ -4928,6 +5005,7 @@
   },
   "x-field-error-codes": {
     "MISSING_REQUIRED_FIELD": {"description": "A required value is missing.", "x-description-th": "ไม่ได้กรอกค่าที่จำเป็น"},
+    "NOT_FOUND": {"description": "No sample has this ID.", "x-description-th": "ไม่พบตัวอย่างรหัสนี้"},
     "VALIDATION_ERROR": {
       "description": "The value is too long or has characters that are not allowed.",
       "x-description-th": "ค่ายาวเกินไปหรือมีอักขระที่ไม่อนุญาต"

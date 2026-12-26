@@ -13,16 +13,16 @@
 - **Auth & Caching:** Access Token (เก็บใน Memory) + Signed `httpOnly` Refresh Cookie (`ag_refresh`) ทั้งสองผูกกับ session ของอุปกรณ์หนึ่งเครื่อง (`user_sessions`) และรุ่นของบัญชี (`users.token_version`) · ทุก authenticated endpoint และ RFC 9457 error response ส่ง `Cache-Control: no-store` ยกเว้นคำตอบสำเร็จของ `GET /api/v1/openapi.json` (`private, no-cache` + `ETag`)
 - **Security Headers:** ทุก response แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` ผ่าน [`internal/platform`](../../backend/internal/platform/README.md)
 - **Pagination:** `{ data, total, page, page_size }` (`page=1`, `page_size=25`, max `100`) — Frontend คำนวณ `total_pages = Math.ceil(total / page_size)` เอง `page`/`page_size` ที่ไม่ใช่จำนวนเต็มบวกได้ `400 VALIDATION_ERROR` แต่ `page_size > 100` ถูกลดเหลือ `100` เงียบๆ (ไม่ใช่ error) ([`samples/handler.go`](../../backend/internal/samples/handler.go) `parsePositiveIntParam`, [`samples/service.go`](../../backend/internal/samples/service.go) `List`)
-- **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
+- **Errors (RFC 9457):** `application/problem+json` → `{ type: "about:blank", title, status, code, detail, request_id }` พร้อม header `X-Request-ID` (`errors[] { field, code, message }` มีเฉพาะ `422` แบบรายฟิลด์ เช่น `SAMPLE_INVALID`, `USER_INVALID` และ `404 RESOURCE_NOT_FOUND` ของ `POST /sample-deletions` ที่ระบุทุกรหัสที่ขาด — รายละเอียดแถวผิดของ Import อยู่ใน `failed_rows` ของ response `200` ไม่ใช่ใน problem)
 - **Middleware chain (นอก → ใน):** `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` (เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` ครอบทุก route รวม `/health`) → `auth.Middleware` → `ServeMux` ([`main.go` `newHandler`](../../backend/cmd/agriscan/main.go)) `auth.Middleware` ไม่มี `Authorization` = Guest ผ่านต่อ, มี header แต่ผิดรูปแบบหรือ token ใช้ไม่ได้ = `401 INVALID_TOKEN` ทันทีแม้เป็น route สาธารณะ, ตรวจฐานข้อมูลไม่ได้ = `503 SERVICE_UNAVAILABLE` โดยไม่ส่งต่อ route
 - **Server timeouts:** `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB` (`main.go` `runServe`)
 - **Cookie `ag_refresh`:** `httpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` ตาม env `COOKIE_SECURE`, อายุ 7 วัน · Access Token อายุ 15 นาที (`expires_in = 900`) ([`auth/token.go`](../../backend/internal/auth/token.go))
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (35 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (37 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 10 · Users 6 · Audit 1 · Samples 8 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 10 · Users 6 · Audit 1 · Samples 9 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `/sample-details`, `/sample-filter-options`, `POST /sample-deletions`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
@@ -51,6 +51,7 @@
 | **Samples** | `PATCH /api/v1/samples/{sample_id}` | `sample:edit` (`own`/`lab`) ดูหัวข้อ [2.2](#sample-writes) | แก้ไขบางฟิลด์และผลสารพิษ ต้องส่ง `updated_at` ที่อ่านมา → `200 SampleDetail` · `404` · `403 SCOPE_FORBIDDEN` · `409 VERSION_CONFLICT` · `422 SAMPLE_INVALID` |
 | **Samples** | `POST /api/v1/samples/{sample_id}/process-steps` | `sample:advance_process` (`lab`, เฉพาะ Administrator) ดูหัวข้อ [2.2](#sample-writes) | อนุมัติขั้นตอนถัดไปของกระบวนการ → `200 SampleDetail` · `404` · `403 INSUFFICIENT_PERMISSION` · `409 PROCESS_STEP_OUT_OF_ORDER` / `PROCESS_COMPLETE` / `VERSION_CONFLICT` · `422 SAMPLE_INVALID` |
 | **Samples** | `DELETE /api/v1/samples/{sample_id}` | `sample:delete` (`lab`, เฉพาะ Administrator) | ลบ Sample และผลสารพิษทั้งหมด (`ON DELETE CASCADE`) → `204` · `404 RESOURCE_NOT_FOUND` · Researcher `403 INSUFFICIENT_PERMISSION` |
+| **Samples** | `POST /api/v1/sample-deletions` | `sample:delete` (`lab`, เฉพาะ Administrator) ดูหัวข้อ [2.2](#sample-writes) | JSON `{ sample_ids: string[] }` ≤ 64 KiB (`DisallowUnknownFields`) ตัดช่องว่าง ค่าซ้ำนับครั้งเดียว ไม่เกิน `SAMPLES_MAX_DELETE` รหัสไม่ซ้ำ (ค่าเริ่มต้น 100 ช่วง 1–250) → ลบทุก Sample และผลตรวจใน transaction เดียว → `204` · รหัสไม่พบอย่างน้อยหนึ่งรายการจะไม่ลบอะไรเลยและคืน `404 RESOURCE_NOT_FOUND` พร้อม `errors[] { field: "sample_ids", code: "NOT_FOUND", message: <รหัส> }` ครบทุกรหัส · `400 VALIDATION_ERROR` · Researcher `403 INSUFFICIENT_PERMISSION` |
 | **Export** | `GET /api/v1/samples/export` | `sample:export_records` (`own`/`lab`) + rate limit | Query: `format=csv\|xlsx` (ผิด/ขาด → `400`), `sample_id?` แบบซ้ำได้ หรือ `sample_ids?` แบบเดิม (คั่น `,`, ไม่ซ้ำ ≤ 1000 รหัส) และ filter params เดียวกับ `GET /samples` (รวม `sample_type` และ `sort`; ตัวกรองถูกบันทึกใน `audit_logs.metadata.filters` เป็น array รวม `sample_type`) → Stream `text/csv; charset=utf-8` (UTF-8 BOM) หรือ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` พร้อม `Content-Disposition: attachment; filename="samples_export_<UTC yyyymmddThhmmssZ>.<csv\|xlsx>"` แสดง `"<LOD"` + เขียน `audit_logs` · `404 NO_RECORDS_TO_EXPORT` เมื่อได้ 0 แถว · `403 SCOPE_FORBIDDEN` เมื่อขอรหัสนอก `own_samples` · XLSX เกิน 10,000 แถว → `400 VALIDATION_ERROR` (ให้ใช้ CSV หรือกรองเพิ่ม) · export พร้อมกันเกิน 2 งาน → `429 RATE_LIMIT_EXCEEDED` + `Retry-After: 1` |
 | **Import** | `GET /api/v1/import-templates` | ต้องเข้าสู่ระบบ (Guest `401 MISSING_TOKEN`) + `sample:import_create` หรือ `sample:import_results` ตามโหมด (ตรวจใน service ไม่ใช้ `rbac.Require`, ไม่มี rate limit) | `mode=create\|update`, `format=csv\|xlsx` → แม่แบบสำหรับโหมดที่ขอ ชื่อไฟล์ `agriscan-<mode>-template.<ext>` (หัวคอลัมน์เท่านั้น ไม่มีแถวข้อมูล) · แม่แบบ `create` มี 13 คอลัมน์รายละเอียดตัวอย่างเท่านั้น เพิ่มคอลัมน์สารพิษด้วยรหัสเองเมื่อมีผลตรวจ · แม่แบบ `update` มี `sample_id`, `screening_result` + 40 คอลัมน์สารพิษ · mode/format ผิด `400` |
 | **Import** | `GET /api/v1/import-templates?mode=update&format=columns` | `sample:import_results` | คืน `{ columns: string[] }` จาก catalog สำหรับแม่แบบ Update ที่เลือกคอลัมน์เอง |
@@ -137,7 +138,7 @@
 
 <a id="sample-writes"></a>
 
-### 2.2 เขียน Sample ทีละตัว (`POST` / `PATCH` / `DELETE /api/v1/samples`)
+### 2.2 เขียน Sample (`POST` / `PATCH` / `DELETE /api/v1/samples` และ `POST /api/v1/sample-deletions`)
 
 กติกาตรวจค่าใช้ชุดเดียวกับ Import (`samples.ParseToxinCell`, catalog สารพิษ 41 ชนิด, enum เดียวกัน) ข้อผิดพลาดเชิงความหมายทั้งหมดถูกรวมแล้วตอบ `422 SAMPLE_INVALID` พร้อม `errors[]` ใน problem+json: `{ type, title, status, code, detail, request_id?, errors: [{ field, code, message }] }` โดย `code` ระดับฟิลด์ใช้ชุดเดียวกับ `failed_rows` (`MISSING_REQUIRED_FIELD`, `INVALID_ENUM` (รวมจังหวัดที่ไม่รู้จัก field `province`), `REGION_MISMATCH` (field `region`), `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `RESERVED_SAMPLE_ID`, `VALIDATION_ERROR` (ยาวเกิน), `INVALID_TEXT` (UTF-8 ผิด/NUL)) เพิ่ม `INVALID_TOXIN_CODE`, `DUPLICATE_TOXIN`, `NO_UPDATABLE_FIELDS` (field `body`) ชื่อฟิลด์ผลสารพิษเป็น `mycotoxin_results.<รหัสที่ส่งมา>`
 
@@ -214,6 +215,18 @@
 - **`process_logs[]`** ใน `SampleDetail` เรียงจากขั้นแรกไปล่าสุด: `{ state, test_id, notes, conducted_by, performed_by, created_at }` · `test_id`/`notes`/`performed_by` เป็น `""` เมื่อไม่ระบุ · `conducted_by` เป็นชื่อบัญชี (หรือ email ถ้าไม่มีชื่อ) และเป็น `null` เมื่อบัญชีถูกลบ
 
 **`DELETE /api/v1/samples/{sample_id}`** (สิทธิ์ `sample:delete`) ไม่มี body → `204` เฉพาะ Administrator (`lab_all_samples`) ตาม legacy `SampleViewSet.destroy` ที่ใช้ `IsAdmin` ผลสารพิษและประวัติขั้นตอนถูกลบตาม FK (`mycotoxin_results`, `sample_process_logs` `ON DELETE CASCADE`) ไม่พบ → `404`
+
+**`POST /api/v1/sample-deletions`** (สิทธิ์ `sample:delete`, เฉพาะ Administrator, ไม่มี rate limit)
+
+```jsonc
+{
+  "sample_ids": ["DEMO-2026-001", "DEMO-2026-002"] // บังคับ; ตัดช่องว่าง ค่าซ้ำนับครั้งเดียว
+}
+```
+
+- ลบทุก Sample ที่ระบุพร้อมผลสารพิษใน transaction เดียวแบบ all-or-nothing: ล็อกทุกแถวก่อนด้วย `SELECT … FOR UPDATE` เรียงตาม `id` (`ORDER BY id`) แล้วจึงลบทีละแถวและเขียน `audit_logs` ของแต่ละ Sample แบบเดียวกับ `DELETE /samples/{sample_id}` (`action = "sample.delete"`, `resource_id` = รหัสตัวอย่างนั้น พร้อมสำเนาเต็มของ `fields`, `results_deleted`, `result_units`, `result_notes`, `process_logs`)
+- Body JSON ≤ 64 KiB (`DisallowUnknownFields`): `sample_ids` ต้องเป็นอาเรย์ของสตริงที่ตัดช่องว่างแล้วไม่ว่าง ไม่ซ้ำกันเกิน `SAMPLES_MAX_DELETE` ค่า (ค่าเริ่มต้น `100`, ช่วง `1`–`250`) เกิน ผิดรูปแบบ หรือมีค่าว่าง → `400 VALIDATION_ERROR` (ข้อความระบุเพดาน)
+- ถ้ามีรหัสใดไม่พบอย่างน้อยหนึ่งรหัส ระบบไม่ลบอะไรและไม่เขียน audit แล้วตอบ `404 RESOURCE_NOT_FOUND` พร้อม `errors[]` หนึ่งรายการต่อรหัสที่ขาด (`field: "sample_ids"`, `code: "NOT_FOUND"`, `message` = รหัสตัวอย่าง) ครบทุกตัว · รหัสอยู่นอกขอบเขตตาม DataScope ตรวจใต้ lock → `403 SCOPE_FORBIDDEN`
 
 **Audit** ทุกครั้งที่สำเร็จ เขียน `audit_logs` ใน transaction เดียวกับการเขียน: `action` = `sample.create` | `sample.update` | `sample.process_step` | `sample.delete`, `resource_type='sample'`, `resource_id` = `sample_id`, `actor_id` = ผู้เรียก, `metadata` = `{ fields: { <ฟิลด์>: { from, to } }, results: { <toxin>: { from, to } }, result_units?, result_notes? }` (`to: null` ใน `results` = ผลถูกลบ และมี `result_units`/`result_notes` ของผลที่ลบเมื่อไม่ใช่ค่าเริ่มต้น; process_step: `{ process: { from, to }, test_id, notes, performed_by, fields }`; delete เป็นสำเนาเต็มของสิ่งที่ถูกลบ อ่านใน transaction เดียวกัน: `{ fields: {<ฟิลด์>: { from, to: null }}, results_deleted: { <toxin>: "<ค่า>" | "<LOD" }, result_units?, result_notes?, process_logs?: [{ state, test_id, notes, performed_by, conducted_by_id, created_at }] }` โดย `fields` รวม `recorded_by_id`, `received_at`, `created_at` และ `result_units`/`result_notes` มีเฉพาะสารพิษที่หน่วยไม่ใช่ `ug_kg` หรือมีหมายเหตุ) · `from` เก็บข้อความเต็มเพราะเป็นสำเนาสุดท้ายของค่าเดิม ส่วน `to`, `test_id`, `notes`, `performed_by` ที่ยาวกว่า 200 ตัวอักษรถูกตัดเพราะค่าเต็มอยู่ในตาราง · ไม่มี secret · ค่าผลสารพิษที่ต่ำกว่า LOD บันทึกเป็น `"<LOD"`
 
@@ -349,7 +362,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `404` | `USER_NOT_FOUND` | ไม่พบบัญชีตาม `id` |
 | `409` | `SELF_CHANGE_FORBIDDEN`, `USER_HAS_ACTIVITY` | กติกาจัดการบัญชี (ดู [2.3](#accounts)) · `VERSION_CONFLICT` ใช้กับ `PATCH /users/{id}` ด้วย |
 | `422` | `ACCOUNT_INVALID`, `PASSWORD_INVALID`, `USER_INVALID` | ค่าบัญชีไม่ผ่านการตรวจ มี `errors[] { field, code, message }` |
-| `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · ตัวกรอง Export ได้ 0 แถว |
+| `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · `POST /sample-deletions` มีรหัสใน `sample_ids` ไม่พบอย่างน้อยหนึ่งรหัส (ไม่ลบอะไรเลย และ `errors[]` ระบุทุกรหัสที่ขาด) · ตัวกรอง Export ได้ 0 แถว |
 | `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
 | `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `region`, `province`) |
 | `409` | `IMPORT_IN_PROGRESS` | `POST /imports` ขณะที่งานนำเข้าก่อนหน้าของบัญชีเดียวกันยังไม่จบ |

@@ -329,7 +329,7 @@ var goTypes = map[string]any{
 	"ProcessLog": samples.ProcessLog{}, "SampleList": samples.ListResult{}, "StatusCounts": samples.StatusCounts{},
 	"SampleLocation": samples.SampleLocation{}, "Toxin": samples.Toxin{}, "ProvinceOption": samples.ProvinceOption{},
 	"SampleFilterOptions": samples.FilterOptions{}, "CreateSampleRequest": samples.CreateRequest{},
-	"PatchSampleRequest": samples.PatchRequest{}, "ProcessStepRequest": samples.ProcessStepRequest{},
+	"PatchSampleRequest": samples.PatchRequest{}, "DeleteSamplesRequest": samples.DeleteSamplesRequest{}, "ProcessStepRequest": samples.ProcessStepRequest{},
 	"PrefillRequest": ingestion.PrefillRequest{}, "FailedRow": ingestion.FailedRow{},
 	"PreviewResponse": ingestion.PreviewResponse{}, "ImportJob": ingestion.Job{},
 	"ImportJobDetail": importJobDetail{}, "ImportJobPage": ingestion.JobPage{},
@@ -659,6 +659,7 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 	bound("samples.maxNotesLen", "ProcessStepRequest.notes maxLength")
 	bound("samples.maxPerformedByLen", "ProcessStepRequest.performed_by maxLength")
 	bound("samples.DefaultMaxFilterValues", "parameter region maxItems", "parameter province maxItems", "parameter sub_type maxItems")
+	bound("samples.DefaultMaxDelete", "DeleteSamplesRequest.sample_ids maxItems")
 	bound("auth.MaxNameLen", "UpdateAccountRequest.name maxLength", "CreateUserRequest.name maxLength", "PatchUserRequest.name maxLength")
 	bound("auth.MinPasswordLen", "ChangePasswordRequest.new_password minLength")
 	bound("auth.MaxPasswordLen", "ChangePasswordRequest.new_password maxLength")

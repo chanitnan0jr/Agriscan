@@ -19,7 +19,7 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// maxWriteBodyBytes caps JSON bodies of single-sample create and edit requests.
+// maxWriteBodyBytes caps the JSON body of every write request.
 const maxWriteBodyBytes = 64 << 10
 
 // Register mounts sample listing, filter options, both detail URL formats, and single-sample writes.
@@ -29,6 +29,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(h.update))))
 	mux.Handle("POST /api/v1/samples/{sample_id}/process-steps", platform.NoStore(rbac.Require(rbac.ActionSampleAdvanceProcess)(http.HandlerFunc(h.advanceProcess))))
 	mux.Handle("DELETE /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.delete))))
+	mux.Handle("POST /api/v1/sample-deletions", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.deleteSamples))))
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
 	mux.Handle("GET /api/v1/samples/{sample_id}", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByPath))))
 	mux.Handle("GET /api/v1/sample-details", platform.NoStore(requireView(http.HandlerFunc(h.getDetailByQuery))))
@@ -170,6 +171,31 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) deleteSamples(w http.ResponseWriter, r *http.Request) {
+	var req DeleteSamplesRequest
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	if err := h.svc.DeleteSamples(r.Context(), sf, req); err != nil {
+		writeDeleteSamplesProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeDeleteSamplesProblem(w http.ResponseWriter, r *http.Request, err error) {
+	if missing, ok := errors.AsType[*MissingSamplesError](err); ok {
+		fields := make([]platform.FieldError, len(missing.IDs))
+		for i, id := range missing.IDs {
+			fields[i] = platform.FieldError{Field: "sample_ids", Code: "NOT_FOUND", Message: id}
+		}
+		platform.WriteFieldProblem(w, r, http.StatusNotFound, "RESOURCE_NOT_FOUND", "one or more samples were not found", fields)
+		return
+	}
+	writeMutationProblem(w, r, err)
 }
 
 func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {

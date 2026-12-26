@@ -39,7 +39,8 @@
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
 | `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
 | `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศต่อคำขอ (จำนวนเต็ม `1`–`366`) ค่าผิดทำให้เริ่มระบบไม่ได้ ส่งเข้า `weather.Config{MaxWindow}` และคืนใน `data.window.max_days` |
-| `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`NewService`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` |
+| `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`Config.MaxFilterValues`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` |
+| `SAMPLES_MAX_DELETE` | ไม่ | `100` | จำนวนรหัสตัวอย่างไม่ซ้ำสูงสุดต่อคำขอ `POST /api/v1/sample-deletions` (จำนวนเต็ม `1`–`250`) เกินได้ `400` ส่งเข้า `samples.NewService(store, samples.Config{MaxDelete})` ค่าผิดทำให้เริ่มระบบไม่ได้ |
 
 ---
 
@@ -66,7 +67,7 @@ flowchart LR
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Audit](../../internal/audit/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 35 เส้นทาง `/api/v1` (auth 10, users 6, audit 1, samples 8, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 36 เส้นทาง `/api/v1` (auth 10, users 6, audit 1, samples 9, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
 - **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
 - **ตัวทำงานนำเข้า** `runServe` เริ่ม [`ingestion.Service.RunJobs`](../../internal/ingestion/runner.go) ผ่าน `startWorker` ตอนปิดระบบจะรอให้หยุดก่อนเขียน marker สำรองข้อมูลและปิด pool งานที่ค้างทำต่อเมื่อเปิดใหม่
 - **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง
