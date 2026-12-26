@@ -1,11 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LocaleContext } from '../../shared/i18n/locale'
+import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleEditPage from './SampleEditPage'
 import { SampleNotice } from './SampleNotice'
+import { listSamples } from './samplesApi'
 
 const detail = {
   sample_id: 'A/B', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '', food_feed_type: 'food',
@@ -32,11 +33,13 @@ function Jump() {
   return <><Link to="/samples/edit?sample_id=C">Edit C</Link><button type="button" onClick={() => { void navigate(-1) }}>Back</button></>
 }
 
-function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi.fn() }: { scope?: string; userId?: number; signInAgain?: () => void } = {}) {
+function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi.fn(), locale = 'en' }: {
+  scope?: string; userId?: number; signInAgain?: () => void; locale?: Locale
+} = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <MemoryRouter initialEntries={[url]}>
-      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+      <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
             <Route element={<Outlet context={{ token: 'access', scope, signInAgain, userId }} />}>
@@ -131,7 +134,7 @@ it('keeps the typed input on a 409, then reloads the latest version on request',
   expect(request.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2)
 })
 
-it('keeps the input and says so when reloading the latest version fails', async () => {
+it('keeps the input and says the latest version could not be loaded when reloading fails with 500', async () => {
   const user = userEvent.setup()
   let fail = false
   mockApi({
@@ -144,8 +147,230 @@ it('keeps the input and says so when reloading the latest version fails', async 
   const reload = await screen.findByRole('button', { name: 'Reload latest' })
   fail = true
   await user.click(reload)
-  expect(await screen.findByText('Could not save the sample. Try again.')).toBeVisible()
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Could not load the latest version. Try again.')
+  expect(alert).not.toHaveTextContent('Could not save the sample. Try again.')
+  expect(within(alert).getByRole('button', { name: 'Reload latest' })).toBeVisible()
   expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+})
+
+it.each([
+  [401, 'UNAUTHENTICATED', 'Your session has expired. Sign in again to continue.'],
+  [403, 'INSUFFICIENT_PERMISSION', 'You do not have permission to save this sample.'],
+  [404, 'RESOURCE_NOT_FOUND', 'This sample no longer exists.'],
+] as const)('says why reloading the latest version failed on HTTP %i and keeps what was typed', async (status, code, message) => {
+  const user = userEvent.setup()
+  let fail = false
+  const signInAgain = vi.fn()
+  mockApi({
+    get: () => (fail ? Response.json({ code }, { status }) : Response.json(detail)),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB', { signInAgain })
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Someone else saved this sample first')
+  fail = true
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(message)
+  expect(alert).not.toHaveTextContent('Could not save the sample. Try again.')
+  expect(alert).not.toHaveTextContent('Could not load the latest version. Try again.')
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+  if (status === 401) {
+    expect(within(alert).queryByRole('button', { name: 'Reload latest' })).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: 'Sign in' }))
+    expect(signInAgain).toHaveBeenCalledOnce()
+  } else {
+    expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
+    expect(signInAgain).not.toHaveBeenCalled()
+  }
+})
+
+it('says why reloading failed in Thai and keeps Reload latest for a network failure', async () => {
+  const user = userEvent.setup()
+  let offline = false
+  mockApi({
+    get: () => (offline ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(Response.json(detail))),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB', { locale: 'th' })
+  await user.type(await screen.findByLabelText('ผู้เก็บตัวอย่าง'), 'สมชาย')
+  await user.click(screen.getByRole('button', { name: 'บันทึกการเปลี่ยนแปลง' }))
+  const reload = await screen.findByRole('button', { name: 'โหลดเวอร์ชันล่าสุด' })
+  offline = true
+  await user.click(reload)
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('โหลดเวอร์ชันล่าสุดไม่สำเร็จ ลองอีกครั้ง')
+  expect(alert).not.toHaveTextContent('บันทึกตัวอย่างไม่สำเร็จ')
+  expect(within(alert).getByRole('button', { name: 'โหลดเวอร์ชันล่าสุด' })).toBeVisible()
+  expect(screen.getByLabelText('ผู้เก็บตัวอย่าง')).toHaveValue('สมชาย')
+})
+
+it('announces the same reload failure again on a second failed attempt', async () => {
+  const user = userEvent.setup()
+  let detailCalls = 0
+  let releaseSecondReload: ((response: Response) => void) | undefined
+  mockApi({
+    get: () => {
+      detailCalls += 1
+      if (detailCalls === 1) return Response.json(detail)
+      if (detailCalls === 2) return Response.json({}, { status: 500 })
+      return new Promise<Response>((resolve) => { releaseSecondReload = resolve })
+    },
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await user.click(await screen.findByRole('button', { name: 'Reload latest' }))
+  const firstAlert = await screen.findByRole('alert')
+  expect(firstAlert).toHaveTextContent('Could not load the latest version. Try again.')
+
+  await user.click(within(firstAlert).getByRole('button', { name: 'Reload latest' }))
+  expect(detailCalls).toBe(3)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await act(async () => { releaseSecondReload?.(Response.json({}, { status: 500 })) })
+
+  const secondAlert = await screen.findByRole('alert')
+  expect(secondAlert).toHaveTextContent('Could not load the latest version. Try again.')
+  expect(secondAlert).not.toBe(firstAlert)
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+})
+
+it('replaces a failed reload message with the result of a later save', async () => {
+  const user = userEvent.setup()
+  let failReload = false
+  let saveCalls = 0
+  mockApi({
+    get: () => (failReload ? Response.json({}, { status: 500 }) : Response.json(detail)),
+    patch: () => {
+      saveCalls += 1
+      return saveCalls === 1
+        ? Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 })
+        : Response.json({}, { status: 500 })
+    },
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Someone else saved this sample first')
+  failReload = true
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+  expect(await screen.findByText('Could not load the latest version. Try again.')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Could not save the sample. Try again.')).toBeVisible()
+  expect(screen.queryByText('Could not load the latest version. Try again.')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+})
+
+it('takes a failed reload message away once a later save is sent, even before the save finishes', async () => {
+  const user = userEvent.setup()
+  let failReload = false
+  let releaseSave: ((response: Response) => void) | undefined
+  let saveCalls = 0
+  mockApi({
+    get: () => (failReload ? Response.json({}, { status: 500 }) : Response.json(detail)),
+    patch: () => {
+      saveCalls += 1
+      if (saveCalls === 1) return Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 })
+      return new Promise<Response>((resolve) => { releaseSave = resolve })
+    },
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Someone else saved this sample first')
+  failReload = true
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+  expect(await screen.findByText('Could not load the latest version. Try again.')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(screen.queryByText('Could not load the latest version. Try again.')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Saving…' })).toBeVisible()
+  await act(async () => { releaseSave?.(Response.json({ ...detail, updated_at: '2026-05-05T00:00:00Z' })) })
+  expect(await screen.findByText('Sample A/B was saved.')).toBeVisible()
+})
+
+it('clears a failed reload message when a later reload succeeds', async () => {
+  const user = userEvent.setup()
+  let failReload = false
+  let latest = detail
+  mockApi({
+    get: () => (failReload ? Response.json({}, { status: 500 }) : Response.json(latest)),
+    patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Someone else saved this sample first')
+  failReload = true
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+  expect(await screen.findByText('Could not load the latest version. Try again.')).toBeVisible()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+
+  failReload = false
+  latest = { ...detail, region: 'East', updated_at: '2026-05-04T00:00:00Z' }
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+  expect(await screen.findByText('Region: East')).toBeVisible()
+  expect(screen.queryByText('Could not load the latest version. Try again.')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('marks a previously loaded sample list stale after a save so it is fetched again', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  let listLoads = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.startsWith('/api/v1/sample-filter-options')) return Response.json(filterOptions)
+    if (url === '/api/v1/samples') {
+      listLoads += 1
+      return Response.json({
+        data: [{ ...detail, process_state: 'completed', province: listLoads === 1 ? 'Bangkok' : 'Chiang Mai' }],
+        total: 1, page: 1, page_size: 25,
+        status_counts: { pending: 0, in_progress: 0, completed: 1, flagged: 0 },
+      })
+    }
+    if (url === detailPath && init?.method !== 'PATCH') return Response.json(detail)
+    return Response.json({ ...detail, province: 'Chiang Mai', updated_at: '2026-05-03T00:00:00Z' })
+  })
+
+  function SampleList() {
+    const list = useQuery({ queryKey: ['sample-list', 'own_samples'], queryFn: ({ signal }) => listSamples('', 'access', signal) })
+    return <p>{`List province: ${list.data?.data[0]?.province ?? 'loading'}`}</p>
+  }
+
+  render(
+    <MemoryRouter initialEntries={['/samples']}>
+      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), userId: 7 }} />}>
+              <Route path="/samples" element={<><SampleList /><Link to="/samples/edit?sample_id=A%2FB">Edit sample</Link></>} />
+              <Route path="/samples/edit" element={<SampleEditPage />} />
+              <Route path="/samples/detail" element={<><Landing /><Link to="/samples">Back to list</Link></>} />
+            </Route>
+          </Routes>
+        </QueryClientProvider>
+      </LocaleContext>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText('List province: Bangkok')).toBeVisible()
+  expect(listLoads).toBe(1)
+  await user.click(screen.getByRole('link', { name: 'Edit sample' }))
+  await user.selectOptions(await screen.findByLabelText(/^Province/), 'Chiang Mai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('/samples/detail?sample_id=A%2FB')).toBeVisible()
+
+  expect(listLoads).toBe(1)
+  expect(client.getQueryState(['sample-list', 'own_samples'])?.isInvalidated).toBe(true)
+  await user.click(screen.getByRole('link', { name: 'Back to list' }))
+  expect(await screen.findByText('List province: Chiang Mai')).toBeVisible()
+  expect(listLoads).toBe(2)
 })
 
 it('maps 422 errors onto the fields', async () => {

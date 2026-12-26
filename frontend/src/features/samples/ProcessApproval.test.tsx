@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Outlet, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -28,9 +28,9 @@ function setup(detail: SampleDetail = base, { locale = 'en', failedRequest }: { 
   const signInAgain = vi.fn()
   const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => failedRequest?.() ?? Response.json({ ...detail, updated_at: 'v2' }))
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-  const ui = (current: SampleDetail) => (
+  const ui = (current: SampleDetail, currentLocale: Locale = locale) => (
     <MemoryRouter>
-      <LocaleContext value={{ locale, setLocale: () => undefined }}>
+      <LocaleContext value={{ locale: currentLocale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
             <Route element={<Outlet context={{ token: 'access', signInAgain }} />}>
@@ -42,7 +42,7 @@ function setup(detail: SampleDetail = base, { locale = 'en', failedRequest }: { 
     </MemoryRouter>
   )
   const view = render(ui(detail))
-  return { onSaved, onReload, signInAgain, request, rerender: (next: SampleDetail) => view.rerender(ui(next)) }
+  return { onSaved, onReload, signInAgain, request, rerender: (next: SampleDetail, nextLocale: Locale = locale) => view.rerender(ui(next, nextLocale)) }
 }
 
 const approveButton = () => screen.getByRole('button', { name: 'Approve step' })
@@ -237,6 +237,64 @@ it('renders in Thai', async () => {
   expect(screen.getByText('กระบวนการเตรียมตัวอย่างเสร็จสิ้น')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'อนุมัติขั้นตอน' }))
   expect(screen.getByRole('dialog', { name: 'อนุมัติขั้นตอนนี้หรือไม่' })).toHaveAccessibleDescription(/A\/B.*เตรียมเสร็จ/)
+})
+
+it('renders the approval message in the current language and moves focus once per approval, not on language changes', async () => {
+  const user = userEvent.setup()
+  const { rerender } = setup(base, { failedRequest: () => Response.json({ ...base, updated_at: 'v3' }) })
+  const region = screen.getByRole('status')
+  expect(region).toHaveClass('sr-only')
+  expect(region).not.toHaveFocus()
+
+  await user.click(approveButton())
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  expect(await screen.findByText('Step approved: Prepared.')).toHaveFocus()
+  expect(region).toHaveClass('ws-notice')
+  expect(region.textContent).toBe('Step approved: Prepared.')
+
+  const afterFirst = { ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') }
+  rerender(afterFirst)
+  const notes = screen.getByLabelText('Notes (optional)')
+  await user.type(notes, 'draft')
+  expect(notes).toHaveFocus()
+
+  rerender(afterFirst, 'th')
+  expect(region.textContent).toBe('อนุมัติขั้นตอนแล้ว: เตรียมเสร็จ')
+  expect(notes).toHaveFocus()
+  expect(region).not.toHaveFocus()
+
+  rerender(afterFirst, 'en')
+  expect(region.textContent).toBe('Step approved: Prepared.')
+  expect(notes).toHaveFocus()
+
+  await user.click(approveButton())
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  await waitFor(() => expect(region.textContent).toBe('Step approved: Analyzing.'))
+  expect(region).toHaveFocus()
+})
+
+it('localizes the last approval message on the completed view and does not refocus it on a language change', async () => {
+  const user = userEvent.setup()
+  const recorded = { ...base, process_logs: logsUpTo('recorded') }
+  const { rerender } = setup(recorded, { failedRequest: () => Response.json({ ...recorded, updated_at: 'v3' }) })
+  await user.click(approveButton())
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+
+  const region = await screen.findByText('Step approved: Completed.')
+  expect(region).toHaveFocus()
+
+  const completed: SampleDetail = { ...recorded, status: 'completed', updated_at: 'v2', process_logs: logsUpTo('completed') }
+  rerender(completed)
+  expect(screen.queryByRole('button', { name: 'Approve step' })).not.toBeInTheDocument()
+  expect(screen.getByText('All process steps completed')).toBeVisible()
+  expect(region.textContent).toBe('Step approved: Completed.')
+
+  act(() => { region.blur() })
+  expect(region).not.toHaveFocus()
+  rerender(completed, 'th')
+  expect(region.textContent).toBe('อนุมัติขั้นตอนแล้ว: เสร็จสิ้น')
+  expect(region).not.toHaveFocus()
+  expect(screen.getByText('ดำเนินการครบทุกขั้นตอนแล้ว')).toBeVisible()
 })
 
 it('drops the last confirmation when a later attempt conflicts and the page is reloaded', async () => {
