@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
-import { highestRiskCommodity, isSmallGroup, MIN_GROUP_SIZE, riskDrivers, riskLevel, riskLevels } from './riskSummary'
+import { highestRiskCommodity, isSmallGroup, MIN_GROUP_SIZE, riskDrivers, riskLevel, riskLevels, topMycotoxins } from './riskSummary'
 import fixture from './__fixtures__/response.json'
 
 const sections = fixture.sections as DashboardSections
@@ -76,4 +76,39 @@ it('says there is nothing to report when no toxin, commodity or province has a d
     regional: { ...sections.regional, provinces: [] },
   }, dashboardCopy.th, format)
   expect(none).toEqual(['ไม่พบการตรวจพบในข้อมูลที่เลือก'])
+})
+
+const toxinRow = (toxin_code: string, tested_count: number, positive_pct: number) =>
+  ({ toxin_code, label: toxin_code, tested_count, positive_count: Math.round(tested_count * positive_pct / 100), positive_pct })
+
+it('orders toxins by rate with groups of 5+ tested first, then small groups, without touching a frozen input', () => {
+  const input = Object.freeze([
+    Object.freeze(toxinRow('ZEA', 1000, 37)),
+    Object.freeze(toxinRow('TINY100', 2, 100)),
+    Object.freeze(toxinRow('OTA', 100, 41)),
+    Object.freeze(toxinRow('LOW', 5, 0)),
+    Object.freeze(toxinRow('TINY50', 4, 50)),
+  ])
+  expect(topMycotoxins(input).map((row) => row.toxin_code)).toEqual(['OTA', 'ZEA', 'LOW', 'TINY100', 'TINY50'])
+  expect(input.map((row) => row.toxin_code)).toEqual(['ZEA', 'TINY100', 'OTA', 'LOW', 'TINY50'])
+  expect(topMycotoxins([])).toEqual([])
+})
+
+it('breaks ties in both large and small groups by more tested samples then by code', () => {
+  const largeTies = [toxinRow('ZEA', 20, 40), toxinRow('OTA', 50, 40), toxinRow('AFB1', 50, 40)]
+  const smallTies = [toxinRow('S-LOW', 2, 75), toxinRow('S-B', 4, 75), toxinRow('S-A', 4, 75)]
+  expect(topMycotoxins(largeTies).map((row) => row.toxin_code)).toEqual(['AFB1', 'OTA', 'ZEA'])
+  expect(topMycotoxins(smallTies).map((row) => row.toxin_code)).toEqual(['S-A', 'S-B', 'S-LOW'])
+})
+
+it('caps the list at ten from large groups before filling remaining places with small groups', () => {
+  const manyLarge = Array.from({ length: 12 }, (_, index) => toxinRow('L' + String(index).padStart(2, '0'), 20, index + 1))
+  const small = [toxinRow('SMALL1', 1, 100), toxinRow('SMALL2', 2, 100)]
+  const twelve = topMycotoxins([...small, ...manyLarge])
+  expect(twelve).toHaveLength(10)
+  expect(twelve.map((row) => row.toxin_code)).toEqual(['L11', 'L10', 'L09', 'L08', 'L07', 'L06', 'L05', 'L04', 'L03', 'L02'])
+
+  const fewLarge = manyLarge.slice(0, 3)
+  expect(topMycotoxins([...small, ...fewLarge]).map((row) => row.toxin_code))
+    .toEqual(['L02', 'L01', 'L00', 'SMALL2', 'SMALL1'])
 })

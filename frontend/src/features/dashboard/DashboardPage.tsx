@@ -7,7 +7,7 @@ import { PageHeading } from '../../shared/ui/PageHeading'
 import { usePageTitle } from '../../shared/ui/usePageTitle'
 import { useAuth } from '../auth/auth'
 import { ApiError } from '../../shared/api/client'
-import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { appCopy, useLocale, type Locale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import { DASHBOARD_ACTION, getDashboard, type DashboardScope, type DashboardSections } from './dashboardApi'
 import { parseDashboardCriteria } from './dashboardCriteria'
@@ -61,6 +61,8 @@ function DashboardSession(props: WorkspaceProps) {
   return <QueryClientProvider client={client}><DashboardWorkspace {...props} /></QueryClientProvider>
 }
 
+type DashboardData = { sections: DashboardSections; query: string; province: string[] }
+
 function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: WorkspaceProps) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
@@ -68,33 +70,44 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
   const { criteria, query, valid } = useMemo(() => parseDashboardCriteria(search), [search])
   const result = useQuery({
     queryKey: ['dashboard', scope, query],
-    queryFn: ({ signal }) => getDashboard(query, scope, token, signal),
+    queryFn: async ({ signal }) => ({ sections: await getDashboard(query, scope, token, signal), query, province: criteria.province }),
     enabled: valid,
     placeholderData: (previous) => previous,
   })
   usePageTitle(t.title)
   const accessRejected = result.error instanceof ApiError && (result.error.status === 401 || result.error.status === 403)
-  const sections = accessRejected ? undefined : result.data
-  const displayed = result.isPlaceholderData ? undefined : sections
-  const exportLink = valid && sampleExportPath && (
-    <Link to={{ pathname: sampleExportPath, search: query }} className="ws-control db-pill">{t.exportSamples}</Link>
+  const placeholder = valid && result.isPlaceholderData
+  const data = accessRejected || !valid ? undefined : result.data
+  const exportLink = data && sampleExportPath && (
+    <Link to={{ pathname: sampleExportPath, search: data.query }} className="ws-control db-pill">{t.exportSamples}</Link>
   )
 
   return (
     <section className="ws-page db-page">
       <h1 className="sr-only">{t.title}</h1>
-      <DashboardFilters criteria={criteria} valid={valid} options={sections?.filter_options} onApply={setSearch} />
+      <DashboardFilters criteria={criteria} valid={valid} options={data?.sections.filter_options} onApply={setSearch} />
       {!valid && <p role="alert" className="ws-surface ws-surface-body text-danger">{t.invalidDates}</p>}
-      {valid && (result.isPending || result.isPlaceholderData) && <DashboardLoading />}
+      {valid && result.isPending && <DashboardLoading />}
+      {placeholder && <div className="db-loading-float"><DashboardLoading /></div>}
       {valid && result.isError && <DashboardError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />}
-      {displayed && valid && <DashboardContent sections={displayed} province={criteria.province} query={query} scope={scope} token={token}
-        exportLink={exportLink || undefined} />}
+      {data && (
+        <div className="db-content" inert={placeholder} aria-busy={placeholder}>
+          <DashboardContent sections={data.sections} province={data.province} query={data.query} scope={scope} token={token}
+            exportLink={exportLink || undefined} />
+        </div>
+      )}
       <footer className="db-footer">
-        {[t.footer.replace('{n}', new Intl.NumberFormat(locale).format(valid && displayed ? displayed.kpis.total_samples : 0)),
+        {[t.footer.replace('{n}', footerTotal(valid, data, placeholder, locale)),
           ...(result.dataUpdatedAt > 0 ? [t.footerUpdated.replace('{x}', formatDateTime(new Date(result.dataUpdatedAt).toISOString()))] : [])].join(' · ')}
       </footer>
     </section>
   )
+}
+
+function footerTotal(valid: boolean, data: DashboardData | undefined, placeholder: boolean, locale: Locale) {
+  if (placeholder) return '—'
+  if (!valid || !data) return '0'
+  return new Intl.NumberFormat(locale).format(data.sections.kpis.total_samples)
 }
 
 function DashboardContent({ sections, province, query, scope, token, exportLink }: {

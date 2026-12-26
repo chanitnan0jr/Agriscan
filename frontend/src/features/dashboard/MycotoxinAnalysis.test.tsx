@@ -26,7 +26,11 @@ it('renders the Recharts legacy charts with counts and an accessible sparse heat
   // Toxin bars are colour-coded by detection-rate band, with a rounded corner.
   const toxinChart = screen.getByRole('region', { name: 'Top Mycotoxins by Detection Rate' })
   const toxinBars = toxinChart.querySelectorAll('.recharts-bar-rectangle path')
-  expect(Array.from(toxinBars).map((bar) => bar.getAttribute('fill'))).toEqual(['high', 'low', 'medium', 'critical'].map((level) => `var(--dashboard-chart-risk-${level})`))
+  expect(Array.from(toxinBars).map((bar) => bar.getAttribute('fill'))).toEqual(['critical', 'medium', 'low', 'high'].map((level) => `var(--dashboard-chart-risk-${level})`))
+  const toxinList = screen.getByRole('list', { name: 'Top Mycotoxins by Detection Rate' })
+  expect(within(toxinList).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'ZEA: 8/10 (80%)', 'OTA: 3/10 (30%)', 'DON: 1/10 (10%)', 'AFB1: 1/2 (50%)',
+  ])
   expect(toxinChart.querySelectorAll('.recharts-bar-rectangle rect')).toHaveLength(0)
 
   // Grid stays horizontal-only in the toxin chart and vertical-only in the commodity chart.
@@ -97,15 +101,49 @@ it('keeps the heatmap empty state distinct from recorded zero prevalence', () =>
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
 
-it('caps the toxin bar chart at the ten most common toxins', () => {
+it('caps the toxin bar chart at ten toxins from the ordered list', () => {
   const sections = fixture.sections
   const many = Array.from({ length: 12 }, (_, index) => ({
-    toxin_code: 'T' + index, label: 'Toxin ' + index, tested_count: 10, positive_count: index, positive_pct: (index + 1) * 5,
+    toxin_code: 'T' + index, label: 'Toxin ' + index, tested_count: 20, positive_count: index + 1, positive_pct: (index + 1) * 5,
   }))
   const { container } = render(<LocaleProvider><MycotoxinAnalysis {...sections} toxins={{ distribution: many }} /></LocaleProvider>)
   const toxinChart = screen.getByRole('region', { name: 'Top Mycotoxins by Detection Rate' })
   expect(toxinChart.querySelectorAll('.recharts-bar-rectangle path')).toHaveLength(10)
   expect(container.querySelectorAll('.recharts-bar')).toHaveLength(3)
+  expect(within(screen.getByRole('list', { name: 'Top Mycotoxins by Detection Rate' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'T11: 12/20 (60%)', 'T10: 11/20 (55%)', 'T9: 10/20 (50%)', 'T8: 9/20 (45%)', 'T7: 8/20 (40%)',
+    'T6: 7/20 (35%)', 'T5: 6/20 (30%)', 'T4: 5/20 (25%)', 'T3: 4/20 (20%)', 'T2: 3/20 (15%)',
+  ])
+})
+
+it('orders toxin bars and the screen-reader list by rate (5+ tested first, then small groups) without mutating its input', () => {
+  const sections = fixture.sections
+  const input = [
+    { toxin_code: 'ZEA', label: 'Zearalenone', tested_count: 1000, positive_count: 370, positive_pct: 37 },
+    { toxin_code: 'TINY100', label: 'Tiny', tested_count: 2, positive_count: 2, positive_pct: 100 },
+    { toxin_code: 'OTA', label: 'Ochratoxin A', tested_count: 100, positive_count: 41, positive_pct: 41 },
+    { toxin_code: 'TIE-B', label: 'Tie B', tested_count: 50, positive_count: 20, positive_pct: 40 },
+    { toxin_code: 'TIE-A', label: 'Tie A', tested_count: 50, positive_count: 20, positive_pct: 40 },
+    { toxin_code: 'TIE-MORE', label: 'Tie More', tested_count: 80, positive_count: 32, positive_pct: 40 },
+    { toxin_code: 'S-B', label: 'Small B', tested_count: 4, positive_count: 2, positive_pct: 50 },
+    { toxin_code: 'S-A', label: 'Small A', tested_count: 4, positive_count: 2, positive_pct: 50 },
+  ]
+  render(<LocaleProvider><MycotoxinAnalysis {...sections} toxins={{ distribution: input }} /></LocaleProvider>)
+  const expectedCodes = ['OTA', 'TIE-MORE', 'TIE-A', 'TIE-B', 'ZEA', 'TINY100', 'S-A', 'S-B']
+  expect(Array.from(input).map((row) => row.toxin_code)).toEqual([
+    'ZEA', 'TINY100', 'OTA', 'TIE-B', 'TIE-A', 'TIE-MORE', 'S-B', 'S-A',
+  ])
+  const list = screen.getByRole('list', { name: 'Top Mycotoxins by Detection Rate' })
+  expect(within(list).getAllByRole('listitem')).toHaveLength(8)
+  expect(within(list).getAllByRole('listitem').map((item) => item.textContent?.split(':')[0])).toEqual(expectedCodes)
+
+  const chart = screen.getByRole('region', { name: 'Top Mycotoxins by Detection Rate' })
+  const yTicks = Array.from(chart.querySelectorAll('.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value'))
+  expect(yTicks.map((tick) => tick.textContent)).toEqual(['OTA', 'TIE-MORE', 'TIE-A', 'TIE-B', 'ZEA', 'TINY100 *', 'S-A *', 'S-B *'])
+  expect(yTicks.map((tick) => Number(tick.getAttribute('y')))).toEqual([...yTicks.map((tick) => Number(tick.getAttribute('y')))].sort((a, b) => a - b))
+  expect(Array.from(chart.querySelectorAll('.recharts-bar-rectangle path')).map((bar) => bar.getAttribute('fill-opacity')))
+    .toEqual(['1', '1', '1', '1', '1', '0.4', '0.4', '0.4'])
+  expect(screen.getByRole('button', { name: /^Chart description: Share of tested samples/ })).toBeVisible()
 })
 
 it('only rings the top three detection rates and never a zero cell when few are positive', () => {

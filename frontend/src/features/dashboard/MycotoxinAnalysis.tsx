@@ -1,7 +1,7 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Label } from 'recharts'
 import { chartVar, heatLegend, heatLevel } from './chartColors'
 import { ChartInfo } from './ChartInfo'
-import { isSmallGroup, riskLevel } from './riskSummary'
+import { isSmallGroup, riskLevel, topMycotoxins } from './riskSummary'
 import { useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
@@ -16,7 +16,7 @@ const axisLabel = { fontSize: 11, fontWeight: 700 }
 export default function MycotoxinAnalysis({ toxins, commodities, heatmap }: Pick<DashboardSections, 'toxins' | 'commodities' | 'heatmap'>) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
-  const mycotoxinBarData = toxins.distribution.slice(0, 10)
+  const mycotoxinBarData = topMycotoxins(toxins.distribution)
   const smallToxins = new Set(mycotoxinBarData.filter((entry) => isSmallGroup(entry.tested_count)).map((entry) => entry.toxin_code))
   const number = new Intl.NumberFormat(locale)
   const combinedData = commodities.distribution.map((item) => ({ ...item, undetected: item.sample_count - item.positive_count }))
@@ -45,7 +45,7 @@ export default function MycotoxinAnalysis({ toxins, commodities, heatmap }: Pick
               </BarChart>
             </ResponsiveContainer>
           </section>
-          <ul className="sr-only">
+          <ul className="sr-only" aria-label={t.toxins}>
             {mycotoxinBarData.map((entry) => <li key={entry.toxin_code}>
               {entry.toxin_code}: {number.format(entry.positive_count)}/{number.format(entry.tested_count)} ({number.format(entry.positive_pct)}%)
             </li>)}

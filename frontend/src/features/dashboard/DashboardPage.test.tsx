@@ -1,6 +1,7 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { Suspense } from 'react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useSearchParams } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/auth'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
@@ -101,9 +102,16 @@ it('applies filter changes once, retains choices on an empty result, and exports
   expect(screen.getByTestId('route')).toHaveTextContent('?region=Northern')
   expect(screen.queryByRole('button', { name: 'Apply filters' })).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
-  expect(screen.queryByRole('heading', { name: 'Regional Risk Ranking' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+  const kept = screen.getByRole('heading', { name: 'Regional Risk Ranking' })
+  expect(kept).toBeVisible()
+  expect(kept.closest('.db-content')).toHaveAttribute('inert')
+  expect(kept.closest('.db-content')).toHaveAttribute('aria-busy', 'true')
   expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
+  const oldExport = screen.getByRole('link', { name: 'Export sample records' })
+  expect(kept.closest('.db-content')).toContainElement(oldExport)
+  expect(oldExport).not.toHaveAttribute('href', expect.stringContaining('region'))
+  expect(screen.getByRole('contentinfo')).not.toHaveTextContent('4 samples in view')
   await vi.waitFor(() => expect(finish).toBeDefined())
   await act(async () => finish?.(Response.json(changed)))
   expect(await screen.findByText('No samples match these filters.')).toBeVisible()
@@ -293,4 +301,205 @@ it('renders the page in legacy order with no heading strip, one footer line, own
   expect(footer).toHaveLength(1)
   expect(footer[0]).toHaveTextContent(/AgriScan Pro · 4 ตัวอย่างในมุมมอง · อัปเดตล่าสุด \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
   expect(footer[0]?.tagName).toBe('FOOTER')
+})
+
+function deferredDashboard(options: { initial?: unknown; onQuery?: (query: string, signal: AbortSignal | null | undefined) => Promise<Response> }) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    const url = String(path)
+    if (url.includes('/weather')) return weatherUnavailable()
+    const query = url.split('?')[1] ?? ''
+    if (!query) return Response.json(options.initial ?? fixture)
+    return options.onQuery?.(query, init?.signal) ?? Response.json(fixture)
+  })
+}
+
+it('keeps the same old content DOM in place, inert and busy, with one loading message and no old footer total until new data arrives', async () => {
+  let finish: ((value: Response) => void) | undefined
+  deferredDashboard({
+    onQuery: () => new Promise<Response>((resolve) => { finish = resolve }),
+  })
+  const user = userEvent.setup()
+  open('/dashboard', auth, '/samples/export')
+  const firstStatus = screen.getByRole('status')
+  expect(firstStatus).toHaveTextContent('Loading…')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 0 samples in view$/)
+  expect(screen.getByRole('contentinfo')).not.toHaveTextContent('—')
+  expect(firstStatus.closest('.db-loading-float')).toBeNull()
+
+  await screen.findByRole('heading', { name: 'Analytics & Trends' })
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
+  const beforeKpi = screen.getByText('Total samples').nextElementSibling
+  const beforeHeading = screen.getByRole('heading', { name: 'Regional Risk Ranking' })
+  const beforeBox = beforeHeading.closest('.db-content')
+  if (!(beforeBox instanceof HTMLElement)) throw new Error('Expected content container')
+  expect(beforeBox).toHaveAttribute('aria-busy', 'false')
+  expect(beforeBox).not.toHaveAttribute('inert')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 4 samples in view/)
+
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+
+  expect(screen.getByTestId('route')).toHaveTextContent('?region=Northern')
+  expect(screen.getByRole('heading', { name: 'Regional Risk Ranking' })).toBe(beforeHeading)
+  expect(screen.getByRole('heading', { name: 'Analytics & Trends' })).toBeInTheDocument()
+  expect(screen.getByText('Total samples').nextElementSibling).toBe(beforeKpi)
+  expect(beforeKpi).toHaveTextContent('4')
+  expect(beforeBox).toHaveAttribute('inert')
+  expect(beforeBox).toHaveAttribute('aria-busy', 'true')
+  expect(beforeHeading).toBeVisible()
+  const status = screen.getByRole('status')
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+  expect(status).toHaveTextContent('Loading…')
+  expect(status.closest('.db-loading-float')).not.toBeNull()
+  expect(screen.getByRole('form', { name: 'Dashboard Filters' }).closest('[inert]')).toBeNull()
+  expect(screen.getByLabelText('Filter by Region: Northern')).toBeEnabled()
+  expect(screen.getByRole('contentinfo')).not.toHaveTextContent('4 samples in view')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(/· — samples in view/)
+  expect(screen.getByRole('contentinfo')).not.toHaveTextContent('Last updated')
+
+  const next = {
+    ...fixture,
+    sections: { ...fixture.sections, kpis: { ...fixture.sections.kpis, total_samples: 9, positive_samples: 3, positive_pct: 33.3 } },
+  }
+  await act(async () => { finish?.(Response.json(next)) })
+
+  await waitFor(() => expect(beforeBox).toHaveAttribute('aria-busy', 'false'))
+  expect(beforeBox).not.toHaveAttribute('inert')
+  expect(screen.getByRole('heading', { name: 'Regional Risk Ranking' })).toBe(beforeHeading)
+  expect(screen.getByText('Total samples').nextElementSibling).toHaveTextContent('9')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 9 samples in view/)
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+})
+
+it('shows kept content unchanged while the router navigation is still on its way, then keeps it inert until data arrives', async () => {
+  let slow: Promise<void> | undefined
+  function SlowRoute() {
+    const [params] = useSearchParams()
+    if (slow) throw slow
+    return <span data-testid="slow-address">{params.toString()}</span>
+  }
+
+  const replies: ((value: Response) => void)[] = []
+  deferredDashboard({
+    onQuery: () => new Promise<Response>((resolve) => { replies.push(resolve) }),
+  })
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
+        <AuthContext value={auth}>
+          <Suspense fallback={<output>Route pending</output>}>
+            <SlowRoute />
+            <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+          </Suspense>
+        </AuthContext>
+      </LocaleContext>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
+  const originalHeading = screen.getByRole('heading', { name: 'Regional Risk Ranking' })
+  const box = originalHeading.closest('.db-content')
+  if (!(box instanceof HTMLElement)) throw new Error('Expected content container')
+  expect(box).toHaveAttribute('aria-busy', 'false')
+
+  let arrive: () => void = () => undefined
+  slow = new Promise<void>((resolve) => { arrive = resolve })
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+
+  // The navigation is still suspended: the address and the page still show the old filter, untouched.
+  expect(screen.getByTestId('slow-address')).toBeEmptyDOMElement()
+  expect(originalHeading).toBeVisible()
+  expect(box).not.toHaveAttribute('inert')
+
+  await act(async () => { slow = undefined; arrive() })
+  await waitFor(() => expect(screen.getByTestId('slow-address')).toHaveTextContent('region=Northern'))
+  expect(screen.getByRole('heading', { name: 'Regional Risk Ranking' })).toBe(originalHeading)
+  expect(box).toHaveAttribute('inert')
+  expect(box).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+
+  await act(async () => { replies[0]?.(Response.json(fixture)) })
+  await waitFor(() => expect(box).toHaveAttribute('aria-busy', 'false'))
+  expect(box).not.toHaveAttribute('inert')
+  expect(screen.getByRole('heading', { name: 'Regional Risk Ranking' })).toBe(originalHeading)
+})
+
+it.each([
+  { status: 503, message: 'Could not load the dashboard.' },
+  { status: 401, message: 'Your session has expired. Sign in again.' },
+  { status: 403, message: 'You do not have permission to view this dashboard.' },
+  { status: 0, message: 'Could not load the dashboard.' },
+])('replaces kept old content with the error state when a filter change fails with $status', async ({ status, message }) => {
+  let fail: (() => void) | undefined
+  deferredDashboard({
+    onQuery: () => new Promise<Response>((resolve, reject) => {
+      fail = () => {
+        if (status === 0) reject(new TypeError('Failed to fetch'))
+        else resolve(Response.json({}, { status }))
+      }
+    }),
+  })
+  const user = userEvent.setup()
+  open('/dashboard', auth, '/samples/export')
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
+
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+  const box = screen.getByRole('heading', { name: 'Regional Risk Ranking' }).closest('.db-content')
+  expect(box).toHaveAttribute('inert')
+  expect(box).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+
+  await act(async () => { fail?.() })
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  expect(screen.queryByRole('heading', { name: 'Regional Risk Ranking' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 0 samples in view$/)
+  expect(screen.getByRole('contentinfo')).not.toHaveTextContent('4 samples in view')
+})
+
+it('updates only the single loading message language during a placeholder load and keeps the old numbers busy', async () => {
+  let finish: ((value: Response) => void) | undefined
+  deferredDashboard({
+    onQuery: () => new Promise<Response>((resolve) => { finish = resolve }),
+  })
+  const user = userEvent.setup()
+  function Host({ locale }: { locale: 'en' | 'th' }) {
+    return <MemoryRouter initialEntries={['/dashboard']}>
+      <LocaleContext value={{ locale, setLocale: () => undefined }}><AuthContext value={auth}>
+        <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+      </AuthContext></LocaleContext>
+    </MemoryRouter>
+  }
+  const view = render(<Host locale="en" />)
+  await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
+  await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
+
+  await user.click(screen.getByLabelText('Filter by Region'))
+  await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
+  const box = screen.getByRole('heading', { name: 'Regional Risk Ranking' }).closest('.db-content')
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+
+  if (!(box instanceof HTMLElement)) throw new Error('Expected content container')
+  view.rerender(<Host locale="th" />)
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+  expect(screen.getByRole('status')).toHaveTextContent('กำลังโหลด…')
+  expect(box).toHaveAttribute('inert')
+  expect(box).toHaveAttribute('aria-busy', 'true')
+  expect(within(box).getByText('ตัวอย่างทั้งหมด').nextElementSibling).toHaveTextContent('4')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('— ตัวอย่างในมุมมอง')
+
+  const next = {
+    ...fixture,
+    sections: { ...fixture.sections, kpis: { ...fixture.sections.kpis, total_samples: 6, positive_samples: 1, positive_pct: 16.7 } },
+  }
+  await act(async () => { finish?.(Response.json(next)) })
+  await waitFor(() => expect(box).toHaveAttribute('aria-busy', 'false'))
+  expect(box).not.toHaveAttribute('inert')
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('6 ตัวอย่างในมุมมอง')
 })

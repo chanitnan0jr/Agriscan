@@ -4,6 +4,7 @@ import type { DashboardSections } from './dashboardApi'
 
 type Copy = (typeof dashboardCopy)['en']
 type CommodityRow = DashboardSections['commodities']['distribution'][number]
+type ToxinRow = DashboardSections['toxins']['distribution'][number]
 
 /**
  * The one risk rule for the internal dashboard (map fill, legend, ranking, summary pills).
@@ -29,6 +30,15 @@ export function highestRiskCommodity(rows: readonly CommodityRow[]): CommodityRo
 
 const compareRisk = (a: CommodityRow, b: CommodityRow) =>
   b.positive_pct - a.positive_pct || b.sample_count - a.sample_count || a.commodity.localeCompare(b.commodity, 'en')
+
+/** Top ten toxins by detection rate: groups of at least 5 tested samples first, then small groups; ties by more tested, then code. Does not mutate the API list. */
+export function topMycotoxins(rows: readonly ToxinRow[]): ToxinRow[] {
+  const byRate = (a: ToxinRow, b: ToxinRow) =>
+    b.positive_pct - a.positive_pct || b.tested_count - a.tested_count || a.toxin_code.localeCompare(b.toxin_code, 'en')
+  const regular = rows.filter((row) => !isSmallGroup(row.tested_count)).toSorted(byRate)
+  const small = rows.filter((row) => isSmallGroup(row.tested_count)).toSorted(byRate)
+  return [...regular, ...small].slice(0, 10)
+}
 
 const fill = (template: string, value: string) => template.replace('{x}', value)
 
