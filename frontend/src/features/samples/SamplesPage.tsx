@@ -15,6 +15,7 @@ import { SampleFilters } from './SampleFilters'
 import { SampleKpis, type SampleKpiStats } from './SampleKpis'
 import { SampleNotice } from './SampleNotice'
 import { BulkDeleteHeadCell, BulkDeleteNotice, BulkDeleteProvider, BulkDeleteRowCell, BulkDeleteTools } from './BulkDeleteSamples'
+import { canEditSample } from './sampleWrite'
 import { ImportStatus } from './ImportStatus'
 import { SampleExportDialog } from './SampleExportDialog'
 import type { SamplesOutletContext } from './SamplesBoundary'
@@ -363,10 +364,10 @@ function SamplesPagination({ criteria, page, pages, pageSize, total, shown, upda
   )
 }
 
-function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, canEdit, canExport, canSelect, onSize }: {
+function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, columns, regionHidden, editScope, userId, canExport, canSelect, onSize }: {
   rows: SampleSummary[]; criteria: URLSearchParams; total: number; page: number; pages: number; pageSize: number
-  updating: boolean; columns: readonly Column[]; regionHidden: boolean; canEdit: boolean; canExport: boolean; canSelect: boolean
-  onSize: (size: string) => void
+  updating: boolean; columns: readonly Column[]; regionHidden: boolean; editScope: SamplesOutletContext['editScope']; userId: number
+  canExport: boolean; canSelect: boolean; onSize: (size: string) => void
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -386,7 +387,8 @@ function SamplesTable({ rows, criteria, total, page, pages, pageSize, updating, 
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} canSelect={canSelect} />)}
+            {rows.map((row) => <SampleRow key={row.sample_id} row={row} criteria={criteria} updating={updating} columns={columns} regionHidden={regionHidden}
+              canEdit={canEditSample(editScope, userId, row.recorded_by_id ?? null)} canExport={canExport} canSelect={canSelect} />)}
           </tbody>
         </table>
       </section>
@@ -473,8 +475,7 @@ function ExportPopup({ search, criteria, onClose }: { search: URLSearchParams; c
 export default function SamplesPage() {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample, canDelete, editScope } = useOutletContext<SamplesOutletContext>()
-  const canEdit = Boolean(editScope)
+  const { token, signInAgain, scope, canExport, canCreate, canUpdate, canAddSample, canDelete, editScope, userId } = useOutletContext<SamplesOutletContext>()
   const [current, setCurrent] = useSearchParams()
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns)
   const columns = tableColumns.filter(({ label }) => label === 'id' || !hiddenColumns.has(label))
@@ -550,7 +551,8 @@ export default function SamplesPage() {
       body = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
     } else {
       body = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
-        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} canEdit={canEdit} canExport={canExport} canSelect={canDelete} onSize={changePageSize} />
+        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} editScope={editScope} userId={userId}
+        canExport={canExport} canSelect={canDelete} onSize={changePageSize} />
     }
   }
 

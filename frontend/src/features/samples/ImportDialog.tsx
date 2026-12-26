@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentProps, type DragEvent, type MouseEvent, type Ref } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
@@ -217,7 +217,7 @@ function FilePicker({ flow, onPick, onPreview, signInAgain }: {
   )
 }
 
-function ChooseStep({ heading, mode, showModes, onMode, onRecent, token, listQuery, ...picker }: {
+function ChooseStep({ heading, mode, showModes, onMode, onRecent, token, listQuery, templateAccess, ...picker }: {
   heading: Ref<HTMLHeadingElement>
   mode: ImportMode
   showModes: boolean
@@ -225,6 +225,7 @@ function ChooseStep({ heading, mode, showModes, onMode, onRecent, token, listQue
   onRecent: (() => void) | null
   token: string
   listQuery: string
+  templateAccess: Pick<ComponentProps<typeof ImportTemplate>, 'updateScope' | 'userId'>
   flow: Choosing
   onPick: (files: FileList | null) => void
   onPreview: (file: File) => void
@@ -241,7 +242,7 @@ function ChooseStep({ heading, mode, showModes, onMode, onRecent, token, listQue
         <p>{mode === 'create' ? t.createWhen : t.updateWhen}</p>
         <p className="ws-section-note">{mode === 'create' ? t.createHelp : t.updateHelp}</p>
       </div>
-      <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={picker.signInAgain} />
+      <ImportTemplate key={mode} mode={mode} token={token} listQuery={listQuery} signInAgain={picker.signInAgain} {...templateAccess} />
       <FilePicker {...picker} />
       {onRecent && <button type="button" className="ws-control" onClick={onRecent}>{t.recent}</button>}
     </section>
@@ -343,7 +344,7 @@ export default function ImportDialog({ jobId, onJob, onClose }: {
 }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
-  const { token, scope, canCreate, canUpdate, signInAgain } = useOutletContext<SamplesOutletContext>()
+  const { token, scope, canCreate, canUpdate, updateScope, userId, signInAgain } = useOutletContext<SamplesOutletContext>()
   const client = useQueryClient()
   const [params] = useSearchParams()
   const listQuery = parseSampleCriteria(params)?.toString() ?? ''
@@ -473,7 +474,7 @@ export default function ImportDialog({ jobId, onJob, onClose }: {
           )}
           {!recent && (flow.status === 'ready' || flow.status === 'previewing') && (
             <ChooseStep heading={heading} mode={mode} showModes={canCreate && canUpdate} onMode={choose} onRecent={openRecent}
-              token={token} listQuery={listQuery} flow={flow} onPick={pick} signInAgain={signInAgain}
+              token={token} listQuery={listQuery} templateAccess={{ updateScope, userId }} flow={flow} onPick={pick} signInAgain={signInAgain}
               onPreview={candidate => { void preview(candidate) }} />
           )}
           {!recent && (flow.status === 'review' || flow.status === 'committing') && (

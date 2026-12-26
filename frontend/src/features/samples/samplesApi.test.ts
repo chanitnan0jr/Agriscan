@@ -282,3 +282,13 @@ describe('sample writes', () => {
     await expect(advanceProcess('A', body, 'token')).rejects.toMatchObject({ status: 409, code: 'PROCESS_STEP_OUT_OF_ORDER' })
   })
 })
+
+it('preserves sample ownership on list rows and rejects invalid owner IDs', async () => {
+  const data = [{ ...row, recorded_by_id: 7 }, { ...row, sample_id: 'OTHER', recorded_by_id: null }]
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ...page, data }))
+    .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...row, recorded_by_id: '7' }] }))
+  expect((await listSamples('', 'token', signal)).data).toEqual(data)
+  await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
+  expect(request).toHaveBeenCalledTimes(2)
+})

@@ -26,6 +26,10 @@
 /* Readable columns: the table scrolls sideways before a word is cut. */
 .ws-table.guide-table td { min-width: 6rem; }
 .ws-table.guide-table td:last-child { min-width: 14rem; }
+@media screen {
+  /* The Guest column must fit beside the pinned task column on phones. */
+  #roles ~ .guide-scroll .guide-table td:last-child { min-width: 6rem; }
+}
 @media (width >= 1024px) {
   .guide-layout { grid-template-columns: 16rem minmax(0, 1fr); }
   .guide-toc { position: sticky; top: 4.75rem; max-height: calc(100vh - 5.5rem); overflow-y: auto; }

@@ -161,10 +161,14 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.users-role-badge[data-role="administrator"] {
-  border-color: color-mix(in srgb, var(--color-brand) 28%, transparent);
-  background: color-mix(in srgb, var(--color-brand) 9%, transparent);
-  color: var(--color-brand);
+.users-role-badge[data-role="administrator"] { --role-color: var(--color-brand); }
+.users-role-badge[data-role="head_researcher"] { --role-color: var(--color-info); }
+.users-role-badge[data-role="research_assistant"] { --role-color: var(--color-success); }
+.users-role-badge[data-role="user"] { --role-color: var(--color-warning); }
+.users-role-badge[data-role]:not([data-role="default"]) {
+  border-color: color-mix(in srgb, var(--role-color) 28%, transparent);
+  background: color-mix(in srgb, var(--role-color) 9%, transparent);
+  color: var(--role-color);
 }
 
 /* Pill status toggle switch */
@@ -393,9 +397,9 @@ a.users-page-btn:hover { background: var(--ws-surface-subtle); }
 
 /* Dark theme adjustments */
 .app-dark .users-toggle[aria-checked="true"] { background: #1f9d68; }
-.app-dark .users-role-badge[data-role="administrator"] {
-  border-color: color-mix(in srgb, var(--color-brand) 38%, transparent);
-  background: color-mix(in srgb, var(--color-brand) 14%, transparent);
+.app-dark .users-role-badge[data-role]:not([data-role="default"]) {
+  border-color: color-mix(in srgb, var(--role-color) 38%, transparent);
+  background: color-mix(in srgb, var(--role-color) 14%, transparent);
 }
 
 /* Responsive layout */
@@ -405,7 +409,8 @@ a.users-page-btn:hover { background: var(--ws-surface-subtle); }
 @media (width < 640px) {
   .users-filter-search { flex: 1 1 100%; }
   .users-filter-controls { width: 100%; flex: 1 1 100%; flex-wrap: wrap; }
-  .users-filter-select { width: auto; flex: 1 1 8rem; }
+  .users-filter-select { width: auto; flex: 1 1 8.5rem; }
+  .users-filter-select:has(select[name="role"]) { flex-basis: 12.5rem; }
   .ws-page .users-filters .ws-field { font-size: 1rem; }
   .users-avatar { display: none; }
   .users-table tbody tr { height: auto; }

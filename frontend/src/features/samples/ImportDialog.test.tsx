@@ -10,7 +10,10 @@ import { maxImportBytes } from './importCopy'
 import ImportDialog from './ImportDialog'
 
 vi.mock('./ImportTemplate', () => ({
-  ImportTemplate: ({ listQuery }: { listQuery: string }) => <span>list query: [{listQuery}]</span>,
+  ImportTemplate: ({ listQuery, updateScope, userId }: { listQuery: string; updateScope: string | null; userId: number }) => <>
+    <span>list query: [{listQuery}]</span>
+    <span>template for user {userId}: {String(updateScope)}</span>
+  </>,
 }))
 vi.mock('./importApi', async (importOriginal) => ({
   ...await importOriginal<typeof import('./importApi')>(),
@@ -40,14 +43,14 @@ const mockHistory = vi.mocked(listImportJobs)
 const onJob = vi.fn()
 const onClose = vi.fn()
 
-function renderImport({ canCreate = true, canUpdate = true, entry = query, scope = 'lab_all_samples', jobId = null }: {
-  canCreate?: boolean; canUpdate?: boolean; entry?: string; scope?: string; jobId?: number | null
+function renderImport({ canCreate = true, canUpdate = true, entry = query, scope = 'lab_all_samples', updateScope = scope, jobId = null }: {
+  canCreate?: boolean; canUpdate?: boolean; entry?: string; scope?: string; updateScope?: string; jobId?: number | null
 } = {}) {
   const user = userEvent.setup({ applyAccept: false })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   const view = render(<QueryClientProvider client={client}><LocaleProvider><MemoryRouter initialEntries={[entry]}>
     <Routes>
-      <Route element={<Outlet context={{ token: 'test-token', scope, canCreate, canUpdate, signInAgain }} />}>
+      <Route element={<Outlet context={{ token: 'test-token', scope, canCreate, canUpdate, updateScope: canUpdate ? updateScope : null, userId: 7, signInAgain }} />}>
         <Route path="/samples/import" element={<ImportDialog jobId={jobId} onJob={onJob} onClose={onClose} />} />
         <Route path="/guide" element={<h1>The guide</h1>} />
       </Route>
@@ -783,6 +786,11 @@ it('drops a check that is under way when an earlier import is opened', async () 
   expect(mockPreview.mock.calls[0]?.[3].aborted).toBe(false)
   await user.click(await screen.findByRole('button', { name: 'View batch.csv (12)' }))
   expect(mockPreview.mock.calls[0]?.[3].aborted).toBe(true)
+})
+
+it('gives the template the account and what it may update, not what it may see', () => {
+  renderImport({ scope: 'lab_all_samples', updateScope: 'own_samples' })
+  expect(screen.getByText('template for user 7: own_samples')).toBeVisible()
 })
 
 it('passes sample_type filters to the template query for prefilled Sample IDs', () => {

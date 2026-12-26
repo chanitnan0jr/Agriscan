@@ -1,10 +1,22 @@
-import type { Locale } from '../../shared/i18n/locale'
+import { roleLabel, type Locale } from '../../shared/i18n/locale'
+import type { userRoles } from './usersApi'
+
+type RoleHelp = Record<(typeof userRoles)[number], string>
+const labRoleHelp = 'Can add samples and edit, import results for, and view all lab samples.'
+const labRoleHelpTh = 'เพิ่มตัวอย่าง และดู แก้ไข หรือนำเข้าผลตรวจของตัวอย่างทั้งห้องปฏิบัติการได้'
 
 const en = {
   title: 'User Management', subtitle: 'Create and manage user accounts, roles, and access to the system.',
   addUser: 'Add user', search: 'Search', searchPlaceholder: 'Search by name or email...', role: 'Role', allRoles: 'All roles',
   status: 'Status', allStatuses: 'All statuses', clear: 'Clear filters', filtersHeading: 'Filters',
   statusLabels: { active: 'Active', inactive: 'Inactive' },
+  roleHelp: {
+    administrator: 'Can manage accounts, view activity and perform all sample actions.',
+    head_researcher: labRoleHelp,
+    researcher: labRoleHelp,
+    research_assistant: 'Can add samples, view all lab samples, and edit or import results for their own samples.',
+    user: 'Can view the home page, guide and public dashboard.',
+  } satisfies RoleHelp,
   name: 'Name', email: 'Email address', user: 'User', signInState: 'Sign-in method', samples: 'Samples', memberSince: 'Member since', actions: 'Actions',
   statusGroup: 'Account status of {name}',
   kpiSummary: 'Account summary',
@@ -12,7 +24,7 @@ const en = {
     total: 'Total User',
     active: 'Active User',
     inactive: 'Inactive User',
-    researchers: 'Researcher',
+    researchers: roleLabel('researcher', 'en'),
   },
   signInPending: 'Temporary password', signInPassword: 'Password', signInGoogle: 'Google', signInNone: 'No sign-in method', signInNoneHint: 'Reset the password so they can sign in.',
   edit: 'Edit', resetPassword: 'Reset password', delete: 'Delete',
@@ -66,6 +78,13 @@ export const usersCopy = {
     addUser: 'เพิ่มผู้ใช้', search: 'ค้นหา', searchPlaceholder: 'ค้นหาด้วยชื่อหรืออีเมล...', role: 'บทบาท', allRoles: 'ทุกบทบาท',
     status: 'สถานะ', allStatuses: 'ทุกสถานะ', clear: 'ล้างตัวกรอง', filtersHeading: 'ตัวกรอง',
     statusLabels: { active: 'ใช้งานอยู่', inactive: 'ปิดการใช้งาน' },
+    roleHelp: {
+      administrator: 'จัดการบัญชี ดูประวัติการใช้งาน และดำเนินการกับตัวอย่างได้ทุกอย่าง',
+      head_researcher: labRoleHelpTh,
+      researcher: labRoleHelpTh,
+      research_assistant: 'เพิ่มตัวอย่าง ดูตัวอย่างทั้งห้องปฏิบัติการ และแก้ไขหรือนำเข้าผลตรวจของตัวอย่างที่ตนบันทึกได้',
+      user: 'ดูหน้าแรก คู่มือ และแดชบอร์ดสาธารณะได้',
+    },
     name: 'ชื่อ', email: 'อีเมล', user: 'ผู้ใช้', signInState: 'วิธีเข้าสู่ระบบ', samples: 'ตัวอย่าง', memberSince: 'เป็นสมาชิกตั้งแต่', actions: 'การดำเนินการ',
     statusGroup: 'สถานะบัญชีของ {name}',
     kpiSummary: 'สรุปบัญชีผู้ใช้',
@@ -73,7 +92,7 @@ export const usersCopy = {
       total: 'ผู้ใช้ทั้งหมด',
       active: 'ผู้ใช้ที่ใช้งานอยู่',
       inactive: 'ผู้ใช้ที่ปิดการใช้งาน',
-      researchers: 'นักวิจัย',
+      researchers: roleLabel('researcher', 'th'),
     },
     signInPending: 'รอตั้งรหัสผ่านใหม่', signInPassword: 'รหัสผ่าน', signInGoogle: 'Google', signInNone: 'ไม่มีวิธีเข้าสู่ระบบ', signInNoneHint: 'รีเซ็ตรหัสผ่านเพื่อให้ผู้ใช้เข้าสู่ระบบได้',
     edit: 'แก้ไข', resetPassword: 'รีเซ็ตรหัสผ่าน', delete: 'ลบ',

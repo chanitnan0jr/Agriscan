@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import type { Locale } from '../../shared/i18n/locale'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns } from './importApi'
 import { ImportTemplate } from './ImportTemplate'
@@ -18,10 +19,11 @@ const signInAgain = vi.fn()
 const csv = { blob: new Blob(['sample_id']), filename: 'template.csv' }
 const workbook = { blob: new Blob(['PK']), filename: 'template.xlsx' }
 
-function setup(mode: 'create' | 'update' = 'update', query = listQuery) {
+function setup(mode: 'create' | 'update' = 'update', query = listQuery, updateScope: 'own_samples' | 'lab_all_samples' = 'lab_all_samples', locale: Locale = 'en') {
+  localStorage.setItem('agriscan-locale', locale)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = render(<LocaleProvider><QueryClientProvider client={client}>
-    <ImportTemplate mode={mode} token={token} listQuery={query} signInAgain={signInAgain} />
+    <ImportTemplate mode={mode} token={token} listQuery={query} updateScope={updateScope} userId={7} signInAgain={signInAgain} />
   </QueryClientProvider></LocaleProvider>)
   return { ...ui, user: userEvent.setup() }
 }
@@ -52,6 +54,7 @@ it('loads the previous server-filtered page on demand and exports only chosen re
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
   const afb1 = await screen.findByRole('checkbox', { name: 'AFB1' })
   expect(listSamples).toHaveBeenCalledWith(listQuery, token, expect.any(AbortSignal))
+  expect(screen.getByText('Sample IDs on the list page · 1')).toBeVisible()
   const download = screen.getByRole('button', { name: 'Download Excel with IDs' })
   expect(download).toBeDisabled()
   await user.click(afb1)
@@ -148,23 +151,30 @@ it('keeps the loading state until every prefill source is ready', async () => {
 
 it('refetches the prefill list when the list page filter changes', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const data = [{ sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
-    received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }]
-  vi.mocked(listSamples).mockResolvedValue({ data, total: 26, page: 2, page_size: 25, status_counts })
+  const row = { sample_id: '0001', sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: 'Mueang', food_feed_type: null, collection_date: null,
+    received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }
+  const originalPage = { data: [row], total: 26, page: 2, page_size: 25, status_counts }
+  vi.mocked(listSamples).mockResolvedValueOnce(originalPage).mockResolvedValueOnce({
+    ...originalPage, data: [{ ...row, sample_id: '0002', province: 'ChiangMai' }],
+  })
+  vi.mocked(downloadPrefilledTemplate).mockResolvedValue(workbook)
   vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
   const ui = render(<LocaleProvider><QueryClientProvider client={client}>
-    <ImportTemplate mode="update" token={token} listQuery="province=Bangkok" signInAgain={signInAgain} />
+    <ImportTemplate mode="update" token={token} listQuery="province=Bangkok" updateScope="lab_all_samples" userId={7} signInAgain={signInAgain} />
   </QueryClientProvider></LocaleProvider>)
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: /use sample ids/i }))
   await screen.findByRole('checkbox', { name: 'AFB1' })
   expect(listSamples).toHaveBeenCalledWith('province=Bangkok', token, expect.any(AbortSignal))
-  expect(client.getQueryData(['import-template-samples', 'province=Bangkok'])).toEqual({ data, total: 26, page: 2, page_size: 25, status_counts })
+  expect(client.getQueryData(['import-template-samples', 'province=Bangkok'])).toEqual(originalPage)
   expect(client.getQueryData(['import-template-columns'])).toEqual(['AFB1'])
   ui.rerender(<LocaleProvider><QueryClientProvider client={client}>
-    <ImportTemplate mode="update" token={token} listQuery="province=ChiangMai" signInAgain={signInAgain} />
+    <ImportTemplate mode="update" token={token} listQuery="province=ChiangMai" updateScope="lab_all_samples" userId={7} signInAgain={signInAgain} />
   </QueryClientProvider></LocaleProvider>)
   await waitFor(() => expect(listSamples).toHaveBeenCalledWith('province=ChiangMai', token, expect.any(AbortSignal)))
+  await user.click(await screen.findByRole('checkbox', { name: 'AFB1' }))
+  await user.click(screen.getByRole('button', { name: 'Download Excel with IDs' }))
+  expect(downloadPrefilledTemplate).toHaveBeenCalledExactlyOnceWith(['0002'], ['AFB1'], token, expect.any(AbortSignal))
 })
 
 it('does not save a template that resolved after the request was aborted', async () => {
@@ -175,4 +185,61 @@ it('does not save a template that resolved after the request was aborted', async
   unmount()
   await act(async () => resolveDownload(csv))
   expect(saveSampleFile).not.toHaveBeenCalled()
+})
+
+const owned = { sample_id: 'OWN', recorded_by_id: 7, sub_type: 'Rice', province: 'Bangkok', region: 'Central', district: '',
+  food_feed_type: null, collection_date: null, received_at: '2026-06-26', status: 'pending' as const, tested_toxin_count: 0, positive_toxin_count: 0 }
+const other = { ...owned, sample_id: 'OTHER', recorded_by_id: 8 }
+const unassigned = { ...owned, sample_id: 'UNASSIGNED', recorded_by_id: null }
+
+const messages = [
+  {
+    locale: 'en',
+    open: 'Use Sample IDs from the list page',
+    download: 'Download Excel with IDs',
+    partial: '1 of 3 samples on this page can be used. You can record results only for samples you recorded.',
+    reason: 'You can record results only for samples you recorded.',
+    all: 'Sample IDs on the list page · 1',
+  },
+  {
+    locale: 'th',
+    open: 'ใช้รหัสตัวอย่างจากหน้ารายการ',
+    download: 'ดาวน์โหลด Excel พร้อมรหัส',
+    partial: 'ใช้ตัวอย่างในหน้านี้ได้ 1 จาก 3 รายการ คุณบันทึกผลตรวจได้เฉพาะตัวอย่างที่คุณบันทึกเอง',
+    reason: 'คุณบันทึกผลตรวจได้เฉพาะตัวอย่างที่คุณบันทึกเอง',
+    all: 'รหัสตัวอย่างในหน้ารายการ · 1',
+  },
+] as const
+
+it.each(messages)('explains a partially eligible page and downloads only its own IDs ($locale)', async (copy) => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [owned, other, unassigned], total: 28, page: 2, page_size: 25, status_counts })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  vi.mocked(downloadPrefilledTemplate).mockResolvedValue(workbook)
+  const { user } = setup('update', listQuery, 'own_samples', copy.locale)
+  const prefill = screen.getByRole('button', { name: copy.open })
+  expect(prefill).toHaveAttribute('aria-expanded', 'false')
+  await user.click(prefill)
+  expect(await screen.findByText(copy.partial)).toBeVisible()
+  await user.click(screen.getByRole('checkbox', { name: 'AFB1' }))
+  await user.click(screen.getByRole('button', { name: copy.download }))
+  expect(downloadPrefilledTemplate).toHaveBeenCalledExactlyOnceWith(['OWN'], ['AFB1'], token, expect.any(AbortSignal))
+})
+
+it.each(messages)('explains why no IDs on a nonempty page can be used ($locale)', async (copy) => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [other, unassigned], total: 27, page: 2, page_size: 25, status_counts })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  const { user } = setup('update', listQuery, 'own_samples', copy.locale)
+  await user.click(screen.getByRole('button', { name: copy.open }))
+  expect(await screen.findByText(copy.reason)).toBeVisible()
+  expect(screen.queryByRole('button', { name: copy.download })).not.toBeInTheDocument()
+  expect(downloadPrefilledTemplate).not.toHaveBeenCalled()
+})
+
+it.each(messages)('keeps the page count when all IDs can be used ($locale)', async (copy) => {
+  vi.mocked(listSamples).mockResolvedValue({ data: [owned], total: 26, page: 2, page_size: 25, status_counts })
+  vi.mocked(listTemplateColumns).mockResolvedValue(['AFB1'])
+  const { user } = setup('update', listQuery, 'own_samples', copy.locale)
+  await user.click(screen.getByRole('button', { name: copy.open }))
+  expect(await screen.findByText(copy.all)).toBeVisible()
+  expect(screen.queryByText(copy.reason)).not.toBeInTheDocument()
 })

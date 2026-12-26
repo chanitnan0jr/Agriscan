@@ -34,6 +34,7 @@ export type SamplesOutletContext = {
   readonly canExport: boolean
   readonly canCreate: boolean
   readonly canUpdate: boolean
+  readonly updateScope: SampleScope | null
   readonly canAddSample: boolean
   /** Scope of sample:edit, or null when the account cannot edit. */
   readonly editScope: SampleScope | null
@@ -112,6 +113,6 @@ export function SamplesBoundary({
   const canAdvanceProcess = findSampleScope(session.permissions, ADVANCE_PROCESS_ACTION) !== null
   const sessionKey = [session.user.id, scope, createScope, updateScope, viewScope, editScope, canAddSample, canDelete, canAdvanceProcess].join(':')
   return <SamplesSession key={sessionKey} token={session.accessToken} scope={scope} signInAgain={signInAgain}
-    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null}
+    canExport={canExport} canCreate={createScope !== null} canUpdate={updateScope !== null} updateScope={updateScope}
     canAddSample={canAddSample} editScope={editScope} canDelete={canDelete} canAdvanceProcess={canAdvanceProcess} userId={session.user.id} />
 }

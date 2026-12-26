@@ -17,7 +17,7 @@ export type HomeCopy = AppMessages & {
   readonly heroImageAlt: string
   readonly discover: string
   readonly exploreDashboard: string
-  readonly researcherSignIn: string
+  readonly signIn: string
   readonly openWorkspace: string
   readonly heroWorkflow: {
     readonly title: string
@@ -53,7 +53,7 @@ export const homeCopy = {
     heroImageAlt: 'Gloved hands collect rice panicles for sampling in a field.',
     discover: 'Discover more',
     exploreDashboard: 'Explore Public Dashboard',
-    researcherSignIn: 'Researcher Sign In',
+    signIn: 'Sign In',
     openWorkspace: 'Open Lab Workspace',
     heroWorkflow: {
       title: 'From sample to dashboard',
@@ -95,7 +95,7 @@ export const homeCopy = {
     heroImageAlt: 'มือที่สวมถุงมือกำลังเก็บตัวอย่างรวงข้าวในนา',
     discover: 'ค้นพบเพิ่มเติม',
     exploreDashboard: 'ดูแดชบอร์ดสาธารณะ',
-    researcherSignIn: 'เข้าสู่ระบบนักวิจัย',
+    signIn: 'เข้าสู่ระบบ',
     openWorkspace: 'เปิดพื้นที่ห้องแล็บ',
     heroWorkflow: {
       title: 'จากตัวอย่างข้าวสู่แดชบอร์ด',

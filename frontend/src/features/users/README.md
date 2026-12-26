@@ -10,13 +10,13 @@
 |---|---|
 | [`UsersPage.tsx`](./UsersPage.tsx) | ด่านสิทธิ์และ `QueryClient` ของฟีเจอร์ |
 | [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | หัวหน้า (left accent bar), แถบสรุป 4 ตัวเลข, แถบตัวกรอง, ตาราง, ตัวกรองใน URL, วาง dialog |
-| [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดสรุป 4 ใบคลิกกรองตารางได้ (`Total User`, `Active User`, `Inactive User`, `Researcher`) พร้อมไอคอนและสัดส่วนทศนิยม 1 ตำแหน่ง |
+| [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดสรุป 4 ใบคลิกกรองตารางได้ (`Total User`, `Active User`, `Inactive User`, `Researcher`) พร้อมไอคอนและสัดส่วนทศนิยม 1 ตำแหน่ง การ์ด Researcher นับและกรองเฉพาะบทบาท `researcher` |
 | [`initials.ts`](./initials.ts) | อักษรย่อของ avatar (รองรับชื่อไทย) |
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
 | [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
 | [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง, สวิตช์สถานะ, ปุ่มต่อแถว และแบ่งหน้า |
 | [`UserFilters.tsx`](./UserFilters.tsx) | ค้นหา (debounce), บทบาท, สถานะ เก็บใน URL |
-| [`UserFormDialog.tsx`](./UserFormDialog.tsx) | pop-up (`shared/ui/ModalDialog`) สร้าง/แก้ไข; แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |
+| [`UserFormDialog.tsx`](./UserFormDialog.tsx) | pop-up (`shared/ui/ModalDialog`) สร้าง/แก้ไข เลือกได้ห้าบทบาทพร้อมคำอธิบายสิทธิ์ ค่าเริ่มต้นคือ Researcher แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |
 | [`UserConfirmDialog.tsx`](./UserConfirmDialog.tsx) | ยืนยันรีเซ็ต ปิด/เปิดใช้งาน ลบ |
 | [`TemporaryPasswordDialog.tsx`](./TemporaryPasswordDialog.tsx) | แสดงรหัสผ่านชั่วคราวครั้งเดียว คัดลอกได้ |
 | [`usersApi.ts`](./usersApi.ts), [`usersCriteria.ts`](./usersCriteria.ts), [`usersWrite.ts`](./usersWrite.ts), [`usersCopy.ts`](./usersCopy.ts) | API, URL filter, ตรวจฟอร์มและจัดประเภท error, ข้อความ TH/EN |

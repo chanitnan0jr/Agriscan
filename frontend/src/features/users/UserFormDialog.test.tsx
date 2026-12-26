@@ -209,3 +209,30 @@ it('is a pop-up with a close button, which waits for a save to finish', async ()
   release(Response.json({ user: stored }))
   await waitFor(() => expect(spies.onSaved).toHaveBeenCalledOnce())
 })
+
+it('starts at Researcher, offers all five roles in order and describes the selected role', async () => {
+  open()
+  expect(role()).toHaveValue('researcher')
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Administrator', 'Head researcher', 'Researcher', 'Research assistant', 'General user',
+  ])
+  expect(role()).toHaveAccessibleDescription('Can add samples and edit, import results for, and view all lab samples.')
+  await userEvent.selectOptions(role(), 'research_assistant')
+  expect(role()).toHaveAccessibleDescription('Can add samples, view all lab samples, and edit or import results for their own samples.')
+  await userEvent.selectOptions(role(), 'user')
+  expect(role()).toHaveAccessibleDescription('Can view the home page, guide and public dashboard.')
+})
+
+it('shows the saved role label and updates the role description in Thai', async () => {
+  open({ user: { ...stored, role: 'head_researcher' }, locale: 'th' })
+  const control = screen.getByRole('combobox', { name: /^บทบาท/ })
+  expect(control).toHaveDisplayValue('หัวหน้านักวิจัย')
+  expect(control).toHaveAccessibleDescription('เพิ่มตัวอย่าง และดู แก้ไข หรือนำเข้าผลตรวจของตัวอย่างทั้งห้องปฏิบัติการได้')
+  await userEvent.selectOptions(control, 'research_assistant')
+  expect(control).toHaveAccessibleDescription('เพิ่มตัวอย่าง ดูตัวอย่างทั้งห้องปฏิบัติการ และแก้ไขหรือนำเข้าผลตรวจของตัวอย่างที่ตนบันทึกได้')
+})
+
+it('shows an unknown saved role as sent', () => {
+  open({ user: { ...stored, role: 'auditor' } })
+  expect(role()).toHaveDisplayValue('auditor')
+})

@@ -67,12 +67,13 @@ const link = (to: string, label: string, needs?: GuideNeeds): GuideBlock => ({ k
 
 const importActions = ['sample:import_create', 'sample:import_results'] as const
 
-/** Mirrors backend rbac/policy.go: what a researcher and an administrator may do (Guest first). */
+const guideRoles = ['administrator', 'head_researcher', 'researcher', 'research_assistant', 'user', 'guest'] as const
 function roles({ locale, t, say }: Context): GuideSection {
   const no = '—'
   const yes = say('Yes', 'ได้')
   const own = say('Your own samples', 'เฉพาะตัวอย่างของตน')
   const all = say('All lab samples', 'ตัวอย่างทั้งห้องปฏิบัติการ')
+  const create = say('In your own name', 'ในชื่อของตน')
   return {
     id: 'roles',
     title: say('Roles', 'บทบาทผู้ใช้'),
@@ -81,15 +82,16 @@ function roles({ locale, t, say }: Context): GuideSection {
         'Without signing in you can read the home page, this guide and the public dashboard. Everything else needs an account. An administrator creates accounts; you cannot register yourself.',
         'เมื่อไม่ได้เข้าสู่ระบบ เปิดได้เฉพาะหน้าแรก คู่มือนี้ และแดชบอร์ดสาธารณะ ส่วนอื่นต้องมีบัญชี ผู้ดูแลระบบเป็นผู้สร้างบัญชีให้ สมัครเองไม่ได้',
       )),
-      table(say('What each role can do', 'สิ่งที่แต่ละบทบาททำได้'), [say('Task', 'งาน'), roleLabel('guest', locale), roleLabel('researcher', locale), roleLabel('administrator', locale)], [
-        [say('Home page', 'หน้าแรก'), yes, yes, yes],
-        [say('Public dashboard (shown when signed out)', 'แดชบอร์ดสาธารณะ (แสดงเมื่อไม่ได้เข้าสู่ระบบ)'), yes, no, no],
-        [say('Dashboard of laboratory data', 'แดชบอร์ดข้อมูลห้องปฏิบัติการ'), no, own, all],
-        [say('Add one sample, or import new samples', 'เพิ่มตัวอย่างทีละรายการ หรือนำเข้าตัวอย่างใหม่'), no, say('In your own name', 'ในชื่อของตน'), say('In your own name', 'ในชื่อของตน')],
-        [say('See and edit samples, import results', 'ดูและแก้ไขตัวอย่าง นำเข้าผลตรวจ'), no, own, all],
-        [t.samples.export, no, own, all],
-        [say('Delete a sample, approve a process step', 'ลบตัวอย่าง อนุมัติขั้นตอน'), no, no, all],
-        [`${appCopy[locale].users} / ${appCopy[locale].activityLog}`, no, no, yes],
+      table(say('What each role can do', 'สิ่งที่แต่ละบทบาททำได้'), [say('Task', 'งาน'), ...guideRoles.map((role) => roleLabel(role, locale))], [
+        [say('Home page', 'หน้าแรก'), yes, yes, yes, yes, yes, yes],
+        [say('Public dashboard (shown for guests and general users)', 'แดชบอร์ดสาธารณะ (แสดงสำหรับผู้เยี่ยมชมและผู้ใช้ทั่วไป)'), no, no, no, no, yes, yes],
+        [say('Dashboard of laboratory data', 'แดชบอร์ดข้อมูลห้องปฏิบัติการ'), all, all, all, all, no, no],
+        [say('View samples', 'ดูตัวอย่าง'), all, all, all, all, no, no],
+        [t.samples.export, all, all, all, all, no, no],
+        [say('Add one sample, or import new samples', 'เพิ่มตัวอย่างทีละรายการ หรือนำเข้าตัวอย่างใหม่'), create, create, create, create, no, no],
+        [say('Edit samples or import results', 'แก้ไขตัวอย่างหรือนำเข้าผลตรวจ'), all, all, all, own, no, no],
+        [say('Delete a sample, approve a process step', 'ลบตัวอย่าง อนุมัติขั้นตอน'), all, no, no, no, no, no],
+        [`${appCopy[locale].users} / ${appCopy[locale].activityLog}`, yes, no, no, no, no, no],
       ]),
     ],
   }
@@ -102,8 +104,8 @@ function publicDashboard({ locale, t, say }: Context): GuideSection {
     title: say('Reading the dashboard', 'การอ่านแดชบอร์ด'),
     blocks: [
       p(say(
-        'Visitors who are not signed in see the public dashboard: a published summary of the laboratory data. It never shows single samples.',
-        'ผู้ที่ไม่ได้เข้าสู่ระบบจะเห็นแดชบอร์ดสาธารณะ ซึ่งเป็นข้อมูลสรุปของห้องปฏิบัติการที่เผยแพร่แล้ว ไม่แสดงตัวอย่างรายตัว',
+        'Visitors and signed-in general users see the public dashboard, a published summary of laboratory data. It never shows single samples.',
+        'ผู้เยี่ยมชมและผู้ใช้ทั่วไปที่เข้าสู่ระบบจะเห็นแดชบอร์ดสาธารณะ ซึ่งเป็นข้อมูลสรุปของห้องปฏิบัติการที่เผยแพร่แล้ว ไม่แสดงตัวอย่างรายตัว',
       )),
       p(say('A sample counts as positive when at least one toxin was measured above zero.', 'นับว่าตัวอย่างพบสารพิษเมื่อมีสารอย่างน้อยหนึ่งชนิดวัดได้มากกว่าศูนย์')),
       h(say('Why the public dashboard leaves things out', 'ทำไมแดชบอร์ดสาธารณะจึงไม่แสดงบางส่วน')),
@@ -113,8 +115,8 @@ function publicDashboard({ locale, t, say }: Context): GuideSection {
       )),
       h(say('After signing in', 'เมื่อเข้าสู่ระบบแล้ว')),
       note(`${say(
-        'Researchers see figures for their own samples and administrators for the whole laboratory. This dashboard does not hide small groups.',
-        'นักวิจัยเห็นตัวเลขจากตัวอย่างของตน ส่วนผู้ดูแลระบบเห็นของทั้งห้องปฏิบัติการ แดชบอร์ดนี้ไม่ปกปิดกลุ่มเล็ก',
+        'Laboratory accounts see figures for the whole laboratory. This dashboard does not hide small groups.',
+        'บัญชีห้องปฏิบัติการเห็นตัวเลขจากตัวอย่างทั้งห้องปฏิบัติการ แดชบอร์ดนี้ไม่ปกปิดกลุ่มเล็ก',
       )} ${t.dashboard.smallGroupNote}`),
       link('/dashboard', appCopy[locale].dashboard),
     ],
@@ -207,7 +209,7 @@ function sampleForm(context: Context): GuideSection {
       ),
       h(say('Edit a sample', 'แก้ไขตัวอย่าง')),
       steps(
-        say(`Open the sample and press ${q(t.form.edit)}. Researchers can edit only the samples they recorded.`, `เปิดตัวอย่างแล้วกด ${q(t.form.edit)} นักวิจัยแก้ไขได้เฉพาะตัวอย่างที่ตนบันทึก`),
+        say(`Open the sample and press ${q(t.form.edit)}. Research assistants can edit only the samples they recorded.`, `เปิดตัวอย่างแล้วกด ${q(t.form.edit)} ผู้ช่วยวิจัยแก้ไขได้เฉพาะตัวอย่างที่ตนบันทึก`),
         `${q(t.form.sectionResults)}: ${t.form.toxinsHintEdit}`,
         say(`Press ${q(t.form.saveChanges)}. If someone else saved first, press ${q(t.form.reload)} and enter your change again.`, `กด ${q(t.form.saveChanges)} หากมีผู้อื่นบันทึกก่อน ให้กด ${q(t.form.reload)} แล้วกรอกการแก้ไขอีกครั้ง`),
       ),
@@ -265,7 +267,7 @@ function prefilledSteps({ locale, t, say, q }: Context): GuideBlock[] {
       say(`Open ${q(appCopy[locale].samples)}, filter to the samples you tested, then press ${q(t.samples.importData)}.`, `เปิดหน้า ${q(appCopy[locale].samples)} กรองให้เหลือตัวอย่างที่ตรวจ แล้วกด ${q(t.samples.importData)}`),
       say(`Choose ${q(i.update)} and press ${q(i.prefilled)}.`, `เลือก ${q(i.update)} แล้วกด ${q(i.prefilled)}`),
       say(`Under ${q(i.prefilledFields)}, tick only the results you have (the toxins you tested, and ${q(i.screening)} if there is one), then press ${q(i.prefilledDownload)}.`, `ที่ ${q(i.prefilledFields)} เลือกเฉพาะผลที่มี (สารพิษที่ตรวจ และ ${q(i.screening)} หากมี) แล้วกด ${q(i.prefilledDownload)}`),
-      say('The file holds the sample IDs of that one list page (up to 100). Fill in every result cell, delete the rows you did not test, then import it.', 'ไฟล์มีรหัสตัวอย่างของรายการหน้านั้นหน้าเดียว (ไม่เกิน 100 รหัส) กรอกช่องผลให้ครบ ลบแถวที่ไม่ได้ตรวจ แล้วนำเข้า'),
+      say('The file holds the sample IDs you can update on that one list page (up to 100). Fill in every result cell, delete the rows you did not test, then import it.', 'ไฟล์มีเฉพาะรหัสตัวอย่างที่คุณอัปเดตได้ในรายการหน้านั้น (ไม่เกิน 100 รหัส) กรอกช่องผลให้ครบ ลบแถวที่ไม่ได้ตรวจ แล้วนำเข้า'),
     ),
   ]
 }
@@ -448,7 +450,7 @@ export function guideSections(locale: Locale, labels: GuideLabels): GuideSection
     t: labels,
     say: (en, th) => (locale === 'th' ? th : en),
     q: (label) => `“${label}”`,
-    lab: locale === 'th' ? 'สำหรับนักวิจัยและผู้ดูแลระบบ' : 'For researchers and administrators.',
+    lab: locale === 'th' ? 'สำหรับบัญชีห้องปฏิบัติการ' : 'For laboratory accounts.',
     admin: locale === 'th' ? 'สำหรับผู้ดูแลระบบเท่านั้น' : 'For administrators only.',
   }
   return builders.map((build) => build(context))

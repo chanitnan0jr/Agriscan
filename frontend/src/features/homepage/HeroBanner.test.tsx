@@ -18,7 +18,7 @@ describe('HeroBanner', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
     expect(screen.getByRole('link', { name: /Explore Public Dashboard/i })).toHaveAttribute('href', '/dashboard')
     expect(screen.getByRole('link', { name: /Discover more/i })).toHaveAttribute('href', '#highlights')
-    expect(screen.queryByRole('button', { name: 'Researcher Sign In' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open Lab Workspace' })).not.toBeInTheDocument()
 
     const steps = screen.getAllByRole('listitem')
@@ -32,13 +32,13 @@ describe('HeroBanner', () => {
     expect(heroImg).toHaveAttribute('height', '1080')
   })
 
-  it('renders dashboard CTA and triggers Researcher Sign In for guests', async () => {
+  it('renders dashboard CTA and triggers Sign In for guests', async () => {
     const user = userEvent.setup()
     const onOpenSignIn = vi.fn()
     renderHero({ copy: homeCopy.en, dashboardPath: '/dashboard', onOpenSignIn })
 
     expect(screen.getByRole('link', { name: /Explore Public Dashboard/ })).toHaveAttribute('href', '/dashboard')
-    await user.click(screen.getByRole('button', { name: 'Researcher Sign In' }))
+    await user.click(screen.getByRole('button', { name: 'Sign In' }))
     expect(onOpenSignIn).toHaveBeenCalledTimes(1)
   })
 
@@ -47,7 +47,7 @@ describe('HeroBanner', () => {
 
     expect(screen.getByRole('link', { name: /Explore Public Dashboard/ })).toHaveAttribute('href', '/custom-dash')
     expect(screen.getByRole('link', { name: 'Open Lab Workspace' })).toHaveAttribute('href', '/samples')
-    expect(screen.queryByRole('button', { name: 'Researcher Sign In' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Surveillance Dashboard/ })).toHaveAttribute('href', '/custom-dash')
   })
 

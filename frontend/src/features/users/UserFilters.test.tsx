@@ -209,3 +209,21 @@ it('keeps what is typed while the page still renders the last search', async () 
   await wait()
   expect(changes.mock.calls).toEqual([['search=ali', true], ['search=alice', true]])
 })
+
+it('uses the five roles in order and clears a selected role on navigation', async () => {
+  const user = setup('role=head_researcher')
+  const role = screen.getByRole('combobox', { name: 'Role' })
+  expect(role).toHaveDisplayValue('Head researcher')
+  expect(screen.getAllByRole('option').slice(0, 6).map((option) => option.textContent)).toEqual([
+    'All roles', 'Administrator', 'Head researcher', 'Researcher', 'Research assistant', 'General user',
+  ])
+  const arrive = slowPage()
+  await user.selectOptions(role, 'research_assistant')
+  expect(changes).toHaveBeenCalledExactlyOnceWith('role=research_assistant', false)
+  expect(role).toHaveDisplayValue('Research assistant')
+  await arrive()
+  await user.click(screen.getByRole('button', { name: 'navigate' }))
+  expect(role).toHaveDisplayValue('All roles')
+  await wait()
+  expect(changes).toHaveBeenCalledTimes(1)
+})

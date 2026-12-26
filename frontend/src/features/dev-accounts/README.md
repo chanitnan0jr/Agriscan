@@ -1,6 +1,6 @@
 # `src/features/dev-accounts` — Dev-Only Account Switcher
 
-ตัวสลับบัญชีทดสอบแบบเร็ว (Guest / Admin / Researcher A / Researcher B) สำหรับ **โหมดพัฒนาเท่านั้น** แสดงเป็น pill `View as {label}` บน header ใช้ตรวจ RBAC (`own_samples`) โดยไม่ต้องพิมพ์รหัสผ่านซ้ำ
+ตัวสลับบัญชีทดสอบแบบเร็ว (Guest / Administrator / Head researcher / Researcher A / Researcher B / Research assistant / General user) สำหรับ **โหมดพัฒนาเท่านั้น** แสดงเป็น pill `View as {label}` บน header ใช้ตรวจ RBAC (`own_samples` และ `lab_all_samples`) โดยไม่ต้องพิมพ์รหัสผ่านซ้ำ
 
 > **เงื่อนไขก่อนใช้:** ต้องรัน `./scripts/seed-dev.sh` เพื่อสร้างบัญชี dev ในฐานข้อมูลก่อน มิฉะนั้นจะขึ้นข้อความแจ้งให้ seed
 

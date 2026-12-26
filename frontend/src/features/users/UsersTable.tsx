@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { formatDate } from '../../shared/i18n/date'
 import { fillTemplate, roleLabel, useLocale } from '../../shared/i18n/locale'
 import { initials } from './initials'
-import type { ManagedUser } from './usersApi'
+import { userRoles, type ManagedUser } from './usersApi'
 import { usersCopy, type UsersText } from './usersCopy'
 import { userPageSizes, userPageUrl } from './usersCriteria'
 
@@ -141,7 +141,7 @@ function Identity({ user, self }: { user: ManagedUser; self: boolean }) {
 function UserRow({ user, self, onAction }: { user: ManagedUser; self: boolean; onAction: OnAction }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
-  const roleKind = user.role === 'administrator' ? 'administrator' : 'default'
+  const roleKind = userRoles.find((role) => role !== 'researcher' && role === user.role) ?? 'default'
   return (
     <tr>
       <th scope="row"><Identity user={user} self={self} /></th>

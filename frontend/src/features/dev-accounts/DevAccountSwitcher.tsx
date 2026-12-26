@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { useLocale, type Locale } from '../../shared/i18n/locale'
+import { roleLabel, useLocale, type Locale } from '../../shared/i18n/locale'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { DEV_PASSWORD, devAccounts } from './devAccounts'
 
 const en = {
   switcher: 'Switch developer account',
-  guest: 'Guest',
   viewAs: (label: string) => `View as ${label}`,
   seedError: 'Run `./scripts/seed-dev.sh` first to create the dev accounts.',
 } as const
@@ -16,7 +15,6 @@ const copy = {
   en,
   th: {
     switcher: 'สลับบัญชีนักพัฒนา',
-    guest: 'บุคคลทั่วไป',
     viewAs: (label: string) => `มุมมอง: ${label}`,
     seedError: 'กรุณารัน `./scripts/seed-dev.sh` ก่อนเพื่อสร้างบัญชี dev',
   },
@@ -36,7 +34,12 @@ export function DevAccountSwitcher({ currentEmail, login, logout }: DevAccountSw
   const [state, setState] = useState<SwitchState>('idle')
 
   const activeAccount = devAccounts.find((account) => account.email === currentEmail)
-  const currentLabel = activeAccount ? activeAccount.label[locale] : t.guest
+  const guest = roleLabel('guest', locale)
+  const accountLabel = (account: (typeof devAccounts)[number]) => {
+    const role = roleLabel(account.role, locale)
+    return 'variant' in account ? `${role} ${account.variant}` : role
+  }
+  const currentLabel = activeAccount ? accountLabel(activeAccount) : guest
   const pending = state === 'pending'
 
   async function select(email: string | null) {
@@ -54,7 +57,9 @@ export function DevAccountSwitcher({ currentEmail, login, logout }: DevAccountSw
   }
 
   return (
-    <Disclosure label={t.switcher} triggerClassName="ws-pill" icon={
+    <Disclosure label={`${t.switcher} · ${currentLabel}`} triggerClassName="ws-pill"
+      className="max-sm:static! max-sm:[&>.ws-popover]:inset-x-4! max-sm:[&>.ws-popover]:w-auto!"
+      icon={
       <>
         <svg viewBox="0 0 24 24" className="size-4 text-brand" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6l-8-3Z" />
@@ -73,7 +78,7 @@ export function DevAccountSwitcher({ currentEmail, login, logout }: DevAccountSw
           aria-busy={pending}
           onClick={() => void select(null)}
         >
-          {t.guest}
+          {guest}
         </button>
         {devAccounts.map((account) => (
           <button
@@ -85,7 +90,7 @@ export function DevAccountSwitcher({ currentEmail, login, logout }: DevAccountSw
             aria-busy={pending}
             onClick={() => void select(account.email)}
           >
-            <span>{account.label[locale]}</span>
+            <span>{accountLabel(account)}</span>
             <span className="ws-section-note">{account.note[locale]}</span>
           </button>
         ))}

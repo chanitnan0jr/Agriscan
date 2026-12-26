@@ -294,21 +294,21 @@ describe('AppHeader (dev account switcher)', () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_DEV_ACCOUNTS', 'true')
     renderHeader()
-    expect(screen.queryByLabelText('Switch developer account')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Switch developer account/)).not.toBeInTheDocument()
   })
 
   it.each([undefined, '', 'false', '1', 'TRUE'])('omits the switcher on the dev server when VITE_DEV_ACCOUNTS is %o', (flag) => {
     vi.stubEnv('DEV', true)
     vi.stubEnv('VITE_DEV_ACCOUNTS', flag)
     renderHeader()
-    expect(screen.queryByLabelText('Switch developer account')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Switch developer account/)).not.toBeInTheDocument()
   })
 
   it('shows the switcher on the dev server when VITE_DEV_ACCOUNTS=true', () => {
     vi.stubEnv('DEV', true)
     vi.stubEnv('VITE_DEV_ACCOUNTS', 'true')
     renderHeader()
-    const trigger = screen.getByLabelText('Switch developer account')
+    const trigger = screen.getByLabelText('Switch developer account · Guest')
     expect(trigger).toHaveClass('ws-pill')
     expect(trigger).not.toHaveTextContent('DEV')
   })

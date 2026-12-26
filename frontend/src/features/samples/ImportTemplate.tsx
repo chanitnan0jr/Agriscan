@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../../shared/api/client'
-import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { appCopy, fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { downloadPrefilledTemplate, downloadTemplate, listTemplateColumns, type ImportMode } from './importApi'
 import { importCopy } from './importCopy'
+import type { SamplesOutletContext } from './SamplesBoundary'
+import { canEditSample } from './sampleWrite'
 import { listSamples, saveSampleFile } from './samplesApi'
 
 type TemplateProps = {
   mode: ImportMode
   token: string
   listQuery: string
+  updateScope: SamplesOutletContext['updateScope']
+  userId: number
   signInAgain: () => void
 }
 
 type Download = { blob: Blob; filename: string }
 type Status = { kind: 'ready' | 'pending' } | { kind: 'error'; error: unknown }
 
-export function ImportTemplate({ mode, token, listQuery, signInAgain }: TemplateProps) {
+export function ImportTemplate({ mode, token, listQuery, updateScope, userId, signInAgain }: TemplateProps) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   const [prefill, setPrefill] = useState(false)
@@ -60,7 +64,8 @@ export function ImportTemplate({ mode, token, listQuery, signInAgain }: Template
         <div className="import-prefill">
           <button type="button" className="ws-control" aria-expanded={prefill}
             onClick={() => setPrefill(value => !value)}>{t.prefilled}</button>
-          {prefill && <PrefillOptions token={token} query={listQuery} pending={pending} onDownload={(ids, columns) => {
+          {prefill && <PrefillOptions token={token} query={listQuery} pending={pending} updateScope={updateScope}
+            userId={userId} onDownload={(ids, columns) => {
             void download(signal => downloadPrefilledTemplate(ids, columns, token, signal))
           }} onSignIn={signInAgain} />}
         </div>
@@ -82,7 +87,9 @@ function TemplateError({ error, onSignIn }: { error: unknown; onSignIn: () => vo
   )
 }
 
-function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
+function PrefillOptions({ query, token, pending, updateScope, userId, onDownload, onSignIn }: {
+  updateScope: TemplateProps['updateScope']
+  userId: number
   query: string
   token: string
   pending: boolean
@@ -104,6 +111,13 @@ function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
   if (records.isPending || layout.isPending) return <output>{appCopy[locale].loading}</output>
   const { data } = records.data
   if (!data.length) return <p>{t.prefilledEmpty}</p>
+  const ids = data
+    .filter((row) => canEditSample(updateScope, userId, row.recorded_by_id ?? null))
+    .map((row) => row.sample_id)
+  if (!ids.length) return <p>{t.prefilledOwnOnly}</p>
+  const summary = ids.length === data.length
+    ? `${t.prefilledRows} · ${ids.length}`
+    : fillTemplate(t.prefilledPartial, { eligible: String(ids.length), total: String(data.length) })
 
   function select(column: string) {
     setSelected((current) => {
@@ -116,7 +130,7 @@ function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
   return (
     <fieldset className="import-column-picker" disabled={pending}>
       <legend>{t.prefilledFields}</legend>
-      <p>{t.prefilledRows} · {data.length}</p>
+      <p>{summary}</p>
       <div className="import-column-options">
         {layout.data.map(column => (
           <label key={column}>
@@ -126,7 +140,7 @@ function PrefillOptions({ query, token, pending, onDownload, onSignIn }: {
         ))}
       </div>
       <button type="button" className="ws-control" disabled={!selected.size}
-        onClick={() => onDownload(data.map(row => row.sample_id), [...selected])}>{t.prefilledDownload}</button>
+        onClick={() => onDownload(ids, [...selected])}>{t.prefilledDownload}</button>
     </fieldset>
   )
 }

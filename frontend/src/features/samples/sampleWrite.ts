@@ -199,7 +199,7 @@ export function invalidateSampleQueries(client: QueryClient, refetchType: 'none'
   for (const key of sampleQueryKeys) void client.invalidateQueries({ queryKey: [key], refetchType })
 }
 
-/** Researchers edit only what they recorded; administrators edit everything. */
+/** Checks the action’s sample scope against the recorded owner. */
 export function canEditSample(scope: 'own_samples' | 'lab_all_samples' | null, userId: number, recordedById: number | null): boolean {
   if (scope === 'lab_all_samples') return true
   return scope === 'own_samples' && recordedById === userId
