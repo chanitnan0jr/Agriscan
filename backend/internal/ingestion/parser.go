@@ -484,24 +484,25 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 // title are left out, because no result is lost with them.
 func findIgnored(spec headerSpec, titles []string, twoRow bool, mode Mode) []string {
 	ignored := []string{}
-	title, used, repeated := "", true, false
+	title, used, repeated := "", false, false
 	report := func() {
-		if !used || repeated {
+		if title != "" && (!used || repeated) {
 			ignored = append(ignored, title)
 		}
 	}
 	for i, def := range spec.cols {
 		if label := cellAt(titles, i); !twoRow || (label != "" && label != title) {
 			report()
-			token := samples.NormalizeHeaderToken(label)
 			title, repeated = label, false
-			used = label == "" || (twoRow && token != "" && isSampleHeaderGroup(token))
+			used = twoRow && isSampleHeaderGroup(label)
 		}
-		if def.repeatedToxin {
+		// The last sample ID column is the one in use; an earlier one is lost with its title, like a toxin that is there again.
+		lostID := def.kind == colSampleID && i != spec.sampleColumn
+		if def.repeatedToxin || lostID && isSampleHeaderGroup(title) {
 			repeated = true
 			continue
 		}
-		used = used || (def.importedIn(mode) && (def.kind != colSampleID || i == spec.sampleColumn))
+		used = used || def.importedIn(mode) && !lostID
 	}
 	report()
 	return ignored
@@ -541,7 +542,7 @@ func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *i
 	n2 := samples.NormalizeHeaderToken(r2)
 
 	if twoRow {
-		if def, matched := resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode); matched {
+		if def, matched := resolveTwoRowColumnDef(r1, r2, n2, displayName, groupCode); matched {
 			return def
 		}
 	}
@@ -558,7 +559,7 @@ func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *i
 }
 
 // In 2-row LC-MS/MS headers, row 2 disambiguates sub-columns under a toxin or sample group.
-func resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode string) (columnDef, bool) {
+func resolveTwoRowColumnDef(r1, r2, n2, displayName, groupCode string) (columnDef, bool) {
 	switch n2 {
 	case "acqdatetime", "acqdate", "datetime", "analyzedat":
 		return columnDef{name: displayName, kind: colIgnore}, true
@@ -566,7 +567,7 @@ func resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode string) (columnDe
 	if kind, ok := metadataAliases[n2]; ok {
 		return columnDef{name: displayName, kind: kind}, true
 	}
-	if n2 == "name" && isSampleHeaderGroup(n1) {
+	if n2 == "name" && isSampleHeaderGroup(r1) {
 		return columnDef{name: displayName, kind: colSampleID}, true
 	}
 	// The first cell of a merged instrument heading holds the compound
@@ -575,7 +576,7 @@ func resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode string) (columnDe
 		return columnDef{name: groupCode + " " + displayName, kind: colToxin, toxinCode: groupCode}, true
 	}
 	if code, ok := samples.ResolveToxinCode(r1); ok {
-		if n2 == "" || n2 == "finalconc" {
+		if r2 == "" || n2 == "finalconc" {
 			return columnDef{name: displayName, kind: colToxin, toxinCode: code}, true
 		}
 		return columnDef{name: displayName, kind: colIgnore}, true
@@ -583,8 +584,13 @@ func resolveTwoRowColumnDef(r1, n1, n2, displayName, groupCode string) (columnDe
 	return columnDef{}, false
 }
 
-func isSampleHeaderGroup(token string) bool {
-	return token == "" || token == "sample" || metadataAliases[token] == colSampleID
+// isSampleHeaderGroup reports whether a title is a blank continuation or a sample heading.
+func isSampleHeaderGroup(title string) bool {
+	if title == "" {
+		return true
+	}
+	token := samples.NormalizeHeaderToken(title)
+	return token == "sample" || metadataAliases[token] == colSampleID
 }
 
 func isTwoRowSubHeader(top, bottom []string) bool {
@@ -596,7 +602,7 @@ func isTwoRowSubHeader(top, bottom []string) bool {
 		if label != "" {
 			_, toxinGroup = samples.ResolveToxinCode(label)
 		}
-		if isSampleHeaderGroup(group) && (sub == "name" || metadataAliases[sub] == colSampleID) {
+		if isSampleHeaderGroup(label) && (sub == "name" || metadataAliases[sub] == colSampleID) {
 			sampleLabel = true
 		}
 		if metadataAliases[group] == colSampleID && sub == "" {
@@ -647,6 +653,9 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 	for i, def := range spec.cols {
 		val := cellAt(rec, i)
 		rawRow[def.name] = val
+		if !def.importedIn(mode) {
+			continue
+		}
 		applyColumnCell(def, val, rowNum, i+1, workbook, &out, spec.toxinCount, setErr)
 	}
 

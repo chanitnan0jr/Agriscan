@@ -414,6 +414,389 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 	}
 }
 
+func TestTwoRowHeaderThaiTitles(t *testing.T) {
+	t.Parallel()
+	if isTwoRowSubHeader([]string{"Sample", "AFB1 Results"}, []string{"Type", "Final Conc."}) {
+		t.Fatal("a second row that names no sample column is not a heading")
+	}
+	if isTwoRowSubHeader([]string{"ผู้ตรวจ", "AFB1 Results"}, []string{"Name", "Final Conc."}) {
+		t.Fatal("a Thai title alone is not a sample heading")
+	}
+	if !isTwoRowSubHeader([]string{"sample_id", "AFB1"}, []string{"ชื่อผู้ทดสอบ", "Final Conc."}) {
+		t.Fatal("a Thai title under sample_id still counts as a blank subheading")
+	}
+	tests := []struct {
+		name        string
+		row1        string
+		row2        string
+		data        string
+		wantErr     error
+		wantSample  string
+		wantToxins  []ParsedToxin
+		wantIgnored []string
+	}{
+		{
+			name:        "Thai title over Name is ignored",
+			row1:        "Sample,AFB1 Results,ชื่อตัวอย่าง",
+			row2:        "Name,Final Conc.,Name",
+			data:        "LAB-1,1,NOT-AN-ID",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"ชื่อตัวอย่าง"},
+		},
+		{
+			name:        "ASCII unknown title over Name stays ignored",
+			row1:        "Sample,AFB1 Results,Operator",
+			row2:        "Name,Final Conc.,Name",
+			data:        "LAB-1,1,NOT-AN-ID",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Operator"},
+		},
+		{
+			name:    "Thai title alone is not sample id",
+			row1:    "ผู้ตรวจ,AFB1 Results",
+			row2:    "Name,Final Conc.",
+			data:    "SOMCHAI,1",
+			wantErr: ErrInvalidFileFormat,
+		},
+		{
+			name:        "Thai title over Final Conc is ignored",
+			row1:        "Sample,AFB1 Results,ชื่อผู้ทดสอบ",
+			row2:        "Name,Final Conc.,Final Conc.",
+			data:        "LAB-1,1,NOT-AN-ID",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"ชื่อผู้ทดสอบ"},
+		},
+		{
+			name:        "Thai title after toxin is not continuation",
+			row1:        "Sample,AFB1 Results,ชื่อผู้ทดสอบ",
+			row2:        "Name,Final Conc.,",
+			data:        "LAB-1,1,NOT-AN-ID",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"ชื่อผู้ทดสอบ"},
+		},
+		{
+			name:        "merged blank heading stays two row",
+			row1:        "Sample,,AFB1 Results",
+			row2:        "Name,Type,Final Conc.",
+			data:        "LAB-1,food,1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "Thai title in second row is not concentration",
+			row1:        "Sample,AFB1 Results,",
+			row2:        "Name,เวลาคงอยู่,Final Conc.",
+			data:        "LAB-1,9,1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "toxin with only Thai second-row title is ignored",
+			row1:        "Sample,AFB1 Results,AFB2 Results",
+			row2:        "Name,เวลาคงอยู่,Final Conc.",
+			data:        "LAB-1,9,2",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB2", "2", false}},
+			wantIgnored: []string{"AFB1 Results"},
+		},
+		{
+			name:        "blank second row under toxin is concentration",
+			row1:        "Sample,AFB1 Results,AFB2 Results",
+			row2:        "Name,   ,Final Conc.",
+			data:        "LAB-1,5,7",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "5", false}, {"AFB2", "7", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "unused sample ID column is reported",
+			row1:        "Sample,AFB1 Results,Sample ID",
+			row2:        "Name,Final Conc.,Name",
+			data:        "LAB-OLD,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Sample"},
+		},
+		{
+			name:        "row two sample_id wins and unused sample title is reported",
+			row1:        "Sample,AFB1 Results,ผู้ตรวจ",
+			row2:        "Name,Final Conc.,sample_id",
+			data:        "LAB-OLD,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Sample"},
+		},
+		{
+			name:        "details under used Sample are not reported",
+			row1:        "Sample,,AFB1 Results",
+			row2:        "Name,Acq. Date-Time,Final Conc.",
+			data:        "LAB-1,3/13/2026 11:46,1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "unused sample ID column without a title is not reported",
+			row1:        ",AFB1 Results,Sample",
+			row2:        "Name,Final Conc.,Name",
+			data:        "LAB-OLD,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "unused sample ID column beside a toxin leaves the toxin imported",
+			row1:        "AFB1 Results,,Sample",
+			row2:        "Final Conc.,Name,Name",
+			data:        "1,LAB-OLD,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "unused sample ID column under the same title is reported",
+			row1:        "Sample,Sample,AFB1 Results",
+			row2:        "Name,Name,Final Conc.",
+			data:        "LAB-OLD,LAB-1,1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Sample"},
+		},
+		{
+			name:        "unused sample ID column beside an imported one is reported",
+			row1:        "Sample,,AFB1 Results,Sample ID",
+			row2:        "Name,screening_result,Final Conc.,Name",
+			data:        "LAB-OLD,positive,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Sample"},
+		},
+		{
+			name:        "run details in a group of their own are not reported",
+			row1:        "Sample,AFB1 Results,Sample ID",
+			row2:        "Acq. Date-Time,Final Conc.,Name",
+			data:        "3/13/2026 11:46,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{},
+		},
+		{
+			name:        "Thai title ends the group of the toxin before it",
+			row1:        "Sample,DON Results,AFB1 Results,ชื่อผู้ทดสอบ,",
+			row2:        "Name,Final Conc.,RT,RT,Final Conc.",
+			data:        "LAB-1,1,9,8,7",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"DON", "1", false}},
+			wantIgnored: []string{"AFB1 Results", "ชื่อผู้ทดสอบ"},
+		},
+		{
+			name:        "unused sample ID column under another title is reported",
+			row1:        "Operator,AFB1 Results,Sample",
+			row2:        "sample_id,Final Conc.,Name",
+			data:        "LAB-OLD,1,LAB-1",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "1", false}},
+			wantIgnored: []string{"Operator"},
+		},
+		{
+			name:        "Thai second row under sample_id counts as heading",
+			row1:        "sample_id,AFB1",
+			row2:        "ชื่อผู้ทดสอบ,Final Conc.",
+			data:        "LAB-1,2",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "2", false}},
+			wantIgnored: []string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			csv := tc.row1 + "\n" + tc.row2 + "\n" + tc.data + "\n"
+			file, err := loadImportFile("lcms.csv", strings.NewReader(csv), ModeUpdate, DefaultMaxFileBytes)
+			if err != nil {
+				t.Fatalf("loadImportFile: %v", err)
+			}
+			var (
+				valid    []ParsedRow
+				failures []FailedRow
+			)
+			_, ignored, err := file.scanWithHeader(ModeUpdate, func(row ParsedRow, failure *FailedRow) error {
+				if failure != nil {
+					failures = append(failures, *failure)
+				} else {
+					valid = append(valid, row)
+				}
+				return nil
+			})
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("error = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("scanWithHeader: %v", err)
+			}
+			if !slices.Equal(ignored, tc.wantIgnored) {
+				t.Fatalf("ignored columns = %v, want %v", ignored, tc.wantIgnored)
+			}
+			if len(failures) != 0 || len(valid) != 1 {
+				t.Fatalf("valid=%d failures=%+v, want one valid row", len(valid), failures)
+			}
+			if row := valid[0]; row.SampleID != tc.wantSample || !slices.Equal(row.Results, tc.wantToxins) {
+				t.Fatalf("row sample=%q results=%v, want sample=%q results=%v", row.SampleID, row.Results, tc.wantSample, tc.wantToxins)
+			}
+		})
+	}
+}
+
+func TestUpdateModeUnimportedColumnCells(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		mode        Mode
+		header      string
+		row         string
+		wantCode    string
+		wantSample  string
+		wantToxins  []ParsedToxin
+		wantBlank   int
+		wantRaw     map[string]string
+		wantIgnored []string
+	}{
+		{
+			name:        "invalid enum in unimported column ignored",
+			header:      "sample_id,AFB1,food_feed_type,collection_date",
+			row:         "LAB-1,2,drink,not-a-date",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "2", false}},
+			wantRaw:     map[string]string{"food_feed_type": "drink", "collection_date": "not-a-date"},
+			wantIgnored: []string{"food_feed_type", "collection_date"},
+		},
+		{
+			name:        "invalid date in unimported column ignored",
+			header:      "sample_id,AFB1,food_feed_type,collection_date",
+			row:         "LAB-1,2,food,not-a-date",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "2", false}},
+			wantRaw:     map[string]string{"food_feed_type": "food", "collection_date": "not-a-date"},
+			wantIgnored: []string{"food_feed_type", "collection_date"},
+		},
+		{
+			name:        "blank toxin with invalid unimported cells still valid",
+			header:      "sample_id,AFB1,food_feed_type,collection_date",
+			row:         "LAB-1,,drink,not-a-date",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "0", true}},
+			wantBlank:   1,
+			wantRaw:     map[string]string{"food_feed_type": "drink", "collection_date": "not-a-date"},
+			wantIgnored: []string{"food_feed_type", "collection_date"},
+		},
+		{
+			name:        "invalid text in unimported column still fails",
+			header:      "sample_id,AFB1,food_feed_type,collection_date",
+			row:         "LAB-1,2,drink,\xff",
+			wantCode:    "INVALID_TEXT",
+			wantIgnored: []string{"food_feed_type", "collection_date"},
+		},
+		{
+			name:        "wrong column count with unimported columns still fails",
+			header:      "sample_id,AFB1,food_feed_type,collection_date",
+			row:         "LAB-1,2",
+			wantCode:    "INVALID_COLUMN_COUNT",
+			wantIgnored: []string{"food_feed_type", "collection_date"},
+		},
+		{
+			name:        "unreadable value in repeated toxin still fails",
+			header:      "sample_id,AFB1,Aflatoxin B1,food_feed_type,collection_date",
+			row:         "LAB-1,2,bad,drink,not-a-date",
+			wantCode:    "INVALID_TOXIN_VALUE",
+			wantIgnored: []string{"Aflatoxin B1", "food_feed_type", "collection_date"},
+		},
+		{
+			name:        "location is not imported and stays in the raw row",
+			header:      "sample_id,region,province,AFB1",
+			row:         "LAB-1,R2,P,2",
+			wantSample:  "LAB-1",
+			wantToxins:  []ParsedToxin{{"AFB1", "2", false}},
+			wantRaw:     map[string]string{"region": "R2", "province": "P"},
+			wantIgnored: []string{"region", "province"},
+		},
+		{
+			name:        "create mode still validates food feed type",
+			mode:        ModeCreate,
+			header:      "sample_id,sub_type,region,province,food_feed_type,collection_date,AFB1",
+			row:         "LAB-1,Rice,Central,Bangkok,drink,not-a-date,2",
+			wantCode:    "INVALID_ENUM",
+			wantIgnored: []string{},
+		},
+		{
+			name:        "create mode still validates collection date",
+			mode:        ModeCreate,
+			header:      "sample_id,sub_type,region,province,food_feed_type,collection_date,AFB1",
+			row:         "LAB-1,Rice,Central,Bangkok,food,not-a-date,2",
+			wantCode:    "INVALID_DATE",
+			wantIgnored: []string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mode := tc.mode
+			if mode == "" {
+				mode = ModeUpdate
+			}
+			csv := tc.header + "\n" + tc.row + "\n"
+			file, err := loadImportFile("import.csv", strings.NewReader(csv), mode, DefaultMaxFileBytes)
+			if err != nil {
+				t.Fatalf("loadImportFile: %v", err)
+			}
+			var (
+				valid    []ParsedRow
+				failures []FailedRow
+			)
+			_, ignored, err := file.scanWithHeader(mode, func(row ParsedRow, failure *FailedRow) error {
+				if failure != nil {
+					failures = append(failures, *failure)
+				} else {
+					valid = append(valid, row)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("scanWithHeader: %v", err)
+			}
+			if !slices.Equal(ignored, tc.wantIgnored) {
+				t.Fatalf("ignored columns = %v, want %v", ignored, tc.wantIgnored)
+			}
+			if tc.wantCode != "" {
+				if len(failures) != 1 || len(valid) != 0 || failures[0].Code != tc.wantCode {
+					t.Fatalf("failures=%+v valid=%d, want code %s", failures, len(valid), tc.wantCode)
+				}
+				return
+			}
+			if len(failures) != 0 || len(valid) != 1 {
+				t.Fatalf("valid=%d failures=%+v, want one valid row", len(valid), failures)
+			}
+			row := valid[0]
+			if row.SampleID != tc.wantSample || !slices.Equal(row.Results, tc.wantToxins) || row.BlankToxinCells != tc.wantBlank || row.Region != "" || row.Province != "" {
+				t.Fatalf("row = %+v, want sample=%q results=%v blanks=%d and no location", row, tc.wantSample, tc.wantToxins, tc.wantBlank)
+			}
+			for key, want := range tc.wantRaw {
+				if got, ok := row.RawRow[key]; !ok || got != want {
+					t.Fatalf("raw row[%q] = %q (present %t), want %q", key, got, ok, want)
+				}
+			}
+		})
+	}
+}
+
 func TestLegacyDashboardScreeningHeader(t *testing.T) {
 	t.Parallel()
 	const csv = "Sample ID,Type,Sub-type,Result (positive/negative)\nSCREEN-001,Food,Rice,Negative\n"
@@ -467,7 +850,7 @@ func TestCreateRowLocationValidation(t *testing.T) {
 		}
 	}
 	upd, err := parseFile("upd.csv", strings.NewReader("sample_id,region,province,AFB1\nUPD-1,R2,P,1\n"), ModeUpdate, DefaultMaxFileBytes)
-	if err != nil || len(upd.ValidRows) != 1 || upd.ValidRows[0].Region != "R2" || len(upd.FailedRows) != 0 {
+	if err != nil || len(upd.ValidRows) != 1 || upd.ValidRows[0].RawRow["region"] != "R2" || len(upd.FailedRows) != 0 {
 		t.Fatalf("update mode must not validate location: %+v err=%v", upd, err)
 	}
 }
