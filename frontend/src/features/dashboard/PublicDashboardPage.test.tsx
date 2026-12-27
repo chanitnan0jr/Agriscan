@@ -135,7 +135,7 @@ it('renders every group of the snapshot in overview-then-detail order with real 
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Bangkok \(Central\)/ }))).toEqual(['AFB1', '4', '2', '50%'])
 
   // A province without a region shows its name with no brackets and None as on the internal dashboard.
-  expect(within(provincesTable).getByRole('rowheader', { name: 'Phrae' })).toBeVisible()
+  expect(within(provincesTable).getByText('Phrae', { selector: 'th[scope="row"]' })).toBeVisible()
   expect(within(provincesTable).getByRole('row', { name: /^Phrae/ })).toBeVisible()
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /^Phrae/ }))).toEqual(['None detected', '2', '0', '0%'])
   expect(screen.queryByText(/Phrae \(/)).toBeNull()
@@ -169,6 +169,26 @@ it('offers anonymous visitors a sign-in button that opens the sign-in dialog', a
   expect(screen.getByText(/Sign in with a laboratory account to see laboratory data and filters\./)).toBeVisible()
   screen.getByRole('button', { name: 'Sign in' }).click()
   expect(onOpenSignIn).toHaveBeenCalledOnce()
+})
+
+it('keeps the map description and reveals the province figures beyond the first ten', async () => {
+  const provinces = Array.from({ length: 11 }, (_, index) => ({
+    province: `Province ${index + 1}`, region: 'Central', sample_count: 100,
+    positive_count: index, positive_pct: index, dominant_toxin: 'AFB1', dominant_commodity: 'Rice',
+  }))
+  const sections = snapshotFixture.sections
+  vi.stubGlobal('fetch', vi.fn(serve({ ...snapshotFixture, sections: { ...sections, regional: { ...sections.regional, provinces } } })))
+  const user = userEvent.setup()
+  render(page())
+  const table = await screen.findByRole('table', { name: 'Provinces' })
+  const map = screen.getByRole('region', { name: 'Thailand detection map' })
+  expect(map).toHaveAccessibleDescription('The provinces table below has the same numbers.')
+  expect(within(table).getAllByRole('rowheader').map((cell) => cell.firstChild?.textContent)).toEqual(
+    provinces.slice(1).toReversed().map((row) => `${row.province} (Central)`),
+  )
+  await user.click(screen.getByRole('button', { name: 'Show all 11 · Provinces' }))
+  expect(cellsOf(within(table).getByRole('row', { name: /^Province 1 \(Central\)/ }))).toEqual(['AFB1', '100', '0', '0%'])
+  expect(map).toHaveAccessibleDescription('The provinces table below has the same numbers.')
 })
 
 it('marks an expired snapshot as stale and says which version is shown', async () => {
@@ -214,7 +234,7 @@ it('renders Thai copy for the group of 1 sample, the province without region, No
   expect(screen.getByText(publicCopy.th.description)).toBeVisible()
   const provincesTable = screen.getByRole('table', { name: 'จังหวัด' })
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Nan \(North\)/ }))).toEqual(['AFB1', '1', '1', '100%'])
-  expect(within(provincesTable).getByRole('rowheader', { name: 'Phrae' })).toBeVisible()
+  expect(within(provincesTable).getByText('Phrae', { selector: 'th[scope="row"]' })).toBeVisible()
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /^Phrae/ }))).toEqual(['ไม่พบสาร', '2', '0', '0%'])
   expect(screen.getByText('คู่ที่พบบ่อยที่สุด').nextElementSibling).toHaveTextContent('ไม่พบสาร')
   expect(screen.getAllByText('ไม่มีข้อมูล', { selector: '.sr-only' })).toHaveLength(4)

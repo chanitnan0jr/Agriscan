@@ -7,6 +7,7 @@ import { weatherQueryOptions, type DashboardScope, type WeatherResponse } from '
 import { AlertCircle, ChevronDown, CloudRain, Droplets, Loader2, MapPin, Thermometer, Waves } from 'lucide-react'
 import { chartVar } from './chartColors'
 import { DashboardCard } from './DashboardCard'
+import { weatherSeries } from './weatherSeries'
 import {
   CartesianGrid,
   Line,
@@ -19,10 +20,10 @@ import {
 
 type WeatherState = { status: 'pending' } | { status: 'error'; retry: () => void } | WeatherResponse
 const metricConfig = [
-  { key: 'temperature_c', unit: '°C', axis: 'temp', stroke: chartVar('air'), dash: '', weight: 2.5, Icon: Thermometer },
-  { key: 'relative_humidity_pct', unit: '%', axis: 'humidity', stroke: chartVar('humidity'), dash: '7 4', weight: 2, Icon: Droplets },
-  { key: 'precipitation_mm_hour', unit: 'mm/h', axis: 'rain', stroke: chartVar('rain'), dash: '2 3', weight: 2, Icon: CloudRain },
-  { key: 'soil_temperature_c', unit: '°C', axis: 'temp', stroke: chartVar('soil'), dash: '', weight: 2, Icon: Waves },
+  { ...weatherSeries.air, Icon: Thermometer },
+  { ...weatherSeries.humidity, Icon: Droplets },
+  { ...weatherSeries.rain, Icon: CloudRain },
+  { ...weatherSeries.soil, Icon: Waves },
 ] as const
 
 export function WeatherPanel({ query, scope, token }: { query: string; scope: DashboardScope; token: string }) {

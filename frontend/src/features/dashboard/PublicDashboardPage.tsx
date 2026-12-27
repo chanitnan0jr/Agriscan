@@ -109,18 +109,20 @@ function Breakdowns({ sections }: { sections: Sections }) {
   const { commodities, toxins, heatmap, co_contamination: co } = sections
   return (
     <>
-      <Section id="public-commodities" title={t.commodities} empty={commodities.distribution.length === 0}>
-        <div className="ws-surface-body">
-          <PublicRateTable caption={t.commodities} labels={{ name: t.commodity, total: t.samples }}
-            rows={commodities.distribution.map((row) => ({ key: row.commodity, name: row.commodity, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
-        </div>
-      </Section>
-      <Section id="public-toxins" title={t.toxins} empty={toxins.distribution.length === 0}>
-        <div className="ws-surface-body">
-          <PublicRateTable caption={t.toxins} labels={{ name: t.toxin, total: t.tested }}
-            rows={toxins.distribution.map((row) => ({ key: row.toxin_code, name: `${row.label} (${row.toxin_code})`, total: row.tested_count, positive: row.positive_count, pct: row.positive_pct }))} />
-        </div>
-      </Section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Section id="public-commodities" title={t.commodities} empty={commodities.distribution.length === 0}>
+          <div className="ws-surface-body">
+            <PublicRateTable caption={t.commodities} labels={{ name: t.commodity, total: t.samples }}
+              rows={commodities.distribution.map((row) => ({ key: row.commodity, name: row.commodity, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
+          </div>
+        </Section>
+        <Section id="public-toxins" title={t.toxins} empty={toxins.distribution.length === 0}>
+          <div className="ws-surface-body">
+            <PublicRateTable caption={t.toxins} labels={{ name: t.toxin, total: t.tested }}
+              rows={toxins.distribution.map((row) => ({ key: row.toxin_code, name: `${row.label} (${row.toxin_code})`, total: row.tested_count, positive: row.positive_count, pct: row.positive_pct }))} />
+          </div>
+        </Section>
+      </div>
       <Section id="public-heatmap" title={t.heatmap} empty={heatmap.cells.length === 0}>
         <div className="ws-surface-body">
           <p className="ws-section-note">{t.heatmapNote}</p>
