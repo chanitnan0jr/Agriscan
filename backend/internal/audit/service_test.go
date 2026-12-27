@@ -80,3 +80,18 @@ func TestServiceList(t *testing.T) {
 		t.Errorf("store error = %v", err)
 	}
 }
+
+func TestParseDayCalendarYears(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"2026-02-30", "0000-01-01"} {
+		got, err := parseDay(raw, "date_from")
+		if got != nil || !errors.Is(err, ErrValidation) || err.Error() != "validation failed: date_from must be a date as YYYY-MM-DD" {
+			t.Errorf("parseDay(%q) = %v, %v, want date validation error", raw, got, err)
+		}
+	}
+	got, err := parseDay("0001-01-01", "date_from")
+	want := time.Date(0, 12, 31, 17, 0, 0, 0, time.UTC) // midnight on January 1 of year 1 in Bangkok
+	if err != nil || got == nil || !got.Equal(want) {
+		t.Fatalf("parseDay(0001-01-01) = %v, %v, want %v", got, err, want)
+	}
+}

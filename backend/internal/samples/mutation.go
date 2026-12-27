@@ -354,7 +354,7 @@ func (v *validator) optDate(field string, raw *string) *time.Time {
 	if raw == nil || strings.TrimSpace(*raw) == "" {
 		return nil
 	}
-	d, err := time.Parse(dateLayout, strings.TrimSpace(*raw))
+	d, err := platform.ParseCalendarDate(dateLayout, strings.TrimSpace(*raw), time.UTC)
 	if err != nil {
 		v.add(field, "INVALID_DATE", "%s must match YYYY-MM-DD", field)
 		return nil

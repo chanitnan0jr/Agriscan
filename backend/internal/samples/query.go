@@ -133,7 +133,7 @@ func parseOptionalDate(q url.Values, key string) (*time.Time, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	d, err := time.Parse(time.DateOnly, raw)
+	d, err := platform.ParseCalendarDate(time.DateOnly, raw, time.UTC)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s must use YYYY-MM-DD format", ErrValidation, key)
 	}

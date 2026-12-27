@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -39,7 +40,7 @@ var xlsxDateLayouts = [...]string{
 // A date may be stored as text, as an explicitly dated OOXML cell, or as a
 // number with a calendar format. Only the date column uses serial conversion.
 func parseCollectionDate(val string, row, col int, workbook *workbookRow) (time.Time, error) {
-	date, isoErr := time.Parse(time.DateOnly, val)
+	date, isoErr := platform.ParseCalendarDate(time.DateOnly, val, time.UTC)
 	if isoErr == nil || workbook == nil {
 		return date, isoErr
 	}
@@ -64,7 +65,7 @@ func parseCollectionDate(val string, row, col int, workbook *workbookRow) (time.
 
 func parseTypedXLSXDate(val string) (time.Time, bool) {
 	for _, layout := range xlsxDateLayouts {
-		if typedDate, err := time.Parse(layout, val); err == nil {
+		if typedDate, err := platform.ParseCalendarDate(layout, val, time.UTC); err == nil {
 			year, month, day := typedDate.Date()
 			return time.Date(year, month, day, 0, 0, 0, 0, time.UTC), true
 		}

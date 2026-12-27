@@ -46,6 +46,18 @@ func Today(now time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
+// ParseCalendarDate parses a calendar date with a year of at least 1 in the given default location.
+func ParseCalendarDate(layout, value string, loc *time.Location) (time.Time, error) {
+	date, err := time.ParseInLocation(layout, value, loc)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if date.Year() < 1 {
+		return time.Time{}, errors.New("year must be at least 1")
+	}
+	return date, nil
+}
+
 // Problem represents an RFC 9457 error payload in snake_case.
 type Problem struct {
 	Type      string `json:"type"`
