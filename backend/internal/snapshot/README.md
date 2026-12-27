@@ -8,12 +8,12 @@
 
 - `snapshot_id` = `YYYY-MM-DDTHH-MM-SSZ-<12 hex ของ SHA-256 ของ sections>` (ตรงกับ `[A-Za-z0-9_-]+` ที่ตัวตรวจรอบ release กำหนด)
 - `expires_at = generated_at + TTL` (ค่าเริ่มต้น 2 ชั่วโมง); `snapshot_url = /<prefix>/versions/<id>.json` (prefix ค่าเริ่มต้น `v2`); `checksum_sha256` คือ SHA-256 ของไบต์ payload ที่เขียนจริง
-- ลำดับเขียน `versions/<id>.json` ก่อน `manifest.json` เสมอ [Snapshot Cutover](../../../doc/TechStack/Infrastructure.md#snapshot-cutover)
+- ลำดับเขียน `versions/<id>.json` ก่อน `manifest.json` เสมอ [การเผยแพร่ครั้งแรก](../../../doc/TechStack/Infrastructure.md#snapshot-cutover)
 
 ### คำสั่งรัน
 
 ```bash
-# production: ใช้โดย infra/aws/publish-snapshot (docker compose exec api ...) ได้ payload ทาง stdout เท่านั้น
+# production: ใช้โดย infra/aws/publish-snapshot (docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec api ...) ได้ payload ทาง stdout เท่านั้น
 agriscan snapshot publish --stdout
 
 # dry-run ในเครื่อง: เขียน <dir>/versions/<id>.json แล้ว <dir>/manifest.json

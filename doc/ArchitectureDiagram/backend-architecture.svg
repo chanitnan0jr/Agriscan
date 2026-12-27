@@ -24,7 +24,7 @@
   <g id="h-edge">
     <rect x="330" y="88" width="252" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />
     <text x="456.0" y="114" font-size="14.5" fill="#521324" font-weight="700" text-anchor="middle">Edge Guards (Stdlib)</text>
-    <text x="456.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">X-Origin-Verify · MaxBytes 20MB · slog</text>
+    <text x="456.0" y="133" font-size="11.5" fill="#82384c" text-anchor="middle">X-Origin-Verify · MaxBytes 20 MiB · slog</text>
   </g>
   <g id="h-auth">
     <rect x="618" y="88" width="254" height="62" rx="7" fill="#fdeef1" stroke="#b03253" stroke-width="1.7" />

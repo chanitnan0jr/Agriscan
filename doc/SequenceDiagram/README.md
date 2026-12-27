@@ -254,7 +254,7 @@ sequenceDiagram
 
 ## 5. Sequence 4: Public Dashboard Snapshot v2 & Guest Delivery
 
-สร้าง v2 จากยอดสรุปของ Sample ทั้งแล็บ (`lab_all_samples`) ครบทุก section โดยเผยแพร่ทุกขนาดกลุ่มและไม่ปกปิดกลุ่ม `< 5` (มติเจ้าของ 27 ธันวาคม 2026 แทนกติกาปกปิดของ Q7 เดิม) ให้ publisher เขียนไฟล์ข้อมูลก่อน manifest บน prefix v2 แล้วตรวจทั้งสองผ่าน CloudFront ก่อนปล่อยตัวอ่านรุ่นใหม่ [US-DASH-04](../UserStory/Dashboard.md#us-dash-04) · [ลำดับการปล่อยและย้อนกลับ](../TechStack/Infrastructure.md#snapshot-cutover)
+สร้าง v2 จากยอดสรุปของ Sample ทั้งแล็บ (`lab_all_samples`) ครบทุก section โดยเผยแพร่ทุกขนาดกลุ่มและไม่ปกปิดกลุ่ม `< 5` (มติเจ้าของ 27 ธันวาคม 2026 แทนกติกาปกปิดของ Q7 เดิม) ให้ publisher เขียนไฟล์ข้อมูลก่อน manifest บน prefix v2 แล้วตรวจทั้งสองผ่าน CloudFront [US-DASH-04](../UserStory/Dashboard.md#us-dash-04) · [การเผยแพร่ครั้งแรก](../TechStack/Infrastructure.md#snapshot-cutover)
 
 ![ลำดับการเผยแพร่ Public Snapshot v2 และการเปิดดูจาก CloudFront/S3 โดยตรง](./seq-public-snapshot.svg)
 

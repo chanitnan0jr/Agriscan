@@ -22,7 +22,7 @@
 ```text
 Browser ── Main CloudFront (HTTPS)
    ├── default /*        ── Frontend S3 Bucket (React/Vite Static SPA + OAC)
-   ├── /api/* (No Cache) ── EC2 Elastic IP (Go API: X-Origin-Verify + MaxBytes 20MB) ── PostgreSQL 16
+   ├── /api/* (No Cache) ── EC2 Elastic IP (Go API: X-Origin-Verify + MaxBytes 20 MiB) ── PostgreSQL 16
    └── /health           ── EC2 Elastic IP (Go GET /health -> pgxpool.Ping)
 
 Guest Dashboard ── Snapshot CloudFront (HTTPS) ── Private Snapshot S3 Bucket (OAC)
@@ -38,7 +38,7 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 |---|---|---|
 | **Frontend Hosting** | Private S3 + Main CloudFront (OAC) | คงเดิม แยกถัง S3 ออกจาก Snapshot ชัดเจน |
 | **App & Database Host** | Single EC2 + Elastic IP + Docker Compose (**2 containers:** `api`, `db`) จัดการผ่าน AWS SSM | เปลี่ยนเป็น Go binary เดียว (ดึง image จาก ECR/GHCR แทน build บน prod), บังคับ `X-Origin-Verify` + `MaxBytesReader` ใน Go middleware (ไม่ต้องเพิ่ม Caddy/Nginx หรือ `autoheal` container), เพิ่ม `healthcheck`, `mem_limit` และ log rotation |
-| **Public Snapshot Pipeline** | Dedicated Private S3 + CloudFront OAC + GitHub Actions OIDC → SSM Document | เพิ่มปลายทาง v2 ควบคู่กับ v1 พร้อมปรับ CLI, ตัวตรวจ workflow และตัวอ่านหน้าเว็บตาม [ลำดับการปล่อย](#snapshot-cutover) |
+| **Public Snapshot Pipeline** | Dedicated Private S3 + CloudFront OAC + GitHub Actions OIDC → SSM Document | มีเฉพาะ Snapshot v2 บนถังและ CloudFront ของตัวเอง เผยแพร่ครั้งแรกตาม [ลำดับการเผยแพร่](#snapshot-cutover) |
 | **Secrets & Env** | สำรอง `.env.ec2` ไว้ใน **AWS SSM Parameter Store / Secrets Manager** | ป้องกันค่าตั้งต้นหายหากต้องสร้าง EC2 ใหม่ |
 | **Database Backup** | **เพิ่มใหม่** 2 ชั้น: Logical `pg_dump` (On-Demand +5m & Daily) ลง S3 + EBS Snapshot via AWS DLM | V2 เดิมยังไม่มีระบบสำรองข้อมูล PostgreSQL อัตโนมัติบน EC2 |
 
@@ -65,8 +65,21 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 |---|---|---|
 | **Hardware / Hypervisor AWS ล่ม** | `StatusCheckFailed_System >= 1` ติดต่อกัน 2 นาที | **EC2 Auto-Recovery (`Recover`)** — ย้ายเครื่องโดยคง Instance ID, Elastic IP และ EBS Volume เดิม + แจ้งเตือน SNS |
 | **OS ค้าง / Kernel Panic / OOM Freeze** | `StatusCheckFailed_Instance >= 1` ติดต่อกัน 3–5 นาที | **EC2 Auto-Reboot (`Reboot`)** + แจ้งเตือน SNS |
-| **หลังเครื่อง Reboot กลับมา** | `systemd` ของ Ubuntu | เปิด `systemctl enable docker` และ `agriscan.service` สั่ง `docker compose -f docker-compose.ec2.yml up -d` อัตโนมัติ |
+| **หลังเครื่อง Reboot กลับมา** | ไม่มี alarm สำหรับขั้นนี้ | UserData เปิด `docker` ด้วย `systemctl enable --now docker` ทั้ง `api` และ `db` ตั้ง `restart: unless-stopped` จึงกลับมาเมื่อ Docker ขึ้น หากยังไม่กลับ ให้ใช้คำสั่งใต้ตาราง |
 | **ดิสก์หรือ RAM ใกล้เต็ม** | CloudWatch Agent: `DiskUsed > 80%`, `MemUsed > 85%`, `CPU > 85%` (10 นาที) | แจ้งเตือน SNS ก่อนเครื่องล่ม |
+
+หากหลัง reboot แล้ว `api` หรือ `db` ยังไม่ขึ้น ให้เข้า EC2 ผ่าน SSM แล้วตรวจดิสก์ฐานข้อมูลก่อน Docker จะไม่เริ่มถ้าดิสก์นี้ไม่ได้ mount ([ติดตั้งดิสก์ PostgreSQL](../../infra/aws/README.md#ติดตั้งดิสก์-postgresql))
+
+```bash
+findmnt --mountpoint /srv/agriscan-db
+systemctl status docker --no-pager
+```
+
+เมื่อเห็นดิสก์และ Docker ทำงานแล้ว ให้เปิดบริการด้วยไฟล์ `.env.ec2` จาก deploy ล่าสุดที่สำเร็จ ห้ามเขียนไฟล์นี้เอง และอย่ารันระหว่าง deploy
+
+```bash
+sudo sh -c 'cd /opt/agriscan && docker compose --env-file .env.ec2 -f docker-compose.ec2.yml up -d'
+```
 
 > **ข้อบังคับเรื่อง Elastic IP:** ห้าม release หรือถอด Elastic IP ระหว่าง stop/start เพื่อให้ CloudFront `/api/*` origin ใช้ได้ต่อเนื่องหลังรีสตาร์ต
 
@@ -142,7 +155,7 @@ pg_restore --data-only --table=goose_db_version -f - backup.dump
 
 | ประเด็น | แนวทางในรุ่น Rewrite |
 |---|---|
-| **Origin Security & TLS** | EC2 Security Group เปิดรับเฉพาะ CloudFront Origin-Facing Prefix List + CloudFront แนบ `X-Origin-Verify` ให้ Go middleware ตรวจ (5 บรรทัด) + จำกัดไฟล์ 20 MB และใช้ `http.MaxBytesReader` คุมขนาด multipart รวมตามสัญญา Import (และเปิด Go `autocert` / origin TLS `:443` เมื่อผูก domain) |
+| **Origin Security & TLS** | EC2 Security Group เปิดรับเฉพาะ CloudFront Origin-Facing Prefix List + CloudFront แนบ `X-Origin-Verify` ให้ Go middleware ตรวจ (5 บรรทัด) + จำกัดไฟล์ 20 MiB และใช้ `http.MaxBytesReader` คุมขนาด multipart รวมตามสัญญา Import (และเปิด Go `autocert` / origin TLS `:443` เมื่อผูก domain) |
 | **CloudFront Cache & Timeout** | `/api/*` ตั้ง `CachingDisabled` เสมอ (กันข้อมูลภายในของแล็บหลุดแคช) + Export ใช้ Streaming เริ่มส่ง byte แรกทันทีไม่ติด timeout 30 วินาที + Import ตอบ `202` หลังตรวจไฟล์แล้วบันทึกเบื้องหลัง หน้าเว็บถามความคืบหน้าเป็นคำขอสั้น ๆ |
 | **CI Image Build & Fast Rollback** | GitHub Actions build Go image → push ECR/GHCR → EC2 แค่ `docker pull` + `pg_dump` + `goose up` + recreate (downtime ~2–5 วินาที ไม่มีโหลด compile บน prod) |
 | **NASA POWER & Google OAuth** | NASA POWER timeout 5–10s แล้วใช้แคชหรือแสดงสถานะ unavailable ส่วน Google OAuth ขัดข้อง ผู้ที่ตั้งรหัสผ่านไว้ยังล็อกอินด้วย email ได้ บัญชี Google-only ใช้ OIDC เมื่อบริการกลับมา |
@@ -169,11 +182,17 @@ pg_restore --data-only --table=goose_db_version -f - backup.dump
 
 <a id="snapshot-cutover"></a>
 
-### การสลับ Public Dashboard จาก v1 เป็น v2
+### การเผยแพร่ Public Snapshot ครั้งแรก
 
-1. ให้ v1 เสิร์ฟ manifest เดิมที่ `<prefix>/manifest.json` แล้วเปิดปลายทางคู่ขนานที่ `<prefix>/v2/` สำหรับ publisher ใหม่ ตรวจสิทธิ์ S3/CloudFront และ lifecycle ของ prefix ใหม่ ให้ `agriscan snapshot publish` เขียน `v2/versions/<id>.json` ก่อน `v2/manifest.json` เสมอ ค่า `snapshot_url` เป็น path จาก root ของ distribution ที่รวม prefix และรุ่น
-2. เพิ่มงานตรวจ v2 ให้ดึง manifest และไฟล์ที่ manifest ชี้ ตรวจ `schema_version == 2` ทั้งคู่ ตรวจ `snapshot_id`, SHA-256 และอายุไฟล์ และตรวจว่า `suppressed_count` เป็น `0` ระหว่างนี้ให้ตัวตรวจ v1 ตรวจปลายทางเดิมต่อ เพราะ workflow และตัวอ่านหน้าเว็บเดิมรับเฉพาะรุ่น 1 (อ้างอิง repository เดิม: `.github/workflows/dashboard-snapshot.yml` · `frontend/src/lib/dashboardSnapshot.ts`) · [รูปของไฟล์](../APIContract/README.md#public-privacy)
-3. เมื่อ v2 ผ่านการตรวจผ่าน CloudFront ให้ปล่อย frontend ที่มี schema v2 และตั้ง `VITE_SNAPSHOT_URL` ไปที่ `<prefix>/v2` ทดสอบ Guest จากหน้าแรกถึง Dashboard คง publisher และ endpoint v1 ระหว่างช่วงสลับ หากย้อนกลับให้คืน frontend รุ่นก่อนพร้อม URL v1 ปิดงาน v1 เมื่อพ้นช่วงย้อนกลับและ client เก่าเลิกใช้งาน
+ระบบนี้มีเฉพาะ Snapshot v2 บนถัง S3 และ CloudFront ของ snapshot เอง ค่า output `SnapshotUrl` คือ `https://<โดเมน Snapshot CloudFront>/v2` ([เทมเพลต Production](../../infra/aws/production.yml)) ระบบเดิมและไฟล์ v1 ไม่อยู่ใน stack นี้
+
+ทำตามลำดับนี้ ขั้นตอนที่เขียนไว้แล้วให้เปิดลิงก์
+
+1. สร้าง stack ตาม [สร้างครั้งแรก](../../infra/aws/README.md#สร้างครั้งแรก) ติดตั้งไฟล์บน EC2 ตาม [เตรียม EC2 ก่อน deploy ครั้งแรก](CICD.md#เตรียม-ec2-ก่อน-deploy-ครั้งแรก) และติดตั้ง AWS CLI ตาม [คู่มือ AWS](../../infra/aws/README.md#ติดตั้ง-aws-cli-v2-บน-ec2) ตั้ง GitHub Variable `SNAPSHOT_URL` เป็นค่า `SnapshotUrl` และคง `SNAPSHOT_ENABLED=false` ตาม [ตั้งค่า GitHub](CICD.md#ตั้งค่า-github)
+2. Deploy backend จนมี `/opt/agriscan/.env.ec2` จากรอบที่สำเร็จ แล้ว Deploy frontend จาก artifact ที่ CI สร้างด้วย `SNAPSHOT_URL` เดียวกัน ตามข้อ 6 ของ [เตรียม EC2 ก่อน deploy ครั้งแรก](CICD.md#เตรียม-ec2-ก่อน-deploy-ครั้งแรก) workflow หน้าเว็บปฏิเสธ site ที่บันทึก URL คนละค่า หน้า Guest อ่าน `VITE_SNAPSHOT_URL` จากค่านั้น [`publish-snapshot`](../../infra/aws/publish-snapshot) อ่าน `.env.ec2` แล้วเรียก `agriscan snapshot publish --stdout` ใน container `api`
+3. ตรวจและเผยแพร่ด้วยมือตาม [ทดสอบ publish ด้วยมือ](CICD.md#snapshot-manual-test) สคริปต์เขียน `v2/versions/<id>.json` แบบห้ามทับ แล้วจึงเขียน `v2/manifest.json` [`snapshot.py --prepare`](../../scripts/ci/snapshot.py) ตรวจไฟล์บนเครื่องก่อนอัปโหลด หลัง SSM สำเร็จ ตัวตรวจชุดเดียวกันอ่าน `SNAPSHOT_URL` ผ่าน CloudFront และรับเฉพาะปลายทาง HTTPS ที่ลงท้าย `/v2` รูปของไฟล์อยู่ใน [API Contract](../APIContract/README.md#public-privacy)
+4. เปิดหน้าแรกแล้วไป `/dashboard` ในฐานะ Guest ตรวจว่าเห็นชุดที่เพิ่งเผยแพร่
+5. ตั้ง `SNAPSHOT_ENABLED=true` งาน [Publish dashboard snapshot](../../.github/workflows/dashboard-snapshot.yml) จึงรันรายชั่วโมงนาทีที่ 17 และเมื่อสั่งจาก `main`
 
 ## 6. ตารางสรุป Failure Matrix
 
@@ -181,7 +200,7 @@ pg_restore --data-only --table=goose_db_version -f - backup.dump
 |---|---|---|---|
 | Go API process crash | **อัตโนมัติ** (`restart: unless-stopped`) < 10 วินาที | ไม่หาย | Error ชั่วครู่แล้วใช้งานต่อได้ |
 | PostgreSQL container ล่ม | **อัตโนมัติ** (`restart` + volume เดิม) < 30 วินาที | ไม่หาย (WAL recovery) | `/health` คืน 503 ชั่วครู่; Guest ยังดู Public Dashboard ได้ |
-| EC2 OS ค้าง | **อัตโนมัติ** (CloudWatch `Reboot` + `systemd`) ~5 นาที | ไม่หาย (ข้อมูลที่ commit แล้วอยู่ครบ) | งานภายในหยุดชั่วคราว; **Guest ยังเปิด Homepage + Public Dashboard ได้** |
+| EC2 OS ค้าง | **อัตโนมัติ** (CloudWatch `Reboot` แล้ว Docker กับ `restart: unless-stopped`) ~5 นาที | ไม่หาย (ข้อมูลที่ commit แล้วอยู่ครบ) | งานภายในหยุดชั่วคราว; **Guest ยังเปิด Homepage + Public Dashboard ได้** |
 | EC2 Hardware AWS ล่ม | **อัตโนมัติ** (EC2 `Auto-Recovery`) ~5–10 นาที | ไม่หาย (EBS Volume + EIP เดิม) | งานภายในหยุดชั่วคราว; **Guest ยังใช้งานได้** |
 | EBS เสียหาย / ลบข้อมูลผิดพลาด | **Manual Runbook** (~20–45 นาที) | สูญเสียการแก้ไขหลังจุดกู้คืนล่าสุดที่ใช้ได้ก่อนเหตุการณ์ | เลือก S3 dump หรือ DLM EBS Snapshot แล้วตรวจยอดและผลตรวจหลังกู้ |
 
