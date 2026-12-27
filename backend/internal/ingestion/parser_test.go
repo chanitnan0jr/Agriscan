@@ -1300,3 +1300,103 @@ func TestXLSXImportRemovesTheExportQuote(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 }
+
+func TestEmptyRowsSkippedAtEveryHeaderPosition(t *testing.T) {
+	t.Parallel()
+
+	const (
+		oneHeaderUpdate = "sample_id,AFB1\n"
+		oneDataUpdate   = "LAB-2026-001,7.5\n"
+		oneFailUpdate   = ",7.5\n"
+		twoHeaderUpdate = ",Sample,Aflatoxin B1 Results,Aflatoxin B1 Results\nName,Acq. Date-Time,RT,Final Conc.\n"
+		twoTopUpdate    = ",Sample,Aflatoxin B1 Results,Aflatoxin B1 Results\n"
+		twoSubUpdate    = "Name,Acq. Date-Time,RT,Final Conc.\n"
+		twoDataUpdate   = "LAB-2026-001,3/13/2026 11:46,9.99,7.5\n"
+		twoFailUpdate   = ",3/13/2026 11:50,1,4\n"
+		oneHeaderCreate = "sample_id,sub_type,region,province,AFB1\n"
+		oneDataCreate   = "LAB-2026-001,Rice,Central,Bangkok,7.5\n"
+		oneFailCreate   = ",Rice,Central,Bangkok,7.5\n"
+		twoTopCreate    = "Sample,,,,Aflatoxin B1 Results\n"
+		twoSubCreate    = "Name,sub_type,region,province,Final Conc.\n"
+		twoDataCreate   = "LAB-2026-001,Rice,Central,Bangkok,7.5\n"
+		emptyUpdate     = ",,\n"
+		emptyUpdate2    = ",,,,\n"
+		emptyCreate     = ",,,,\n"
+		emptyCreate2    = ",,,,,\n"
+	)
+
+	tests := []struct {
+		name       string
+		csv        string
+		mode       Mode
+		wantErr    string
+		wantTotal  int
+		wantSample string
+		wantValue  string
+		wantRow    int
+		wantFail   int
+	}{
+		{name: "one header empty above", csv: emptyUpdate + oneHeaderUpdate + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 3},
+		{name: "one header empty below", csv: oneHeaderUpdate + emptyUpdate + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 3},
+		{name: "one header empty above and below", csv: emptyUpdate + oneHeaderUpdate + emptyUpdate + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "one header two empty above", csv: emptyUpdate + emptyUpdate + oneHeaderUpdate + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "one header two empty below", csv: oneHeaderUpdate + emptyUpdate + emptyUpdate + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "one header failed row below empty", csv: oneHeaderUpdate + oneDataUpdate + emptyUpdate + oneFailUpdate, mode: ModeUpdate, wantTotal: 2, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 2, wantFail: 4},
+		{name: "two header empty above", csv: emptyUpdate2 + twoHeaderUpdate + twoDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "two header empty between", csv: twoTopUpdate + emptyUpdate2 + twoSubUpdate + twoDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "two header empty above and between", csv: emptyUpdate2 + twoTopUpdate + emptyUpdate2 + twoSubUpdate + twoDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 5},
+		{name: "two header two empty between", csv: twoTopUpdate + emptyUpdate2 + emptyUpdate2 + twoSubUpdate + twoDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 5},
+		{name: "two header empty below", csv: twoHeaderUpdate + emptyUpdate2 + twoDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "two header failed row below empty", csv: twoHeaderUpdate + twoDataUpdate + emptyUpdate2 + twoFailUpdate, mode: ModeUpdate, wantTotal: 2, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 3, wantFail: 5},
+		{name: "create one header empty above", csv: emptyCreate + oneHeaderCreate + oneDataCreate, mode: ModeCreate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 3},
+		{name: "create one header empty below", csv: oneHeaderCreate + emptyCreate + oneDataCreate, mode: ModeCreate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 3},
+		{name: "create one header failed row below empty", csv: oneHeaderCreate + oneDataCreate + emptyCreate + oneFailCreate, mode: ModeCreate, wantTotal: 2, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 2, wantFail: 4},
+		{name: "create two header empty between", csv: twoTopCreate + emptyCreate2 + twoSubCreate + twoDataCreate, mode: ModeCreate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "create two header empty above and between", csv: emptyCreate2 + twoTopCreate + emptyCreate2 + twoSubCreate + twoDataCreate, mode: ModeCreate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 5},
+		{name: "no-break and em spaces are empty", csv: "\u00a0,\u2003,\n" + oneHeaderUpdate + "\u2003,\u00a0\n" + oneDataUpdate, mode: ModeUpdate, wantTotal: 1, wantSample: "LAB-2026-001", wantValue: "7.5", wantRow: 4},
+		{name: "zero-width space is a value", csv: "\u200b,,\n" + oneHeaderUpdate + oneDataUpdate, mode: ModeUpdate, wantErr: "sample_id column is required"},
+		{name: "only empty rows", csv: emptyUpdate + emptyUpdate, mode: ModeUpdate, wantErr: "missing header row"},
+		{name: "only empty rows create", csv: emptyCreate + emptyCreate, mode: ModeCreate, wantErr: "missing header row"},
+	}
+
+	for _, tc := range tests {
+		for _, ext := range []string{".csv", ".xlsx"} {
+			t.Run(tc.name+ext, func(t *testing.T) {
+				t.Parallel()
+				data := io.Reader(strings.NewReader(tc.csv))
+				if ext == ".xlsx" {
+					data = unnamedColumnsWorkbook(t, tc.csv)
+				}
+				res, err := parseFile("empty-rows"+ext, data, tc.mode, DefaultMaxFileBytes)
+				if tc.wantErr != "" {
+					if !errors.Is(err, ErrInvalidFileFormat) || !strings.Contains(err.Error(), tc.wantErr) {
+						t.Fatalf("error = %v, want %s", err, tc.wantErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("parseFile: %v", err)
+				}
+				if res.TotalRows != tc.wantTotal {
+					t.Fatalf("total_rows = %d, want %d", res.TotalRows, tc.wantTotal)
+				}
+				if len(res.ValidRows) != 1 {
+					t.Fatalf("valid rows = %+v failed = %+v, want one valid row", res.ValidRows, res.FailedRows)
+				}
+				row := res.ValidRows[0]
+				if row.SampleID != tc.wantSample || row.RowNumber != tc.wantRow || len(row.Results) != 1 || row.Results[0] != (ParsedToxin{"AFB1", tc.wantValue, false}) {
+					t.Fatalf("row = %+v, want sample %s value %s at row %d", row, tc.wantSample, tc.wantValue, tc.wantRow)
+				}
+				if tc.wantFail == 0 {
+					if len(res.FailedRows) != 0 {
+						t.Fatalf("unexpected failed rows: %+v", res.FailedRows)
+					}
+					return
+				}
+				if len(res.FailedRows) != 1 || res.FailedRows[0].RowNumber != tc.wantFail || res.FailedRows[0].Code != "MISSING_REQUIRED_FIELD" {
+					t.Fatalf("failed rows = %+v, want MISSING_REQUIRED_FIELD at row %d", res.FailedRows, tc.wantFail)
+				}
+			})
+		}
+	}
+}

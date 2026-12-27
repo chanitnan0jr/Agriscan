@@ -244,9 +244,6 @@ func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) e
 	seenIDs := make(map[string]int)
 
 	processData := func(rowNum int, rec []string, workbook *workbookRow) error {
-		if !slices.ContainsFunc(rec, func(c string) bool { return strings.TrimSpace(c) != "" }) {
-			return nil
-		}
 		totalRows++
 		if len(spec.pendingUnnamed) != 0 {
 			spec.recordUnnamedValues(rec)
@@ -260,6 +257,9 @@ func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) e
 	}
 
 	err := forEachRecord(f.ext, f.data, func(rowNum int, rec []string, workbook *workbookRow) error {
+		if emptyRecord(rec) {
+			return nil
+		}
 		rowIdx++
 		switch rowIdx {
 		case 1:
@@ -602,6 +602,11 @@ func cellAt(row []string, i int) string {
 		return strings.TrimSpace(row[i])
 	}
 	return ""
+}
+
+// emptyRecord reports a row whose cells are all empty after strings.TrimSpace.
+func emptyRecord(rec []string) bool {
+	return !slices.ContainsFunc(rec, func(c string) bool { return strings.TrimSpace(c) != "" })
 }
 
 func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *int, idx int) columnDef {
