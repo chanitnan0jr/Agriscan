@@ -81,6 +81,11 @@ it('labels the weather tooltip with the dd/mm/yyyy reading date', async () => {
   }} /></LocaleProvider>)
   fireEvent.mouseMove(container.querySelector('.recharts-wrapper') as HTMLElement, { clientX: 320, clientY: 120 })
   await waitFor(() => expect(container.querySelector('.recharts-tooltip-label')).toHaveTextContent(/^02\/05\/2026$/))
+  expect(container.querySelector('.recharts-default-tooltip')).toHaveAttribute('style', expect.stringContaining('background: var(--color-surface)'))
+  const items = container.querySelectorAll('.recharts-tooltip-item')
+  expect(items).toHaveLength(3)
+  for (const item of items) expect(item).toHaveAttribute('style', expect.stringContaining('color: var(--color-body)'))
+  expect(container.querySelector('.recharts-tooltip-cursor')).toHaveAttribute('stroke', 'var(--dashboard-chart-outline)')
 })
 
 it('renders the empty range without a trailing date', () => {

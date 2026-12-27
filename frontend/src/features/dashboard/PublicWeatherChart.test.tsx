@@ -90,6 +90,8 @@ it('shows the full date and actual reading when exploring the plot', async () =>
   const date = await humidity.findByText('02/11/2026')
   expect(date).toBeVisible()
   expect(within(humidity.getByRole('listitem')).getByText('74')).toBeVisible()
+  expect(humidity.getByRole('listitem')).toHaveAttribute('style', expect.stringContaining('color: var(--color-body)'))
+  expect(date.closest('.recharts-default-tooltip')).toHaveAttribute('style', expect.stringContaining('background: var(--color-surface)'))
   await user.keyboard('{Escape}')
   expect(date).not.toBeVisible()
 

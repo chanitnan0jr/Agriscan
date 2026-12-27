@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { chartVar, countLevel, heatLegend, heatLevel, rateLevel } from './chartColors'
+import { chartTooltip, chartVar, countLevel, heatLegend, heatLevel, rateLevel } from './chartColors'
 
 const chartCss = readFileSync(resolve(import.meta.dirname, 'chartTokens.css'), 'utf8')
 const workspaceCss = readFileSync(resolve(import.meta.dirname, '../../shared/ui/workspace.css'), 'utf8')
@@ -54,6 +54,15 @@ it.each([[15, 0], [16, 1], [30, 1], [31, 2], [50, 2], [51, 3], [75, 3], [76, 4]]
 
 it('maps each legend step to its own heat level', () => {
   expect(heatLegend.map(heatLevel)).toEqual([0, 1, 2, 3, 4])
+})
+
+it('writes chart tooltips in the text colour on the surface, readable in both themes', () => {
+  expect(chartTooltip.contentStyle).toEqual({ background: 'var(--color-surface)', border: '1px solid var(--ws-border-strong)', borderRadius: 8, color: 'var(--color-body)' })
+  expect(chartTooltip.itemStyle).toEqual({ color: 'var(--color-body)' })
+  for (const shell of ['.ws-shell', '.app-dark .ws-shell']) {
+    const vars = varsOf(workspaceCss, shell)
+    expect(contrast(vars['--color-body'] ?? '', vars['--color-surface'] ?? ''), shell).toBeGreaterThanOrEqual(7)
+  }
 })
 
 it('computes WCAG contrast ratios from hex colours', () => {

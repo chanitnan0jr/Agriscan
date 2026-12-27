@@ -1,5 +1,5 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Label } from 'recharts'
-import { chartVar, heatLegend, heatLevel } from './chartColors'
+import { chartTooltip, chartVar, heatLegend, heatLevel } from './chartColors'
 import { ChartInfo } from './ChartInfo'
 import { isSmallGroup, riskLevel, topMycotoxins } from './riskSummary'
 import { useLocale } from '../../shared/i18n/locale'
@@ -34,9 +34,9 @@ export default function MycotoxinAnalysis({ toxins, commodities, heatmap }: Pick
                 </XAxis>
                 <YAxis dataKey="toxin_code" type="category" tick={tick} axisLine={{ stroke: axisStroke }} width={68}
                   tickFormatter={(code: string) => smallToxins.has(code) ? code + ' *' : code} />
-                <Tooltip formatter={(value, _name, item) => [
+                <Tooltip {...chartTooltip} formatter={(value, _name, item) => [
                   `${value}% (${number.format(item.payload.positive_count)}/${number.format(item.payload.tested_count)})`, t.rate]} />
-                <Bar dataKey="positive_pct" name={t.rate} unit="%" isAnimationActive={false} radius={[0, 6, 6, 0]} maxBarSize={18}>
+                <Bar dataKey="positive_pct" name={t.rate} isAnimationActive={false} radius={[0, 6, 6, 0]} maxBarSize={18}>
                   {mycotoxinBarData.map((entry) => (
                     <Cell key={entry.toxin_code} fill={chartVar('risk-' + riskLevel(entry.positive_pct))}
                       fillOpacity={smallToxins.has(entry.toxin_code) ? 0.4 : 1} />
@@ -63,7 +63,7 @@ export default function MycotoxinAnalysis({ toxins, commodities, heatmap }: Pick
                 <YAxis tick={{ ...tick, fontSize: 10, fontWeight: 600 }} axisLine={{ stroke: axisStroke }}>
                   <Label value={t.total_samples} angle={-90} position="insideLeft" offset={-5} fill={labelFill} style={{ ...axisLabel, textAnchor: 'middle' }} />
                 </YAxis>
-                <Tooltip />
+                <Tooltip {...chartTooltip} />
                 <Bar dataKey="undetected" name={t.undetected} isAnimationActive={false} stackId="a" fill={chartVar('clear')} maxBarSize={32} />
                 <Bar dataKey="positive_count" name={t.detected} isAnimationActive={false} stackId="a" fill={chartVar('risk-critical')} radius={[6, 6, 0, 0]} maxBarSize={32} />
               </BarChart>

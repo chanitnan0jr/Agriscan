@@ -4,6 +4,13 @@ export const heatLegend: readonly number[] = [15, 30, 50, 75, 95]
 
 export const chartVar = (name: string) => `var(--dashboard-chart-${name})`
 
+/** For every `<Tooltip>`: the box of recharts is white, also in the dark theme, and its text takes the colours of the bars. */
+export const chartTooltip = {
+  contentStyle: { background: 'var(--color-surface)', border: '1px solid var(--ws-border-strong)', borderRadius: 8, color: 'var(--color-body)' },
+  itemStyle: { color: 'var(--color-body)' },
+  cursor: { stroke: chartVar('outline'), fill: chartVar('grid') },
+}
+
 export function rateLevel(pct: number) {
   if (pct >= 75) return 4
   if (pct >= 50) return 3
