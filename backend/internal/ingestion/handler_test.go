@@ -1,6 +1,7 @@
 package ingestion
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,8 +10,10 @@ import (
 	"io"
 	"io/fs"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -555,4 +558,190 @@ func TestHandlerDirectUpdateTemplateChecksPermission(t *testing.T) {
 	rec := httptest.NewRecorder()
 	platform.NoStore(http.HandlerFunc(h.DownloadTemplate)).ServeHTTP(rec, req)
 	assertIngestionProblem(t, rec, http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+}
+
+func multipartUploadBody(t *testing.T, filename, fileContent string, fields map[string]string) (string, []byte) {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatalf("WriteField %s: %v", k, err)
+		}
+	}
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	_, _ = io.WriteString(fw, fileContent)
+	_ = mw.Close()
+	return mw.FormDataContentType(), body.Bytes()
+}
+
+type rawConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func dialServer(t *testing.T, rawURL string) *rawConn {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse server URL: %v", err)
+	}
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	return &rawConn{Conn: conn, r: bufio.NewReader(conn)}
+}
+
+func (c *rawConn) writeRequest(t *testing.T, method, path, host, contentType, token string, body []byte) {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n", method, path, host, contentType, len(body))
+	if token != "" {
+		fmt.Fprintf(&b, "Authorization: Bearer %s\r\n", token)
+	}
+	b.WriteString("\r\n")
+	if _, err := io.WriteString(c, b.String()); err != nil {
+		t.Fatalf("write headers: %v", err)
+	}
+}
+
+func (c *rawConn) readResponse(t *testing.T) (int, []byte) {
+	t.Helper()
+	resp, err := http.ReadResponse(c.r, nil)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return resp.StatusCode, body
+}
+
+func TestHandlerUploadDeadlinesOnARealConnection(t *testing.T) {
+	t.Parallel()
+	actor := rbac.Identity{UserID: 7, Role: rbac.RoleResearcher}
+	svc := NewService(&stubStore{}, nil, Config{
+		MaxConcurrentUploads: 1,
+		UploadReadTimeout:    400 * time.Millisecond,
+		UploadWriteTimeout:   700 * time.Millisecond,
+	})
+	h := NewHandler(svc)
+	mux := http.NewServeMux()
+	h.Register(mux, nil)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			r = r.WithContext(rbac.WithIdentity(r.Context(), actor))
+		}
+		mux.ServeHTTP(w, r)
+	})
+
+	srv := httptest.NewUnstartedServer(handler)
+	srv.Config.ReadHeaderTimeout = 80 * time.Millisecond
+	srv.Config.ReadTimeout = 80 * time.Millisecond
+	srv.Config.WriteTimeout = 100 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse URL: %v", err)
+	}
+	contentType, payload := multipartUploadBody(t, "one.csv", "sample_id,AFB1\nLAB-1,1\n", map[string]string{"mode": "update"})
+
+	t.Run("slow body longer than the server limits still answers", func(t *testing.T) {
+		conn := dialServer(t, srv.URL)
+		conn.writeRequest(t, http.MethodPost, "/api/v1/imports/preview", u.Host, contentType, "session", payload)
+		half := len(payload) / 2
+		if _, err := conn.Write(payload[:half]); err != nil {
+			t.Fatalf("first half: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond) // longer than ReadTimeout 80ms and WriteTimeout 100ms
+		if _, err := conn.Write(payload[half:]); err != nil {
+			t.Fatalf("second half: %v", err)
+		}
+		status, body := conn.readResponse(t)
+		if status != http.StatusOK || !bytes.Contains(body, []byte(`"total_rows":1`)) {
+			t.Fatalf("slow upload: %d %s", status, body)
+		}
+
+		// The next request on this connection keeps the server limits: a slow JSON body is cut.
+		slowJSON := []byte(`{"sample_ids":["LAB-1"],"columns":["AFB1"]}`)
+		conn.writeRequest(t, http.MethodPost, "/api/v1/import-templates", u.Host, "application/json", "session", slowJSON)
+		started := time.Now()
+		if _, err := conn.Write(slowJSON[:1]); err != nil {
+			t.Fatalf("next request first byte: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		_, writeErr := conn.Write(slowJSON[1:])
+		resp2, err := http.ReadResponse(conn.r, nil)
+		elapsed := time.Since(started)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp2.Body)
+			_ = resp2.Body.Close()
+			if resp2.StatusCode == http.StatusOK {
+				t.Fatalf("next request kept the upload deadline: %d after %s", resp2.StatusCode, elapsed)
+			}
+		}
+		if writeErr == nil && err == nil && elapsed > 350*time.Millisecond {
+			t.Fatalf("next request waited %s, want the server limit", elapsed)
+		}
+	})
+
+	t.Run("too slow a body gets 408 and frees the place", func(t *testing.T) {
+		conn := dialServer(t, srv.URL)
+		conn.writeRequest(t, http.MethodPost, "/api/v1/imports/preview", u.Host, contentType, "session", payload)
+		if _, err := conn.Write(payload[:len(payload)/2]); err != nil {
+			t.Fatalf("first half: %v", err)
+		}
+		time.Sleep(550 * time.Millisecond)
+		status, body := conn.readResponse(t)
+		if status != http.StatusRequestTimeout {
+			t.Fatalf("timeout status = %d %s, want 408", status, body)
+		}
+		var prob platform.Problem
+		if err := json.Unmarshal(body, &prob); err != nil || prob.Code != "UPLOAD_TIMEOUT" {
+			t.Fatalf("timeout problem = %+v err=%v body=%s", prob, err, body)
+		}
+
+		fast := dialServer(t, srv.URL)
+		fast.writeRequest(t, http.MethodPost, "/api/v1/imports/preview", u.Host, contentType, "session", payload)
+		if _, err := fast.Write(payload); err != nil {
+			t.Fatalf("fast body: %v", err)
+		}
+		ok, okBody := fast.readResponse(t)
+		if ok != http.StatusOK {
+			t.Fatalf("place still held after timeout: %d %s", ok, okBody)
+		}
+	})
+
+	t.Run("request without a session is cut at the server limit", func(t *testing.T) {
+		conn := dialServer(t, srv.URL)
+		conn.writeRequest(t, http.MethodPost, "/api/v1/imports/preview", u.Host, contentType, "", payload)
+		if _, err := conn.Write(payload[:len(payload)/2]); err != nil {
+			t.Fatalf("first half: %v", err)
+		}
+		started := time.Now()
+		time.Sleep(200 * time.Millisecond)
+		_, writeErr := conn.Write(payload[len(payload)/2:])
+		resp, err := http.ReadResponse(conn.r, nil)
+		elapsed := time.Since(started)
+		if err == nil {
+			got, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusRequestTimeout {
+				t.Fatalf("guest received upload handling: %d %s", resp.StatusCode, got)
+			}
+		}
+		if writeErr == nil && err == nil && elapsed > 350*time.Millisecond {
+			t.Fatalf("guest upload waited %s, want the server limit", elapsed)
+		}
+	})
 }

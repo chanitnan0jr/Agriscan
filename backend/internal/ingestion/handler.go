@@ -9,8 +9,10 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agriscan-pro/agriscan/backend/internal/platform"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
@@ -232,12 +234,18 @@ func (h *Handler) parseMultipartUpload(w http.ResponseWriter, r *http.Request) (
 			release()
 		}
 	}()
-	r.Body = http.MaxBytesReader(w, r.Body, h.maxBodyBytes)
+	allowUploadTime(w, h.svc.uploadReadTimeout, h.svc.uploadWriteTimeout)
+	body := &watchedBody{ReadCloser: http.MaxBytesReader(w, r.Body, h.maxBodyBytes)}
+	r.Body = body
 
 	// #nosec G120 -- r.Body is explicitly bounded by http.MaxBytesReader above.
 	if err := r.ParseMultipartForm(4 << 20); err != nil {
 		if _, isMax := errors.AsType[*http.MaxBytesError](err); isMax {
 			platform.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "uploaded request exceeds size limit")
+			return multipartUpload{}, false
+		}
+		if body.timedOut {
+			platform.WriteProblem(w, r, http.StatusRequestTimeout, "UPLOAD_TIMEOUT", "uploaded file did not arrive in time")
 			return multipartUpload{}, false
 		}
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "invalid multipart/form-data payload")
@@ -269,6 +277,27 @@ func (h *Handler) parseMultipartUpload(w http.ResponseWriter, r *http.Request) (
 			release()
 		},
 	}, true
+}
+
+// allowUploadTime lengthens the connection deadlines for a file that is already admitted.
+// A recorder that cannot set them leaves the limits of the server in place.
+func allowUploadTime(w http.ResponseWriter, read, write time.Duration) {
+	started := time.Now()
+	ctl := http.NewResponseController(w)
+	_ = ctl.SetReadDeadline(started.Add(read))
+	_ = ctl.SetWriteDeadline(started.Add(write))
+}
+
+// watchedBody remembers a read timeout that the multipart parser may hide behind a MIME error.
+type watchedBody struct {
+	io.ReadCloser
+	timedOut bool
+}
+
+func (b *watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.timedOut = b.timedOut || errors.Is(err, os.ErrDeadlineExceeded)
+	return n, err
 }
 
 func writeUploadBusy(w http.ResponseWriter, r *http.Request) {

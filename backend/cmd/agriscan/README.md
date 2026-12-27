@@ -63,7 +63,7 @@ flowchart LR
 ```
 
 - **`http.Server` timeouts และขนาด header**
-  - `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 60s`, `IdleTimeout: 120s`, `MaxHeaderBytes: 64 KiB`
+  - `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 60s`, `IdleTimeout: 120s`, `MaxHeaderBytes: 64 KiB` เส้นทางรับไฟล์นำเข้าขยายเป็น `UploadReadTimeout 75s` และ `UploadWriteTimeout 90s` หลังบัญชีได้ที่อัปโหลดแล้ว คำขอถัดไปบนการเชื่อมต่อเดิมกลับไปใช้เพดานของเซิร์ฟเวอร์
   - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
   - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`

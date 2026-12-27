@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/csv"
@@ -17,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1163,5 +1165,88 @@ func assertAssistantScopeFailure(t *testing.T, failures []ingestion.FailedRow) {
 	t.Helper()
 	if len(failures) != 1 || failures[0].SampleID != "LAB-OTHER" || failures[0].Code != "SCOPE_FORBIDDEN" {
 		t.Fatalf("failed rows = %+v, want LAB-OTHER: SCOPE_FORBIDDEN", failures)
+	}
+}
+
+// A slow upload through the production middleware must still set the connection deadline.
+// Logger wraps the ResponseWriter; without Unwrap the longer time never reaches the socket.
+func TestUploadDeadlineThroughMainHandler(t *testing.T) {
+	pool, _ := testdb.New(t)
+	ctx := t.Context()
+	const password = "development-test-passphrase"
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, name, role, password_hash) VALUES (7, 'ann@lab.th', 'Ann', 'researcher', $1)`,
+		auth.HashPassword(password)); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	signer, err := platform.NewHMACSigner("test-secret-for-upload-deadline-32ch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlers := testHandlers(t)
+	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false)
+	handlers.ingestion = ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{
+		UploadReadTimeout:  400 * time.Millisecond,
+		UploadWriteTimeout: 700 * time.Millisecond,
+	}))
+	h := newHandler(pool.Ping, "", slog.New(slog.DiscardHandler), handlers)
+
+	loginBody := fmt.Sprintf(`{"email":"ann@lab.th","password":%q}`, password)
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginBody))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, loginReq)
+	var session struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(loginRec.Body).Decode(&session); err != nil || loginRec.Code != http.StatusOK || session.AccessToken == "" {
+		t.Fatalf("login status=%d token empty=%v err=%v body=%s", loginRec.Code, session.AccessToken == "", err, loginRec.Body.String())
+	}
+
+	srv := httptest.NewUnstartedServer(h)
+	srv.Config.ReadHeaderTimeout = 80 * time.Millisecond
+	srv.Config.ReadTimeout = 80 * time.Millisecond
+	srv.Config.WriteTimeout = 100 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	_ = mw.WriteField("mode", "update")
+	fw, err := mw.CreateFormFile("file", "one.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(fw, "sample_id,AFB1\nLAB-1,1\n")
+	_ = mw.Close()
+	payload := form.Bytes()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	fmt.Fprintf(conn, "POST /api/v1/imports/preview HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n",
+		u.Host, session.AccessToken, mw.FormDataContentType(), len(payload))
+	half := len(payload) / 2
+	if _, err := conn.Write(payload[:half]); err != nil {
+		t.Fatalf("first half: %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := conn.Write(payload[half:]); err != nil {
+		t.Fatalf("second half through main handler: %v", err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(`"total_rows":1`)) {
+		t.Fatalf("slow upload through main handler: %d %s", resp.StatusCode, body)
 	}
 }

@@ -33,7 +33,7 @@
 | `SecurityHeaders(next)` | แนบ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` และ `Referrer-Policy: no-referrer` |
 | `NoStore(next)` | ตั้งค่า `Cache-Control: no-store` |
 | `Recover(logger)` | จับ panic (ส่งต่อ `http.ErrAbortHandler` โดยไม่กลืน, early-return เมื่อ `rec == nil`) และบันทึก structured error log พร้อม `request_id`, `method` และ `path` เมื่อยังไม่ได้ส่ง status จะตอบ `500 INTERNAL_ERROR` |
-| `Logger(logger)` | บันทึก structured JSON access log (`request_id`, `method`, `path`, `status`, `duration`) ผ่าน `log/slog` |
+| `Logger(logger)` | บันทึก structured JSON access log (`request_id`, `method`, `path`, `status`, `duration`) ผ่าน `log/slog` `statusRecorder` มี `Unwrap` เพื่อให้ `http.NewResponseController` ตั้ง deadline ของการเชื่อมต่อจริงได้ |
 
 ### Middleware Pipeline (`cmd/agriscan` + `platform`)
 
