@@ -21,6 +21,9 @@ func TestProcessCatalog(t *testing.T) {
 	if StatusForState("") != "pending" || StatusForState("bogus") != "pending" {
 		t.Error("unknown or empty state must map to pending")
 	}
+	if !KnownProcessState("registered") || !KnownProcessState("completed") || KnownProcessState("queued") || KnownProcessState("") {
+		t.Error("KnownProcessState must accept catalog steps only")
+	}
 
 	order := []string{"registered", "preparing", "prepared", "analyzing", "recorded", "completed"}
 	for i, s := range processSteps {

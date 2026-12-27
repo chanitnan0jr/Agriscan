@@ -53,7 +53,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agriscan <serve|healthcheck|snapshot|create-admin>")
+		return errors.New("usage: agriscan <serve|healthcheck|snapshot|create-admin|import-legacy>")
 	}
 	switch args[0] {
 	case "serve":
@@ -64,8 +64,10 @@ func run(ctx context.Context, args []string) error {
 		return runSnapshot(ctx, args[1:], os.Stdout)
 	case "create-admin":
 		return runCreateAdmin(ctx, args[1:], os.Stdout, os.Stderr)
+	case "import-legacy":
+		return runImportLegacy(ctx, args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot, create-admin)", args[0])
+		return fmt.Errorf("unknown command %q (expected: serve, healthcheck, snapshot, create-admin, import-legacy)", args[0])
 	}
 }
 

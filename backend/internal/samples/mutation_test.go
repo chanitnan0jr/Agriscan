@@ -368,6 +368,15 @@ func TestMutationHelpers(t *testing.T) {
 	if DeriveStatus("flagged", true) != "flagged" || DeriveStatus("pending", true) != "completed" || DeriveStatus("in_progress", false) != "in_progress" {
 		t.Error("DeriveStatus table mismatch")
 	}
+	if !AcceptableText("Rice", MaxLabelLen) || AcceptableText(" Rice", MaxLabelLen) || AcceptableText("Rice ", MaxLabelLen) {
+		t.Fatal("AcceptableText must keep only text a write would store as it stands")
+	}
+	if AcceptableText("a\x00b", MaxLabelLen) || AcceptableText(string([]byte{0xff}), MaxLabelLen) || AcceptableText(strings.Repeat("x", 101), MaxLabelLen) {
+		t.Fatal("AcceptableText must reject NUL, invalid UTF-8 and overlong text")
+	}
+	if !AcceptableSampleID("S-OK") || AcceptableSampleID("") || AcceptableSampleID(" S-OK") || AcceptableSampleID("TEST-1") || AcceptableSampleID("test-1") {
+		t.Fatal("AcceptableSampleID must use the same sample_id check as a write")
+	}
 
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	d := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)

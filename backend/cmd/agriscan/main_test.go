@@ -302,6 +302,9 @@ func TestRunAndMainCLI(t *testing.T) {
 	if err := run(ctx, []string{"create-admin"}); err == nil || err.Error() != createAdminUsage {
 		t.Fatalf("create-admin must be wired to its command, got %v", err)
 	}
+	if err := run(ctx, []string{"import-legacy", "-nope"}); err == nil || err.Error() != importLegacyUsage {
+		t.Fatalf("import-legacy must be wired to its command, got %v", err)
+	}
 
 	origArgs := os.Args
 	origExit := exitFunc

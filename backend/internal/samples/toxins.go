@@ -127,6 +127,12 @@ func ToxinLabel(code string) string {
 	return cmp.Or(toxinLabels[strings.TrimSpace(strings.ToUpper(code))], code)
 }
 
+// CatalogToxin reports whether code is written exactly as the catalog stores it.
+func CatalogToxin(code string) bool {
+	_, ok := toxinLabels[code]
+	return ok
+}
+
 // ResolveToxinCode resolves a canonical toxin code, display name, or LC-MS/MS
 // header (including "Results", "Final Conc.", and unit suffixes) to its canonical code.
 func ResolveToxinCode(header string) (string, bool) {

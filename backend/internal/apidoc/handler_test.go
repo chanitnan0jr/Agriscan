@@ -650,15 +650,15 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 			want[place] = strconv.Itoa(n)
 		}
 	}
-	bound("samples.maxSampleIDLen", "CreateSampleRequest.sample_id maxLength", "parameter sample_id maxLength")
-	bound("samples.maxLabelLen",
+	bound("samples.MaxSampleIDLen", "CreateSampleRequest.sample_id maxLength", "parameter sample_id maxLength")
+	bound("samples.MaxLabelLen",
 		"CreateSampleRequest.sub_type maxLength", "CreateSampleRequest.region maxLength", "CreateSampleRequest.province maxLength", "CreateSampleRequest.district maxLength",
 		"PatchSampleRequest.sub_type maxLength", "PatchSampleRequest.region maxLength", "PatchSampleRequest.province maxLength", "PatchSampleRequest.district maxLength")
-	bound("samples.maxCollectedByLen", "CreateSampleRequest.collected_by maxLength", "PatchSampleRequest.collected_by maxLength")
-	bound("samples.maxAdditionalLen", "CreateSampleRequest.additional_info maxLength", "PatchSampleRequest.additional_info maxLength")
-	bound("samples.maxTestIDLen", "ProcessStepRequest.test_id maxLength")
-	bound("samples.maxNotesLen", "ProcessStepRequest.notes maxLength", "ProcessStepReversalRequest.reason maxLength")
-	bound("samples.maxPerformedByLen", "ProcessStepRequest.performed_by maxLength")
+	bound("samples.MaxCollectedByLen", "CreateSampleRequest.collected_by maxLength", "PatchSampleRequest.collected_by maxLength")
+	bound("samples.MaxAdditionalLen", "CreateSampleRequest.additional_info maxLength", "PatchSampleRequest.additional_info maxLength")
+	bound("samples.MaxTestIDLen", "ProcessStepRequest.test_id maxLength")
+	bound("samples.MaxNotesLen", "ProcessStepRequest.notes maxLength", "ProcessStepReversalRequest.reason maxLength")
+	bound("samples.MaxPerformedByLen", "ProcessStepRequest.performed_by maxLength")
 	bound("samples.DefaultMaxFilterValues", "parameter region maxItems", "parameter province maxItems", "parameter sub_type maxItems")
 	bound("samples.DefaultMaxDelete", "DeleteSamplesRequest.sample_ids maxItems")
 	bound("auth.MaxNameLen", "UpdateAccountRequest.name maxLength", "CreateUserRequest.name maxLength", "PatchUserRequest.name maxLength")
