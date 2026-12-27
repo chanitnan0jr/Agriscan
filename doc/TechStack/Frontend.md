@@ -28,6 +28,13 @@
 | `/samples`, `/samples/detail` | `SamplesPage`, `SampleDetailPage` | `sample:view_list_detail` | `IMPLEMENTED` |
 | `/samples/import` | `SamplesPage` + pop-up `ImportDialog` | `sample:view_list_detail` ที่ route; pop-up ต้องมี `sample:import_create` หรือ `sample:import_results` | `IMPLEMENTED` |
 | `/samples/export` | `SamplesPage` + pop-up `SampleExportDialog` | `sample:view_list_detail` ที่ route; pop-up ต้องมี `sample:export_records` | `IMPLEMENTED` |
+| `/samples/new` | `SampleNewPage` | `sample:create` | `IMPLEMENTED` |
+| `/samples/edit` | `SampleEditPage` | `sample:edit` | `IMPLEMENTED` |
+| `/account` | `AccountPage` | เข้าสู่ระบบ | `IMPLEMENTED` |
+| `/users` | `UsersPage` | `user:manage` | `IMPLEMENTED` |
+| `/audit` | `AuditPage` | `audit:view` | `IMPLEMENTED` |
+| `/guide` | `GuidePage` | public | `IMPLEMENTED` |
+| `/guide/api` | `ApiDocsPage` | เข้าสู่ระบบ | `IMPLEMENTED` |
 | `*` | `NotFoundPage` | — | `IMPLEMENTED` |
 
 ตัวสลับบัญชี dev (`features/dev-accounts`) แสดงเมื่อ `import.meta.env.DEV` และ `VITE_DEV_ACCOUNTS=true` เท่านั้น ไม่อยู่ใน production bundle [Workflow งานหลัก](../BusinessWorkflow/README.md)
@@ -106,7 +113,7 @@ frontend/src/
 | ขั้นตอน | คำสั่ง | หมายเหตุ |
 |---|---|---|
 | ติดตั้งแพ็กเกจ | `bun install --frozen-lockfile` | ล็อกเวอร์ชันจาก `bun.lock` |
-| Dev / Build | `bun run dev` · `bun run build` (`bunx --bun vite`) | สร้าง Static SPA ใน `dist/` |
+| Dev / Build | `bun run dev` · `bun run build` (`bunx --bun vite`) | `dev` เปิด dev server ส่วน `build` สร้าง Static SPA ใน `dist/` |
 | Type Check & Lint | `bun run typecheck` · `bun run lint` | `tsc --noEmit` (TypeScript 7 strict) + Oxlint (`--deny-warnings`, `correctness`/`perf`/`jsx-a11y`) |
 | Unit & Coverage | `bun run test` | Vitest + Testing Library + v8 coverage (**100.0%** Stmts/Branch/Funcs/Lines รายไฟล์แบบ 1:1) |
 | Mutation Testing | `bun run test:mutation` | StrykerJS (`>= 90%` mutation score gate) |

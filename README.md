@@ -55,10 +55,10 @@
    cp .env.example .env
    ```
 
-2. รันฐานข้อมูล PostgreSQL 16 และ API container (อ้างอิง [docker-compose.yml](./docker-compose.yml) และ [.env.example](./.env.example)):
+2. รันฐานข้อมูล PostgreSQL 16, API และหน้าเว็บ (อ้างอิง [docker-compose.yml](./docker-compose.yml) และ [.env.example](./.env.example)):
 
    ```bash
-   docker compose up -d --build db api
+   docker compose up -d --build db api frontend
    ```
 
 3. รัน SQL migrations (`00001`–`00009`) ด้วย `goose`:
@@ -74,7 +74,7 @@
    curl -i http://127.0.0.1:${API_PORT:-8082}/health
    ```
 
-5. *(ทางเลือก)* รัน Frontend dev server (HMR และตัวสลับบัญชี dev) แทน container `frontend` ที่ใช้พอร์ต `5173` อยู่:
+5. <a id="frontend-dev-server"></a>*(ทางเลือก)* รัน Frontend dev server (HMR และตัวสลับบัญชี dev) แทน container `frontend` ที่ใช้พอร์ต `5173` อยู่:
 
    ```bash
    docker compose stop frontend
@@ -92,9 +92,8 @@
    บนเครื่อง EC2:
 
    ```bash
-   cd /opt/agriscan
-   sudo docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec -T api \
-     agriscan create-admin -email admin@lab.example -name "Lab Admin"
+   sudo sh -c 'cd /opt/agriscan && docker compose --env-file .env.ec2 -f docker-compose.ec2.yml \
+     exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"'
    ```
 
    หากรหัสหายหรือหมดอายุ ให้รันคำสั่งเดิมอีกครั้ง หากพิมพ์อีเมลผิด ให้รันด้วยอีเมลที่ถูก (บัญชีค้างเดิมถูกปิด และกลับไปใช้อีเมลเดิมได้) ทำได้จนกว่า Administrator จะตั้งรหัสของตนเองหรือผูก Google ([รายละเอียด](./backend/cmd/agriscan/README.md))
