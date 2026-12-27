@@ -129,8 +129,8 @@ func parseDay(raw, key string) (*time.Time, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	day, err := time.ParseInLocation(time.DateOnly, raw, platform.Bangkok)
-	if err != nil || day.Year() < 1 {
+	day, err := platform.ParseCalendarDate(time.DateOnly, raw, platform.Bangkok)
+	if err != nil {
 		return nil, invalid("%s must be a date as YYYY-MM-DD", key)
 	}
 	return &day, nil

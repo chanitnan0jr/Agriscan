@@ -83,7 +83,10 @@ func TestXLSXDateCellTypesAndInheritedStyles(t *testing.T) {
 		<sheetData>
 			<row r="1" s="1"><c r="A1"/><c r="B1"/><c r="C1" t="d"/></row>
 			<row r="2"><c r="A2"/><c r="B2" t="s" s="1"/><c r="C2" s="1"/></row>
-			<row r="3" s="1"><c t="d"/><c s="1"/><c s="1"/><c s="0"/><c t="d"/></row>
+			<row r="3" s="1">
+				<c t="d"/><c s="1"/><c s="1"/><c s="0"/><c t="d"/>
+				<c t="s"/><c t="s"/><c t="d"/><c t="d"/>
+			</row>
 		</sheetData>
 	</worksheet>`
 	workbook := &workbookRow{metadata: &xlsxCellReader{
@@ -105,6 +108,10 @@ func TestXLSXDateCellTypesAndInheritedStyles(t *testing.T) {
 		{3, 3, "NaN", ""},
 		{3, 4, "46154", ""},
 		{3, 5, "not-a-date", ""},
+		{3, 6, "0000-01-01", ""},
+		{3, 7, "0001-01-01", "0001-01-01"},
+		{3, 8, "0000-01-01T00:00:00+07:00", ""},
+		{3, 9, "0001-01-01T00:00:00+07:00", "0001-01-01"},
 		{4, 1, "46154", ""},
 	} {
 		got, err := parseCollectionDate(tc.value, tc.row, tc.column, workbook)
@@ -112,7 +119,7 @@ func TestXLSXDateCellTypesAndInheritedStyles(t *testing.T) {
 			if err == nil {
 				t.Errorf("row %d col %d: %q unexpectedly yielded %s", tc.row, tc.column, tc.value, got)
 			}
-		} else if err != nil || got.Format(time.DateOnly) != tc.want {
+		} else if err != nil || got.Format(time.RFC3339) != tc.want+"T00:00:00Z" {
 			t.Errorf("row %d col %d: got %s err=%v, want %s", tc.row, tc.column, got, err, tc.want)
 		}
 	}

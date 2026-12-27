@@ -25,6 +25,7 @@
 | `DecodeJSONBody(w, r, dst, maxBytes)` | อ่าน JSON object เดียวแบบเข้มงวด (`MaxBytesReader`, `DisallowUnknownFields`, ห้ามมีข้อมูลต่อท้าย) ผิดแล้วตอบ `400 VALIDATION_ERROR` และคืน `false` ใช้ใน samples, auth และ users |
 | `ContainsPattern(s)` | pattern `ILIKE` ที่ค้น `s` แบบตัวอักษรตรงตัว (ใช้คู่กับ `ESCAPE '\'`) ใช้ใน samples และ users |
 | `ParsePositiveInt(raw, key)` | อ่าน query จำนวนเต็มบวกแบบไม่บังคับ: ว่าง = `0`, ค่าอื่นคืน error ที่ระบุ `key` ใช้ใน samples และ users |
+| `ParseCalendarDate(layout, value, loc)` | อ่านวันที่ตาม layout และเขตเวลาที่กำหนด รับปีตั้งแต่ `0001` ใช้ Bangkok สำหรับ audit และ UTC สำหรับ samples กับ ingestion |
 | `JSONStream` | รับ `func(io.Writer) error` ที่จัดโครง JSON เอง Ingestion ใช้เขียน `failed_rows` ทีละรายการ |
 | `RequestID(next)` | ตัดช่องว่างรอบค่า `X-Request-ID` และใช้ `crypto/rand.Text()` สร้างค่าใหม่เมื่อค่าว่างหรือยาวเกิน `128` ไบต์ เก็บค่าใน context และส่งจาก response header |
 | `OriginVerify(secret)` | ตรวจ `X-Origin-Verify` ด้วย `subtle.ConstantTimeCompare` เมื่อมี secret หาก header ขาดหรือไม่ตรงจะได้ `403 ORIGIN_VERIFY_FAILED` |

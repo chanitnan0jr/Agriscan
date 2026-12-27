@@ -154,6 +154,24 @@ func TestQueryFilterAndSQLBuilders(t *testing.T) {
 	})
 }
 
+func TestQueryFilterCalendarYears(t *testing.T) {
+	t.Parallel()
+	scope := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}
+	for _, key := range []string{"from", "to"} {
+		for _, raw := range []string{"2026-02-30", "0000-01-01"} {
+			_, err := ParseQueryFilter(url.Values{key: {raw}}, scope)
+			if !errors.Is(err, ErrValidation) || err.Error() != "invalid query parameter: "+key+" must use YYYY-MM-DD format" {
+				t.Errorf("%s=%s: got %v, want date validation error", key, raw, err)
+			}
+		}
+	}
+	got, err := ParseQueryFilter(url.Values{"from": {"0001-01-01"}, "to": {"0001-01-01"}}, scope)
+	want := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err != nil || got.From == nil || *got.From != want || got.To == nil || *got.To != want {
+		t.Fatalf("from=%v to=%v err=%v, want both dates to be %v", got.From, got.To, err, want)
+	}
+}
+
 func TestInAnalysisFilter(t *testing.T) {
 	t.Parallel()
 	filter := QueryFilter{Status: " in_analysis ", Scope: rbac.ScopeFilter{Scope: rbac.ScopeOwnSamples, ActorID: 7}}

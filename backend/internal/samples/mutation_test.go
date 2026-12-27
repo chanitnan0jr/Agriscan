@@ -331,6 +331,38 @@ func TestPatchRequestNormalizeAndApply(t *testing.T) {
 	})
 }
 
+func TestCollectionDateCalendarYears(t *testing.T) {
+	t.Parallel()
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, raw := range []string{"2026-02-30", "0000-01-01", "0001-01-01"} {
+		t.Run(raw, func(t *testing.T) {
+			create, createErr := (CreateRequest{
+				SubType: "Rice", Region: "Central", Province: "Bangkok", CollectionDate: &raw,
+			}).Normalize(stamp)
+			patch, patchErr := (PatchRequest{
+				UpdatedAt: stamp, CollectionDate: Field[string]{Set: true, Value: &raw},
+			}).Normalize()
+			if raw == "0001-01-01" {
+				want := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+				if d := create.Fields.CollectionDate; createErr != nil || d == nil || *d != want {
+					t.Errorf("create date=%v err=%v, want %v", d, createErr, want)
+				}
+				if d := patch.CollectionDate.Value; patchErr != nil || !patch.CollectionDate.Set || d == nil || *d != want {
+					t.Errorf("patch date=%v err=%v, want %v", d, patchErr, want)
+				}
+				return
+			}
+			want := []FieldIssue{{Field: "collection_date", Code: "INVALID_DATE", Message: "collection_date must match YYYY-MM-DD"}}
+			for action, err := range map[string]error{"create": createErr, "patch": patchErr} {
+				invalid, ok := errors.AsType[*InvalidError](err)
+				if !ok || !slices.Equal(invalid.Issues, want) {
+					t.Errorf("%s date=%s: got %v, want issues %+v", action, raw, err, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMutationHelpers(t *testing.T) {
 	t.Parallel()
 	if DeriveStatus("flagged", true) != "flagged" || DeriveStatus("pending", true) != "completed" || DeriveStatus("in_progress", false) != "in_progress" {

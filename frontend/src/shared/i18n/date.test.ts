@@ -22,3 +22,8 @@ it('accepts only real YYYY-MM-DD calendar dates', () => {
   expect(['2024-02-29', '2026-05-02', '2025-02-29', '2026-13-01', '01/02/2026', '2026-05-02T00:00:00Z', ''].map(isIsoDate))
     .toEqual([true, true, false, false, false, false, false])
 })
+
+it('accepts year 1 and rejects year 0', () => {
+  expect(isIsoDate('0001-01-01')).toBe(true)
+  expect(isIsoDate('0000-01-01')).toBe(false)
+})

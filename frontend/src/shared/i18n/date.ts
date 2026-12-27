@@ -6,7 +6,7 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-GB', {
 
 /** True only for a real Gregorian calendar date formatted as `YYYY-MM-DD`. */
 export function isIsoDate(value: string): boolean {
-  if (!DATE_ONLY.test(value)) return false
+  if (!DATE_ONLY.test(value) || value.startsWith('0000-')) return false
   const time = Date.parse(`${value}T00:00:00Z`)
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
 }

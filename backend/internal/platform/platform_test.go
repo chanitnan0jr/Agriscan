@@ -90,6 +90,22 @@ func TestToday(t *testing.T) {
 	}
 }
 
+func TestParseCalendarDate(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"2026-02-30", "0000-01-01"} {
+		if got, err := platform.ParseCalendarDate(time.DateOnly, raw, time.UTC); err == nil {
+			t.Errorf("ParseCalendarDate(%q) = %v, want an error", raw, got)
+		}
+	}
+	for _, loc := range []*time.Location{time.UTC, platform.Bangkok} {
+		got, err := platform.ParseCalendarDate(time.DateOnly, "0001-01-01", loc)
+		want := time.Date(1, 1, 1, 0, 0, 0, 0, loc)
+		if err != nil || got != want {
+			t.Errorf("ParseCalendarDate(0001-01-01, %s) = %v, %v, want %v", loc, got, err, want)
+		}
+	}
+}
+
 func TestWriteJSONStream(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()

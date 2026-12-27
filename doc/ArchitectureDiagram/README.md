@@ -210,6 +210,7 @@ flowchart TD
 | `GET /dashboard`, `/dashboard/weather` | 5 / 10 | `dashboard:view_internal` |
 | `GET /samples`, `/samples/{id}`, `/sample-details`, `/sample-filter-options` | **ไม่มี limiter** | `sample:view_list_detail` |
 | `POST /samples` · `PATCH`/`DELETE /samples/{id}` · `POST /samples/{id}/process-steps` | ไม่มี limiter | `sample:create` · `sample:edit` · `sample:delete` · `sample:advance_process` |
+| `POST /sample-deletions` | ไม่มี limiter | `sample:delete` |
 | `/users` (6 routes) | ไม่มี limiter | `user:manage` |
 | `GET /audit-logs` | ไม่มี limiter | `audit:view` |
 | `GET /openapi.json` | ไม่มี limiter | ต้องมี identity |
