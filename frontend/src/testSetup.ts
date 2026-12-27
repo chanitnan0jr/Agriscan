@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 
 if (typeof HTMLDialogElement !== 'undefined') {
@@ -15,6 +15,9 @@ if (typeof HTMLDialogElement !== 'undefined') {
     }
   }
 }
+
+// `findBy` waits 1 s by default. Beside other work a whole page was still loading after that second.
+configure({ asyncUtilTimeout: 3000 })
 
 afterEach(() => {
   cleanup()
