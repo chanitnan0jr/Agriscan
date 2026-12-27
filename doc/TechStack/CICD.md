@@ -92,7 +92,13 @@ sudo systemctl enable --now agriscan-backup-daily.timer agriscan-backup-weekly.t
 3. ให้ root สร้าง `/etc/agriscan/release.conf` สิทธิ์ 0600 ใส่ shell assignments สำหรับ `STACK_NAME`, `AWS_REGION`, `REGISTRY_URL`, `SITE_URL` (HTTPS URL ของ CloudFront ไม่มี slash ท้าย), `BACKUP_BUCKET` และ `SNAPSHOT_BUCKET` จาก stack นี้เท่านั้น ไฟล์นี้ถูกอ่านด้วย Bash โดยตรง
 4. สร้าง SecureString `/<stack-name>/production-env` รูปแบบ Compose env file ประกอบด้วย `POSTGRES_PASSWORD` ของผู้ดูแล, `APP_PASSWORD`, `MIGRATOR_PASSWORD`, `BACKUP_PASSWORD` สุ่มแยกกันเป็น hex 64 หลัก เขียนแบบ KEY=value ทีละบรรทัด ไม่มี quote หรือช่องว่าง, `JWT_SECRET` อย่างน้อย 32 ไบต์ และ `ORIGIN_VERIFY_SECRET` ตรงกับ CloudFront หากเปิด Google ให้เพิ่ม `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` เก็บเฉพาะตัวแปรแอป การเปลี่ยนรหัสของฐานที่มีข้อมูลแล้วดู [หมุนรหัสผ่านฐานที่ใช้งานอยู่](#หมุนรหัสผ่านฐานที่ใช้งานอยู่)
 5. เตรียม HTTPS สำหรับ `OriginDomain:443` บน host ให้ส่งต่อไปยัง `127.0.0.1:8082` พร้อมใบรับรองที่ CloudFront เชื่อถือ [Compose](../../docker-compose.ec2.yml) เปิด HTTP เฉพาะ loopback การตั้ง TLS และต่ออายุใบรับรองเป็นงานเตรียม host ที่ยังต้องทำ
-6. เตรียม role ตามหัวข้อถัดไปแล้วเรียก Deploy backend แล้วตรวจ SSM command ID, object ใน `pre-migration/` และ health จากนั้นเรียก Deploy frontend ตรวจหน้า SPA และ login จาก URL จริง
+6. เตรียม role ตามหัวข้อถัดไปแล้วเรียก Deploy backend แล้วตรวจ SSM command ID, object ใน `pre-migration/` และ health จากนั้นเรียก Deploy frontend แล้วตรวจหน้า SPA จาก URL จริง
+7. ฐานใหม่ยังไม่มีบัญชี และระบบไม่มีการสมัครเอง ให้สร้าง Administrator คนแรกบน EC2 คำสั่งพิมพ์รหัสผ่านชั่วคราวครั้งเดียว แล้วตรวจ login จาก URL จริง ([เมื่อรหัสหายหรือพิมพ์อีเมลผิด](../../backend/cmd/agriscan/README.md))
+
+```bash
+sudo sh -c 'cd /opt/agriscan && docker compose --env-file .env.ec2 -f docker-compose.ec2.yml \
+  exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"'
+```
 
 ## เตรียมสิทธิ์ฐานข้อมูลครั้งเดียว
 

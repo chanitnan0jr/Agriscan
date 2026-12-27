@@ -195,7 +195,17 @@ erDiagram
 
 ### Sample และผลตรวจ
 
-ใช้คำสั่งครั้งเดียว `agriscan import-legacy` อ่านสำเนาฐานเดิมจาก `LEGACY_DATABASE_URL` แบบอ่านอย่างเดียว และเขียนปลายทางที่ `DATABASE_URL` ค่าเริ่มต้นเป็นโหมดลองที่พิมพ์รายงานโดยไม่เขียน ต้องใส่ `-write` จึงเขียนจริง สำรองฐานปลายทางก่อน `-write` บทบาทของโปรแกรม (`agriscan_app` ใน [`infra/aws/db-grants.sql`](../../infra/aws/db-grants.sql)) มี `SELECT`/`INSERT` บน `samples` และ `mycotoxin_results` มี `SELECT`/`INSERT` บน `sample_process_logs` และมี `SELECT` บน `users` จึงพอสำหรับฝั่งปลายทาง สำเนาฐานเดิมต้องให้ `SELECT` บน `accounts_user` `samples_sample` `samples_mycotoxinresult` และ `samples_processlog` คำสั่งไม่อ่านคอลัมน์ `password` และไม่สร้างบัญชี คำสั่งเก็บข้อมูลทั้งหมดไว้ในหน่วยความจำ ตัวอย่างที่สร้างขึ้น 20,000 รายการกับผลตรวจ 800,000 ค่าใช้ประมาณ 850 MB และเขียนเสร็จใน 21 วินาทีบนเครื่องพัฒนา ถ้าข้อมูลใหญ่ใกล้เคียงกันอย่ารันใน container `api` ที่จำกัดหน่วยความจำ 512 MB
+ใช้คำสั่งครั้งเดียว `agriscan import-legacy` อ่านสำเนาฐานเดิมจาก `LEGACY_DATABASE_URL` แบบอ่านอย่างเดียว และเขียนปลายทางที่ `DATABASE_URL` ค่าเริ่มต้นเป็นโหมดลองที่พิมพ์รายงานโดยไม่เขียน ต้องใส่ `-write` จึงเขียนจริง สำรองฐานปลายทางก่อน `-write` บทบาทของโปรแกรม (`agriscan_app` ใน [`infra/aws/db-grants.sql`](../../infra/aws/db-grants.sql)) มี `SELECT`/`INSERT` บน `samples` และ `mycotoxin_results` มี `SELECT`/`INSERT` บน `sample_process_logs` และมี `SELECT` บน `users` จึงพอสำหรับฝั่งปลายทาง สำเนาฐานเดิมต้องให้ `SELECT` บน `accounts_user` `samples_sample` `samples_mycotoxinresult` และ `samples_processlog` คำสั่งไม่อ่านคอลัมน์ `password` และไม่สร้างบัญชี คำสั่งเก็บข้อมูลทั้งหมดไว้ในหน่วยความจำ ตัวอย่างที่สร้างขึ้น 20,000 รายการกับผลตรวจ 800,000 ค่าใช้ประมาณ 850 MB และเขียนเสร็จใน 21 วินาทีบนเครื่องพัฒนา ใน container ที่จำกัด 512 MB เหมือน `api` ลองแล้วผ่านที่ 10,000 ตัวอย่างกับผลตรวจ 400,000 ค่า ถ้าข้อมูลใหญ่กว่านั้นให้รันโปรแกรมนอก container
+
+Compose ไม่ส่ง `LEGACY_DATABASE_URL` ให้ `api` ที่รันอยู่ เพราะใช้แค่ครั้งเดียว ให้ส่งเฉพาะรอบที่ย้าย ตัวอย่างบนเครื่อง EC2 ใน shell ของ root (host ใน DSN ต้องเรียกได้จากใน container):
+
+```bash
+cd /opt/agriscan
+read -rs LEGACY_DATABASE_URL && export LEGACY_DATABASE_URL
+docker compose --env-file .env.ec2 -f docker-compose.ec2.yml run --rm --no-deps -T -e LEGACY_DATABASE_URL api import-legacy > import-trial.txt
+```
+
+อ่านรายงานใน `import-trial.txt` และสำรองฐานปลายทางก่อน แล้วจึงรันคำสั่งเดิมโดยเติม `-write` ท้าย `import-legacy`
 
 1. รวมชนิดสินค้าด้วย `COALESCE(NULLIF(sub_type, ''), vegetation_variety)` ถ้าว่างทั้งคู่ หรือเป็นช่องว่างอย่างเดียว ให้กันตัวอย่างไว้ รหัสตัวอย่างต้องเป็นรูปที่โปรแกรมเปิดได้อยู่แล้ว ถ้ามีช่องว่างหัวท้ายหรือตัวอักษรที่การตรวจของเราไม่รับ ให้กันไว้และบอกเหตุผล ข้าม `TEST-*` โดยไม่สนตัวพิมพ์ และข้ามทั้งตัวอย่างถ้ารหัสนั้นมีในปลายทางแล้ว จึงรันซ้ำแล้วไม่เขียนทับ `received_at` `created_at` และ `updated_at` คงค่าเดิม `collection_date` ที่เป็น `NULL` คงเป็น `NULL` `collected_by` และ `additional_info` ที่ว่างเป็น `NULL` เหมือนตอนสร้างตัวอย่างในโปรแกรม
 2. จังหวัดจับคู่ผ่านแคตตาล็อก 77 จังหวัด ทั้งชื่อไทยและอังกฤษ ถ้าว่าง เป็น `Unknown` หรือไม่อยู่ในแคตตาล็อก ให้กันตัวอย่างไว้และใส่รหัสในรายงาน ถ้าภูมิภาคว่างหรือไม่รู้จัก ให้ใช้ภูมิภาคของจังหวัด ถ้าภูมิภาคชี้ไปคนละภาคกับจังหวัด ให้กันตัวอย่างไว้ ค่าเลือกที่ว่างเป็น `NULL` ค่าที่ CHECK ของปลายทางไม่รับให้กันตัวอย่างไว้ ไม่ตัดข้อความที่ยาวเกินคอลัมน์ และไม่ตัด notes ที่ยาวเกิน 4,096 ตัวอักษร
