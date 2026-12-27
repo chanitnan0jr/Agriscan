@@ -395,6 +395,67 @@ it('empties a text that is no date on Clear filters, and says until then that it
   expect(screen.queryByText('Enter a real date as dd/mm/yyyy.')).not.toBeInTheDocument()
 })
 
+it.each([
+  ['Escape', async (user: ReturnType<typeof userEvent.setup>) => { await user.keyboard('{Escape}') }],
+  ['a press beside it', async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+  }],
+  ['Tab out of the last field', async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Open calendar Collected through' }))
+    await user.tab()
+  }],
+] as const)('keeps a hint under the bar after %s closes a date that is no date, and leaves the last applied dates', async (_way, leave) => {
+  const { onApply, address } = open('from=2026-05-02')
+  const user = userEvent.setup()
+  const dates = pill('Date range: 02/05/2026 — …')
+  await user.click(dates)
+  await user.type(screen.getByLabelText('Collected from'), '{Control>}a{/Control}31022026')
+  expect(onApply).not.toHaveBeenCalled()
+  await leave(user)
+  expect(dates.closest('details')).not.toHaveAttribute('open')
+  expect(screen.getByText('Check the dashboard filters and collection dates.')).toHaveRole('alert')
+  expect(screen.getByText('Check the dashboard filters and collection dates.')).toHaveClass('db-filters-alert')
+  expect(address()).toBe('from=2026-05-02')
+  expect(pill('Date range: 02/05/2026 — …')).toHaveAccessibleName('Date range: 02/05/2026 — …')
+  if (_way === 'Escape') expect(dates).toHaveFocus()
+  if (_way === 'a press beside it') expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus()
+  if (_way === 'Tab out of the last field') expect(pill('Filter by Commodity')).toHaveFocus()
+
+  await user.click(dates)
+  expect(dates.closest('details')).toHaveAttribute('open')
+  expect(screen.getByLabelText('Collected from')).toHaveValue('31/02/2026')
+  await user.clear(screen.getByLabelText('Collected from'))
+  await user.type(screen.getByLabelText('Collected from'), '09052026')
+  expect(onApply).toHaveBeenLastCalledWith('from=2026-05-09')
+  await user.keyboard('{Escape}')
+  expect(screen.queryByText('Check the dashboard filters and collection dates.')).not.toBeInTheDocument()
+})
+
+it('drops the closed-date hint when the text is emptied or the filters are cleared, in Thai too', async () => {
+  const { address } = open('region=Central', { locale: 'th' })
+  const user = userEvent.setup()
+  const dates = pill('ช่วงวันที่: ทุกช่วงเวลา')
+  await user.click(dates)
+  await user.type(screen.getByLabelText('วันที่เก็บตั้งแต่'), '31022026')
+  await user.keyboard('{Escape}')
+  expect(dates).toHaveFocus()
+  expect(screen.getByText('ตรวจสอบตัวกรองและช่วงวันที่เก็บตัวอย่าง')).toHaveRole('alert')
+
+  await user.click(dates)
+  await user.clear(screen.getByLabelText('วันที่เก็บตั้งแต่'))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByText('ตรวจสอบตัวกรองและช่วงวันที่เก็บตัวอย่าง')).not.toBeInTheDocument()
+
+  await user.click(dates)
+  await user.type(screen.getByLabelText('วันที่เก็บตั้งแต่'), '31022026')
+  await user.keyboard('{Escape}')
+  expect(screen.getByText('ตรวจสอบตัวกรองและช่วงวันที่เก็บตัวอย่าง')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'ล้างตัวกรอง' }))
+  expect(address()).toBe('')
+  expect(screen.queryByText('ตรวจสอบตัวกรองและช่วงวันที่เก็บตัวอย่าง')).not.toBeInTheDocument()
+  expect(dateBox('วันที่เก็บตั้งแต่')).toHaveValue('')
+})
+
 it('leaves the warning to the page while the address itself cannot be used', async () => {
   open('from=2026-05-31&from=2026-05-30')
   const user = userEvent.setup()

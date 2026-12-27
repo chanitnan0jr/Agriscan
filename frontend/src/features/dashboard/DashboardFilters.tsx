@@ -38,9 +38,11 @@ export function DashboardFilters({ criteria, valid, options, onApply }: {
   const t = dashboardCopy[locale]
   const [draft, setDraft] = useState(() => datesOf(criteria))
   const [resets, setResets] = useState(0) // a new key empties the date boxes of a text that is no date, which only they know
+  const [badDate, setBadDate] = useState(false) // the date pop-up closed over a text that is no date, and its message with it
   const [params, send] = useSentFilters(criteriaParams(criteria), () => {
     setDraft(datesOf(criteria))
     setResets(resets + 1)
+    setBadDate(false)
   })
   const shown = parseDashboardCriteria(params).criteria
 
@@ -55,6 +57,7 @@ export function DashboardFilters({ criteria, valid, options, onApply }: {
   }
   const chooseQuarter: Change = (dates) => {
     setResets(resets + 1)
+    setBadDate(false)
     changeDates(dates)
   }
 
@@ -65,7 +68,7 @@ export function DashboardFilters({ criteria, valid, options, onApply }: {
         <span>{t.filterTitle}</span>
       </div>
       <div className="db-filters-pills">
-        <DateFilter resets={resets} draft={draft} applied={shown} onChange={changeDates} />
+        <DateFilter resets={resets} draft={draft} applied={shown} onChange={changeDates} onBadDate={setBadDate} />
         {multiSelects.map(([field, list]) => <MultiChoice key={field} name={field} label={t[field]} triggerLabel={`${t.filterBy} ${t[field]}`}
           allLabel={t.all} limitNote={t.choiceLimit} searchLabel={t.choiceSearch} noMatch={t.choiceNoMatch} triggerClassName={pill} value={shown[field]} options={options?.[list] ?? emptyOptions}
           onChange={(update) => apply({ [field]: update(shown[field]) })} />)}
@@ -87,20 +90,23 @@ export function DashboardFilters({ criteria, valid, options, onApply }: {
           ))}
         </ul>
       )}
-      {valid && !accepted(draft) && <p role="alert" className="db-filters-alert">{t.invalidDates}</p>}
+      {((valid && !accepted(draft)) || badDate) && <p role="alert" className="db-filters-alert">{t.invalidDates}</p>}
     </form>
   )
 }
 
-function DateFilter({ resets, draft, applied, onChange }: { resets: number; draft: Dates; applied: DashboardCriteria; onChange: Change }) {
+function DateFilter({ resets, draft, applied, onChange, onBadDate }: {
+  resets: number; draft: Dates; applied: DashboardCriteria; onChange: Change; onBadDate: (bad: boolean) => void
+}) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
+  const box = useRef<HTMLDivElement>(null)
   const value = applied.from || applied.to ? (applied.from ? formatDate(applied.from) : '…') + ' — ' + (applied.to ? formatDate(applied.to) : '…') : t.reset
   return (
     <Disclosure label={`${t.dateRange}: ${value}`} className="db-date" triggerClassName={pill} icon={<>
       <CalendarIcon aria-hidden="true" className="size-4 text-brand" />{value}<span aria-hidden="true" className="ws-chevron" />
-    </>}>
-      <div className="db-date-popover">
+    </>} onOpenChange={(open) => onBadDate(!open && box.current?.querySelector('input:invalid') != null)}>
+      <div ref={box} className="db-date-popover">
         <DateField key={`from-${resets}`} className="db-date-field" label={t.from} name="from" value={draft.from} calendarLabel={t.openCalendar}
           onChange={(from) => onChange({ from })} />
         <DateField key={`to-${resets}`} className="db-date-field" label={t.to} name="to" value={draft.to} calendarLabel={t.openCalendar}

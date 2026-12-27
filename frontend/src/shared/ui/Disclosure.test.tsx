@@ -41,11 +41,13 @@ it('uses the supplied visible trigger icon, keeps internal clicks open and remov
   await waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)))
   const handler = listen.mock.calls.find(([event]) => event === 'pointerdown')?.[1]
   const close = listen.mock.calls.find(([event]) => event === 'keydown')?.[1]
+  const left = listen.mock.calls.find(([event]) => event === 'focusout')?.[1]
   await user.click(screen.getByRole('button', { name: 'View details' }))
   expect(details).toHaveAttribute('open')
   view.unmount()
   expect(unlisten).toHaveBeenCalledWith('pointerdown', handler)
   expect(unlisten).toHaveBeenCalledWith('keydown', close)
+  expect(unlisten).toHaveBeenCalledWith('focusout', left)
   listen.mockRestore()
   unlisten.mockRestore()
 })
@@ -67,4 +69,99 @@ it('appends triggerClassName to the summary class', () => {
   expect(trigger).toHaveClass('ws-control', 'ws-pill')
   render(<Disclosure label="Plain"><span>Body</span></Disclosure>)
   expect(screen.getByLabelText('Plain').className).toBe('ws-control')
+})
+
+it('closes when Tab moves the focus to another control and leaves that focus where it went', async () => {
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  render(<>
+    <Disclosure label="Dates" onOpenChange={onOpenChange}>
+      <input aria-label="From" />
+      <input aria-label="To" />
+    </Disclosure>
+    <button type="button">After</button>
+  </>)
+  const trigger = screen.getByLabelText('Dates')
+  const details = trigger.closest('details')
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  await user.click(screen.getByLabelText('To'))
+  expect(screen.getByLabelText('To')).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+  expect(details).not.toHaveAttribute('open')
+  expect(onOpenChange).toHaveBeenLastCalledWith(false)
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  expect(screen.getByLabelText('From')).toBeVisible()
+})
+
+it('stays open while Tab moves between its own controls', async () => {
+  const user = userEvent.setup()
+  render(<>
+    <Disclosure label="Dates">
+      <input aria-label="From" />
+      <input aria-label="To" />
+    </Disclosure>
+    <button type="button">After</button>
+  </>)
+  const trigger = screen.getByLabelText('Dates')
+  const details = trigger.closest('details')
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  await user.tab()
+  expect(screen.getByLabelText('From')).toHaveFocus()
+  expect(details).toHaveAttribute('open')
+  await user.tab()
+  expect(screen.getByLabelText('To')).toHaveFocus()
+  expect(details).toHaveAttribute('open')
+})
+
+it('closes nothing when focus leaves with no new target', async () => {
+  const user = userEvent.setup()
+  render(<>
+    <Disclosure label="Dates"><input aria-label="From" /></Disclosure>
+    <button type="button">After</button>
+  </>)
+  const trigger = screen.getByLabelText('Dates')
+  const details = trigger.closest('details')
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  const field = screen.getByLabelText('From')
+  await user.click(field)
+  field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }))
+  expect(details).toHaveAttribute('open')
+  expect(field).toHaveFocus()
+})
+
+it.each([
+  ['a press beside it', async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'After' }))
+  }],
+  ['Escape', async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.keyboard('{Escape}')
+  }],
+  ['Tab', async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByLabelText('From'))
+    await user.tab()
+  }],
+] as const)('sets itself closed after %s, so a later open starts from closed', async (_way, leave) => {
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  render(<>
+    <Disclosure label="Dates" onOpenChange={onOpenChange}>
+      <input aria-label="From" />
+    </Disclosure>
+    <button type="button">After</button>
+  </>)
+  const trigger = screen.getByLabelText('Dates')
+  const details = trigger.closest('details')
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  await leave(user)
+  expect(details).not.toHaveAttribute('open')
+  expect(onOpenChange).toHaveBeenLastCalledWith(false)
+  await user.click(trigger)
+  await waitFor(() => expect(details).toHaveAttribute('open'))
+  expect(onOpenChange).toHaveBeenLastCalledWith(true)
 })

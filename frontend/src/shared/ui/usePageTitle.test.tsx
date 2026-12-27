@@ -16,3 +16,18 @@ it('names the browser tab after the page, follows a new title, and gives the sit
   unmount()
   expect(readFileSync('index.html', 'utf8')).toContain(`<title>${document.title}</title>`)
 })
+
+it('holds a delayed Thai and English reload hint in #root, with no inline script or style', () => {
+  const html = readFileSync('index.html', 'utf8')
+  const css = readFileSync('public/boot-fallback.css', 'utf8')
+  expect(html).toContain('<div id="root">')
+  expect(html).toContain('<p lang="th">หน้านี้ใช้เวลาโหลดนานกว่าปกติ <a href="">โหลดใหม่</a>')
+  expect(html).toContain('This page is taking longer than usual to load. <a href="">Reload</a>')
+  expect(html).toContain('href="/boot-fallback.css"')
+  expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/)
+  expect(html).not.toMatch(/<style[\s>]/)
+  expect(html).not.toMatch(/\sstyle=/)
+  expect(html).not.toMatch(/\son[a-z]+=/)
+  expect(css).toMatch(/animation:[^;]*\d+s/)
+  expect(css).toContain('@keyframes')
+})

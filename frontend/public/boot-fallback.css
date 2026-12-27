@@ -1,0 +1,9 @@
+/* Delay the no-script hint so a normal load never flashes it. Without this file the text stays readable. */
+.boot-fallback {
+  visibility: hidden;
+  animation: boot-fallback-in 0s linear 4s forwards;
+}
+
+@keyframes boot-fallback-in {
+  to { visibility: visible; }
+}
