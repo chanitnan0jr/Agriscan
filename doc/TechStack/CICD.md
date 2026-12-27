@@ -10,7 +10,7 @@
 | [Mutation testing](../../.github/workflows/mutation.yml) | ทุกวันอาทิตย์ 19:23 UTC หรือสั่ง Run workflow เอง | `scripts/verify.sh backend --full` และ `frontend --full` ผ่านเกณฑ์ 90% ไม่เป็นเงื่อนไขของ CI หรือ deploy |
 | [Deploy backend](../../.github/workflows/deploy-backend.yml) | สั่ง Run workflow จาก main | ECR มี image ที่ผ่าน CI และ CloudFront ตอบ `/health` ด้วยสถานะ ok |
 | [Deploy frontend](../../.github/workflows/deploy-frontend.yml) | สั่ง Run workflow จาก main | index ที่ได้ผ่าน CloudFront ตรงกับไฟล์ที่ build หลัง invalidation |
-| [Publish dashboard snapshot](../../.github/workflows/dashboard-snapshot.yml) | สั่งเองจาก main หรือทุกชั่วโมงนาทีที่ 17 เมื่อเปิดตาราง | SSM สำเร็จและตรวจ manifest กับ payload v2 ผ่าน CloudFront |
+| [Publish dashboard snapshot](../../.github/workflows/dashboard-snapshot.yml) | สั่งเองจาก main หรือทุกชั่วโมงนาทีที่ 17 เมื่อ `SNAPSHOT_ENABLED=true` ทั้งการสั่งด้วยมือและตามเวลา ขณะ `false` ทดสอบตาม [ทดสอบ publish ด้วยมือ](#snapshot-manual-test) | SSM สำเร็จและตรวจ manifest กับ payload v2 ผ่าน CloudFront |
 
 - CI สำหรับ push เข้า main อัปโหลด `api` และ `site` อายุ 7 วัน Deploy ตรวจ run ล่าสุดจาก `ci.yml` โดยกรอง main, event push และ SHA ที่กำลัง deploy ต้องได้ผล success จึงดาวน์โหลดจาก run ID นั้น เมื่อมี run ใหม่กำลังทำงานให้รอจนผ่าน หาก artifact หมดอายุให้ re-run ทุก job ของ push เดิม
 - กำหนด GitHub Actions ด้วย commit SHA เต็ม ก่อนเปลี่ยนเวอร์ชันให้ตรวจ tag จาก repository ต้นทางและปรับ SHA พร้อม comment เก็บ concurrency แยกต่อบริการ ใช้ flock ร่วมกันบน EC2
@@ -135,3 +135,27 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 - [ ] ยืนยัน backup ใน S3 และทดสอบ rollback บนเครื่องทดสอบทั้งกรณี schema เดิมและเปลี่ยนรุ่น ตรวจ `docker compose --env-file .env.ec2 -f docker-compose.ec2.yml ps`
 - [ ] ตรวจหน้าเว็บจริงและ API ผ่าน CloudFront หากได้ 502 ให้ตรวจ TLS origin และพอร์ต loopback
 - [ ] ตั้ง `SNAPSHOT_ENABLED=true` เมื่อดูรายชื่อสินค้าในไฟล์แล้วว่าเผยแพร่ได้ (`sub_type` เป็นข้อความที่ผู้ใช้พิมพ์เอง) และตรวจ manifest, SHA-256 และอายุข้อมูลผ่าน CloudFront แล้ว
+
+<a id="snapshot-manual-test"></a>
+
+## ทดสอบ publish ด้วยมือ
+
+ขณะ `SNAPSHOT_ENABLED=false` งาน [Publish dashboard snapshot](../../.github/workflows/dashboard-snapshot.yml) ไม่รันทั้งตามเวลาและเมื่อสั่งด้วยมือ จึงทดสอบด้วยสองคำสั่งท้ายของ workflow นั้นแทน ขั้นที่ 2 เผยแพร่ไฟล์ให้ทุกคนเห็นจริง ให้ตรวจรายชื่อสินค้าในขั้นที่ 1 ก่อน
+
+**ขั้นที่ 1** บนเครื่อง EC2 พิมพ์ไฟล์ออกมาอ่านโดยยังไม่เผยแพร่
+
+```bash
+sudo sh -c 'cd /opt/agriscan && docker compose --env-file .env.ec2 -f docker-compose.ec2.yml \
+  exec -T api agriscan snapshot publish --stdout'
+```
+
+**ขั้นที่ 2** บนเครื่องที่มีสิทธิ์ AWS และมี repo นี้ ใส่ค่าจากตาราง Variable ด้านบนแล้วรันจาก root ของ repo ตัวตรวจ CloudFront ดูว่าไฟล์ถูกต้องและสร้างหลังเวลาเริ่ม แต่ไม่รู้ว่ามาจากคำสั่งรอบนี้หรือไม่ จึงให้รันเมื่อ SSM สำเร็จเท่านั้น
+
+```bash
+export AWS_REGION='ค่า AWS_REGION จากตาราง Variable'
+export INSTANCE_ID='ค่า INSTANCE_ID จากตาราง Variable'
+export DOCUMENT='ค่า SNAPSHOT_DOCUMENT จากตาราง Variable'
+export SNAPSHOT_URL='ค่า SNAPSHOT_URL จากตาราง Variable'
+started=$(date +%s)
+bash scripts/ci/ssm.sh && python3 scripts/ci/snapshot.py "$SNAPSHOT_URL" "$started"
+```

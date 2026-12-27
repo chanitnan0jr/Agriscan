@@ -116,9 +116,8 @@ Administrator ถือว่า **เข้าใช้งานจริงแ
 docker compose exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"
 
 # บน EC2 (ผ่าน SSM Session Manager)
-cd /opt/agriscan
-sudo docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec -T api \
-  agriscan create-admin -email admin@lab.example -name "Lab Admin"
+sudo sh -c 'cd /opt/agriscan && docker compose --env-file .env.ec2 -f docker-compose.ec2.yml \
+  exec -T api agriscan create-admin -email admin@lab.example -name "Lab Admin"'
 ```
 
 หาก Session Manager เก็บ log ของ terminal รหัสชั่วคราวจะอยู่ใน log นั้นด้วย ให้เข้าสู่ระบบและเปลี่ยนรหัสทันที

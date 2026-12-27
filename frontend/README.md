@@ -41,7 +41,7 @@ flowchart LR
 | **Audit Feature** | [`src/features/audit/README.md`](./src/features/audit/README.md) | `/audit` สำหรับ `audit:view`: ประวัติการใช้งาน ตัวกรองใน URL, โหลดรายการเก่ากว่า และการเปลี่ยนแปลงค่าเดิม/ค่าใหม่ |
 | **Guide Feature** | [`src/features/guide/README.md`](./src/features/guide/README.md) | `/guide` คู่มือผู้ใช้ (ทุกคน) และ `/guide/api` เอกสาร API จาก OpenAPI (ผู้ที่เข้าสู่ระบบ) |
 | **Homepage Feature** | [`src/features/homepage/README.md`](./src/features/homepage/README.md) | หน้าแรกสาธารณะ TH/EN ครบ 5 ส่วน, `HomePage.css` แยกจาก global CSS, 20 ประเทศพันธมิตรพร้อมแผนที่ OpenStreetMap และภาพ `.webp` |
-| **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples`, `/samples/detail`, `/samples/import` (Preview → ถามซ้ำ → Commit), `/samples/export` (CSV/XLSX) ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
+| **Samples Feature** | [`src/features/samples/README.md`](./src/features/samples/README.md) | `/samples`, `/samples/detail`, `/samples/import` (Preview → ถามซ้ำ → Commit), `/samples/export` (CSV/XLSX), `/samples/new`, `/samples/edit` ด้วย TanStack Query v5, `SamplesBoundary`, ตัวกรอง URL-synced, exact decimal & `<LOD` |
 | **Dashboard Feature** | [`src/features/dashboard/README.md`](./src/features/dashboard/README.md) | `/dashboard`: `dashboard:view_internal` → Internal (ตัวกรองหลายค่า, แผนที่ Leaflet, Recharts, NASA POWER) ไม่มีสิทธิ์ → Public Snapshot v2 (อ่าน `VITE_SNAPSHOT_URL`) |
 | **Dev Accounts (dev only)** | [`src/features/dev-accounts/README.md`](./src/features/dev-accounts/README.md) | `DevAccountSwitcher` pill `View as …` สลับ Guest/Admin/Researcher A/B ผ่าน props `currentEmail`/`login`/`logout` จาก `AppHeader` แสดงเฉพาะ `import.meta.env.DEV` ร่วมกับ `VITE_DEV_ACCOUNTS=true` ใน `.env` ที่ root และไม่หลุดลง `dist/` |
 | **Shared Layer** | [`src/shared/README.md`](./src/shared/README.md) | `apiRequest` + RFC 9457 `ApiError`, `LocaleProvider` / `appCopy`, `LanguageSwitch` และ `thammasat-emblem.webp` |
@@ -77,7 +77,7 @@ bun install --frozen-lockfile
 
 | คำสั่ง | สคริปต์เบื้องหลัง | หน้าที่ / เกณฑ์ผ่าน |
 |---|---|---|
-| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config และ [`.env.example`](../.env.example) คือ `8082`) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server |
+| `bun run dev` | `bunx --bun vite` | เปิด Vite dev server (HMR) proxy `/api` และ `/health` ไป `http://127.0.0.1:8082` (ปรับผ่าน `VITE_API_PROXY_TARGET` ใน [`vite.config.ts`](./vite.config.ts); ค่าเริ่มต้นใน config และ [`.env.example`](../.env.example) คือ `8082`) ตัวสลับบัญชี dev ต้องมี `VITE_DEV_ACCOUNTS=true` และทำงานเฉพาะ dev server หลัง Quick Start พอร์ต `5173` ถูก container `frontend` ใช้อยู่ ให้ทำตาม [ขั้นที่ 5 ของ Quick Start](../README.md#frontend-dev-server) |
 | `bun run typecheck` | `tsc --noEmit` | ตรวจชนิดข้อมูล TypeScript strict (`0 errors`) |
 | `bun run lint` | `oxlint --deny-warnings` | ตรวจ lint ตาม [`.oxlintrc.json`](./.oxlintrc.json) (`correctness`/`perf` เป็น error + plugin `jsx-a11y`) (`0 errors, 0 warnings`) |
 | `bun run test` | `vitest run --coverage` | รัน 1:1 unit/component tests ทั้งหมดใน `src/` (**100.0%** Stmts/Branch/Funcs/Lines รายไฟล์) |

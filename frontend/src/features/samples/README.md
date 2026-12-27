@@ -1,6 +1,6 @@
 # `src/features/samples` — Samples, Mycotoxin Detail, Import & Export
 
-ฟีเจอร์รายการตัวอย่าง (`/samples`) และรายละเอียดผลตรวจสารพิษจากเชื้อรา (`/samples/detail?sample_id=...`) ภายใต้สิทธิ์ `sample:view_list_detail` (`own_samples` / `lab_all_samples`), จัดการแคชด้วย **TanStack Query v5**, คงความละเอียดทศนิยมเป็น exact decimal string และแสดง `"<LOD"` ตาม `is_below_lod`
+ฟีเจอร์รายการตัวอย่าง (`/samples`) และรายละเอียดผลตรวจสารพิษจากเชื้อรา (`/samples/detail?sample_id=...`) ภายใต้สิทธิ์ `sample:view_list_detail` (ทั้ง 4 บทบาทแล็บเห็นตัวอย่างของทั้งแล็บ `lab_all_samples`), จัดการแคชด้วย **TanStack Query v5**, คงความละเอียดทศนิยมเป็น exact decimal string และแสดง `"<LOD"` ตาม `is_below_lod`
 
 `/samples/export` แสดงหน้า Samples พร้อม pop-up ส่งออก ([`SampleExportDialog`](./SampleExportDialog.tsx)) route ใช้สิทธิ์ `sample:view_list_detail` เท่าหน้ารายการ ส่วน pop-up ต้องมี `sample:export_records` รองรับ CSV/XLSX สำหรับทั้งหมดในขอบเขตสิทธิ์หรือทั้งหมดที่ตรงกับตัวกรองในที่อยู่ ตัวกรองคงอยู่ทั้งตอนเปิดและปิด (ปิดแทนที่ประวัติ และปุ่ม Back ของเบราว์เซอร์ปิดได้) คำขอดาวน์โหลดตัด `page` และ `page_size` ออก เมื่อสำเร็จจะบอกชื่อไฟล์ ปุ่ม "ส่งออกตัวอย่างนี้" ในหน้า Detail เปิด pop-up เดียวกันสำหรับ `sample_id` นั้น ตัวเลือก CSV/XLSX อ้างจาก `frontend/src/features/samples/components/SampleList.tsx` ของ Legacy ที่ commit `a660f88266f2` ไฟล์จริงและ audit มาจาก Go Export API
 
