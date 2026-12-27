@@ -128,6 +128,22 @@ it('renders every group of the snapshot in overview-then-detail order with real 
   expect(within(screen.getByRole('table', { name: 'Mycotoxins' })).getByRole('columnheader', { name: 'Toxin' })).toBeVisible()
   expect(screen.getByRole('table', { name: 'Region by commodity' })).toBeVisible()
   expect(screen.getByText('Average toxins per sample')).toBeVisible()
+  expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
+  expect(screen.getByText('Location: Bangkok')).toBeVisible()
+  expect(screen.getByText('Soil temperature (°C)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—No data')
+  const map = screen.getByRole('region', { name: 'Thailand detection map' })
+  expect(screen.getByText('Samples reported').compareDocumentPosition(map)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(map.compareDocumentPosition(regionsTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(regionsTable.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(map.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+it('shows small groups, groups without positives and missing numbers as they are', async () => {
+  vi.stubGlobal('fetch', vi.fn(serve(snapshotFixture)))
+  render(page())
+  await screen.findByText('Samples reported')
+  const provincesTable = screen.getByRole('table', { name: 'Provinces' })
+  const commoditiesTable = screen.getByRole('table', { name: 'Commodities' })
 
   // The tables show groups of 1, 2 and 4 samples with their numbers.
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Nan \(North\)/ }))).toEqual(['AFB1', '1', '1', '100%'])
@@ -145,19 +161,11 @@ it('renders every group of the snapshot in overview-then-detail order with real 
   expect(cellsOf(within(commoditiesTable).getByRole('row', { name: /Cassava/ }))).toEqual(['1', '0', '0%'])
   expect(cellsOf(within(screen.getByRole('table', { name: 'Mycotoxins' })).getByRole('row', { name: /Ochratoxin A \(OTA\)/ }))).toEqual(['3', '0', '0%'])
 
-  // Heatmap: present cells show their share (including 0%), combinations without samples show —; None pair and null weather too.
+  // Heatmap: present cells show their share (including 0%), combinations without samples show —.
   const heatmapTable = screen.getByRole('table', { name: 'Region by commodity' })
   expect(cellsOf(within(heatmapTable).getByRole('row', { name: /Central/ }))).toEqual(['0% n=1', '—No data', '66.7% n=3'])
   expect(cellsOf(within(heatmapTable).getByRole('row', { name: /North/ }))).toEqual(['—No data', '0% n=1', '100% n=2'])
-  expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
-  expect(screen.getByText('Location: Bangkok')).toBeVisible()
-  expect(screen.getByText('Soil temperature (°C)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—No data')
   expect(screen.getAllByText('No data', { selector: '.sr-only' })).toHaveLength(4)
-  const map = screen.getByRole('region', { name: 'Thailand detection map' })
-  expect(screen.getByText('Samples reported').compareDocumentPosition(map)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(map.compareDocumentPosition(regionsTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(regionsTable.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(map.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
 })
 
