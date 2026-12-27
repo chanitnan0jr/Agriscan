@@ -83,6 +83,13 @@ type Store interface {
 	ChangePassword(ctx context.Context, change PasswordChange) (User, int64, error)
 	SignInWithGoogle(ctx context.Context, providerUserID, email string, linkByEmail bool, expiresAt time.Time) (User, int64, error)
 	RecordSignInFailure(ctx context.Context, userID int64, method, reason string) error
+	// CreatePasswordReset returns the account to send the link to, or ErrUserNotFound when none may be sent.
+	CreatePasswordReset(ctx context.Context, reset PasswordReset) (User, error)
+	// ReleasePasswordReset lets the account ask again at once, for a link whose email could not be sent.
+	ReleasePasswordReset(ctx context.Context, tokenHash []byte) error
+	// GetPasswordResetUser and ResetPassword return ErrResetLinkInvalid for a link that cannot be used (any more).
+	GetPasswordResetUser(ctx context.Context, tokenHash []byte) (User, error)
+	ResetPassword(ctx context.Context, tokenHash []byte, newHash string) error
 }
 
 // PGStore implements Store backed by a PostgreSQL 16 pgxpool.Pool.

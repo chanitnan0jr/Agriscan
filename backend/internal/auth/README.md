@@ -10,9 +10,10 @@
 
 | Layer / Role | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|---|
-| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 10 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
+| Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | HTTP controller 13 routes, Bearer `Middleware` และจัดการ cookies (ไม่ถือ `Store` หรือ crypto) |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | Login, Refresh, Logout ของอุปกรณ์เดียวหรือทุกอุปกรณ์, `/me` profile, บัญชีของตนและเปลี่ยนรหัสผ่าน, Google OIDC orchestration |
 | Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `PGStore` ใช้ PostgreSQL 16 เปิด ต่ออายุ และจบ session ใน `user_sessions`, ผูก Google subject, แก้ชื่อ/รหัสผ่านพร้อม `audit_logs` ใน transaction (ผ่าน [`internal/audit`](../audit/README.md)) |
+| ลืมรหัสผ่าน | [`handler_reset.go`](./handler_reset.go) · [`reset.go`](./reset.go) · [`store_reset.go`](./store_reset.go) | [`handler_reset_test.go`](./handler_reset_test.go) · [`reset_test.go`](./reset_test.go) · [`store_reset_test.go`](./store_reset_test.go) | สาม route ของ `password-reset`, คิวและตัวส่งลิงก์ `RunPasswordResets`, ตาราง `password_resets` ส่งผ่าน interface `Mailer` ([`internal/mail`](../mail/README.md)) |
 | Crypto / Hashing | [`password.go`](./password.go) | [`password_test.go`](./password_test.go) | ตรวจและสร้าง Argon2id PHC (`VerifyPassword`, `HashPassword`), สุ่มรหัสผ่านชั่วคราว พร้อมเพดานทรัพยากรและ concurrency semaphore |
 | Policy | [`policy.go`](./policy.go) | [`policy_test.go`](./policy_test.go) | กติกาชื่อและรหัสผ่าน, `InvalidError` / `errors[]` ที่ `users` ใช้ร่วม |
 | Tokens | [`token.go`](./token.go) | [`token_test.go`](./token_test.go) | ออกและตรวจ Access (`15m`), Refresh (`7d`), OAuth State (`10m`) tokens ผ่าน `*platform.HMACSigner` ที่รับจากภายนอก |
@@ -31,6 +32,9 @@
 | `GET /api/v1/auth/me` | — | คืน `User` และ `Permissions` จาก `rbac.PermissionsFor` (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) |
 | `GET` / `PATCH /api/v1/auth/account` | — | บัญชีของตน (`401 MISSING_TOKEN` เมื่อไม่ล็อกอิน) `PATCH { name }` ผิดกติกาได้ `422 ACCOUNT_INVALID` |
 | `POST /api/v1/auth/password` | `loginLimiter` (bucket เดียวกับ login) | เปลี่ยนรหัสผ่าน จบ session อื่น และคืน session ใหม่แบบ login (`422 PASSWORD_INVALID`) |
+| `GET /api/v1/auth/password-reset` | — | `{ enabled }` เป็น `true` เมื่อเซิร์ฟเวอร์ตั้งค่าอีเมลไว้ |
+| `POST /api/v1/auth/password-reset` | `loginLimiter` (bucket เดียวกับ login) | รับ `{ email }` ใส่คิวแล้วตอบ `202` ทันทีโดยไม่ค้นบัญชี |
+| `POST /api/v1/auth/password-reset/confirm` | `loginLimiter` (bucket เดียวกับ login) | รับ `{ token, new_password }` ตั้งรหัสและจบทุก session แล้วตอบ `204` ไม่เปิด session |
 | `GET /api/v1/auth/google/start` | `authLimiter` (`10 req/s, burst 20`) | สร้าง OAuth `state` + sanitize `redirect_to` ลง cookie `ag_oauth_state` (`Path=/api/v1/auth/google`) → `302` |
 | `GET /api/v1/auth/google/callback` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ OAuth `state` แลก token แล้วค้นบัญชีด้วย Google subject การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันอีเมลแล้ว เมื่อสำเร็จจะตั้ง `ag_refresh` และคืน `302 redirect_to` |
 | `Handler.Middleware(next)` | ทุก route | หากมี `Authorization` จะตรวจ Bearer กับแถวใน `user_sessions`, `is_active` และ `token_version` ล่าสุดด้วยคำสั่งเดียว แล้วแนบ identity และเลข session ลง context คำขอที่ไม่มี header ส่งต่อได้ตามนโยบายของแต่ละ route · ตรวจฐานข้อมูลไม่ได้ `503 SERVICE_UNAVAILABLE` โดยไม่ส่งต่อ route |
@@ -108,6 +112,8 @@ sequenceDiagram
 - **รหัสผ่านชั่วคราว** Login ด้วยรหัสที่ถูกต้องแต่หมดอายุได้ `ErrTemporaryPasswordExpired` และ Refresh ไม่ต่ออายุเกินเวลานั้น Google sign-in ที่ยืนยันแล้วล้างรหัสชั่วคราว จบ session เดิม และเขียน `account.temporary_password_cleared` [`store.go`](./store.go)
 - **บันทึกการเข้าสู่ระบบ** สำเร็จแล้วเปิด session และเขียน `auth.sign_in` ใน transaction เดียวกันก่อนคืน token (เขียนไม่ได้ = `503 SERVICE_UNAVAILABLE` และไม่มี session ค้าง) Logout จบ session และ commit ก่อน แล้วจึงเขียน `auth.sign_out` เมื่อมีแถวหายไปจริง (`logout-all` เขียนทุกครั้งพร้อม `everywhere: true`) ถ้าเขียนไม่ได้จะลง log และ logout ยังสำเร็จ การปฏิเสธเขียน `auth.sign_in_failed` ด้วยคำสั่งเดียวทั้งบัญชีที่มีและไม่มี ความล้มเหลวของการเขียนนั้นลง log เท่านั้น [API Contract §2.3](../../../doc/APIContract/README.md#accounts)
 - **เปลี่ยนรหัสพร้อมกัน** `ChangePassword` เขียนเฉพาะเมื่อ `token_version` และ hash ที่ตรวจไว้ยังเป็นค่าปัจจุบัน ผู้แพ้ได้ `ErrPasswordChangeConflict` ผู้ชนะลบทุก session เดิมและเปิด session ใหม่ใน transaction เดียวกัน งาน Argon2id ทำก่อนเปิด transaction [`service.go`](./service.go) · [`store.go`](./store.go)
+- **ลิงก์ตั้งรหัสผ่านใหม่** token สุ่ม 130 บิตอยู่ในอีเมลเท่านั้น ฐานข้อมูลเก็บ SHA-256 บัญชีละหนึ่งแถว อายุ 30 นาที ใช้ได้ครั้งเดียว และผูกกับ `users.token_version` ตอนขอ การเปลี่ยนรหัสผ่าน อีเมล role หรือสถานะจึงทำให้ลิงก์ใช้ไม่ได้ [`store_reset.go`](./store_reset.go)
+- **ไม่บอกว่ามีบัญชีหรือไม่** คำขอเข้าคิว 64 ช่องแล้วตอบ `202` ก่อนค้นฐานข้อมูล ตัวทำงานเบื้องหลังหนึ่งตัวค้นบัญชีและส่งอีเมล บัญชีหนึ่งได้อย่างมากหนึ่งฉบับใน 2 นาที คิวอยู่ในหน่วยความจำ คำขอที่ค้างตอนเซิร์ฟเวอร์หยุดหายไป ผู้ใช้ขอใหม่ได้ ส่งไม่สำเร็จขอใหม่ได้โดยไม่ต้องรอ 2 นาที และจะลง log ด้วย `user_id` และข้อความจากเซิร์ฟเวอร์อีเมล ไม่มี token [`reset.go`](./reset.go)
 - **เพดาน HTTP response จาก Google** อ่านได้สูงสุด `1 MiB` [`google.go`](./google.go)
 - **ปลายทางหลังล็อกอิน** `SanitizeRedirectTo` อนุญาต path ภายในที่ขึ้นต้นด้วย `/` เดียวและผ่านการตรวจอักขระกับ `url.Parse` เมื่อปลายทางไม่ผ่านเงื่อนไขจะใช้ `/dashboard` [`token.go`](./token.go)
 - **Cache และ Secure Cookie** Auth endpoint และ problem response ตั้ง `Cache-Control: no-store` โดย `Handler` รับค่า `secureCookies` แยกออกจาก `Service` [`handler.go`](./handler.go)
@@ -126,6 +132,8 @@ sequenceDiagram
 | PostgreSQL ล้มเหลวระหว่าง login/refresh/Bearer ผ่าน store | `503` | `SERVICE_UNAVAILABLE` (refresh เก็บ cookie, login ไม่ตรวจรหัส/ไม่บันทึก audit, Bearer ไม่ส่งต่อ route, log ครั้งเดียวพร้อม `request_id`) |
 | Session ที่ต้องเปลี่ยนรหัสเรียกนอก `/api/v1/auth/` | `403` | `PASSWORD_CHANGE_REQUIRED` |
 | `InvalidError` (บัญชี / รหัสผ่าน) | `422` | `ACCOUNT_INVALID` / `PASSWORD_INVALID` |
+| `ErrResetLinkInvalid` | `400` | `RESET_LINK_INVALID` |
+| `ErrResetUnavailable` (ไม่ได้ตั้งค่าอีเมล หรือคิวเต็ม) | `503` | `SERVICE_UNAVAILABLE` |
 | `ErrPasswordChangeConflict` | `401` | `INVALID_TOKEN` |
 | Rate limiter exceeded | `429` | `RATE_LIMIT_EXCEEDED` |
 | ความล้มเหลวอื่นของ route บัญชี | `503` | `SERVICE_UNAVAILABLE` |

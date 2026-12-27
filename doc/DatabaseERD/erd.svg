@@ -1,16 +1,16 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 816" width="1180" height="816" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
-  <title id="title">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (9 Tables · PostgreSQL 16)</title>
-  <desc id="desc">แผนภาพโครงสร้างฐานข้อมูล PostgreSQL 16 รุ่น MVP จำนวน 9 ตารางหลัก ลดทอนจาก 26 ตารางในระบบเดิม</desc>
+  <title id="title">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (10 Tables · PostgreSQL 16)</title>
+  <desc id="desc">แผนภาพโครงสร้างฐานข้อมูล PostgreSQL 16 รุ่น MVP จำนวน 10 ตารางหลัก ลดทอนจาก 26 ตารางในระบบเดิม</desc>
   <defs>
     <marker id="arr-b" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round"/></marker>
     <marker id="arr-g" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round"/></marker>
     <marker id="arr-p" viewBox="0 0 12 12" markerWidth="8" markerHeight="8" refX="10" refY="6" orient="auto" markerUnits="strokeWidth"><path d="M 2 2 L 10 6 L 2 10" fill="none" stroke="#6b4ca8" stroke-width="1.6" stroke-linecap="round"/></marker>
   </defs>
   <rect width="1180" height="816" fill="#ffffff" />
-  <text x="20" y="34" font-size="19.5" fill="#17343d" font-weight="700">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (9 Tables · PostgreSQL 16)</text>
+  <text x="20" y="34" font-size="19.5" fill="#17343d" font-weight="700">AgriScan Pro (Rewrite MVP)  /  Lean Database ERD (10 Tables · PostgreSQL 16)</text>
   <rect x="20" y="54" width="330" height="712" rx="8" fill="#f8fcff" stroke="#1e6f9f" stroke-width="1.4" stroke-dasharray="7 5" />
-  <text x="32" y="76" font-size="12.5" fill="#1e6f9f" font-weight="700">Auth &amp; Users (3 Tables)</text>
+  <text x="32" y="76" font-size="12.5" fill="#1e6f9f" font-weight="700">Auth &amp; Users (4 Tables)</text>
   <rect x="384" y="54" width="420" height="712" rx="8" fill="#f7fcfa" stroke="#1d7a5f" stroke-width="1.4" stroke-dasharray="7 5" />
   <text x="396" y="76" font-size="12.5" fill="#1d7a5f" font-weight="700">Core Lab Data (3 Tables · No EU Thresholds)</text>
   <rect x="838" y="54" width="322" height="712" rx="8" fill="#faf8ff" stroke="#6b4ca8" stroke-width="1.4" stroke-dasharray="7 5" />
@@ -206,8 +206,8 @@
   </g>
   <g id="r-u-l">
     <path d="M 334 260 L 358 260 L 358 702 L 402 702" fill="none" stroke="#1d7a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-g)" />
-    <rect x="312.0" y="653" width="92" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
-    <text x="358" y="664" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (actor)</text>
+    <rect x="312.0" y="488" width="92" height="15" rx="3" fill="#ffffff" fill-opacity="0.95" />
+    <text x="358" y="499" font-size="10.5" fill="#1d7a5f" font-weight="700" text-anchor="middle">1 : N (actor)</text>
   </g>
   <g id="tbl-user_sessions">
     <rect x="36" y="510" width="298" height="112" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
@@ -223,6 +223,27 @@
     <text x="326" y="590" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
     <text x="80" y="608" font-size="11" fill="#0f172a" font-weight="600">expires_at</text>
     <text x="326" y="608" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+  </g>
+  <g id="tbl-password_resets">
+    <rect x="36" y="630" width="298" height="130" rx="6" fill="#ffffff" stroke="#1e6f9f" stroke-width="1.6" />
+    <path d="M 36 658 L 36 636 Q 36 630 42 630 L 328 630 Q 334 630 334 636 L 334 658 Z" fill="#e8f4fb" stroke="#1e6f9f" stroke-width="1.2" />
+    <text x="46" y="649" font-size="13" fill="#0f3a54" font-weight="700">password_resets</text>
+    <text x="326" y="649" font-size="10.5" fill="#1e6f9f" font-weight="700" text-anchor="end">users 1 : 0..1</text>
+    <text x="44" y="674" font-size="9.5" fill="#b03253" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">PK</text>
+    <text x="80" y="674" font-size="11" fill="#0f172a" font-weight="600">user_id</text>
+    <text x="326" y="674" font-size="10" fill="#64748b" text-anchor="end">BIGINT -&gt; users(id) CASCADE</text>
+    <text x="44" y="692" font-size="9.5" fill="#a86b18" font-weight="700" font-family="JetBrains Mono, Consolas, monospace">UQ</text>
+    <text x="80" y="692" font-size="11" fill="#0f172a" font-weight="600">token_hash</text>
+    <text x="326" y="692" font-size="10" fill="#64748b" text-anchor="end">BYTEA -- SHA-256</text>
+    <text x="80" y="710" font-size="11" fill="#0f172a" font-weight="600">token_version</text>
+    <text x="326" y="710" font-size="10" fill="#64748b" text-anchor="end">INTEGER</text>
+    <text x="80" y="728" font-size="11" fill="#0f172a" font-weight="600">requested_at</text>
+    <text x="326" y="728" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+    <text x="80" y="746" font-size="11" fill="#0f172a" font-weight="600">expires_at</text>
+    <text x="326" y="746" font-size="10" fill="#64748b" text-anchor="end">TIMESTAMPTZ</text>
+  </g>
+  <g id="r-u-pr">
+    <path d="M 28 550 L 28 690 L 36 690" fill="none" stroke="#1e6f9f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-b)" />
   </g>
   <g id="tbl-import_jobs">
     <rect x="854" y="486" width="290" height="220" rx="6" fill="#ffffff" stroke="#6b4ca8" stroke-width="1.6" />
@@ -263,5 +284,5 @@
     <text x="820" y="470" font-size="10.5" fill="#6b4ca8" font-weight="700" text-anchor="middle">1 : N</text>
   </g>
   <rect x="20" y="778" width="1140" height="28" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
-  <text x="590.0" y="796" font-size="11.5" fill="#334155" text-anchor="middle">ลดจาก 26 ตารางเดิมเหลือ 9 ตาราง · RBAC Policy Map อยู่ใน internal/rbac/policy.go · 41 Toxins อยู่ใน internal/samples/toxins.go · Import Preview เป็น Stateless</text>
+  <text x="590.0" y="796" font-size="11.5" fill="#334155" text-anchor="middle">ลดจาก 26 ตารางเดิมเหลือ 10 ตาราง · RBAC Policy Map อยู่ใน internal/rbac/policy.go · 41 Toxins อยู่ใน internal/samples/toxins.go · Import Preview เป็น Stateless</text>
 </svg>

@@ -12,6 +12,7 @@ ALTER TABLE IF EXISTS public.goose_db_version OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.users OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.user_auth_providers OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.user_sessions OWNER TO agriscan_migrator;
+ALTER TABLE IF EXISTS public.password_resets OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.samples OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.mycotoxin_results OWNER TO agriscan_migrator;
 ALTER TABLE IF EXISTS public.sample_process_logs OWNER TO agriscan_migrator;

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
+import { changePassword } from './accountApi'
 import { PasswordForm } from './PasswordForm'
 
 const session = {
@@ -12,7 +13,8 @@ const session = {
 function form(locale: Locale, hasPassword: boolean, onChanged = vi.fn(), onSignIn = vi.fn(), currentHint?: string) {
   return (
     <LocaleContext value={{ locale, setLocale: () => undefined }}>
-      <PasswordForm title="Password" token="token" email="a@lab.example" hasPassword={hasPassword} onChanged={onChanged} onSignIn={onSignIn}
+      <PasswordForm title="Password" email="a@lab.example" hasPassword={hasPassword} onSignIn={onSignIn}
+        save={async (current, next) => { onChanged(await changePassword(current, next, 'token')) }}
         {...(currentHint ? { currentHint } : {})} />
     </LocaleContext>
   )

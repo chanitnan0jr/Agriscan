@@ -1,6 +1,6 @@
 # `src/features/account` — บัญชีของฉัน
 
-`/account` สำหรับผู้ใช้ที่ล็อกอินทุกคน และหน้าบังคับ "ตั้งรหัสผ่านของคุณเอง" ระหว่างใช้รหัสผ่านชั่วคราว
+`/account` สำหรับผู้ใช้ที่ล็อกอินทุกคน หน้าบังคับ "ตั้งรหัสผ่านของคุณเอง" ระหว่างใช้รหัสผ่านชั่วคราว และสองหน้าสำหรับผู้ที่ลืมรหัสผ่าน
 
 > **อ้างอิง:** [API Contract](../../../../doc/APIContract/README.md) · [Auth Feature](../auth/README.md) · [Users Feature](../users/README.md)
 
@@ -10,6 +10,9 @@
 |---|---|
 | [`AccountPage.tsx`](./AccountPage.tsx) | โปรไฟล์, รหัสผ่าน, สถานะ Google, อุปกรณ์ที่เข้าสู่ระบบ, การตั้งค่า; บันทึกชื่อแล้วอัปเดตชื่อใน header |
 | [`ForcedPasswordPage.tsx`](./ForcedPasswordPage.tsx) | หน้าจอเดียวที่ใช้ได้ขณะ `must_change_password`: ฟอร์มรหัสผ่าน ภาษา ธีม ออกจากระบบ |
+| [`ForgotPasswordPage.tsx`](./ForgotPasswordPage.tsx) | `/forgot-password` ขอลิงก์ทางอีเมล ถ้าเซิร์ฟเวอร์ไม่ได้ตั้งค่าอีเมลจะบอกให้ติดต่อผู้ดูแลระบบ |
+| [`ResetPasswordPage.tsx`](./ResetPasswordPage.tsx) | `/reset-password#token=…` ตั้งรหัสผ่านจากลิงก์ สำเร็จแล้วลืมเซสชันเดิมและให้เข้าสู่ระบบใหม่ |
+| [`passwordResetApi.ts`](./passwordResetApi.ts) | เรียก API สามเส้นของ `password-reset` |
 | [`ProfileForm.tsx`](./ProfileForm.tsx) | แก้ชื่อ (อีเมลและบทบาทอ่านอย่างเดียว) |
 | [`PasswordForm.tsx`](./PasswordForm.tsx) | เปลี่ยนหรือตั้งรหัสผ่าน ตรวจความยาวก่อนส่ง วาง error จากเซิร์ฟเวอร์ตามช่อง |
 | [`SignOutEverywhere.tsx`](./SignOutEverywhere.tsx) | ปุ่มออกจากระบบทุกอุปกรณ์ (`logout(true)`) สำเร็จแล้วอุปกรณ์นี้ออกด้วย |

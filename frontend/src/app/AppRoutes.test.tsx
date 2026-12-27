@@ -434,6 +434,29 @@ it('opens the account page and the users page on their routes', async () => {
   expect(await screen.findByRole('heading', { name: 'Only administrators can manage users.' }, pageTimeout)).toBeVisible()
 })
 
+it('opens both pages of a forgotten password to a guest, and focuses main', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ enabled: false }))
+  const guest = { ...signedIn, session: null, can: () => false }
+  const forgot = open('/forgot-password', guest)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Forgot your password' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('main')).toHaveFocus()
+  forgot.unmount()
+  open('/reset-password#token=T', guest)
+  expect(await screen.findByRole('form', { name: 'Set a new password' }, pageTimeout)).toBeVisible()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
+it('opens the link of an email while the password is temporary, without the menus', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ enabled: true }))
+  const reset = open('/reset-password#token=T', temporary)
+  expect(await screen.findByRole('form', { name: 'Set a new password' }, pageTimeout)).toBeVisible()
+  expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+  reset.unmount()
+  open('/forgot-password', temporary)
+  expect(await screen.findByRole('form', { name: 'Forgot your password' }, pageTimeout)).toBeVisible()
+  expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+})
+
 it('opens the activity log on its route', async () => {
   open('/audit', signedIn)
   expect(await screen.findByRole('heading', { name: 'Only administrators can view the activity log.' }, pageTimeout)).toBeVisible()

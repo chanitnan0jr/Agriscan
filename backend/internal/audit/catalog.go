@@ -15,6 +15,8 @@ const (
 
 	AccountUpdate                   Action = "account.update"
 	AccountPasswordChange           Action = "account.password_change"
+	AccountPasswordResetRequest     Action = "account.password_reset_request"
+	AccountPasswordReset            Action = "account.password_reset"
 	AccountTemporaryPasswordCleared Action = "account.temporary_password_cleared"
 	AccountGoogleLinked             Action = "account.google_linked"
 
@@ -64,6 +66,8 @@ var catalog = map[Action]Group{
 
 	AccountUpdate:                   GroupAccount,
 	AccountPasswordChange:           GroupAccount,
+	AccountPasswordResetRequest:     GroupAccount,
+	AccountPasswordReset:            GroupAccount,
 	AccountTemporaryPasswordCleared: GroupAccount,
 	AccountGoogleLinked:             GroupAccount,
 

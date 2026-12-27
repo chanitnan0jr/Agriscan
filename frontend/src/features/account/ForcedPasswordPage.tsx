@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { failureText, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { useAuth, type AuthSession } from '../auth/auth'
+import { changePassword } from './accountApi'
 import { accountCopy } from './accountCopy'
 import { PasswordForm } from './PasswordForm'
 import { Preferences, type ThemeControl } from './Preferences'
@@ -22,9 +23,10 @@ export default function ForcedPasswordPage({ session, theme, onOpenSignIn, onDon
     forgetSession()
     onOpenSignIn()
   }
-  function changed(next: AuthSession) {
+  async function savePassword(current: string | null, next: string) {
+    const fresh = await changePassword(current, next, session.accessToken)
     onDone()
-    replaceSession(next)
+    replaceSession(fresh)
   }
   async function signOut() {
     try {
@@ -40,8 +42,8 @@ export default function ForcedPasswordPage({ session, theme, onOpenSignIn, onDon
       <div className="ws-stack account-sections">
         <section className="ws-surface" aria-label={t.forcedTitle}><div className="ws-surface-body">
             {/* A temporary password is a password, so the account always has one to replace here. */}
-            <PasswordForm title={t.forcedTitle} token={session.accessToken} email={session.user.email} currentHint={t.temporaryHint} hasPassword
-              onChanged={changed} onSignIn={signInAgain} />
+            <PasswordForm title={t.forcedTitle} email={session.user.email} currentHint={t.temporaryHint} hasPassword
+              save={savePassword} onSignIn={signInAgain} />
           </div>
         </section>
         <section className="ws-surface" aria-label={t.forcedSetup}>

@@ -23,6 +23,7 @@ const actions = {
   en: {
     'auth.sign_in': 'Signed in with {method}', 'auth.sign_in_failed': 'Sign-in with {method}: {reason}', 'auth.sign_out': 'Signed out',
     'account.google_linked': 'Linked a Google account', 'account.update': 'Edited their own account', 'account.password_change': 'Changed their password',
+    'account.password_reset_request': 'Asked for a link to set a new password', 'account.password_reset': 'Set a new password with an emailed link',
     'account.temporary_password_cleared': 'Temporary password removed after Google sign-in',
     'user.create': 'Created an account', 'user.update': 'Changed an account', 'user.reset_password': 'Reset a password', 'user.delete': 'Deleted an account',
     'sample.create': 'Added a sample', 'sample.update': 'Edited a sample', 'sample.delete': 'Deleted a sample', 'sample.process_step': 'Moved a sample to "{step}"',
@@ -33,6 +34,7 @@ const actions = {
   th: {
     'auth.sign_in': 'เข้าสู่ระบบด้วย{method}', 'auth.sign_in_failed': 'เข้าสู่ระบบด้วย{method}: {reason}', 'auth.sign_out': 'ออกจากระบบ',
     'account.google_linked': 'เชื่อมบัญชี Google', 'account.update': 'แก้ไขบัญชีของตนเอง', 'account.password_change': 'เปลี่ยนรหัสผ่านของตนเอง',
+    'account.password_reset_request': 'ขอลิงก์ตั้งรหัสผ่านใหม่', 'account.password_reset': 'ตั้งรหัสผ่านใหม่ด้วยลิงก์จากอีเมล',
     'account.temporary_password_cleared': 'ยกเลิกรหัสผ่านชั่วคราวหลังเข้าสู่ระบบด้วย Google',
     'user.create': 'สร้างบัญชี', 'user.update': 'แก้ไขบัญชี', 'user.reset_password': 'รีเซ็ตรหัสผ่าน', 'user.delete': 'ลบบัญชี',
     'sample.create': 'เพิ่มตัวอย่าง', 'sample.update': 'แก้ไขตัวอย่าง', 'sample.delete': 'ลบตัวอย่าง', 'sample.process_step': 'เลื่อนตัวอย่างไปขั้น "{step}"',

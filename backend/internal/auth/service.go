@@ -64,12 +64,14 @@ type Service struct {
 	store  Store
 	tokens *TokenManager
 	google GoogleExchanger
+	cfg    Config
+	resets chan resetRequest
 	now    func() time.Time
 }
 
 // NewService constructs an authentication Service.
-func NewService(store Store, tokens *TokenManager, google GoogleExchanger) *Service {
-	return &Service{store: store, tokens: tokens, google: google, now: time.Now}
+func NewService(store Store, tokens *TokenManager, google GoogleExchanger, cfg Config) *Service {
+	return &Service{store: store, tokens: tokens, google: google, cfg: cfg, resets: make(chan resetRequest, resetQueueSize), now: time.Now}
 }
 
 // AuthenticateToken returns the authenticated identity and the id of its session.

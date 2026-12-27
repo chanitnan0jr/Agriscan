@@ -20,9 +20,9 @@
 
 ---
 
-## 2. รายการ Endpoints ฉบับ MVP (38 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
+## 2. รายการ Endpoints ฉบับ MVP (41 route ที่ลงทะเบียนใน `ServeMux`, สถานะ IMPLEMENTED ทั้งหมด)
 
-นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 10 · Users 6 · Audit 1 · Samples 10 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `POST /samples/{sample_id}/process-step-reversals`, `/sample-details`, `/sample-filter-options`, `POST /sample-deletions`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
+นับจาก `mux.Handle`/`HandleFunc` ใน `main.go` และ `Register` ของแต่ละ handler: Health 1 · Auth 13 · Users 6 · Audit 1 · Samples 10 (`GET`/`POST /samples`, `GET`/`PATCH`/`DELETE /samples/{sample_id}`, `POST /samples/{sample_id}/process-steps`, `POST /samples/{sample_id}/process-step-reversals`, `/sample-details`, `/sample-filter-options`, `POST /sample-deletions`) · Export 1 · Import 6 (`GET`/`POST /import-templates`, `/imports/preview`, `GET`/`POST /imports`, `GET /imports/{id}`) · Dashboard 2 · Reference 1 ตารางด้านล่างรวมบางแถวที่ใช้หลาย path/โหมดไว้ด้วยกัน จึงมีจำนวนแถวน้อยกว่าจำนวน route ส่วน Public Snapshot v2 **ไม่มี route ใน backend** (ดูหัวข้อ 3.1)
 
 | กลุ่ม | Method & Path | สิทธิ์ / DataScope | สรุป Request → Response |
 |---|---|---|---|
@@ -37,6 +37,9 @@
 | **Account** | `GET /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ (บัญชีของตนเท่านั้น) ดูหัวข้อ [2.3](#accounts) | `200 { email, name, role, has_password, must_change_password, google_email: string\|null, created_at }` |
 | **Account** | `PATCH /api/v1/auth/account` | ผู้ใช้ที่เข้าสู่ระบบ | `{ name }` → body เดียวกับ `GET` · ชื่อไม่ผ่าน `422 ACCOUNT_INVALID` |
 | **Account** | `POST /api/v1/auth/password` | ผู้ใช้ที่เข้าสู่ระบบ + rate limit (bucket เดียวกับ login) | `{ current_password?, new_password }` → `200` session ใหม่ (body และ cookie เหมือน login) · `422 PASSWORD_INVALID` |
+| **Account** | `GET /api/v1/auth/password-reset` | Public | `200 { enabled }` บอกว่าเซิร์ฟเวอร์ตั้งค่าอีเมลไว้หรือไม่ ดู [ลืมรหัสผ่าน](#password-reset) |
+| **Account** | `POST /api/v1/auth/password-reset` | Public + rate limit (bucket เดียวกับ login) | `{ email }` → `202` ไม่มี body เหมือนกันทุกอีเมล · `503 SERVICE_UNAVAILABLE` เมื่อไม่ได้ตั้งค่าอีเมลหรือคิวเต็ม |
+| **Account** | `POST /api/v1/auth/password-reset/confirm` | Public + rate limit (bucket เดียวกับ login) | `{ token, new_password }` → `204` · `400 RESET_LINK_INVALID` · `422 PASSWORD_INVALID` |
 | **Users** | `GET /api/v1/users` | `user:manage` (`all_accounts`, เฉพาะ Administrator) | Query: `search`, `role` (`administrator\|head_researcher\|researcher\|research_assistant\|user` ค่าอื่นรวม `guest` ได้ `400 VALIDATION_ERROR`), `status=active\|inactive`, `page`, `page_size` → `{ data: User[], total, page, page_size }` เรียงตามชื่อแล้ว `id` |
 | **Users** | `POST /api/v1/users` | `user:manage` | `{ email, name, role }` (`role` ต้องเป็นหนึ่งใน 5 บทบาทบัญชี ดู [2.3](#accounts)) → `201 { user, temporary_password, temporary_password_expires_at }` |
 | **Users** | `GET /api/v1/users/{id}` | `user:manage` | `200 { user }` · `404 USER_NOT_FOUND` |
@@ -70,7 +73,7 @@
 
 ### 2.3 บัญชีผู้ใช้ (บัญชีของตน และการจัดการโดย Administrator)
 
-ระบบเป็นแบบเชิญเท่านั้น: Administrator สร้างบัญชี ระบบไม่ส่งอีเมล แต่คืน **รหัสผ่านชั่วคราว** ครั้งเดียวให้ผู้ดูแลส่งต่อเอง (ใช้เข้าสู่ระบบได้ 72 ชั่วโมง) ทุก route ในหัวข้อนี้ตอบ `Cache-Control: no-store`
+ระบบเป็นแบบเชิญเท่านั้น: Administrator สร้างบัญชี ระบบไม่ส่งอีเมลเชิญ แต่คืน **รหัสผ่านชั่วคราว** ครั้งเดียวให้ผู้ดูแลส่งต่อเอง (ใช้เข้าสู่ระบบได้ 72 ชั่วโมง) ทุก route ในหัวข้อนี้ตอบ `Cache-Control: no-store`
 
 **รหัสผ่านชั่วคราว**
 - Session (`login`, `refresh`, `me`) มี `user.must_change_password` ขณะเป็น `true` ทุก route นอก `/api/v1/auth/` (รวมเส้นทางที่ไม่มีจริงและ `/health` เมื่อส่ง Bearer นั้น) ตอบ `403 PASSWORD_CHANGE_REQUIRED` บังคับใน `auth.Middleware`
@@ -78,6 +81,15 @@
 - การเข้าสู่ระบบด้วย Google ล้างรหัสชั่วคราวที่ค้างอยู่ (hash และวันหมดอายุเป็น `NULL`) จบ session ที่เปิดด้วยรหัสนั้น และเขียน audit `account.temporary_password_cleared`
 
 **เปลี่ยนรหัสผ่าน** ต้องส่ง `current_password` เมื่อ `has_password` เป็น `true` สำเร็จแล้วเพิ่ม `token_version` และลบ session เดิมทั้งหมด แล้วเปิด session ใหม่ให้อุปกรณ์นี้ หากรหัสหรือ session ถูกเปลี่ยนระหว่างทาง (เช่น reset หรือเปลี่ยนพร้อมกันสองคำขอ) ผู้แพ้ได้ `401 INVALID_TOKEN`
+
+<a id="password-reset"></a>
+
+**ลืมรหัสผ่าน** ใช้ได้เมื่อเซิร์ฟเวอร์ตั้งค่า SMTP ([ตัวแปร](../../backend/cmd/agriscan/README.md#environment-variables)) ถ้าไม่ตั้ง `enabled` เป็น `false` และหน้าเว็บบอกให้ติดต่อผู้ดูแลระบบ
+- คำขอตอบ `202` ก่อนค้นบัญชี ผู้ขอจึงแยกไม่ได้ทั้งจากคำตอบและเวลาว่ามีบัญชีนั้นหรือไม่ บัญชีที่ไม่มีหรือถูกปิดไม่มีอีเมลส่งออก
+- ลิงก์คือ `SITE_URL/reset-password#token=…` ส่วนหลัง `#` ไม่ถูกส่งไปที่เซิร์ฟเวอร์ใด ใช้ได้ครั้งเดียวใน 30 นาที ขอใหม่แล้วลิงก์เก่าใช้ไม่ได้ และบัญชีหนึ่งได้อีเมลอย่างมากหนึ่งฉบับใน 2 นาที (ส่งไม่สำเร็จขอใหม่ได้ทันที) ทั้งสอง `POST` รับเฉพาะ `Content-Type: application/json`
+- ลิงก์ใช้ไม่ได้ทันทีเมื่อรหัสผ่าน อีเมล role หรือสถานะของบัญชีเปลี่ยนหลังขอ
+- ตั้งรหัสสำเร็จแล้วจบทุก session ของบัญชี ล้างรหัสผ่านชั่วคราว และไม่เปิด session ใหม่ ผู้ใช้เข้าสู่ระบบด้วยรหัสใหม่เอง
+- รหัสที่ไม่ผ่านกติกาได้ `422 PASSWORD_INVALID` ที่ field `new_password` และลิงก์ยังใช้ต่อได้
 
 `422 PASSWORD_INVALID` มี `errors[]`: `current_password` → `MISSING_REQUIRED_FIELD` / `INCORRECT_PASSWORD`; `new_password` → `MISSING_REQUIRED_FIELD` / `PASSWORD_TOO_SHORT` (น้อยกว่า 12 ตัวอักษร) / `PASSWORD_TOO_LONG` (เกิน 128) / `PASSWORD_TOO_SIMILAR` (มีส่วนหน้า `@` ของอีเมลหรือชื่อที่ยาว 4 ตัวอักษรขึ้นไป หรือเท่ากับรหัสเดิม) ไม่มีกติกาบังคับชนิดอักขระ
 
@@ -94,7 +106,7 @@
 - การเข้าสู่ระบบด้วย Google ที่ต้องรอการแก้บัญชี จะค้นบัญชีใหม่หลังได้ lock ถ้าอีเมลถูกเปลี่ยนไปแล้วจะไม่ผูกกลับ
 - ลบได้เฉพาะบัญชีที่ไม่เคยใช้งาน (ไม่มี sample, ขั้นตอน, audit ที่ตนทำ หรือการผูก Google) การเข้าสู่ระบบสำเร็จเขียน audit ในชื่อเจ้าของบัญชี จึงนับเป็นการใช้งาน ส่วนการเข้าสู่ระบบไม่สำเร็จไม่มีผู้กระทำ จึงไม่นับ บัญชีอื่นให้ปิดใช้งาน · ไม่พบ `id` ได้ `404 USER_NOT_FOUND`
 
-**Audit** (`resource_type = 'user'`, ใน transaction เดียวกับการเปลี่ยน, ไม่เก็บรหัสผ่านหรือ hash): `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared`
+**Audit** (`resource_type = 'user'`, ใน transaction เดียวกับการเปลี่ยน, ไม่เก็บรหัสผ่านหรือ hash): `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.password_reset_request` (ไม่มีผู้กระทำ), `account.password_reset`, `account.temporary_password_cleared`
 
 **เหตุการณ์เข้าสู่ระบบ** (`resource_type = 'user'`, `resource_id` = บัญชีนั้น ไม่เก็บ IP หรือ browser)
 
@@ -252,12 +264,12 @@
 
 | กลุ่ม route | rps | burst | แหล่ง |
 |---|---|---|---|
-| `POST /auth/login`, `POST /auth/password` (bucket เดียวกัน) | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
+| `POST /auth/login`, `POST /auth/password`, `POST /auth/password-reset`, `POST /auth/password-reset/confirm` (bucket เดียวกัน) | 1 | 5 | `main.go` `NewIPRateLimiter(1, 5, …)` |
 | `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `GET /auth/google/*` | 10 | 20 | `NewIPRateLimiter(10, 20, …)` |
 | `POST /import-templates`, `POST /imports/preview`, `POST /imports` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /samples/export` | 2 | 5 | `NewIPRateLimiter(2, 5, …)` |
 | `GET /dashboard`, `GET /dashboard/weather` | 5 | 10 | `NewIPRateLimiter(5, 10, …)` |
-| ไม่มี rate limit | — | — | เส้นทางที่เหลือ: `GET /health`, `GET /auth/me`, `GET`/`PATCH /auth/account`, `/users*`, `GET /audit-logs`, `GET /import-templates`, `/samples*` (ยกเว้น `/samples/export`), `GET /sample-*`, `GET /openapi.json` |
+| ไม่มี rate limit | — | — | เส้นทางที่เหลือ: `GET /health`, `GET /auth/me`, `GET /auth/password-reset`, `GET`/`PATCH /auth/account`, `/users*`, `GET /audit-logs`, `GET /import-templates`, `/samples*` (ยกเว้น `/samples/export`), `GET /sample-*`, `GET /openapi.json` |
 
 เกินแล้วได้ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (วินาที) การนับ IP ใช้ `X-Forwarded-For` hop ขวาสุด 1 hop เฉพาะเมื่อตั้ง `ORIGIN_VERIFY_SECRET` (ไม่เช่นนั้นใช้ `RemoteAddr`) นอกจากนี้ Import รับอัปโหลดพร้อมกันได้ 2 ไฟล์ บัญชีละ 1 (`MaxConcurrentUploads` ค่าเริ่มต้น) และอ่านทีละไฟล์ ไฟล์ที่รับครบแล้วรอคิวได้ไม่เกิน 10 วินาที (`ReadWait`) ส่วน Export พร้อมกันได้ 2 งาน เกินแล้วได้ `429` พร้อม `Retry-After: 1`
 
@@ -420,6 +432,7 @@ Export ระบุรหัสได้ด้วย `sample_id=<id>` ต่อ�
 | `404` | `USER_NOT_FOUND` | ไม่พบบัญชีตาม `id` |
 | `409` | `SELF_CHANGE_FORBIDDEN`, `USER_HAS_ACTIVITY` | กติกาจัดการบัญชี (ดู [2.3](#accounts)) · `VERSION_CONFLICT` ใช้กับ `PATCH /users/{id}` ด้วย |
 | `422` | `ACCOUNT_INVALID`, `PASSWORD_INVALID`, `USER_INVALID` | ค่าบัญชีไม่ผ่านการตรวจ มี `errors[] { field, code, message }` |
+| `400` | `RESET_LINK_INVALID` | ลิงก์ตั้งรหัสผ่านใหม่ใช้แล้ว หมดอายุ ถูกแทนด้วยลิงก์ใหม่ หรือบัญชีเปลี่ยนไปหลังขอ |
 | `404` | `RESOURCE_NOT_FOUND`, `NO_RECORDS_TO_EXPORT` | ไม่พบ `sample_id` · `POST /sample-deletions` มีรหัสใน `sample_ids` ไม่พบอย่างน้อยหนึ่งรหัส (ไม่ลบอะไรเลย และ `errors[]` ระบุทุกรหัสที่ขาด) · ตัวกรอง Export ได้ 0 แถว |
 | `413` | `FILE_TOO_LARGE` | ไฟล์/คำขออัปโหลดเกินขีดจำกัด หรือประมาณขนาดรายงานข้อผิดพลาดเกิน (`defaultMaxReportCost` 208 MiB) |
 | `422` | `INVALID_FILE_FORMAT` | นามสกุลไม่ใช่ `.csv`/`.xlsx`, ไฟล์ว่าง/เสีย, ขาดหัวคอลัมน์บังคับ (`sample_id`; โหมด `create` ต้องมี `sub_type`, `province`) |

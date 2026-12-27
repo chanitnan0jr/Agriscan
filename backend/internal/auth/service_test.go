@@ -31,6 +31,12 @@ type memStore struct {
 	failureErr  error
 	signOutErr  error
 	failureCtxs []context.Context
+
+	resets     map[string]int64 // token hash to the account of its link
+	resetsIn   []PasswordReset
+	resetErr   error
+	released   []string // token hashes
+	releaseErr error
 }
 
 type memSession struct {
@@ -197,6 +203,49 @@ func (m *memStore) RecordSignInFailure(ctx context.Context, userID int64, method
 	return m.failureErr
 }
 
+func (m *memStore) CreatePasswordReset(ctx context.Context, in PasswordReset) (User, error) {
+	m.resetsIn = append(m.resetsIn, in)
+	if m.resetErr != nil {
+		return User{}, m.resetErr
+	}
+	u, err := m.GetUserByEmail(ctx, in.Email)
+	if err != nil {
+		return User{}, err
+	}
+	m.resets = map[string]int64{string(in.TokenHash): u.ID}
+	return u, nil
+}
+
+func (m *memStore) ReleasePasswordReset(ctx context.Context, tokenHash []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.released = append(m.released, string(tokenHash))
+	return m.releaseErr
+}
+
+func (m *memStore) GetPasswordResetUser(ctx context.Context, tokenHash []byte) (User, error) {
+	if m.lookupErr != nil {
+		return User{}, m.lookupErr
+	}
+	id, ok := m.resets[string(tokenHash)]
+	if !ok {
+		return User{}, ErrResetLinkInvalid
+	}
+	return m.GetUserByID(ctx, id)
+}
+
+func (m *memStore) ResetPassword(ctx context.Context, tokenHash []byte, newHash string) error {
+	u, err := m.GetPasswordResetUser(ctx, tokenHash)
+	if err != nil {
+		return err
+	}
+	u.PasswordHash = &newHash
+	m.users[u.ID] = u
+	delete(m.resets, string(tokenHash))
+	return nil
+}
+
 type stubGoogle struct {
 	id  GoogleIdentity
 	err error
@@ -226,7 +275,7 @@ func TestServiceAuthLifecycle(t *testing.T) {
 		User{ID: 3, Email: "googleonly@lab.th", Name: "Google Only", Role: rbac.RoleResearcher, PasswordHash: nil, TokenVersion: 1, IsActive: true},
 	)
 	gStub := &stubGoogle{id: GoogleIdentity{Sub: "sub-3", Email: "googleonly@lab.th", EmailVerified: true, HostedDomain: "lab.th"}}
-	svc := NewService(store, tm, gStub)
+	svc := NewService(store, tm, gStub, Config{})
 
 	// Login success & failure cases.
 	sess, err := svc.Login(ctx, " A@lab.th ", "pass123")
@@ -312,7 +361,7 @@ func TestServiceAuthLifecycle(t *testing.T) {
 	}
 
 	// Google OAuth service unit tests.
-	svcNoGoogle := NewService(store, tm, nil)
+	svcNoGoogle := NewService(store, tm, nil, Config{})
 	if _, _, err := svcNoGoogle.StartGoogleOAuth("/samples"); !errors.Is(err, ErrOAuthUnconfigured) {
 		t.Fatalf("expected ErrOAuthUnconfigured on Start")
 	}
@@ -395,7 +444,7 @@ func TestGoogleSignInUsesAuthoritativeEmailForFirstLink(t *testing.T) {
 			if tc.linked {
 				store.googleUsers[tc.identity.Sub] = invite.ID
 			}
-			svc := NewService(store, tm, stubGoogle{id: tc.identity})
+			svc := NewService(store, tm, stubGoogle{id: tc.identity}, Config{})
 			stateToken := tm.issueOAuthState("state", "/samples", time.Now())
 			token, redirect, err := svc.FinishGoogleOAuth(t.Context(), stateToken, "state", "code")
 			if !errors.Is(err, tc.wantErr) {
@@ -422,7 +471,7 @@ func newTestService(t *testing.T, store Store) (*Service, *TokenManager) {
 		t.Fatalf("NewHMACSigner: %v", err)
 	}
 	tm := NewTokenManager(signer)
-	return NewService(store, tm, nil), tm
+	return NewService(store, tm, nil, Config{}), tm
 }
 
 // failWithoutHash runs fn while both Argon2 slots are taken; it fails if fn verifies a password first.

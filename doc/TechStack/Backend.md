@@ -22,7 +22,7 @@
 |---|---|---|
 | **HTTP Router & JSON** | **Go 1.22+ stdlib `net/http.ServeMux`** + `encoding/json` | รองรับ method routing และ path params (`"GET /api/v1/samples/{sample_id}"`) ในตัวแล้ว — 0 external router deps สำหรับ route ตาม [API Contract](../APIContract/README.md); ตรวจ `X-Origin-Verify` และจำกัดขนาด multipart request โดยเผื่อ metadata จากเพดานไฟล์ 20 MiB |
 | **PostgreSQL Driver** | **`jackc/pgx/v5` v5.13.0** (`pgxpool`) | เขียน SQL จริงโดยตรงและ scan ด้วย `rows.Scan` / `pgx.CollectRows` (`RowToStructByPos` ใน `ingestion/store.go`) โดยไม่ต้องเพิ่ม `sqlc` codegen pipeline |
-| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00009`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ในเครื่องตาม [README](../../README.md) ส่วน [`ci.yml`](../../.github/workflows/ci.yml) และ[สคริปต์ deploy](../../infra/aws/deploy) เรียก `goose` ที่ติดตั้งใน image กับ `/app/db/migrations` Go code ไม่เรียกเอง |
+| **Database Migrations** | **`goose` CLI ภายนอก** (ไม่อยู่ใน `go.mod`) | ไฟล์ SQL `+goose Up/Down` ใน [`backend/db/migrations`](../../backend/db/migrations) (`00001`–`00010`) รันด้วย `goose -dir backend/db/migrations postgres "$DATABASE_URL" up` ในเครื่องตาม [README](../../README.md) ส่วน [`ci.yml`](../../.github/workflows/ci.yml) และ[สคริปต์ deploy](../../infra/aws/deploy) เรียก `goose` ที่ติดตั้งใน image กับ `/app/db/migrations` Go code ไม่เรียกเอง |
 | **Excel & CSV Processing** | **`encoding/csv`** + **`github.com/xuri/excelize/v2` v2.11.1** (ตรงกับ `go.mod`) | ล็อกเวอร์ชันใน `go.mod` และ `go.sum` รุ่นนี้กำหนด Go ขั้นต่ำ 1.26.0 ใช้ตัวอ่านและรายการ 41 สารชุดเดียวกันสำหรับ Preview และ Commit [Excelize go.mod](https://github.com/xuri/excelize/blob/v2.11.1/go.mod) |
 | **Auth & Security** | **`crypto/hmac` (`platform.HMACSigner`)** · `golang.org/x/crypto` v0.62.0 (`argon2`) · stdlib `net/http` Google OAuth code flow (token + userinfo endpoint) · `golang.org/x/time` v0.16.0 (`rate`) | Access (`15m`) / Refresh (`7d`) / OAuth state (`10m`) tokens ด้วย HMAC-SHA256 stdlib (`user_sessions` เพิกถอนทีละอุปกรณ์, `users.token_version` เพิกถอนทั้งบัญชี), Greenfield Argon2id, Google OIDC (invite-only) และ rate limit |
 | **Object Storage (S3)** | AWS CLI ในสคริปต์บน host ([`publish-snapshot`](../../infra/aws/publish-snapshot), [`backup-db`](../../infra/aws/backup-db)) Go ไม่ใช้ AWS SDK | อัปโหลด Public Dashboard Snapshot JSON (version-first / `manifest.json`-last) และไฟล์ `pg_dump` ขึ้น S3 (ยังไม่มีหลักฐานการ deploy) |
@@ -46,7 +46,7 @@ backend/
 ├── cmd/agriscan/            # Single entrypoint: serve | healthcheck | snapshot publish | create-admin (IMPLEMENTED)
 ├── internal/
 │   ├── platform/            # [IMPLEMENTED] RFC 9457, slog, SecurityHeaders, OriginVerify, IPRateLimiter, HMACSigner
-│   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie, session ต่ออุปกรณ์ (user_sessions), /me
+│   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie, session ต่ออุปกรณ์ (user_sessions), ลืมรหัสผ่าน (password_resets), /me
 │   ├── rbac/                # [IMPLEMENTED] Action + DataScope policy map & Require(action) middleware
 │   ├── apidoc/              # [IMPLEMENTED] GET /api/v1/openapi.json: OpenAPI 3.1 เขียนมือ embed ใน binary, ETag, เทสเทียบ route/DTO
 │   ├── audit/               # [IMPLEMENTED] Activity log: action catalog, audit_logs writer, GET /api/v1/audit-logs
@@ -59,7 +59,7 @@ backend/
 │   ├── weather/             # [IMPLEMENTED] NASA POWER client (timeout 8s) + DB cache (TTL 6h) + stale fallback + window cap
 │   ├── snapshot/            # [IMPLEMENTED] Public Snapshot publisher (ยอดสรุปของทุกกลุ่ม) + SHA-256; อัปโหลด S3 โดย infra/aws/publish-snapshot
 │   └── backup/              # [IMPLEMENTED] Debounced (+5m/15m cap, sync.Mutex + time.AfterFunc) marker file; pg_dump -> S3 ทำโดย infra/aws/backup-db
-└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions, 00009_legacy_roles); Go code ไม่รันเอง
+└── db/migrations/           # goose SQL migrations (00001_initial_schema, 00002_samples_received_at_indexes, 00003_sample_process_logs, 00004_users_temporary_password, 00005_audit_log_indexes, 00006_process_log_performed_by, 00007_import_jobs, 00008_user_sessions, 00009_legacy_roles, 00010_password_resets); Go code ไม่รันเอง
 ```
 
 ### 3.1 การบังคับสิทธิ์ Action + Data Scope (Q3)

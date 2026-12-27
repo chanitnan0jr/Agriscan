@@ -39,7 +39,8 @@ func NewHandler(svc *Service, secureCookies bool) *Handler {
 	return &Handler{svc: svc, secureCookies: secureCookies}
 }
 
-// Register wires the auth and own-account endpoints onto mux. loginLimiter also guards password changes.
+// Register wires the auth and own-account endpoints onto mux. loginLimiter also guards password changes
+// and resets.
 func (h *Handler) Register(mux *http.ServeMux, loginLimiter, authLimiter *platform.IPRateLimiter) {
 	mux.Handle("POST /api/v1/auth/login", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.Login))))
 	mux.Handle("POST /api/v1/auth/refresh", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.Refresh))))
@@ -49,6 +50,9 @@ func (h *Handler) Register(mux *http.ServeMux, loginLimiter, authLimiter *platfo
 	mux.Handle("GET /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.Account)))
 	mux.Handle("PATCH /api/v1/auth/account", platform.NoStore(http.HandlerFunc(h.UpdateAccount)))
 	mux.Handle("POST /api/v1/auth/password", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.ChangePassword))))
+	mux.Handle("GET /api/v1/auth/password-reset", platform.NoStore(http.HandlerFunc(h.PasswordResetStatus)))
+	mux.Handle("POST /api/v1/auth/password-reset", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.RequestPasswordReset))))
+	mux.Handle("POST /api/v1/auth/password-reset/confirm", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.ConfirmPasswordReset))))
 	mux.Handle("GET /api/v1/auth/google/start", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleStart))))
 	mux.Handle("GET /api/v1/auth/google/callback", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleCallback))))
 }
@@ -109,11 +113,20 @@ type ChangePasswordRequest struct {
 	NewPassword     string `json:"new_password"`
 }
 
+// requireJSON guards the routes that work without a session: a browser asks this server before it sends JSON for
+// another site, but sends a plain form at once.
+func requireJSON(w http.ResponseWriter, r *http.Request) bool {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType != "application/json" {
+		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "the body must be sent as application/json")
+		return false
+	}
+	return true
+}
+
 // Login handles POST /api/v1/auth/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	// Only JSON signs in: a browser asks this server before it sends JSON for another site.
-	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/json" {
-		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "the body must be sent as application/json")
+	if !requireJSON(w, r) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)

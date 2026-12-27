@@ -2,8 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { classifyFailure, type FieldError, type RequestFailure } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
 import { FormField } from '../../shared/ui/FormField'
-import type { AuthSession } from '../auth/auth'
-import { changePassword } from './accountApi'
 import { accountCopy } from './accountCopy'
 import { fieldMessages, passwordMaxLength, passwordMinLength } from './accountProblem'
 import { GeneralAlert } from './GeneralAlert'
@@ -41,20 +39,19 @@ function PasswordInput({ name, label, value, shown, autoComplete, hint, error, o
 type PasswordFormProps = {
   /** Names the form for assistive technology. */
   title: string
-  token: string
-  /** Tells password managers which account the new password belongs to. */
-  email: string
+  /** Tells password managers which account the new password belongs to, where the page knows it. */
+  email?: string
   /** Extra help under the current-password field. */
   currentHint?: string
   /** An account that already has a password must prove it; a Google-only account (or none yet) sets its first one. */
   hasPassword: boolean
-  /** Receives the fresh session the server returns, so the page keeps the user signed in. */
-  onChanged: (session: AuthSession) => void
+  /** Stores the new password; `current` is null for an account without one. What it throws is shown on the form. */
+  save: (current: string | null, next: string) => Promise<void>
   onSignIn: () => void
 }
 
 /** The three passwords and what submitting them did: the local checks, the request, and focus on whatever it produced. */
-function usePasswordChange({ token, hasPassword, onChanged }: Pick<PasswordFormProps, 'token' | 'hasPassword' | 'onChanged'>) {
+function usePasswordChange({ hasPassword, save }: Pick<PasswordFormProps, 'hasPassword' | 'save'>) {
   const [values, setValues] = useState(emptyValues)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<RequestFailure | null>(null)
@@ -88,10 +85,9 @@ function usePasswordChange({ token, hasPassword, onChanged }: Pick<PasswordFormP
     setFailure(null)
     setPending(true)
     try {
-      const session = await changePassword(hasPassword ? values.current : null, values.next, token)
+      await save(hasPassword ? values.current : null, values.next)
       setValues(emptyValues)
       setDone(hasPassword ? 'passwordChanged' : 'passwordSet')
-      onChanged(session)
     } catch (error) {
       setFailure(classifyFailure(error))
     } finally {
@@ -132,14 +128,14 @@ function PasswordFields({ values, change, failure, hasPassword, currentHint }: P
   )
 }
 
-export function PasswordForm({ title, token, email, currentHint, hasPassword, onChanged, onSignIn }: PasswordFormProps) {
+export function PasswordForm({ title, email, currentHint, hasPassword, save, onSignIn }: PasswordFormProps) {
   const { locale } = useLocale()
   const t = accountCopy[locale]
-  const { values, change, pending, failure, done, formRef, doneRef, submit } = usePasswordChange({ token, hasPassword, onChanged })
+  const { values, change, pending, failure, done, formRef, doneRef, submit } = usePasswordChange({ hasPassword, save })
   const idleLabel = hasPassword ? t.changePassword : t.setPassword
   return (
     <form ref={formRef} aria-label={title} noValidate className="account-form" onSubmit={(event) => { void submit(event) }}>
-      <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
+      {email && <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />}
       <PasswordFields values={values} change={change} failure={failure} hasPassword={hasPassword} currentHint={currentHint} />
       {failure && failure.kind !== 'invalid' && <GeneralAlert kind={failure.kind} onSignIn={onSignIn} />}
       <output ref={doneRef} tabIndex={-1} className={done ? 'ws-notice' : 'sr-only'}>{done && t[done]}</output>

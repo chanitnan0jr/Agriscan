@@ -109,6 +109,7 @@ Backend (`backend/`) ทุกไฟล์ `<file>.go` มี `<file>_test.go` �
 | `internal/auth` | ใช่ | login, refresh, OIDC, รหัสผ่าน |
 | `internal/users` | ใช่ | บัญชีผู้ใช้, Administrator คนแรก |
 | `internal/audit` | ใช่ | รายการ action, บันทึกและค้นกิจกรรม |
+| `internal/mail` | ใช่ | ส่งอีเมลผ่าน SMTP: TLS, การเข้าสู่ระบบ, หมดเวลา |
 | `internal/locations` | | จังหวัด อำเภอ ภูมิภาค |
 | `internal/samples` | ใช่ | filter, scope, catalog สารพิษ, `<LOD`, บันทึกการแปรรูป |
 | `internal/ingestion` | ใช่ | parser, preview/commit, งานนำเข้า |

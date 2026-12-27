@@ -322,6 +322,7 @@ var goTypes = map[string]any{
 	"Problem": platform.Problem{}, "FieldError": platform.FieldError{},
 	"Permission": rbac.Permission{}, "SessionUser": auth.User{}, "Session": auth.Session{}, "Profile": auth.Profile{}, "Account": auth.Account{},
 	"LoginRequest": auth.LoginRequest{}, "UpdateAccountRequest": auth.UpdateAccountRequest{}, "ChangePasswordRequest": auth.ChangePasswordRequest{},
+	"PasswordResetStatus": auth.PasswordResetStatus{}, "PasswordResetRequest": auth.PasswordResetRequest{}, "PasswordResetConfirmRequest": auth.PasswordResetConfirmRequest{},
 	"User": users.User{}, "UserList": users.ListResult{}, "UserResponse": users.UserResponse{}, "IssuedUser": users.Issued{},
 	"CreateUserRequest": users.CreateRequest{}, "PatchUserRequest": users.PatchRequest{},
 	"AuditPerson": audit.Person{}, "AuditItem": audit.Item{}, "AuditPage": audit.Page{},
@@ -662,8 +663,8 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 	bound("samples.DefaultMaxFilterValues", "parameter region maxItems", "parameter province maxItems", "parameter sub_type maxItems")
 	bound("samples.DefaultMaxDelete", "DeleteSamplesRequest.sample_ids maxItems")
 	bound("auth.MaxNameLen", "UpdateAccountRequest.name maxLength", "CreateUserRequest.name maxLength", "PatchUserRequest.name maxLength")
-	bound("auth.MinPasswordLen", "ChangePasswordRequest.new_password minLength")
-	bound("auth.MaxPasswordLen", "ChangePasswordRequest.new_password maxLength")
+	bound("auth.MinPasswordLen", "ChangePasswordRequest.new_password minLength", "PasswordResetConfirmRequest.new_password minLength")
+	bound("auth.MaxPasswordLen", "ChangePasswordRequest.new_password maxLength", "PasswordResetConfirmRequest.new_password maxLength")
 	bound("users.maxEmailLen", "CreateUserRequest.email maxLength", "PatchUserRequest.email maxLength")
 	bound("audit.maxIDLength", "/api/v1/audit-logs parameter resource_id maxLength")
 	bound("audit.defaultLimit", "/api/v1/audit-logs parameter limit default")

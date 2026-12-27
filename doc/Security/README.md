@@ -37,12 +37,14 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | การจำกัดการลองรหัส | login 1 rps burst 5 ต่อ IP | `main.go` L188 | IMPLEMENTED (ดู GAP IP ในข้อ 6) |
 | รหัสผ่านชั่วคราว | สุ่ม 100 บิต แสดงครั้งเดียว เก็บเป็น Argon2id อายุ 72 ชั่วโมง; session ที่ยังใช้รหัสนี้เข้าได้เฉพาะ `/api/v1/auth/` (ตรวจทั้ง escaped path และ path ที่ resolve `..` แล้ว); Google sign-in ล้างรหัสทิ้ง | [`password.go`](../../backend/internal/auth/password.go) · [`handler.go` `underAuthPath`](../../backend/internal/auth/handler.go) · [`users/service.go`](../../backend/internal/users/service.go) | IMPLEMENTED |
 | นโยบายรหัสผ่าน | 12–128 ตัวอักษร, ห้ามมีชื่อ/ส่วนหน้าอีเมล (4 ตัวขึ้นไป) หรือซ้ำรหัสเดิม; `POST /auth/password` ใช้ bucket เดียวกับ login และจบ session อื่นทั้งหมด | [`policy.go`](../../backend/internal/auth/policy.go) · [`store.go` `ChangePassword`](../../backend/internal/auth/store.go) | IMPLEMENTED |
+| ลืมรหัสผ่าน | ลิงก์ทางอีเมล: token สุ่ม 130 บิต เก็บเป็น SHA-256 อายุ 30 นาที ใช้ได้ครั้งเดียว บัญชีละหนึ่งลิงก์ ผูกกับ `token_version`; ตอบ `202` ก่อนค้นบัญชีจึงไม่บอกว่ามีอีเมลนั้น; token อยู่หลัง `#` จึงไม่เข้า log ของเซิร์ฟเวอร์; สำเร็จแล้วจบทุก session; ที่อยู่ในลิงก์มาจาก `SITE_URL` ไม่ใช่ header ของคำขอ | [`reset.go`](../../backend/internal/auth/reset.go) · [`store_reset.go`](../../backend/internal/auth/store_reset.go) · [`smtp.go`](../../backend/internal/mail/smtp.go) | IMPLEMENTED (ปิดอยู่จนกว่าจะตั้ง `SMTP_HOST`) |
 
 **ข้อสังเกต/ช่องว่างของ session (ตรวจจากโค้ด):**
 - `Refresh` **ไม่ทำ one-time refresh token**: refresh token ที่รั่วใช้ต่ออายุได้เรื่อย ๆ จนกว่า session นั้นจะจบ (logout ของอุปกรณ์นั้น, `logout-all`, เปลี่ยนรหัสผ่าน หรือปิดบัญชี) ไม่มี reuse detection (`service.go` `Refresh`)
 - `logout` ของอุปกรณ์หนึ่งไม่ตัดอุปกรณ์อื่นอีกแล้ว ผู้ที่ทำอุปกรณ์หายต้องใช้ปุ่ม "ออกจากระบบทุกอุปกรณ์" ใน `/account` หรือเปลี่ยนรหัสผ่าน ยังไม่มีรายการอุปกรณ์ให้เลือกตัดทีละเครื่อง (ระบบไม่เก็บ IP หรือ browser)
 - Google flow ใช้ access token เรียก userinfo endpoint ไม่ตรวจ ID token/`nonce`/PKCE ใน `google.go` (ความเสี่ยงต่ำเพราะใช้ `client_secret` แบบ server-side + state cookie แต่ไม่ใช่การตรวจ OIDC ID token เต็มรูป)
-- ไม่มี account lockout (มีแต่ rate limit ต่อ IP) และไม่มีการรีเซ็ตรหัสผ่านทางอีเมล Administrator เป็นผู้ออกรหัสชั่วคราว ([API Contract §2.3](../APIContract/README.md#accounts))
+- ไม่มี account lockout (มีแต่ rate limit ต่อ IP)
+- ผู้ที่เปิดกล่องอีเมลของบัญชีได้ตั้งรหัสผ่านใหม่ได้ เมื่อเปิดใช้ลิงก์ทางอีเมล ([API Contract §2.3](../APIContract/README.md#password-reset))
 
 ---
 
@@ -76,6 +78,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น process start ไม่ขึ้น; Compose บังคับตั้งค่า (`${JWT_SECRET:?...}`) ใช้ทั้งลงนาม access/refresh/OAuth state/preview token (คีย์เดียว แยกชนิดด้วย claim `typ`/โครงสร้าง) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) · [`docker-compose.yml`](../../docker-compose.yml) |
 | `ORIGIN_VERIFY_SECRET` | ตรวจด้วย `subtle.ConstantTimeCompare` ที่ header `X-Origin-Verify`; ว่าง = ปิดการตรวจ (ใช้ในเครื่อง dev) | [`platform.go` `OriginVerify`](../../backend/internal/platform/platform.go) |
 | `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` | env ไม่ตั้ง = ปิด OIDC (503) | [`main.go`](../../backend/cmd/agriscan/main.go) |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | ใช้ส่งลิงก์ตั้งรหัสผ่านใหม่ ส่งผ่าน TLS ที่ตรวจใบรับรองเท่านั้น; ไม่ตั้ง `SMTP_HOST` = ปิดฟีเจอร์ ผู้ที่ถือรหัสนี้ส่งอีเมลในชื่อของระบบได้ ควรให้สิทธิ์ส่งอย่างเดียว | [`mail.go`](../../backend/cmd/agriscan/mail.go) |
 | `POSTGRES_PASSWORD`, `DATABASE_URL` | Compose ในเครื่องส่ง `POSTGRES_PASSWORD` ให้ `db` และส่งให้ `api` ผ่าน `PGPASSWORD` (ค่าเริ่มต้น `agriscan` ห้ามใช้ production) โดย pgx อ่าน `PGUSER` และ `PGDATABASE` จาก env ด้วย ส่วน `DATABASE_URL` ของ `api` ระบุเฉพาะ host, port และ `sslmode` | [`docker-compose.yml`](../../docker-compose.yml) |
 | ใน repo | [`.env.example`](../../.env.example) มีเฉพาะตัวแปร ไม่มี secret จริง (ไม่ได้สแกนประวัติ git: `NEEDS CONFIRMATION`); `.env` ไม่ถูก commit | |
 | ค่าการหมุนคีย์ | ไม่มีกลไกหมุน `JWT_SECRET` (เปลี่ยนค่า = ทุก session และ preview token ใช้ไม่ได้) | GAP |
@@ -128,7 +131,7 @@ CSP ของ Caddy ไม่มี `connect-src` จึงใช้ `default-sr
 |---|---|---|
 | Import แต่ละแถว (ใน transaction เดียวกับการเขียน) | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (สองตัวหลังเก็บค่าก่อนและหลัง) | [`ingestion/store.go`](../../backend/internal/ingestion/store.go) |
 | Export | `sample.export_records` + format, scope, `row_count`, filters, `aborted` (เขียนด้วย context ที่ไม่ถูก cancel, timeout แยก) | [`export/store.go`](../../backend/internal/export/store.go) |
-| บัญชีผู้ใช้ (ใน transaction เดียวกับการเปลี่ยน ไม่มีรหัสผ่านหรือ hash) | `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.temporary_password_cleared` | [`users/store_write.go`](../../backend/internal/users/store_write.go) · [`auth/store.go`](../../backend/internal/auth/store.go) |
+| บัญชีผู้ใช้ (ใน transaction เดียวกับการเปลี่ยน ไม่มีรหัสผ่านหรือ hash) | `user.create`, `user.update`, `user.reset_password`, `user.delete`, `account.update`, `account.password_change`, `account.password_reset_request`, `account.password_reset`, `account.temporary_password_cleared` | [`users/store_write.go`](../../backend/internal/users/store_write.go) · [`auth/store.go`](../../backend/internal/auth/store.go) |
 | เข้าสู่ระบบ/ออกจากระบบ/ผูก Google (ไม่เก็บอีเมลที่ไม่รู้จัก, IP หรือ browser) | `auth.sign_in`, `auth.sign_in_failed` (อย่างมากหนึ่งแถวต่อบัญชีต่อนาที), `auth.sign_out`, `account.google_linked` | [`auth/store.go`](../../backend/internal/auth/store.go) · [API Contract §2.3](../APIContract/README.md#accounts) |
 | **GAP** | ไม่มี audit ของการปฏิเสธสิทธิ์ และการเข้าสู่ระบบด้วยอีเมลที่ไม่มีในระบบมีเพียง log | มีเฉพาะ access log `http_request` ที่ไม่บันทึก actor/body |
 

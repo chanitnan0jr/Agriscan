@@ -22,7 +22,7 @@
 | **Export Sample** | สร้างไฟล์ใน Browser ขาดผลสารพิษ/ฟิลด์/BOM/RBAC/Audit | **1 Streaming Endpoint (`GET /api/v1/samples/export`):** รองรับ Bulk & Filter, สตรีม CSV UTF-8 BOM / XLSX แสดง `"<LOD"` และเขียน `audit_logs` |
 | **Dashboard & NASA POWER** | 6 endpoints ทับซ้อน + EU Threshold (`positive_pct` ผิด) + LLM | **2 Parallel Endpoints:** `GET /api/v1/dashboard` (`Positive > 0` ไม่มีเกณฑ์ EU) ยิงขนานกับ `GET /api/v1/dashboard/weather` (DB Cache + Stale Fallback) |
 | **Public Snapshot** | Suppression มีจุด fallback หลุด `count >= 1` และปิดเป็น default | อ่านแถวผ่าน dashboard store ชุดเดียวกับภายใน (`lab_all_samples`) แล้วคำนวณ `BuildSections` แสดงยอดสรุปทุกขนาดกลุ่มโดยไม่ปกปิด (`suppressed_count` = 0 ตามมติ 27 ธันวาคม 2026 ที่แทนการปกปิด `< 5` เดิม เก็บเฉพาะยอดรวมไม่มีข้อมูลรายตัวอย่าง), สภาพอากาศใช้ weather service (แคชก่อน), อัปโหลด version-first ก่อน `manifest.json` (`schema_version: 2`) |
-| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **10 Auth Endpoints + `user_sessions`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` · หนึ่งแถวต่อหนึ่งอุปกรณ์ จึงออกจากระบบทีละเครื่องได้ |
+| **Auth & RBAC** | 6 Role weight ตายตัว + 2 ตาราง SimpleJWT + FE เดาสิทธิ์เอง | **13 Auth Endpoints + `user_sessions`:** ล็อกอิน Email/Google OIDC → Go RBAC Policy Map คืน `permissions[]` ให้ FE ใช้ `can(action)` · หนึ่งแถวต่อหนึ่งอุปกรณ์ จึงออกจากระบบทีละเครื่องได้ |
 
 ---
 
@@ -363,6 +363,8 @@ sequenceDiagram
 ```
 
 `POST /api/v1/auth/password` เปลี่ยนรหัสผ่าน (รวมขั้นบังคับเปลี่ยนรหัสชั่วคราว): ตรวจนโยบาย 12–128 ตัวอักษร ตั้ง hash ใหม่ ล้าง `temporary_password_expires_at` เพิ่ม `token_version` และคืน session ใหม่ ([`service.go`](../../backend/internal/auth/service.go) `ChangePassword`)
+
+`POST /api/v1/auth/password-reset` ใส่คำขอลงคิวแล้วตอบ `202` ตัวทำงานเบื้องหลังเก็บ hash ของ token ใน `password_resets` และส่งลิงก์ทางอีเมล จากนั้น `POST /api/v1/auth/password-reset/confirm` ตั้ง hash ใหม่ ลบลิงก์และทุก session ใน transaction เดียว ผู้ใช้เข้าสู่ระบบเอง ([`reset.go`](../../backend/internal/auth/reset.go))
 
 ### 6.3 Google OIDC invite-only (IMPLEMENTED เมื่อตั้ง `GOOGLE_*`)
 

@@ -135,6 +135,10 @@ func runServe(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	resetConfig, err := passwordResetFromEnv()
+	if err != nil {
+		return err
+	}
 	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	secureCookies := strings.EqualFold(strings.TrimSpace(os.Getenv("COOKIE_SECURE")), "true")
 
@@ -161,13 +165,15 @@ func runServe(ctx context.Context) error {
 	imports := ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{Backup: backupRequester})
 	defer startWorker(ctx, imports.RunJobs)() // deferred after stopBackup, so it ends before the last backup request
 
-	tokens := auth.NewTokenManager(signer)
+	accounts := auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
+		ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+		ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
+	}), resetConfig)
+	defer startWorker(ctx, accounts.RunPasswordResets)()
+
 	handlers := appHandlers{
-		auth: auth.NewHandler(auth.NewService(auth.NewPGStore(pool), tokens, auth.NewGoogleOAuth(auth.GoogleOAuthConfig{
-			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
-			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
-			RedirectURI:  os.Getenv("GOOGLE_REDIRECT_URI"),
-		})), secureCookies),
+		auth:      auth.NewHandler(accounts, secureCookies),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), samples.Config{MaxFilterValues: maxFilterValues, MaxDelete: maxDelete})),
 		users:     users.NewHandler(users.NewService(users.NewPGStore(pool), users.Config{})),
 		audit:     audit.NewHandler(audit.NewService(audit.NewPGStore(pool))),

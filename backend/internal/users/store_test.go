@@ -160,7 +160,8 @@ func TestPGStoreListAndGet(t *testing.T) {
 }
 
 // TestEveryUserForeignKeyIsCovered fails when a migration adds a reference to users(id) that neverUsed ignores,
-// which would let Delete remove an account that data still points at.
+// which would let Delete remove an account that data still points at. password_resets is left out on purpose: anyone can
+// ask for a link to any address, so a request is not a use of the account, and the link goes away with the account.
 func TestEveryUserForeignKeyIsCovered(t *testing.T) {
 	db := newTestDB(t)
 	var want []string
@@ -169,7 +170,7 @@ func TestEveryUserForeignKeyIsCovered(t *testing.T) {
 		FROM pg_constraint f
 		JOIN pg_class c ON c.oid = f.conrelid
 		JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = ANY (f.conkey)
-		WHERE f.contype = 'f' AND f.confrelid = 'users'::regclass`).Scan(&want)
+		WHERE f.contype = 'f' AND f.confrelid = 'users'::regclass AND c.relname <> 'password_resets'`).Scan(&want)
 	if err != nil {
 		t.Fatalf("foreign keys: %v", err)
 	}

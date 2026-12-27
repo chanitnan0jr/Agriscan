@@ -15,6 +15,8 @@ const SampleDetailPage = lazy(() => import('../features/samples/SampleDetailPage
 const SampleNewPage = lazy(() => import('../features/samples/SampleNewPage'))
 const SampleEditPage = lazy(() => import('../features/samples/SampleEditPage'))
 const AccountPage = lazy(() => import('../features/account/AccountPage'))
+const ForgotPasswordPage = lazy(() => import('../features/account/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('../features/account/ResetPasswordPage'))
 const ForcedPasswordPage = lazy(() => import('../features/account/ForcedPasswordPage'))
 const UsersPage = lazy(() => import('../features/users/UsersPage'))
 const AuditPage = lazy(() => import('../features/audit/AuditPage'))
@@ -85,6 +87,8 @@ function AppPages({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: Th
         <Route path="samples/edit" element={<SampleEditPage />} />
       </Route>
       <Route path="account" element={<Lazy><AccountPage onOpenSignIn={onOpenSignIn} theme={theme} /></Lazy>} />
+      <Route path="forgot-password" element={<Lazy><ForgotPasswordPage /></Lazy>} />
+      <Route path="reset-password" element={<Lazy><ResetPasswordPage onOpenSignIn={onOpenSignIn} /></Lazy>} />
       <Route path="users" element={<Lazy><UsersPage onOpenSignIn={onOpenSignIn} /></Lazy>} />
       <Route path="audit" element={<Lazy><AuditPage onOpenSignIn={onOpenSignIn} /></Lazy>} />
       <Route path="guide" element={<Lazy><GuideRoute /></Lazy>} />
@@ -93,6 +97,8 @@ function AppPages({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: Th
     </Routes>
   )
 }
+
+const resetPages: ReadonlySet<string> = new Set(['/forgot-password', '/reset-password'])
 
 /** Remembers that the forced password step just succeeded, until the user moves on. */
 function usePasswordStepDone() {
@@ -107,10 +113,12 @@ export function AppRoutes() {
   const { locale } = useLocale()
   const { pathname, search, hash } = useLocation()
   const step = usePasswordStepDone()
-  // A session still on a temporary password gets one screen on every route until it sets its own.
-  const forced = session?.user.must_change_password ? session : null
+  // A session still on a temporary password gets one screen on every route until it sets its own. A link from an
+  // email is another way to do that, so its pages stay open.
+  const temporary = session?.user.must_change_password ? session : null
+  const forced = resetPages.has(pathname) ? null : temporary
   const home = pathname === '/'
-  const done = step.done && session !== null && forced === null
+  const done = step.done && session !== null && temporary === null
   // Each of these moves focus to the main content when it changes; Home alone does not on a plain visit,
   // and a guide address with an anchor gives focus to the named part instead.
   const anchored = (pathname === '/guide' || (pathname === '/guide/api' && session !== null)) && hash.length > 1
@@ -131,11 +139,11 @@ export function AppRoutes() {
       variant={home && !forced ? 'editorial' : 'workspace'}
       homeSectionPrefix={home ? '' : '/'}
       focusKey={focusKey}
-      locked={forced !== null}
+      locked={temporary !== null}
       notice={done ? { text: accountCopy[locale].passwordChanged, onDismiss: step.dismiss } : null}
     >
       {(onOpenSignIn, theme) => (
-        <PageBoundary resetKey={`${pathname}${search}`} showHomeLink={!forced && !home}>
+        <PageBoundary resetKey={`${pathname}${search}`} showHomeLink={!temporary && !home}>
           {forced
             ? <Lazy><ForcedPasswordPage session={forced} theme={theme} onOpenSignIn={onOpenSignIn} onDone={step.finish} /></Lazy>
             : <AppPages onOpenSignIn={onOpenSignIn} theme={theme} />}
