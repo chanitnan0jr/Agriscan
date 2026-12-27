@@ -133,11 +133,12 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 		}
 
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
-			"mode": "create", "confirmed_duplicate_ids": "not-json",
+			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "not-json", "duplicate_policy": "skip",
 		}))), http.StatusBadRequest, "VALIDATION_ERROR")
 
+		// Without a valid preview the list of duplicates is not read, so its shape is no reason to refuse.
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.csv", csvBody, map[string]string{
-			"mode": "create", "preview_token": "tampered", "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",
+			"mode": "create", "preview_token": "tampered", "confirmed_duplicate_ids": "not-json", "duplicate_policy": "skip",
 		}))), http.StatusUnprocessableEntity, "PREVIEW_INVALID")
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports", "ok.xlsx", csvBody, map[string]string{
 			"mode": "create", "preview_token": prev.PreviewToken, "confirmed_duplicate_ids": "[]", "duplicate_policy": "skip",

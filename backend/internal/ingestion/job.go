@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"io"
 	"strings"
 	"time"
 
@@ -154,13 +155,11 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 		if err != nil {
 			return Job{}, err
 		}
-		if len(req.ConfirmedDuplicateIDs) > claims.Rows { // a preview finds at most one duplicate per row
-			return Job{}, ErrPreviewInvalid
+		var confirmed []string
+		if confirmed, err = parseConfirmedIDs(req.ConfirmedDuplicateIDs, claims.Rows); err != nil {
+			return Job{}, err
 		}
-		if slices.ContainsFunc(req.ConfirmedDuplicateIDs, func(id string) bool { return !validCellText(id) }) {
-			return Job{}, ErrPreviewInvalid
-		}
-		in.TotalRows, in.DuplicatePolicy, in.ConfirmedIDs = claims.Rows, req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)
+		in.TotalRows, in.DuplicatePolicy, in.ConfirmedIDs = claims.Rows, req.DuplicatePolicy, normalizeIDSet(confirmed)
 		var existing map[string]ExistingSample
 		if len(in.ConfirmedIDs) > 0 {
 			if existing, err = s.store.FindExistingBySampleIDs(ctx, in.ConfirmedIDs); err != nil {
@@ -185,6 +184,40 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 	default: // the worker already has a reason to look
 	}
 	return job, nil
+}
+
+// parseConfirmedIDs reads a JSON array of sample IDs and stops at the first one over limit: a preview finds at most one duplicate per row.
+func parseConfirmedIDs(raw string, limit int) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	errShape := fmt.Errorf("%w: confirmed_duplicate_ids must be a JSON string array", ErrValidation)
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if start, err := dec.Token(); err != nil || start != json.Delim('[') {
+		return nil, errShape
+	}
+	var ids []string
+	for dec.More() {
+		if len(ids) == limit {
+			return nil, ErrPreviewInvalid
+		}
+		token, _ := dec.Token()
+		id, isText := token.(string)
+		if !isText {
+			return nil, errShape
+		}
+		if !validCellText(id) {
+			return nil, ErrPreviewInvalid
+		}
+		ids = append(ids, id)
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, errShape
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // something after the array
+		return nil, errShape
+	}
+	return ids, nil
 }
 
 // jobFilename makes the uploaded name storable. A long name keeps its end, where the extension is.

@@ -85,7 +85,7 @@ type CommitRequest struct {
 	Filename              string
 	File                  io.Reader
 	PreviewToken          string
-	ConfirmedDuplicateIDs []string
+	ConfirmedDuplicateIDs string // a JSON array, read only once the preview token has said how many there can be
 	DuplicatePolicy       DuplicatePolicy
 }
 

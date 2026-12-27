@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -156,9 +158,14 @@ func createRequest(signer *platform.HMACSigner, userID int64, file string, polic
 		dups[i] = ExistingSample{SampleID: id}
 	}
 	return CommitRequest{
-		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), ConfirmedDuplicateIDs: ids, DuplicatePolicy: policy,
+		Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), ConfirmedDuplicateIDs: idsJSON(ids), DuplicatePolicy: policy,
 		PreviewToken: issuePreviewToken(signer, 0, userID, ModeCreate, csvFile(file), dups, previewRows(file), time.Now()),
 	}
+}
+
+func idsJSON(ids []string) string {
+	raw, _ := json.Marshal(append([]string{}, ids...))
+	return string(raw)
 }
 
 func csvFile(data string) importFile {
@@ -170,7 +177,7 @@ func previewRows(file string) int {
 }
 
 func updateRequest(file string) CommitRequest {
-	return CommitRequest{Mode: ModeUpdate, Filename: "results.csv", File: strings.NewReader(file), DuplicatePolicy: "ignored", ConfirmedDuplicateIDs: []string{"ignored"}}
+	return CommitRequest{Mode: ModeUpdate, Filename: "results.csv", File: strings.NewReader(file), DuplicatePolicy: "ignored", ConfirmedDuplicateIDs: "ignored"}
 }
 
 var researcher10 = rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}
@@ -297,7 +304,7 @@ func TestServiceStartRefusesBeforeQueueing(t *testing.T) {
 		{name: "report could be too large", actor: researcher10, req: updateRequest("sample_id,AFB1\nLAB-1,1\nLAB-2,2\n"), budget: 500, want: ErrReportTooLarge},
 		{name: "missing preview", actor: researcher10, req: with(func(r *CommitRequest) { r.PreviewToken = "" }), want: ErrPreviewInvalid},
 		{name: "forged preview", actor: researcher10, req: with(func(r *CommitRequest) { r.PreviewToken = "bad" }), want: ErrPreviewInvalid},
-		{name: "duplicates changed", actor: researcher10, req: with(func(r *CommitRequest) { r.ConfirmedDuplicateIDs = []string{"LAB-1"} }), want: ErrPreviewInvalid},
+		{name: "duplicates changed", actor: researcher10, req: with(func(r *CommitRequest) { r.ConfirmedDuplicateIDs = `["LAB-1"]` }), want: ErrPreviewInvalid},
 		{name: "file kind changed", actor: researcher10, req: with(func(r *CommitRequest) { r.Filename = "new.xlsx" }), want: ErrPreviewInvalid},
 		{name: "preview from before deployment", actor: researcher10, req: with(func(r *CommitRequest) {
 			r.PreviewToken = legacyPreviewToken(signer, 10, ModeCreate, csvFile(file), nil, time.Now())
@@ -363,7 +370,7 @@ func TestServiceStartChecksConfirmedDuplicateSamples(t *testing.T) {
 				reply = tc.reply
 				req := CommitRequest{
 					Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: policy,
-					PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{"DUP"},
+					PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: `["DUP"]`,
 				}
 				job, err := svc.Start(t.Context(), researcher10, true, req)
 				if !errors.Is(err, tc.wantErr) || len(store.jobs) != tc.wantJobs || calls != 1 {
@@ -403,6 +410,73 @@ func TestImportConfirmationRejectsNULBeforeLookup(t *testing.T) {
 	assertIngestionProblem(t, rec, http.StatusUnprocessableEntity, "PREVIEW_INVALID")
 }
 
+func TestParseConfirmedIDs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		raw  string
+		want []string
+		err  error
+	}{
+		{raw: ""},
+		{raw: " \n"},
+		{raw: "[]"},
+		{raw: ` ["A", "B"] `, want: []string{"A", "B"}},
+		{raw: `["A","B","C"]`, err: ErrPreviewInvalid},
+		{raw: `["A","B",` + strings.Repeat(`"",`, 1000), err: ErrPreviewInvalid}, // the rest is not read
+		{raw: `["A\u0000"]`, err: ErrPreviewInvalid},
+		{raw: "not-json", err: ErrValidation},
+		{raw: "null", err: ErrValidation},
+		{raw: "[null]", err: ErrValidation},
+		{raw: `["A",]`, err: ErrValidation},
+		{raw: `"A"`, err: ErrValidation},
+		{raw: `{"A":"B"}`, err: ErrValidation},
+		{raw: `["A",1]`, err: ErrValidation},
+		{raw: `["A"`, err: ErrValidation},
+		{raw: `["A"}`, err: ErrValidation},
+		{raw: `["A"] "B"`, err: ErrValidation},
+	} {
+		got, err := parseConfirmedIDs(tc.raw, 2)
+		if !errors.Is(err, tc.err) || !slices.Equal(got, tc.want) {
+			t.Errorf("parseConfirmedIDs(%.40q) = %q, %v, want %q, %v", tc.raw, got, err, tc.want, tc.err)
+		}
+	}
+}
+
+func TestServiceStartReadsNoMoreConfirmedIDsThanRows(t *testing.T) {
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nLAB-1,Rice,Central,Bangkok,1\n"
+	many := "[" + strings.Repeat(`"",`, 1<<20) + `""]`
+	proven := func() CommitRequest { return createRequest(signer, researcher10.UserID, file, PolicySkip) }
+	forged := proven()
+	forged.PreviewToken = "bad"
+	update := updateRequest("sample_id,AFB1\nLAB-1,1\n")
+	noPermission := rbac.Identity{UserID: 10, Role: rbac.RoleUser}
+	for _, tc := range []struct {
+		name  string
+		actor rbac.Identity
+		req   CommitRequest
+		want  error
+	}{
+		{"with a valid preview", researcher10, proven(), ErrPreviewInvalid},
+		{"with a forged preview", researcher10, forged, ErrPreviewInvalid},
+		{"without permission", noPermission, proven(), ErrInsufficientPermission},
+		{"in update mode, which has no use for them", researcher10, update, nil},
+	} {
+		tc.req.ConfirmedDuplicateIDs = many
+		svc := NewService(&stubStore{}, signer, Config{})
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := svc.Start(t.Context(), tc.actor, true, tc.req)
+		runtime.ReadMemStats(&after)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", tc.name, err, tc.want)
+		}
+		if used := after.TotalAlloc - before.TotalAlloc; used > 2<<20 { // all of them take more than 16 MiB
+			t.Errorf("%s: %d bytes allocated for a list that is refused or not needed", tc.name, used)
+		}
+	}
+}
+
 func TestServiceStartWithoutDuplicatesDoesNotQuery(t *testing.T) {
 	t.Parallel()
 	signer := testSigner(t)
@@ -423,7 +497,7 @@ func TestServiceStartWithoutDuplicatesDoesNotQuery(t *testing.T) {
 			lookups = 0
 			job, err := svc.Start(t.Context(), researcher10, true, CommitRequest{
 				Mode: ModeCreate, Filename: "new.csv", File: strings.NewReader(file), DuplicatePolicy: policy,
-				PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{" "},
+				PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: `[" "]`,
 			})
 			if err != nil || job.ID != 1 || lookups != 0 {
 				t.Fatalf("Start = %+v, %v, lookups=%d, want a job without a lookup", job, err, lookups)
@@ -452,7 +526,7 @@ func TestServiceStartAcceptsAConfirmedDuplicateForEveryRow(t *testing.T) {
 	}
 	job, err := svc.Start(t.Context(), researcher10, true, CommitRequest{
 		Mode: ModeCreate, Filename: "dups.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-		PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: []string{"DUP-1", "DUP-2"},
+		PreviewToken: prev.PreviewToken, ConfirmedDuplicateIDs: `["DUP-1", "DUP-2"]`,
 	})
 	if err != nil || job.ID != 1 || job.TotalRows != 2 || len(store.jobs) != 1 {
 		t.Fatalf("Start = %+v, %v, jobs=%d, want the at-limit confirmation accepted", job, err, len(store.jobs))
@@ -479,39 +553,39 @@ func TestServiceStartChecksTokenBeforeLookingUpDuplicates(t *testing.T) {
 	}{
 		{"wrong user", rbac.Identity{UserID: 11, Role: rbac.RoleResearcher}, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"wrong mode", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeUpdate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeUpdate, upload, nil, 1, now), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"wrong file", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file + "SECOND,Rice,Central,Bangkok,2\n"), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"same bytes as another kind of file", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, importFile{ext: ".xlsx", sha256: upload.sha256}, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, importFile{ext: ".xlsx", sha256: upload.sha256}, nil, 1, now), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"expired", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now.Add(-defaultPreviewTTL-time.Minute)), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now.Add(-defaultPreviewTTL-time.Minute)), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"tampered", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: tamper(issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now)), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: tamper(issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now)), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 		{"more confirmed IDs than rows", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP", "SECOND"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: `["DUP", "SECOND"]`,
 		}},
 		{"one ID twice for one row", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: []string{"DUP", "DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 1, now), ConfirmedDuplicateIDs: `["DUP", "DUP"]`,
 		}},
 		{"an ID for a file without rows", researcher10, CommitRequest{
 			Mode: ModeCreate, Filename: "dup.csv", File: strings.NewReader(file), DuplicatePolicy: PolicySkip,
-			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 0, now), ConfirmedDuplicateIDs: []string{"DUP"},
+			PreviewToken: issuePreviewToken(signer, 0, 10, ModeCreate, upload, nil, 0, now), ConfirmedDuplicateIDs: `["DUP"]`,
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
