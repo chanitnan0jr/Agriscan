@@ -166,6 +166,135 @@ func TestPGStoreWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("generated IDs skip numbers of deleted samples and never reuse them", func(t *testing.T) {
+		gen := func(prefix string) string {
+			t.Helper()
+			d, err := create("", CreateInput{IDPrefix: prefix})
+			if err != nil {
+				t.Fatalf("generated create %s: %v", prefix, err)
+			}
+			return d.SampleID
+		}
+		wantID := func(prefix, suffix string) {
+			t.Helper()
+			if got := gen(prefix); got != prefix+suffix {
+				t.Fatalf("generated ID = %q, want %s", got, prefix+suffix)
+			}
+		}
+
+		newest := ns + "-SKIP1-2026-"
+		wantID(newest, "001")
+		wantID(newest, "002")
+		wantID(newest, "003")
+		if err := store.DeleteSample(ctx, newest+"003", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample newest: %v", err)
+		}
+		wantID(newest, "004")
+
+		bulk := ns + "-SKIP2-2026-"
+		wantID(bulk, "001")
+		wantID(bulk, "002")
+		wantID(bulk, "003")
+		if err := store.DeleteSamples(ctx, []string{bulk + "002", bulk + "003"}, scopeAdmin); err != nil {
+			t.Fatalf("DeleteSamples: %v", err)
+		}
+		wantID(bulk, "004")
+
+		trap := ns + "-SKIP3-2026-"
+		wantID(trap, "001")
+		if _, err := create(trap+"9999", CreateInput{}); err != nil {
+			t.Fatalf("typed 9999: %v", err)
+		}
+		if err := store.DeleteSample(ctx, trap+"9999", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample 9999: %v", err)
+		}
+		wantID(trap, "002")
+
+		reach := ns + "-SKIP4-2026-"
+		wantID(reach, "001")
+		if _, err := create(reach+"003", CreateInput{}); err != nil {
+			t.Fatalf("typed 003: %v", err)
+		}
+		if err := store.DeleteSample(ctx, reach+"003", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample 003: %v", err)
+		}
+		wantID(reach, "002")
+		wantID(reach, "004")
+
+		zeros := ns + "-SKIP5-2026-"
+		wantID(zeros, "001")
+		wantID(zeros, "002")
+		if _, err := create(zeros+"3", CreateInput{}); err != nil {
+			t.Fatalf("typed 3: %v", err)
+		}
+		if err := store.DeleteSample(ctx, zeros+"3", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample 3: %v", err)
+		}
+		wantID(zeros, "004")
+
+		padded := ns + "-SKIP6-2026-"
+		wantID(padded, "001")
+		wantID(padded, "002")
+		if _, err := create(padded+"0003", CreateInput{}); err != nil {
+			t.Fatalf("typed 0003: %v", err)
+		}
+		if err := store.DeleteSample(ctx, padded+"0003", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample 0003: %v", err)
+		}
+		wantID(padded, "004")
+
+		odd := ns + "-SKIP7-2026-"
+		wantID(odd, "001")
+		if _, err := create(odd+"0000000002", CreateInput{}); err != nil {
+			t.Fatalf("typed ten digits: %v", err)
+		}
+		if err := store.DeleteSample(ctx, odd+"0000000002", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample ten digits: %v", err)
+		}
+		wantID(odd, "002")
+		if _, err := create(odd+"ABC", CreateInput{}); err != nil {
+			t.Fatalf("typed other text: %v", err)
+		}
+		if err := store.DeleteSample(ctx, odd+"ABC", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample other text: %v", err)
+		}
+		wantID(odd, "003")
+
+		other := ns + "-SKIP8-2026-"
+		foreign := ns + "-OTHER-2026-"
+		wantID(other, "001")
+		if _, err := create(foreign+"002", CreateInput{}); err != nil {
+			t.Fatalf("typed other prefix: %v", err)
+		}
+		if err := store.DeleteSample(ctx, foreign+"002", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample other prefix: %v", err)
+		}
+		wantID(other, "002")
+
+		logs := ns + "-SKIP9-2026-"
+		wantID(logs, "001")
+		mustExec(fmt.Sprintf(`INSERT INTO audit_logs (action, resource_type, resource_id) VALUES ('sample.update', 'sample', '%s002')`, logs))
+		mustExec(fmt.Sprintf(`INSERT INTO audit_logs (action, resource_type, resource_id) VALUES ('sample.delete', 'user', '%s002')`, logs))
+		wantID(logs, "002")
+
+		typed := ns + "-SKIPA-2026-"
+		wantID(typed, "001")
+		if err := store.DeleteSample(ctx, typed+"001", scopeAdmin); err != nil {
+			t.Fatalf("DeleteSample typed reuse: %v", err)
+		}
+		reused, err := create(typed+"001", CreateInput{})
+		if err != nil || reused.SampleID != typed+"001" {
+			t.Fatalf("typed reuse of deleted ID = %+v err=%v", reused.SampleSummary, err)
+		}
+
+		mustExec(`ALTER TABLE audit_logs RENAME TO audit_logs_hidden`)
+		_, failErr := create("", CreateInput{IDPrefix: ns + "-SKIPB-2026-"})
+		mustExec(`ALTER TABLE audit_logs_hidden RENAME TO audit_logs`)
+		if failErr == nil || !strings.Contains(failErr.Error(), "read deleted sample sequence") {
+			t.Errorf("deleted seq err = %v", failErr)
+		}
+	})
+
 	t.Run("create failures roll back and map to domain errors", func(t *testing.T) {
 		if _, err := create(ns+"-C1", CreateInput{}); !errors.Is(err, ErrDuplicateSampleID) {
 			t.Errorf("duplicate err = %v", err)
