@@ -196,6 +196,9 @@ func (s *Service) BuildPrefilledTemplate(ctx context.Context, actor rbac.Identit
 	if len(ids) == 0 || len(ids) > maxTemplateIDs || len(normalizeIDSet(ids)) != len(ids) {
 		return fmt.Errorf("%w: expected 1 to %d distinct Sample IDs", ErrValidation, maxTemplateIDs)
 	}
+	if slices.ContainsFunc(ids, func(id string) bool { return !validCellText(id) }) {
+		return fmt.Errorf("%w: Sample IDs must be valid UTF-8 text without NUL bytes", ErrValidation)
+	}
 	records, err := s.store.FindExistingBySampleIDs(ctx, ids)
 	if err != nil {
 		return err

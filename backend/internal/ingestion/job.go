@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,6 +155,9 @@ func (s *Service) Start(ctx context.Context, actor rbac.Identity, authenticated 
 			return Job{}, err
 		}
 		if len(req.ConfirmedDuplicateIDs) > claims.Rows { // a preview finds at most one duplicate per row
+			return Job{}, ErrPreviewInvalid
+		}
+		if slices.ContainsFunc(req.ConfirmedDuplicateIDs, func(id string) bool { return !validCellText(id) }) {
 			return Job{}, ErrPreviewInvalid
 		}
 		in.TotalRows, in.DuplicatePolicy, in.ConfirmedIDs = claims.Rows, req.DuplicatePolicy, normalizeIDSet(req.ConfirmedDuplicateIDs)

@@ -658,6 +658,139 @@ func TestTwoRowHeaderThaiTitles(t *testing.T) {
 	}
 }
 
+func TestIgnoredUnnamedColumns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		csv         string
+		ignored     []string
+		diagnostics map[string]string
+		valid       int
+		failure     string
+		wide        bool
+	}{
+		{
+			name: "standalone blank headings alongside titled columns",
+			csv: "sample_id,col_3,,AFB1,,หมายเหตุ,AFB1,,notes\n" +
+				"LAB-1,headed,,1.5, \t,r,2,4.2,here\n" +
+				"LAB-2,headed,,2, ,r,3,again,here\n" +
+				"LAB-FAIL,headed,only-failed,bad, ,r,2,last,here\n",
+			ignored:     []string{"col_3", "หมายเหตุ", "AFB1", "notes", "col_3 [3]", "col_8"},
+			diagnostics: map[string]string{"col_3": "headed", "col_3 [3]": "only-failed", "col_8": "last"},
+			valid:       2,
+			failure:     "INVALID_TOXIN_VALUE",
+		},
+		{
+			name:        "value beyond header in the first row only",
+			csv:         "sample_id,AFB1\nLAB-1,1.5,4.2\nLAB-2,2, \n",
+			ignored:     []string{"col_3"},
+			diagnostics: map[string]string{"col_3": "4.2"},
+			valid:       2,
+			wide:        true,
+		},
+		{
+			name:        "margin name collides with a title and whitespace-only margin stays unlisted",
+			csv:         "sample_id,AFB1,col_4\nLAB-1,1.5,headed,4.2, \t\n",
+			ignored:     []string{"col_4", "col_4 [4]"},
+			diagnostics: map[string]string{"col_4": "headed", "col_4 [4]": "4.2", "col_5": " \t"},
+			valid:       1,
+			wide:        true,
+		},
+		{
+			// Column 1 is before any title. The gaps in columns 3 and 6
+			// continue the preceding Sample and AFB1 titles, respectively.
+			name: "two-row standalone gap versus blank continuations",
+			csv: " ,Sample,,AFB1 Results,,,DON Results\n" +
+				" ,Name,,RT,Final Conc.,,Final Conc.\n" +
+				"loose,LAB-1,run,1,1.5,detail,3\n",
+			ignored:     []string{"col_1"},
+			diagnostics: map[string]string{"col_1": "loose", "col_3": "run", "col_6": "detail"},
+			valid:       1,
+		},
+	} {
+		for _, ext := range []string{".csv", ".xlsx"} {
+			t.Run(tc.name+ext, func(t *testing.T) {
+				t.Parallel()
+				data := io.Reader(strings.NewReader(tc.csv))
+				if ext == ".xlsx" {
+					data = unnamedColumnsWorkbook(t, tc.csv)
+				}
+				file, err := loadImportFile("columns"+ext, data, ModeUpdate, DefaultMaxFileBytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var rows []ParsedRow
+				var failures []FailedRow
+				total, ignored, err := file.scanWithHeader(ModeUpdate, func(row ParsedRow, failure *FailedRow) error {
+					if failure != nil {
+						failures = append(failures, *failure)
+					} else {
+						rows = append(rows, row)
+					}
+					return nil
+				})
+				wantValid, wantFailure := tc.valid, tc.failure
+				if tc.wide && ext == ".csv" {
+					wantValid, wantFailure = 0, "INVALID_COLUMN_COUNT"
+				}
+				if err != nil || total != len(rows)+len(failures) || len(rows) != wantValid {
+					t.Fatalf("scan = %d, rows=%+v, failures=%+v, err=%v", total, rows, failures, err)
+				}
+				var raw map[string]string
+				if wantFailure != "" {
+					if len(failures) == 0 || slices.ContainsFunc(failures, func(f FailedRow) bool { return f.Code != wantFailure }) {
+						t.Fatalf("failures = %+v, want only %s", failures, wantFailure)
+					}
+					raw = failures[0].RawRow
+				} else {
+					if len(failures) != 0 {
+						t.Fatalf("unexpected failures: %+v", failures)
+					}
+					raw = rows[0].RawRow
+				}
+				if len(rows) != 0 && (rows[0].SampleID != "LAB-1" || len(rows[0].Results) == 0 ||
+					rows[0].Results[0] != (ParsedToxin{"AFB1", "1.5", false})) {
+					t.Errorf("first valid row = %+v", rows[0])
+				}
+				if !slices.Equal(ignored, tc.ignored) {
+					t.Errorf("ignored columns = %q, want %q", ignored, tc.ignored)
+				}
+				for key, want := range tc.diagnostics {
+					if raw[key] != want {
+						t.Errorf("raw_row[%q] = %q, want %q", key, raw[key], want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func unnamedColumnsWorkbook(t *testing.T, content string) *bytes.Buffer {
+	t.Helper()
+	reader := csv.NewReader(strings.NewReader(content))
+	reader.FieldsPerRecord = -1
+	rows, err := reader.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := excelize.NewFile()
+	defer func() { _ = book.Close() }()
+	for i, row := range rows {
+		cell, err := excelize.CoordinatesToCellName(1, i+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := book.SetSheetRow("Sheet1", cell, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buf
+}
+
 func TestUpdateModeUnimportedColumnCells(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -989,11 +1122,11 @@ func TestShortRowWithWideHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := []string{"LAB-SHORT", "0.00001"}
-	_, failure := parseDataRow(2, rec, spec, ModeUpdate, nil, nil)
+	_, failure := parseDataRow(2, rec, &spec, ModeUpdate, nil, nil)
 	if failure == nil || failure.Code != "INVALID_COLUMN_COUNT" || len(failure.RawRow) != len(header) {
 		t.Fatal("short CSV row must fail and keep every header field")
 	}
-	row, failure := parseDataRow(2, rec, spec, ModeUpdate, nil, &workbookRow{})
+	row, failure := parseDataRow(2, rec, &spec, ModeUpdate, nil, &workbookRow{})
 	want := []ParsedToxin{{"AFB1", "0.00001", false}, {"DON", "0", true}}
 	if failure != nil || !slices.Equal(row.Results, want) || row.BlankToxinCells != 1 {
 		t.Fatalf("short XLSX row: results=%v blanks=%d failure=%v", row.Results, row.BlankToxinCells, failure != nil)

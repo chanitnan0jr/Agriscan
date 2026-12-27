@@ -233,7 +233,7 @@ func (f importFile) scan(mode Mode, emit func(ParsedRow, *FailedRow) error) (int
 	return totalRows, err
 }
 
-// scanWithHeader is scan plus the ignored header names preview reports.
+// scanWithHeader is scan plus the ignored column names preview reports.
 func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) error) (int, []string, error) {
 	var (
 		rowIdx, totalRows int
@@ -248,7 +248,10 @@ func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) e
 			return nil
 		}
 		totalRows++
-		parsed, failed := parseDataRow(rowNum, rec, spec, mode, seenIDs, workbook)
+		if len(spec.pendingUnnamed) != 0 {
+			spec.recordUnnamedValues(rec)
+		}
+		parsed, failed := parseDataRow(rowNum, rec, &spec, mode, seenIDs, workbook)
 		if failed == nil {
 			seenIDs[strings.Clone(parsed.SampleID)] = rowNum
 		}
@@ -297,7 +300,7 @@ func (f importFile) scanWithHeader(mode Mode, emit func(ParsedRow, *FailedRow) e
 			return 0, nil, specErr
 		}
 	}
-	return totalRows, spec.ignoredColumns, nil
+	return totalRows, spec.ignoredColumnNames(), nil
 }
 
 // forEachRecord emits the file's rows without the quote that a CSV export puts before formula-like text.
@@ -389,16 +392,25 @@ const (
 )
 
 type columnDef struct {
-	name      string
-	title     string // of a sample detail: the header cell that named it, in either row
-	kind      colKind
-	repeated  bool // an earlier column holds the same field or toxin, and that one counts
-	toxinCode string
+	name            string
+	title           string // of a sample detail: the header cell that named it, in either row
+	kind            colKind
+	repeated        bool // an earlier column holds the same field or toxin, and that one counts
+	hasUnnamedValue bool
+	toxinCode       string
+}
+
+type extraColumn struct {
+	name     string
+	hasValue bool
 }
 
 type headerSpec struct {
 	cols           []columnDef
 	ignoredColumns []string
+	pendingUnnamed []int // standalone blank headings that have yet to show a value
+	extraColumns   []extraColumn
+	usedNames      map[string]struct{}
 	sampleColumn   int
 	toxinCount     int
 	hasUpdatable   bool
@@ -433,12 +445,12 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		row2 = nil
 	}
 	width := max(len(row1), len(row2))
-	spec := headerSpec{cols: make([]columnDef, width), sampleColumn: -1}
-	usedNames := make(map[string]struct{}, width)
+	spec := headerSpec{cols: make([]columnDef, width), sampleColumn: -1, usedNames: make(map[string]struct{}, width)}
 	seenToxins := make(map[string]struct{})
 	var seen [colToxin + 1]bool
 	sampleIDFallback := -1
 	groupCode := ""
+	coveredByGroup := false
 
 	for i := range width {
 		label, subLabel := cellAt(row1, i), cellAt(row2, i)
@@ -447,9 +459,13 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		}
 		if label != "" {
 			groupCode, _ = samples.ResolveToxinCode(label)
+			coveredByGroup = twoRow
 		}
 		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
-		def.name = diagnosticColumnName(usedNames, def.name, i+1)
+		if label == "" && subLabel == "" && !coveredByGroup {
+			spec.pendingUnnamed = append(spec.pendingUnnamed, i)
+		}
+		def.name = diagnosticColumnName(spec.usedNames, def.name, i+1)
 		switch def.kind {
 		case colIgnore, colSampleID: // the last sample ID column counts, see findIgnored
 		case colToxin:
@@ -540,6 +556,47 @@ func diagnosticColumnName(used map[string]struct{}, name string, column int) str
 	}
 }
 
+func unnamedColumnName(column int) string {
+	return fmt.Sprintf("col_%d", column)
+}
+
+func (s *headerSpec) recordUnnamedValues(rec []string) {
+	s.pendingUnnamed = slices.DeleteFunc(s.pendingUnnamed, func(i int) bool {
+		if cellAt(rec, i) == "" {
+			return false
+		}
+		s.cols[i].hasUnnamedValue = true
+		return true
+	})
+}
+
+func (s *headerSpec) recordExtraCell(i int, value string) string {
+	extraIndex := i - len(s.cols)
+	if extraIndex == len(s.extraColumns) {
+		column := i + 1
+		name := diagnosticColumnName(s.usedNames, unnamedColumnName(column), column)
+		s.extraColumns = append(s.extraColumns, extraColumn{name: name})
+	}
+	extra := &s.extraColumns[extraIndex]
+	extra.hasValue = extra.hasValue || strings.TrimSpace(value) != ""
+	return extra.name
+}
+
+func (s *headerSpec) ignoredColumnNames() []string {
+	ignored := s.ignoredColumns
+	for _, def := range s.cols {
+		if def.hasUnnamedValue {
+			ignored = append(ignored, def.name)
+		}
+	}
+	for _, extra := range s.extraColumns {
+		if extra.hasValue {
+			ignored = append(ignored, extra.name)
+		}
+	}
+	return ignored
+}
+
 func cellAt(row []string, i int) string {
 	if i < len(row) {
 		return strings.TrimSpace(row[i])
@@ -548,7 +605,7 @@ func cellAt(row []string, i int) string {
 }
 
 func resolveColumnDef(r1, r2, groupCode string, twoRow bool, sampleIDFallback *int, idx int) columnDef {
-	displayName := cmp.Or(r1, r2, fmt.Sprintf("col_%d", idx+1))
+	displayName := cmp.Or(r1, r2, unnamedColumnName(idx+1))
 	n1 := samples.NormalizeHeaderToken(r1)
 	n2 := samples.NormalizeHeaderToken(r2)
 
@@ -633,7 +690,7 @@ func validCellText(val string) bool {
 	return utf8.ValidString(val) && !strings.ContainsRune(val, '\x00')
 }
 
-func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs map[string]int, workbook *workbookRow) (ParsedRow, *FailedRow) {
+func parseDataRow(rowNum int, rec []string, spec *headerSpec, mode Mode, seenIDs map[string]int, workbook *workbookRow) (ParsedRow, *FailedRow) {
 	rawRow := make(map[string]string, max(len(spec.cols), len(rec)))
 	out := ParsedRow{
 		RowNumber: rowNum,
@@ -657,7 +714,7 @@ func parseDataRow(rowNum int, rec []string, spec headerSpec, mode Mode, seenIDs 
 			setErr("INVALID_TEXT", fmt.Sprintf("column %d is not valid UTF-8 text or contains a NUL byte", i+1))
 		}
 		if i >= len(spec.cols) {
-			rawRow[fmt.Sprintf("col_%d", i+1)] = val
+			rawRow[spec.recordExtraCell(i, val)] = val
 		}
 	}
 
