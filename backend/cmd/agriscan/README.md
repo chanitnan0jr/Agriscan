@@ -10,9 +10,10 @@
 
 | ไฟล์ | ไฟล์เทสคู่กัน | หน้าที่หลัก |
 |---|---|---|
-| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck` / `snapshot` / `create-admin`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
+| [`main.go`](./main.go) | [`main_test.go`](./main_test.go) | CLI dispatch (`serve` / `healthcheck` / `snapshot` / `create-admin` / `import-legacy`), env validation, wiring HTTP handlers/limiters, `http.Server` limits และ graceful shutdown |
 | [`snapshot.go`](./snapshot.go) | [`snapshot_test.go`](./snapshot_test.go) | `agriscan snapshot publish` (flags/env, wiring `dashboard.PGStore` + weather + `snapshot.Publisher`) |
 | [`createadmin.go`](./createadmin.go) | [`createadmin_test.go`](./createadmin_test.go) | `agriscan create-admin` สร้าง (หรือแทนที่บัญชีที่ยังไม่มีใครรับไป) Administrator คนแรกผ่าน `users.Service` |
+| [`importlegacy.go`](./importlegacy.go) | [`importlegacy_test.go`](./importlegacy_test.go) | `agriscan import-legacy` ย้ายตัวอย่าง ผลตรวจ และขั้นตอนจากสำเนาฐานเดิม |
 
 ---
 
@@ -24,12 +25,14 @@
 | `agriscan snapshot publish --stdout \| --out-dir DIR` | สร้าง Public Snapshot v2 จาก PostgreSQL | `--stdout` พิมพ์เฉพาะ payload (ใช้โดย `infra/aws/publish-snapshot`) `--out-dir` เขียน `versions/<id>.json` แล้ว `manifest.json` สำหรับ dry-run ดู [snapshot](../../internal/snapshot/README.md) |
 | `agriscan healthcheck` | เรียก `GET http://127.0.0.1:<PORT>/health` | ใช้ timeout `3s` และแนบ `X-Origin-Verify` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` ใช้เป็น Docker `HEALTHCHECK` |
 | `agriscan create-admin -email EMAIL -name NAME` | สร้าง Administrator คนแรกของระบบ | ต้องมี `DATABASE_URL` · ปฏิเสธเมื่อมี Administrator ที่เข้าใช้งานจริงแล้ว (รันพร้อมกันเหลือบัญชีที่ใช้งานได้คนเดียว) · พิมพ์รหัสผ่านชั่วคราว (72 ชั่วโมง) ออก stdout ครั้งเดียว ข้อความอธิบายออก stderr |
+| `agriscan import-legacy [-write]` | ย้ายข้อมูลจากสำเนาฐานเดิมครั้งเดียว | ต้องมี `DATABASE_URL` และ `LEGACY_DATABASE_URL` · ค่าเริ่มต้นเป็นโหมดลองที่ไม่เขียน · `-write` เขียนใน transaction เดียวและไม่ทับรหัสที่มีอยู่ · สำรองฐานปลายทางก่อน `-write` · ไม่พิมพ์ DSN ทั้งสองค่า |
 
 ### Environment Variables
 
 | ตัวแปร | บังคับ | ค่าเริ่มต้น | รายละเอียด |
 |---|---|---|---|
-| `DATABASE_URL` | ใช่ (`serve`, `snapshot`, `create-admin`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool`; พูลตั้ง `jit=off` เว้นแต่ DSN ระบุ `jit` เอง เพราะการคอมไพล์แผนใหญ่ใช้เวลานานกว่าคิวรี |
+| `DATABASE_URL` | ใช่ (`serve`, `snapshot`, `create-admin`, `import-legacy`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool`; พูลตั้ง `jit=off` เว้นแต่ DSN ระบุ `jit` เอง เพราะการคอมไพล์แผนใหญ่ใช้เวลานานกว่าคิวรี |
+| `LEGACY_DATABASE_URL` | ใช่ (`import-legacy`) | — | DSN ของสำเนาฐานเดิม ใช้แบบอ่านอย่างเดียว คำสั่งไม่พิมพ์ค่านี้ |
 | `JWT_SECRET` | ใช่ (`serve`) | — | secret อย่างน้อย `32` ไบต์หลังตัดช่องว่างรอบค่า ใช้ลงลายเซ็น HMAC ให้ token ของ [`auth`](../../internal/auth/README.md) และ Import Preview อายุ `15m` |
 | `PORT` | ไม่ | `8080` | พอร์ต TCP (`1..65535`) สำหรับทั้ง `serve` และ `healthcheck` |
 | `COOKIE_SECURE` | ไม่ | `false` | เมื่อเป็น `"true"` จะตั้ง flag `Secure` บน cookies (`ag_refresh`, `ag_oauth_state`) |

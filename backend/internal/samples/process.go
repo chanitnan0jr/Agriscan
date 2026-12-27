@@ -37,9 +37,13 @@ const (
 	completedState  = "completed"
 	// autoCompletedNote marks a completed step written because results were recorded.
 	autoCompletedNote = "Completed automatically: test results were recorded"
-	maxTestIDLen      = 100
-	maxNotesLen       = 4096
-	maxPerformedByLen = 255
+)
+
+// Limits of the text of a process step, in characters.
+const (
+	MaxTestIDLen      = 100
+	MaxNotesLen       = 4096
+	MaxPerformedByLen = 255
 )
 
 var (
@@ -80,6 +84,11 @@ type ProcessStepInput struct {
 	ExpectedUpdatedAt time.Time
 }
 
+// KnownProcessState reports whether state is one of the six catalog steps.
+func KnownProcessState(state string) bool {
+	return slices.ContainsFunc(processSteps, func(s ProcessStep) bool { return s.State == state })
+}
+
 // StatusForState returns the sample status a process state implies; an unknown or empty state means pending.
 func StatusForState(state string) string {
 	for _, s := range processSteps {
@@ -115,15 +124,15 @@ func checkAdvance(latest, want string) error {
 // Normalize validates an advance request.
 func (r ProcessStepRequest) Normalize() (ProcessStepInput, error) {
 	v := &validator{}
-	state := strings.ToLower(v.required("state", r.State, maxLabelLen))
-	if state != "" && !slices.ContainsFunc(processSteps, func(s ProcessStep) bool { return s.State == state }) {
+	state := strings.ToLower(v.required("state", r.State, MaxLabelLen))
+	if state != "" && !KnownProcessState(state) {
 		v.add("state", "INVALID_ENUM", "invalid state %q", state)
 	}
 	in := ProcessStepInput{
 		State:             state,
-		TestID:            v.text("test_id", r.TestID, maxTestIDLen),
-		Notes:             v.text("notes", r.Notes, maxNotesLen),
-		PerformedBy:       v.text("performed_by", r.PerformedBy, maxPerformedByLen),
+		TestID:            v.text("test_id", r.TestID, MaxTestIDLen),
+		Notes:             v.text("notes", r.Notes, MaxNotesLen),
+		PerformedBy:       v.text("performed_by", r.PerformedBy, MaxPerformedByLen),
 		ExpectedUpdatedAt: r.UpdatedAt,
 	}
 	if err := v.err(); err != nil {
@@ -160,13 +169,13 @@ func checkReverse(latest, want string) error {
 // Normalize validates a take-back request.
 func (r ProcessStepReversalRequest) Normalize() (ProcessStepReversalInput, error) {
 	v := &validator{}
-	state := strings.ToLower(v.required("state", r.State, maxLabelLen))
-	if state != "" && !slices.ContainsFunc(processSteps, func(s ProcessStep) bool { return s.State == state }) {
+	state := strings.ToLower(v.required("state", r.State, MaxLabelLen))
+	if state != "" && !KnownProcessState(state) {
 		v.add("state", "INVALID_ENUM", "invalid state %q", state)
 	}
 	in := ProcessStepReversalInput{
 		State:             state,
-		Reason:            v.required("reason", r.Reason, maxNotesLen),
+		Reason:            v.required("reason", r.Reason, MaxNotesLen),
 		ExpectedUpdatedAt: r.UpdatedAt,
 	}
 	if err := v.err(); err != nil {

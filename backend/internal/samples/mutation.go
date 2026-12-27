@@ -23,14 +23,18 @@ var (
 	ValidScreening  = []string{"positive", "negative"}
 )
 
+// Limits of the text of a sample, in characters.
 const (
-	maxSampleIDLen    = 64
-	maxLabelLen       = 100
-	maxCollectedByLen = 255
-	maxAdditionalLen  = 4096
-	dateLayout        = time.DateOnly
-	reservedIDPrefix  = "TEST-"
-	fallbackIDPrefix  = "SAM"
+	MaxSampleIDLen    = 64
+	MaxLabelLen       = 100
+	MaxCollectedByLen = 255
+	MaxAdditionalLen  = 4096
+)
+
+const (
+	dateLayout       = time.DateOnly
+	reservedIDPrefix = "TEST-"
+	fallbackIDPrefix = "SAM"
 )
 
 var (
@@ -311,8 +315,8 @@ func (v *validator) required(field, raw string, maxLen int) string {
 // location validates the required region/province pair and returns the canonical region and province.
 func (v *validator) location(region, province string) (string, string) {
 	before := len(v.issues)
-	r := v.required("region", region, maxLabelLen)
-	p := v.required("province", province, maxLabelLen)
+	r := v.required("region", region, MaxLabelLen)
+	p := v.required("province", province, MaxLabelLen)
 	if len(v.issues) > before {
 		return r, p
 	}
@@ -339,7 +343,7 @@ func (v *validator) optEnum(field string, raw *string, allowed []string) *string
 	if raw == nil {
 		return nil
 	}
-	s := strings.ToLower(v.text(field, *raw, maxLabelLen))
+	s := strings.ToLower(v.text(field, *raw, MaxLabelLen))
 	if s == "" {
 		return nil
 	}
@@ -363,11 +367,24 @@ func (v *validator) optDate(field string, raw *string) *time.Time {
 }
 
 func (v *validator) sampleID(raw string) string {
-	id := v.text("sample_id", raw, maxSampleIDLen)
+	id := v.text("sample_id", raw, MaxSampleIDLen)
 	if strings.HasPrefix(strings.ToUpper(id), reservedIDPrefix) {
 		v.add("sample_id", "RESERVED_SAMPLE_ID", "%s prefix is reserved for test samples", reservedIDPrefix)
 	}
 	return id
+}
+
+// AcceptableText reports whether raw is already the text a sample write would keep.
+func AcceptableText(raw string, maxLen int) bool {
+	if raw != strings.TrimSpace(raw) || !utf8.ValidString(raw) || strings.ContainsRune(raw, 0) {
+		return false
+	}
+	return utf8.RuneCountInString(raw) <= maxLen
+}
+
+// AcceptableSampleID reports whether id can be stored and opened again as it stands.
+func AcceptableSampleID(id string) bool {
+	return id != "" && AcceptableText(id, MaxSampleIDLen) && !strings.HasPrefix(strings.ToUpper(id), reservedIDPrefix)
 }
 
 // results validates toxin cells with the import rules and returns them in catalog order.
@@ -436,15 +453,15 @@ func (r CreateRequest) Normalize(now time.Time) (CreateInput, error) {
 	}
 	f := SampleFields{Status: statusPending}
 	f.FoodFeedType = v.optEnum("food_feed_type", r.FoodFeedType, ValidFoodFeed)
-	f.SubType = v.required("sub_type", r.SubType, maxLabelLen)
+	f.SubType = v.required("sub_type", r.SubType, MaxLabelLen)
 	f.Region, f.Province = v.location(r.Region, r.Province)
-	f.District = v.text("district", r.District, maxLabelLen)
+	f.District = v.text("district", r.District, MaxLabelLen)
 	f.CollectionDate = v.optDate("collection_date", r.CollectionDate)
 	f.Purpose = v.optEnum("purpose", r.Purpose, ValidPurpose)
 	f.SampleType = v.optEnum("sample_type", r.SampleType, ValidSampleType)
 	f.ProcessingType = v.optEnum("processing_type", r.ProcessingType, ValidProcessing)
-	f.CollectedBy = v.optText("collected_by", r.CollectedBy, maxCollectedByLen)
-	f.AdditionalInfo = v.optText("additional_info", r.AdditionalInfo, maxAdditionalLen)
+	f.CollectedBy = v.optText("collected_by", r.CollectedBy, MaxCollectedByLen)
+	f.AdditionalInfo = v.optText("additional_info", r.AdditionalInfo, MaxAdditionalLen)
 	f.ScreeningResult = v.optEnum("screening_result", r.ScreeningResult, ValidScreening)
 	in.Results = v.results(r.MycotoxinResults)
 	f.Status = DeriveStatus(f.Status, len(in.Results) > 0 || f.ScreeningResult != nil)
@@ -461,15 +478,15 @@ func (r PatchRequest) Normalize() (SamplePatch, error) {
 	v := &validator{}
 	p := SamplePatch{ExpectedUpdatedAt: r.UpdatedAt}
 	p.FoodFeedType = optEnumField(v, "food_feed_type", r.FoodFeedType, ValidFoodFeed)
-	p.SubType = requiredField(v, "sub_type", r.SubType, maxLabelLen)
+	p.SubType = requiredField(v, "sub_type", r.SubType, MaxLabelLen)
 	p.Region, p.Province = locationFields(v, r.Region, r.Province)
 	p.District = districtField(v, r.District)
 	p.CollectionDate = dateField(v, "collection_date", r.CollectionDate)
 	p.Purpose = optEnumField(v, "purpose", r.Purpose, ValidPurpose)
 	p.SampleType = optEnumField(v, "sample_type", r.SampleType, ValidSampleType)
 	p.ProcessingType = optEnumField(v, "processing_type", r.ProcessingType, ValidProcessing)
-	p.CollectedBy = optTextField(v, "collected_by", r.CollectedBy, maxCollectedByLen)
-	p.AdditionalInfo = optTextField(v, "additional_info", r.AdditionalInfo, maxAdditionalLen)
+	p.CollectedBy = optTextField(v, "collected_by", r.CollectedBy, MaxCollectedByLen)
+	p.AdditionalInfo = optTextField(v, "additional_info", r.AdditionalInfo, MaxAdditionalLen)
 	p.ScreeningResult = optEnumField(v, "screening_result", r.ScreeningResult, ValidScreening)
 	p.Flagged = r.Flagged
 	p.Results = v.results(r.MycotoxinResults)
@@ -507,8 +524,8 @@ func requiredField(v *validator, field string, f Field[string], maxLen int) Fiel
 // region; region alone is rejected because it could silently contradict the stored province.
 func locationFields(v *validator, region, province Field[string]) (Field[string], Field[string]) {
 	before := len(v.issues)
-	region = requiredField(v, "region", region, maxLabelLen)
-	province = requiredField(v, "province", province, maxLabelLen)
+	region = requiredField(v, "region", region, MaxLabelLen)
+	province = requiredField(v, "province", province, MaxLabelLen)
 	if len(v.issues) > before {
 		return region, province
 	}
@@ -536,7 +553,7 @@ func districtField(v *validator, f Field[string]) Field[string] {
 	}
 	s := ""
 	if f.Value != nil {
-		s = v.text("district", *f.Value, maxLabelLen)
+		s = v.text("district", *f.Value, MaxLabelLen)
 	}
 	return Field[string]{Set: true, Value: &s}
 }

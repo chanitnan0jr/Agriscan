@@ -36,6 +36,9 @@ func TestCatalogAndLabelHelpers(t *testing.T) {
 	if got := ToxinLabel("CUSTOM-X"); got != "CUSTOM-X" {
 		t.Fatalf("ToxinLabel fallback = %q", got)
 	}
+	if !CatalogToxin("AFB1") || !CatalogToxin("UNKNOWN") || CatalogToxin("afb1") || CatalogToxin(" AFB1") || CatalogToxin("CUSTOM-X") {
+		t.Fatal("CatalogToxin must take the catalog spelling exactly")
+	}
 }
 
 func TestResolveToxinCode(t *testing.T) {
