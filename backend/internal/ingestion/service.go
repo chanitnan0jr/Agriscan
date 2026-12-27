@@ -342,7 +342,10 @@ func (s *Service) scanValidated(ctx context.Context, upload importFile, mode Mod
 		if failure != nil {
 			raw = failure.RawRow
 			sampleID = failure.SampleID
-			remaining -= reportStringCost(failure.ImportError)
+			remaining -= reportStringCost(failure.ImportError) + reportStringCost(failure.Field) + reportStringCost(failure.Value)
+			for _, item := range failure.Expected {
+				remaining -= reportStringCost(item)
+			}
 		}
 		// Account for the failure record and map overhead even in a narrow file.
 		remaining -= 128 + 40*int64(max(8, len(raw))) + reportStringCost(sampleID)
@@ -372,13 +375,17 @@ func reportStringCost(s string) int64 {
 }
 
 func appendFailure(dst *[]FailedRow, row ParsedRow, code, msg string) {
-	*dst = append(*dst, FailedRow{
+	failed := FailedRow{
 		RowNumber:   row.RowNumber,
 		SampleID:    row.SampleID,
 		Code:        code,
 		ImportError: msg,
 		RawRow:      row.RawRow,
-	})
+	}
+	if code != "INTERNAL_ERROR" {
+		failed.Field, failed.Value = "sample_id", row.SampleID
+	}
+	*dst = append(*dst, failed)
 }
 
 func (s *Service) requireModeScope(actor rbac.Identity, authenticated bool, mode Mode) (rbac.ScopeFilter, error) {

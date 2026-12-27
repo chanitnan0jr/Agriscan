@@ -171,7 +171,7 @@ flowchart TD
 | Request rate or concurrent upload limit reached | `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After` |
 | คำขอดำเนินต่อไม่ได้ เช่น Preview ค้นข้อมูลจากฐานข้อมูลไม่สำเร็จ | `503 SERVICE_UNAVAILABLE` |
 
-Preview และผลของงานที่จบแล้วมี `failed_rows` รายการหนึ่งมี `row_number`, `sample_id`, `code`, `import_error` และ `raw_row` ตัวอย่าง `code` ได้แก่ `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `DUPLICATE_IN_FILE`, `DUPLICATE_REQUIRES_CONFIRMATION`, `SCOPE_FORBIDDEN` และ `INTERNAL_ERROR` รหัสที่ค้นไม่พบในโหมด `update` อยู่ใน `unmatched_sample_ids`
+Preview และผลของงานที่จบแล้วมี `failed_rows` รายการหนึ่งมี `row_number`, `sample_id`, `code`, `import_error` และ `raw_row` และเมื่อรู้ต้นเหตุมี `field`, `value` และ `expected` ตัวอย่าง `code` ได้แก่ `INVALID_COLUMN_COUNT`, `INVALID_TEXT`, `INVALID_DATE`, `INVALID_TOXIN_VALUE`, `DUPLICATE_IN_FILE`, `DUPLICATE_REQUIRES_CONFIRMATION`, `SCOPE_FORBIDDEN` และ `INTERNAL_ERROR` รหัสที่ค้นไม่พบในโหมด `update` อยู่ใน `unmatched_sample_ids` ไฟล์ที่ขาดคอลัมน์ที่จำเป็นตอบ `422 INVALID_FILE_FORMAT` พร้อม `missing_columns` เฉพาะชื่อที่ขาด
 
 ---
 

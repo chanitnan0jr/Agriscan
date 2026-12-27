@@ -19,6 +19,7 @@ describe('ApiError', () => {
     expect(codeOnly.message).toBe('INTERNAL_ERROR')
     expect(codeOnly.requestId).toBeNull()
     expect(codeOnly.fieldErrors).toEqual([])
+    expect(codeOnly.missingColumns).toEqual([])
   })
 })
 
@@ -53,6 +54,22 @@ describe('field errors', () => {
     const error = await apiRequest('/api/v1/samples').catch((reason: unknown) => reason)
     if (!(error instanceof ApiError)) throw new Error('expected ApiError')
     expect(error.fieldErrors).toEqual([])
+  })
+
+  it('keeps missing_columns from a file-format problem and ignores a malformed list', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      code: 'INVALID_FILE_FORMAT', detail: 'missing province', missing_columns: ['province'],
+    }, { status: 422 }))
+    const error = await apiRequest('/api/v1/imports/preview').catch((reason: unknown) => reason)
+    if (!(error instanceof ApiError)) throw new Error('expected ApiError')
+    expect(error.missingColumns).toEqual(['province'])
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      code: 'INVALID_FILE_FORMAT', detail: 'bad', missing_columns: ['province', 1],
+    }, { status: 422 }))
+    const bad = await apiRequest('/api/v1/imports/preview').catch((reason: unknown) => reason)
+    if (!(bad instanceof ApiError)) throw new Error('expected ApiError')
+    expect(bad.missingColumns).toEqual([])
   })
 })
 

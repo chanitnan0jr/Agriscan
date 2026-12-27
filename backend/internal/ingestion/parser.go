@@ -13,6 +13,7 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,6 +73,29 @@ type FailedRow struct {
 	Code        string            `json:"code"`
 	ImportError string            `json:"import_error"`
 	RawRow      map[string]string `json:"raw_row"`
+	Field       string            `json:"field,omitempty"`
+	Value       string            `json:"value,omitempty"`
+	Expected    []string          `json:"expected,omitempty"`
+}
+
+// MissingColumnsError is a readable file that lacks required columns.
+type MissingColumnsError struct {
+	Columns []string
+}
+
+func (e MissingColumnsError) Error() string {
+	if len(e.Columns) == 1 && e.Columns[0] == "sample_id" {
+		return ErrInvalidFileFormat.Error() + ": sample_id column is required"
+	}
+	return ErrInvalidFileFormat.Error() + ": missing columns: " + strings.Join(e.Columns, ", ")
+}
+
+func (e MissingColumnsError) Unwrap() error { return ErrInvalidFileFormat }
+
+// rowFault is the first problem found in a data row.
+type rowFault struct {
+	code, message, field, value string
+	expected                    []string
 }
 
 // ParsedToxin holds one validated mycotoxin value parsed from a file column.
@@ -488,11 +512,8 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		seen[colSampleID] = true
 	}
 
-	if !seen[colSampleID] {
-		return headerSpec{}, false, fmt.Errorf("%w: sample_id column is required", ErrInvalidFileFormat)
-	}
-	if mode == ModeCreate && (!seen[colSubType] || !seen[colProvince]) {
-		return headerSpec{}, false, fmt.Errorf("%w: sub_type and province columns are required in create mode", ErrInvalidFileFormat)
+	if missing := missingRequiredColumns(seen, mode); len(missing) > 0 {
+		return headerSpec{}, false, MissingColumnsError{Columns: missing}
 	}
 	spec.toxinCount = len(seenToxins)
 	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
@@ -703,21 +724,30 @@ func parseDataRow(rowNum int, rec []string, spec *headerSpec, mode Mode, seenIDs
 		SampleID:  cellAt(rec, spec.sampleColumn),
 		RawRow:    rawRow,
 	}
-	var rowErrCode, rowErrMsg string
+	var fault rowFault
 
-	setErr := func(code, msg string) {
-		if rowErrCode == "" {
-			rowErrCode = code
-			rowErrMsg = msg
+	setErr := func(next rowFault) {
+		if fault.code == "" {
+			fault = next
 		}
 	}
 
 	if workbook == nil && len(rec) != len(spec.cols) {
-		setErr("INVALID_COLUMN_COUNT", fmt.Sprintf("CSV row has %d columns, expected %d", len(rec), len(spec.cols)))
+		setErr(rowFault{
+			code: "INVALID_COLUMN_COUNT", message: fmt.Sprintf("CSV row has %d columns, expected %d", len(rec), len(spec.cols)),
+			value: strconv.Itoa(len(rec)), expected: []string{strconv.Itoa(len(spec.cols))},
+		})
 	}
 	for i, val := range rec {
 		if !validCellText(val) {
-			setErr("INVALID_TEXT", fmt.Sprintf("column %d is not valid UTF-8 text or contains a NUL byte", i+1))
+			field := unnamedColumnName(i + 1)
+			if i < len(spec.cols) {
+				field = spec.cols[i].name
+			}
+			setErr(rowFault{
+				code: "INVALID_TEXT", message: fmt.Sprintf("column %d is not valid UTF-8 text or contains a NUL byte", i+1),
+				field: field,
+			})
 		}
 		if i >= len(spec.cols) {
 			rawRow[spec.recordExtraCell(i, val)] = val
@@ -735,13 +765,16 @@ func parseDataRow(rowNum int, rec []string, spec *headerSpec, mode Mode, seenIDs
 
 	validateParsedRow(mode, &out, spec.hasUpdatable, seenIDs, setErr)
 
-	if rowErrCode != "" {
+	if fault.code != "" {
 		return ParsedRow{}, &FailedRow{
 			RowNumber:   rowNum,
 			SampleID:    out.SampleID,
-			Code:        rowErrCode,
-			ImportError: rowErrMsg,
+			Code:        fault.code,
+			ImportError: fault.message,
 			RawRow:      rawRow,
+			Field:       fault.field,
+			Value:       fault.value,
+			Expected:    fault.expected,
 		}
 	}
 	return out, nil
@@ -754,7 +787,7 @@ func applyColumnCell(
 	workbook *workbookRow,
 	out *ParsedRow,
 	toxinCount int,
-	setErr func(string, string),
+	setErr func(rowFault),
 ) {
 	switch def.kind {
 	case colIgnore, colSampleID, colScreeningResult, colToxin:
@@ -792,22 +825,28 @@ func applyColumnCell(
 	}
 }
 
-func assignOptionalDate(val string, rowNum, colNum int, workbook *workbookRow, dst **time.Time, setErr func(string, string)) {
+func assignOptionalDate(val string, rowNum, colNum int, workbook *workbookRow, dst **time.Time, setErr func(rowFault)) {
 	if val == "" {
 		return
 	}
 	parsedDate, err := parseCollectionDate(val, rowNum, colNum, workbook)
 	if err != nil {
-		setErr("INVALID_DATE", fmt.Sprintf("collection_date %q must match YYYY-MM-DD", val))
+		setErr(rowFault{
+			code: "INVALID_DATE", message: fmt.Sprintf("collection_date %q must match YYYY-MM-DD", val),
+			field: "collection_date", value: val, expected: []string{"2023-05-04"},
+		})
 		return
 	}
 	*dst = &parsedDate
 }
 
-func appendParsedToxin(def columnDef, val string, out *ParsedRow, toxinCount int, setErr func(string, string)) {
+func appendParsedToxin(def columnDef, val string, out *ParsedRow, toxinCount int, setErr func(rowFault)) {
 	cell, err := samples.ParseToxinCell(val)
 	if err != nil {
-		setErr("INVALID_TOXIN_VALUE", fmt.Sprintf("invalid %s concentration %q", def.toxinCode, val))
+		setErr(rowFault{
+			code: "INVALID_TOXIN_VALUE", message: fmt.Sprintf("invalid %s concentration %q", def.toxinCode, val),
+			field: def.toxinCode, value: val, expected: []string{"number", "<LOD", "ND"},
+		})
 		return
 	}
 	// Repeated columns must still pass validation, but only the first contributes a result.
@@ -827,54 +866,69 @@ func appendParsedToxin(def columnDef, val string, out *ParsedRow, toxinCount int
 	})
 }
 
-func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map[string]int, setErr func(string, string)) {
+func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map[string]int, setErr func(rowFault)) {
 	switch {
 	case out.SampleID == "":
-		setErr("MISSING_REQUIRED_FIELD", "sample_id is required")
+		setErr(rowFault{code: "MISSING_REQUIRED_FIELD", message: "sample_id is required", field: "sample_id"})
 	case utf8.RuneCountInString(out.SampleID) > 64:
-		setErr("VALIDATION_ERROR", "sample_id exceeds 64 characters")
+		setErr(rowFault{code: "VALIDATION_ERROR", message: "sample_id exceeds 64 characters", field: "sample_id", value: out.SampleID, expected: []string{"64"}})
 	case strings.HasPrefix(strings.ToUpper(out.SampleID), "TEST-"):
-		setErr("RESERVED_SAMPLE_ID", "TEST- prefix is reserved for test samples")
+		setErr(rowFault{code: "RESERVED_SAMPLE_ID", message: "TEST- prefix is reserved for test samples", field: "sample_id", value: out.SampleID})
 	default:
 		if firstRow, dup := seenIDs[out.SampleID]; dup {
-			setErr("DUPLICATE_IN_FILE", fmt.Sprintf("duplicate sample_id %q already seen at row %d", out.SampleID, firstRow))
+			setErr(rowFault{
+				code: "DUPLICATE_IN_FILE", message: fmt.Sprintf("duplicate sample_id %q already seen at row %d", out.SampleID, firstRow),
+				field: "sample_id", value: out.SampleID, expected: []string{strconv.Itoa(firstRow)},
+			})
 		}
 	}
 
 	if mode == ModeCreate {
 		validateRequiredText(out.SubType, "sub_type", 100, setErr)
 		if utf8.RuneCountInString(out.Region) > 100 {
-			setErr("VALIDATION_ERROR", "region exceeds 100 characters")
+			setErr(rowFault{code: "VALIDATION_ERROR", message: "region exceeds 100 characters", field: "region", value: out.Region, expected: []string{"100"}})
 		}
 		validateRequiredText(out.Province, "province", 100, setErr)
 		canonicalizeLocation(out, setErr)
 		if utf8.RuneCountInString(out.District) > 100 {
-			setErr("VALIDATION_ERROR", "district exceeds 100 characters")
+			setErr(rowFault{code: "VALIDATION_ERROR", message: "district exceeds 100 characters", field: "district", value: out.District, expected: []string{"100"}})
 		}
 		return
 	}
 
 	if !hasUpdatable {
-		setErr("NO_UPDATABLE_FIELDS", "update file must contain screening_result or at least one toxin column")
+		setErr(rowFault{code: "NO_UPDATABLE_FIELDS", message: "update file must contain screening_result or at least one toxin column"})
 	}
 }
 
-func validateRequiredText(val, field string, maxLen int, setErr func(string, string)) {
+func validateRequiredText(val, field string, maxLen int, setErr func(rowFault)) {
 	if val == "" {
-		setErr("MISSING_REQUIRED_FIELD", field+" is required")
+		setErr(rowFault{code: "MISSING_REQUIRED_FIELD", message: field + " is required", field: field})
 		return
 	}
 	if utf8.RuneCountInString(val) > maxLen {
-		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
+		setErr(rowFault{
+			code: "VALIDATION_ERROR", message: fmt.Sprintf("%s exceeds %d characters", field, maxLen),
+			field: field, value: val, expected: []string{strconv.Itoa(maxLen)},
+		})
 	}
 }
 
 // canonicalizeLocation applies the same region/province rule as the sample form and stores canonical names.
 // setErr keeps a row's first error, so an earlier missing-field error is never replaced.
-func canonicalizeLocation(out *ParsedRow, setErr func(string, string)) {
+func canonicalizeLocation(out *ParsedRow, setErr func(rowFault)) {
 	prov, issue := locations.Validate(out.Region, out.Province)
 	if issue != nil {
-		setErr(issue.Code, issue.Message)
+		fault := rowFault{code: issue.Code, message: issue.Message, field: issue.Field}
+		if issue.Field == "province" {
+			fault.value = out.Province
+		} else {
+			fault.value = out.Region
+			if p, ok := locations.Lookup(out.Province); ok {
+				fault.expected = []string{p.Region}
+			}
+		}
+		setErr(fault)
 		return
 	}
 	out.Region, out.Province = prov.Region, prov.Name
@@ -891,25 +945,47 @@ func blankDetailMarker(val string) string {
 	return val
 }
 
-func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(string, string)) {
+func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(rowFault)) {
 	if val == "" {
 		return
 	}
 	norm := strings.ToLower(val)
 	if !slices.Contains(allowed, norm) {
-		setErr("INVALID_ENUM", fmt.Sprintf("invalid %s %q", field, val))
+		setErr(rowFault{
+			code: "INVALID_ENUM", message: fmt.Sprintf("invalid %s %q", field, val),
+			field: field, value: val, expected: slices.Clone(allowed),
+		})
 		return
 	}
 	*dst = &norm
 }
 
-func assignOptionalText(val string, maxLen int, field string, dst **string, setErr func(string, string)) {
+func assignOptionalText(val string, maxLen int, field string, dst **string, setErr func(rowFault)) {
 	if val == "" {
 		return
 	}
 	if utf8.RuneCountInString(val) > maxLen {
-		setErr("VALIDATION_ERROR", fmt.Sprintf("%s exceeds %d characters", field, maxLen))
+		setErr(rowFault{
+			code: "VALIDATION_ERROR", message: fmt.Sprintf("%s exceeds %d characters", field, maxLen),
+			field: field, value: val, expected: []string{strconv.Itoa(maxLen)},
+		})
 		return
 	}
 	*dst = &val
+}
+
+func missingRequiredColumns(seen [colToxin + 1]bool, mode Mode) []string {
+	var missing []string
+	if !seen[colSampleID] {
+		missing = append(missing, "sample_id")
+	}
+	if mode == ModeCreate {
+		if !seen[colSubType] {
+			missing = append(missing, "sub_type")
+		}
+		if !seen[colProvince] {
+			missing = append(missing, "province")
+		}
+	}
+	return missing
 }

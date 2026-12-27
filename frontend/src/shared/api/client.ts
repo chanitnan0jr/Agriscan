@@ -9,8 +9,9 @@ export class ApiError extends Error {
   readonly detail: string
   readonly requestId: string | null
   readonly fieldErrors: readonly FieldError[]
+  readonly missingColumns: readonly string[]
 
-  constructor(status: number, code: string, detail: string, requestId: string | null = null, fieldErrors: readonly FieldError[] = []) {
+  constructor(status: number, code: string, detail: string, requestId: string | null = null, fieldErrors: readonly FieldError[] = [], missingColumns: readonly string[] = []) {
     super(detail || code)
     this.name = 'ApiError'
     this.status = status
@@ -18,6 +19,7 @@ export class ApiError extends Error {
     this.detail = detail
     this.requestId = requestId
     this.fieldErrors = fieldErrors
+    this.missingColumns = missingColumns
   }
 }
 
@@ -80,7 +82,8 @@ function readProblem(body: unknown, status: number, headerRequestId: string | nu
     const code = nonEmptyString(body['code']) ?? `HTTP_${status}`
     const detail = nonEmptyString(body['detail']) ?? code
     const requestId = nonEmptyString(body['request_id']) ?? fallbackId
-    return new ApiError(status, code, detail, requestId, parseFieldErrors(body['errors']))
+    const missing = body['missing_columns']
+    return new ApiError(status, code, detail, requestId, parseFieldErrors(body['errors']), isStringList(missing) ? missing : [])
   }
   return new ApiError(status, `HTTP_${status}`, `HTTP ${status}`, fallbackId)
 }

@@ -563,6 +563,18 @@ it.each([
   expect(screen.getByText('API detail').tagName).toBe('P')
 })
 
+it('names only the missing columns and points to the template', async () => {
+  mockPreview.mockRejectedValue(new ApiError(422, 'INVALID_FILE_FORMAT', 'missing columns: province', 'req', [], ['province']))
+  const { user } = renderImport()
+  await user.upload(picker(), file)
+  await user.click(check())
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('province')
+  expect(alert).toHaveTextContent('Download the template')
+  expect(alert).not.toHaveTextContent('sub_type')
+  expect(alert).not.toHaveTextContent('missing columns: province')
+})
+
 it('omits the server detail for operational failures', async () => {
   mockPreview.mockRejectedValue(new ApiError(429, 'RATE_LIMIT_EXCEEDED', 'API detail', 'req'))
   const { user } = renderImport()

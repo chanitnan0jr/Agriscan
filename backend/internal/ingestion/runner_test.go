@@ -154,6 +154,11 @@ func TestJobOverwritesInsideTheScope(t *testing.T) {
 		if got := report.Failed[1].ImportError; !strings.Contains(got, "deleted or replaced") {
 			t.Errorf("message = %q, want it to say that the sample is another one now", got)
 		}
+		for i, field := range []string{"sample_id", "sample_id", ""} {
+			if row := report.Failed[i]; row.Field != field || (field != "" && row.Value != row.SampleID) {
+				t.Errorf("%s names field %q value %q, want field %q", row.Code, row.Field, row.Value, field)
+			}
+		}
 	}
 }
 

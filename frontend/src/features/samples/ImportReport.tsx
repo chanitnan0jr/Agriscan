@@ -3,6 +3,7 @@ import { useLocale } from '../../shared/i18n/locale'
 import type { FailedRow } from './importApi'
 import { importCopy } from './importCopy'
 import { failureReportCsv } from './importDownload'
+import { failureReason } from './importReason'
 import { saveSampleFile } from './samplesApi'
 
 const pageSize = 25
@@ -48,7 +49,7 @@ function FailureTable({ rows, caption }: { rows: FailedRow[]; caption: string })
           <tbody>
             {rows.map(row => (
               <tr key={row.row_number}>
-                <th scope="row">{row.row_number}</th><td>{row.sample_id || '—'}</td><td className="import-reason">{row.import_error}</td>
+                <th scope="row">{row.row_number}</th><td>{row.sample_id || '—'}</td><td className="import-reason">{failureReason(row, locale)}</td>
               </tr>
             ))}
           </tbody>
@@ -77,7 +78,7 @@ function ReportDownload({ rows }: { rows: FailedRow[] }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   function download() {
-    const csv = new Blob([failureReportCsv(rows)], { type: 'text/csv;charset=utf-8' })
+    const csv = new Blob([failureReportCsv(rows, locale)], { type: 'text/csv;charset=utf-8' })
     saveSampleFile(csv, 'agriscan-import-errors.csv')
   }
   return (

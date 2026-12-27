@@ -322,6 +322,11 @@ func writeIngestionError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrPreviewInvalid):
 		platform.WriteProblem(w, r, http.StatusUnprocessableEntity, "PREVIEW_INVALID", "preview confirmation is invalid, expired, or does not match file and duplicate set")
 	case errors.Is(err, ErrInvalidFileFormat):
+		var missing MissingColumnsError
+		if errors.As(err, &missing) {
+			platform.WriteMissingColumnsProblem(w, r, http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT", err.Error(), missing.Columns)
+			return
+		}
 		platform.WriteProblem(w, r, http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT", err.Error())
 	case errors.Is(err, ErrValidation):
 		platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())

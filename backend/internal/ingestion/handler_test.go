@@ -124,6 +124,15 @@ func TestHandlerRoutesTemplatesPreviewAndStart(t *testing.T) {
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "big.csv", strings.Repeat("A", 3000), map[string]string{"mode": "update"}))), http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE")
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "big.csv", strings.Repeat("B", 1100), map[string]string{"mode": "update"}))), http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE")
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "bad.txt", "abc", map[string]string{"mode": "update"}))), http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT")
+		missingRec := do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "missing.csv", "sample_id,sub_type,region\nLAB-1,Rice,Central\n", map[string]string{"mode": "create"})))
+		assertIngestionProblem(t, missingRec, http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT")
+		var missingProb platform.Problem
+		if err := json.Unmarshal(missingRec.Body.Bytes(), &missingProb); err != nil || !slices.Equal(missingProb.MissingColumns, []string{"province"}) {
+			t.Fatalf("missing columns problem = %+v err=%v body=%s", missingProb, err, missingRec.Body.String())
+		}
+		if strings.Contains(missingRec.Body.String(), `"sub_type"`) {
+			t.Fatalf("problem named a column that is present: %s", missingRec.Body.String())
+		}
 		assertIngestionProblem(t, do(withResearcher(buildMultipartReq(t, "/api/v1/imports/preview", "db.csv", "sample_id,AFB1\nDB-FAIL,1\n", map[string]string{"mode": "update"}))), http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 
 		csvBody := "sample_id,sub_type,region,province,AFB1\nLAB-HTTP-1,Rice,Central,Bangkok,0.00001\n"

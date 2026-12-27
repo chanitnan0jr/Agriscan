@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+import { LocaleContext } from '../../shared/i18n/locale'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { ImportFailures, ImportIDs } from './ImportReport'
 import { saveSampleFile } from './samplesApi'
@@ -59,4 +60,22 @@ it('renders nothing when there are no issues and shows a dash for a missing ID',
   rerender(<LocaleProvider><ImportFailures rows={[{ row_number: 2, sample_id: '', code: 'REQUIRED', import_error: 'ID required', raw_row: {} }]} /></LocaleProvider>)
   expect(screen.getByRole('cell', { name: '—' })).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+})
+
+it('shows a Thai fix for a detailed row, keeps the server text for an old row, and writes the same text into the CSV', async () => {
+  const user = userEvent.setup()
+  const detailed = {
+    row_number: 4, sample_id: 'LAB-4', code: 'INVALID_TOXIN_VALUE', import_error: 'invalid AFB1 concentration "N/A"',
+    field: 'AFB1', value: 'N/A', expected: ['number', '<LOD', 'ND'], raw_row: { AFB1: 'N/A' },
+  }
+  const stored = { row_number: 5, sample_id: 'LAB-5', code: 'INVALID_DATE', import_error: 'Date not valid', raw_row: {} }
+  render(<LocaleContext value={{ locale: 'th', setLocale: () => undefined }}><ImportFailures rows={[detailed, stored]} /></LocaleContext>)
+  expect(screen.getByRole('cell', { name: 'AFB1 มีค่า "N/A" ใช้ตัวเลข, <LOD หรือ ND หากตัวอย่างนี้ไม่ได้ตรวจสารนี้ ให้แยกไปนำเข้าอีกไฟล์ที่ไม่มีคอลัมน์นี้' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Date not valid' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'ดาวน์โหลดรายงานข้อผิดพลาด (CSV)' }))
+  const call = vi.mocked(saveSampleFile).mock.calls[0]
+  if (!call) throw new Error('saveSampleFile was not called')
+  const csv = await call[0].text()
+  expect(csv).toContain('AFB1 มีค่า ""N/A"" ใช้ตัวเลข, <LOD หรือ ND หากตัวอย่างนี้ไม่ได้ตรวจสารนี้ ให้แยกไปนำเข้าอีกไฟล์ที่ไม่มีคอลัมน์นี้')
+  expect(csv).toContain('Date not valid')
 })

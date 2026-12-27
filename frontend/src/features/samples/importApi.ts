@@ -10,6 +10,9 @@ export type FailedRow = {
   code: string
   import_error: string
   raw_row: Record<string, string>
+  field?: string
+  value?: string
+  expected?: string[]
 }
 
 type Diagnostics = { unmatched_sample_ids: string[]; failed_rows: FailedRow[] }
@@ -66,10 +69,12 @@ export function isRunning({ status }: Pick<ImportJob, 'status'>) {
 
 function isFailure(value: unknown): value is FailedRow {
   if (!isRecord(value)) return false
-  const { row_number, sample_id, code, import_error, raw_row } = value
+  const { row_number, sample_id, code, import_error, raw_row, field, value: cell, expected } = value
   return isCount(row_number) && row_number > 0 && typeof sample_id === 'string'
     && typeof code === 'string' && typeof import_error === 'string' && isRecord(raw_row)
-    && !Array.isArray(raw_row) && Object.values(raw_row).every(cell => typeof cell === 'string')
+    && !Array.isArray(raw_row) && Object.values(raw_row).every(item => typeof item === 'string')
+    && (field === undefined || typeof field === 'string') && (cell === undefined || typeof cell === 'string')
+    && (expected === undefined || isStringList(expected))
 }
 
 function isDiagnostics(value: unknown): value is Diagnostics & Record<string, unknown> {
