@@ -3487,6 +3487,12 @@
             "items": {"$ref": "#/components/schemas/FieldError"},
             "description": "Sent with field-level 422 answers, and with 404 when bulk delete lists every missing sample ID.",
             "x-description-th": "ส่งกับคำตอบ 422 ที่ระบุรายฟิลด์ และกับ 404 เมื่อลบหลายตัวอย่างแล้วมีรหัสที่ขาด"
+          },
+          "missing_columns": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Import columns the file lacks, named as the file contract spells them. Sent with INVALID_FILE_FORMAT when those columns are the reason.",
+            "x-description-th": "คอลัมน์นำเข้าที่ไฟล์ขาด ใช้ชื่อตามสัญญาไฟล์ ส่งกับ INVALID_FILE_FORMAT เมื่อสาเหตุคือคอลัมน์ขาด"
           }
         },
         "required": ["type", "title", "status", "code", "detail"]
@@ -4265,6 +4271,22 @@
             "additionalProperties": {"type": "string"},
             "description": "The cells as read, keyed by column.",
             "x-description-th": "ค่าแต่ละช่องตามที่อ่านได้ แยกตามคอลัมน์"
+          },
+          "field": {
+            "type": "string",
+            "description": "Column name from the file contract, or the toxin code. Omitted on older stored rows.",
+            "x-description-th": "ชื่อคอลัมน์ตามสัญญาไฟล์ หรือรหัสสารพิษ แถวที่เก็บไว้ก่อนหน้านี้อาจไม่มีสมาชิกนี้"
+          },
+          "value": {
+            "type": "string",
+            "description": "The cell as read. Omitted when empty or on older stored rows.",
+            "x-description-th": "ค่าในช่องตามที่อ่านได้ ไม่ส่งเมื่อว่างหรือเป็นแถวที่เก็บไว้ก่อนหน้า"
+          },
+          "expected": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Allowed values, the matching region, a length limit, the first duplicate row, or the header cell count.",
+            "x-description-th": "ค่าที่ใช้ได้ ภูมิภาคที่ถูก ขีดจำกัดความยาว แถวแรกที่ซ้ำ หรือจำนวนช่องของหัวตาราง"
           }
         },
         "required": ["row_number", "sample_id", "code", "import_error", "raw_row"]
@@ -4999,8 +5021,8 @@
     },
     "INVALID_FILE_FORMAT": {
       "status": [422],
-      "description": "Not a readable .csv or .xlsx file with the expected headers.",
-      "x-description-th": "ไม่ใช่ไฟล์ .csv หรือ .xlsx ที่อ่านได้และมีหัวคอลัมน์ครบ"
+      "description": "Not a readable .csv or .xlsx file with the expected headers. When required columns are missing, missing_columns names only those columns.",
+      "x-description-th": "ไม่ใช่ไฟล์ .csv หรือ .xlsx ที่อ่านได้และมีหัวคอลัมน์ครบ หากขาดคอลัมน์ที่จำเป็น missing_columns บอกเฉพาะชื่อที่ขาด"
     },
     "PREVIEW_INVALID": {
       "status": [422],

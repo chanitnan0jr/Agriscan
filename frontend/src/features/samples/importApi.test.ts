@@ -51,12 +51,17 @@ it('requires a creation preview token, accepts an update preview without one and
   await expect(previewImport('create', file, 'token', signal)).rejects.toThrow('Invalid import preview')
   fetch.mockResolvedValueOnce(Response.json({ ...noProof, failed_rows: [failure] }))
   await expect(previewImport('update', file, 'token', signal)).resolves.toMatchObject({ failed_rows: [failure] })
+  const detailed = { ...failure, field: 'collection_date', value: 'yesterday', expected: ['2023-05-04'] }
+  fetch.mockResolvedValueOnce(Response.json({ ...noProof, failed_rows: [detailed] }))
+  await expect(previewImport('update', file, 'token', signal)).resolves.toMatchObject({ failed_rows: [detailed] })
   for (const invalid of [
     null, { ...preview, total_rows: -1 }, { ...preview, total_rows: '1' }, { ...preview, valid_rows: 2 }, { ...preview, duplicate_sample_ids: [1] },
     { ...preview, unmatched_sample_ids: null }, { ...preview, failed_rows: [null] }, { ...preview, failed_rows: [failure.row_number] },
     ...Object.entries({ row_number: 0, sample_id: false, code: [], import_error: null, raw_row: ['v'] })
       .map(([key, bad]) => Object.assign({}, preview, { failed_rows: [Object.assign({}, failure, { [key]: bad })] })),
     { ...preview, failed_rows: [{ ...failure, raw_row: { date: 3, sample_id: 'sample' } }] }, { ...preview, preview_token: '' },
+    { ...preview, failed_rows: [{ ...failure, field: 1 }] }, { ...preview, failed_rows: [{ ...failure, value: false }] },
+    { ...preview, failed_rows: [{ ...failure, expected: '2023-05-04' }] }, { ...preview, failed_rows: [{ ...failure, expected: [1] }] },
   ]) {
     fetch.mockResolvedValueOnce(Response.json(invalid))
     // oxlint-disable-next-line eslint/no-await-in-loop -- Stub responses apply in order.

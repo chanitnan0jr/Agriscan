@@ -1700,3 +1700,96 @@ func TestLongRegionStillRejected(t *testing.T) {
 		t.Fatalf("long region: %+v err=%v", res, err)
 	}
 }
+
+func TestFailedRowCarriesFieldValueAndExpected(t *testing.T) {
+	t.Parallel()
+	csv := "sample_id,sub_type,region,province,collection_date,purpose,AFB1\n" +
+		",Rice,Central,Bangkok,2023-05-04,research,1\n" +
+		"LAB-DATE,Rice,Central,Bangkok,31/12/2023,research,1\n" +
+		"LAB-ENUM,Rice,Central,Bangkok,2023-05-04,unknown,1\n" +
+		"LAB-TOX,Rice,Central,Bangkok,2023-05-04,research,N/A\n" +
+		"LAB-REG,Rice,Southern,Chiang Mai,2023-05-04,research,1\n" +
+		"LAB-PROV,Rice,Central,Atlantis,2023-05-04,research,1\n" +
+		"LAB-DUP,Rice,Central,Bangkok,2023-05-04,research,1\n" +
+		"LAB-DUP,Rice,Central,Bangkok,2023-05-04,research,1\n" +
+		"LAB-LONG," + strings.Repeat("x", 101) + ",Central,Bangkok,2023-05-04,research,1\n" +
+		"TEST-1,Rice,Central,Bangkok,2023-05-04,research,1\n"
+	res, err := parseFile("details.csv", strings.NewReader(csv), ModeCreate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatalf("parseFile: %v", err)
+	}
+	want := []struct {
+		code, field, value string
+		expected           []string
+	}{
+		{"MISSING_REQUIRED_FIELD", "sample_id", "", nil},
+		{"INVALID_DATE", "collection_date", "31/12/2023", []string{"2023-05-04"}},
+		{"INVALID_ENUM", "purpose", "unknown", []string{"research", "customer"}},
+		{"INVALID_TOXIN_VALUE", "AFB1", "N/A", []string{"number", "<LOD", "ND"}},
+		{"REGION_MISMATCH", "region", "Southern", []string{"Northern"}},
+		{"INVALID_ENUM", "province", "Atlantis", nil},
+		{"DUPLICATE_IN_FILE", "sample_id", "LAB-DUP", []string{"8"}},
+		{"VALIDATION_ERROR", "sub_type", strings.Repeat("x", 101), []string{"100"}},
+		{"RESERVED_SAMPLE_ID", "sample_id", "TEST-1", nil},
+	}
+	if len(res.FailedRows) != len(want) {
+		t.Fatalf("failed rows = %d, want %d: %+v", len(res.FailedRows), len(want), res.FailedRows)
+	}
+	for i, row := range res.FailedRows {
+		got := want[i]
+		if row.Code != got.code || row.Field != got.field || row.Value != got.value || !slices.Equal(row.Expected, got.expected) {
+			t.Errorf("row %d = %+v, want code=%s field=%s value=%q expected=%v", i, row, got.code, got.field, got.value, got.expected)
+		}
+		if row.ImportError == "" {
+			t.Errorf("row %d lost import_error", i)
+		}
+	}
+
+	short, err := parseFile("short.csv", strings.NewReader("sample_id,AFB1\nLAB-1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(short.FailedRows) != 1 || short.FailedRows[0].Code != "INVALID_COLUMN_COUNT" ||
+		short.FailedRows[0].Value != "1" || !slices.Equal(short.FailedRows[0].Expected, []string{"2"}) {
+		t.Fatalf("column count details: %+v err=%v", short, err)
+	}
+	text, err := parseFile("text.csv", strings.NewReader("sample_id,AFB1\nLAB-\xff,1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(text.FailedRows) != 1 || text.FailedRows[0].Code != "INVALID_TEXT" || text.FailedRows[0].Field != "sample_id" ||
+		!strings.HasPrefix(text.FailedRows[0].ImportError, "column 1 ") {
+		t.Fatalf("invalid text details: %+v err=%v", text, err)
+	}
+	none, err := parseFile("none.csv", strings.NewReader("sample_id,notes\nLAB-1,hello\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(none.FailedRows) != 1 || none.FailedRows[0].Code != "NO_UPDATABLE_FIELDS" {
+		t.Fatalf("no updatable fields: %+v err=%v", none, err)
+	}
+}
+
+func TestMissingColumnsNameOnlyThoseThatLack(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, file, csv string
+		mode            Mode
+		want            []string
+	}{
+		{"create lacks both", "missing.csv", "sample_id,region\nLAB-1,Central\n", ModeCreate, []string{"sub_type", "province"}},
+		{"create lacks province", "noprov.csv", "sample_id,sub_type,region\nLAB-1,Rice,Central\n", ModeCreate, []string{"province"}},
+		{"create lacks sub_type", "nosub.csv", "sample_id,province\nLAB-1,Bangkok\n", ModeCreate, []string{"sub_type"}},
+		{"update lacks sample_id", "nosid.csv", "foo,bar\n1,2\n", ModeUpdate, []string{"sample_id"}},
+		{"thai headers are not the required names", "thai.csv", "รหัส,ชนิด,จังหวัด\nLAB-1,Rice,Bangkok\n", ModeCreate, []string{"sample_id", "sub_type", "province"}},
+		{"repeated extra columns do not fill a missing one", "repeat.csv", "sample_id,sample_id,notes\nLAB-1,LAB-1,x\n", ModeCreate, []string{"sub_type", "province"}},
+		{"unknown columns do not fill a missing one", "unknown.csv", "sample_id,commodityx,จังหวัดx\nLAB-1,Rice,Bangkok\n", ModeCreate, []string{"sub_type", "province"}},
+		{"two header rows still name the missing column", "two.csv", "Sample,AFB1,AFB1\nName,Final Conc.,RT\nLAB-1,1,2\n", ModeCreate, []string{"sub_type", "province"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parseFile(tc.file, strings.NewReader(tc.csv), tc.mode, DefaultMaxFileBytes)
+			var missing MissingColumnsError
+			if !errors.As(err, &missing) || !errors.Is(err, ErrInvalidFileFormat) || !slices.Equal(missing.Columns, tc.want) {
+				t.Fatalf("error = %v missing=%+v, want %v", err, missing, tc.want)
+			}
+			for _, name := range tc.want {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("error %q does not name %s", err, name)
+				}
+			}
+		})
+	}
+}

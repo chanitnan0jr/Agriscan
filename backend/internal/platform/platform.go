@@ -68,6 +68,8 @@ type Problem struct {
 	RequestID string `json:"request_id,omitempty"`
 	// Errors lists per-field validation problems for 422 responses.
 	Errors []FieldError `json:"errors,omitempty"`
+	// MissingColumns names the import columns a file lacks, in the words of the file contract.
+	MissingColumns []string `json:"missing_columns,omitempty"`
 }
 
 // FieldError describes one invalid request field inside a Problem.
@@ -95,6 +97,22 @@ func WriteFieldProblem(w http.ResponseWriter, r *http.Request, status int, code,
 		Detail:    detail,
 		RequestID: RequestIDFromContext(r.Context()),
 		Errors:    fields,
+	})
+}
+
+// WriteMissingColumnsProblem writes an RFC 9457 problem that names the import columns a file lacks.
+func WriteMissingColumnsProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string, columns []string) {
+	w.Header().Set("Content-Type", ProblemContentType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(Problem{
+		Type:           "about:blank",
+		Title:          http.StatusText(status),
+		Status:         status,
+		Code:           code,
+		Detail:         detail,
+		RequestID:      RequestIDFromContext(r.Context()),
+		MissingColumns: columns,
 	})
 }
 

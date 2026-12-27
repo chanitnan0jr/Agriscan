@@ -139,7 +139,8 @@ func TestServicePreviewReportsBlankToxinsAndIgnoredColumns(t *testing.T) {
 		if err != nil || got.TotalRows != 4 || got.ValidRows != 1 || got.BlankToxinCells != 2 ||
 			!slices.Equal(got.UnmatchedSampleIDs, []string{"LAB-MISS"}) ||
 			!slices.Equal(got.IgnoredColumns, []string{"sub_type", "food_feed_type"}) || len(got.FailedRows) != 2 ||
-			got.FailedRows[0].Code != "INVALID_TOXIN_VALUE" || got.FailedRows[1].Code != "SCOPE_FORBIDDEN" {
+			got.FailedRows[0].Code != "INVALID_TOXIN_VALUE" || got.FailedRows[1].Code != "SCOPE_FORBIDDEN" ||
+			got.FailedRows[1].Field != "sample_id" || got.FailedRows[1].Value != "LAB-OTHER" {
 			t.Fatalf("update preview = %+v, err=%v", got, err)
 		}
 	})

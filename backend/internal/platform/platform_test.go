@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -413,6 +414,23 @@ func TestWriteFieldProblem(t *testing.T) {
 	platform.WriteProblem(rec, req, http.StatusBadRequest, "VALIDATION_ERROR", "bad")
 	if strings.Contains(rec.Body.String(), `"errors"`) {
 		t.Fatalf("plain problems must omit errors: %s", rec.Body.String())
+	}
+}
+
+func TestWriteMissingColumnsProblem(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/x", nil)
+	platform.WriteMissingColumnsProblem(rec, req, http.StatusUnprocessableEntity, "INVALID_FILE_FORMAT", "missing province", []string{"province"})
+	var got platform.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusUnprocessableEntity ||
+		got.Code != "INVALID_FILE_FORMAT" || !slices.Equal(got.MissingColumns, []string{"province"}) {
+		t.Fatalf("missing columns problem = %d %+v err=%v", rec.Code, got, err)
+	}
+	rec = httptest.NewRecorder()
+	platform.WriteProblem(rec, req, http.StatusBadRequest, "VALIDATION_ERROR", "bad")
+	if strings.Contains(rec.Body.String(), `"missing_columns"`) {
+		t.Fatalf("plain problems must omit missing_columns: %s", rec.Body.String())
 	}
 }
 

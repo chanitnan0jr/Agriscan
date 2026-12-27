@@ -18,7 +18,9 @@ import { StatStrip } from '../../shared/ui/StatStrip'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
   | 'verifyAgain' | 'busy' | 'tooSlow' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
-type Failure = { key: FailureKey; detail?: string; requestId?: string | null }
+type Failure =
+  | { key: FailureKey; detail?: string; requestId?: string | null }
+  | { key: 'missingColumns'; missing: readonly string[]; requestId?: string | null }
 
 type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; blanksConfirmed: boolean; error?: Failure }
 type Choosing =
@@ -53,6 +55,9 @@ function requestProblem(error: unknown): Failure | null {
   if (error.status === 403) return { key: 'denied', requestId }
   const key = reportedProblems.get(error.code)
   if (!key) return null
+  if (key === 'invalidFormat' && error.missingColumns.length) {
+    return { key: 'missingColumns', requestId, missing: error.missingColumns }
+  }
   return key === 'invalidFormat' || key === 'invalidRequest'
     ? { key, requestId, detail: error.detail }
     : { key, requestId }
@@ -62,8 +67,10 @@ function FailureMessage({ failure, signInAgain }: { failure: Failure; signInAgai
   const { locale } = useLocale()
   return (
     <div role="alert" className="import-error">
-      <p>{importCopy[locale][failure.key]}</p>
-      {failure.detail && <p>{failure.detail}</p>}
+      <p>{failure.key === 'missingColumns'
+        ? importCopy[locale].missingColumns.replace('{columns}', failure.missing.join(', '))
+        : importCopy[locale][failure.key]}</p>
+      {failure.key !== 'missingColumns' && failure.detail && <p>{failure.detail}</p>}
       <RequestId value={failure.requestId} />
       {failure.key === 'expired' && <button type="button" className="ws-control" onClick={signInAgain}>{appCopy[locale].signIn}</button>}
     </div>
