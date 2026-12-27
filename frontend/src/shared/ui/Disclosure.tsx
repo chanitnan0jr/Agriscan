@@ -23,11 +23,20 @@ export function Disclosure({ label, children, className = '', triggerClassName =
         trigger.current?.focus()
       }
     }
+    function left(event: FocusEvent) {
+      const root = details.current
+      const next = event.relatedTarget
+      if (!root?.open || !(event.target instanceof Node) || !root.contains(event.target)) return
+      if (!(next instanceof Node) || root.contains(next)) return
+      root.open = false
+    }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
+    document.addEventListener('focusout', left)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', escape)
+      document.removeEventListener('focusout', left)
     }
   }, [open])
 
