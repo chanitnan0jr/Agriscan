@@ -7,6 +7,7 @@ import { PageHeading } from '../../shared/ui/PageHeading'
 import { StatStrip } from '../../shared/ui/StatStrip'
 import { PublicCoContamination } from './PublicCoContamination'
 import { PublicHeatmap } from './PublicHeatmap'
+import PublicProvinceMap from './PublicProvinceMap'
 import { PublicRateTable } from './PublicRateTable'
 import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
@@ -80,9 +81,12 @@ function Regional({ sections }: { sections: Sections }) {
   const { provinces, regions } = sections.regional
   return (
     <Section id="public-regional" title={t.regional} empty={provinces.length === 0 && regions.length === 0}>
-      <div className="ws-surface-body">
-        <PublicRateTable caption={t.regions} labels={{ name: t.region, total: t.samples }}
-          rows={regions.map((row) => ({ key: row.region, name: row.region, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
+      <div className="ws-surface-body public-regional-overview">
+        <PublicProvinceMap rows={provinces} />
+        <div className="ws-surface-body public-regions">
+          <PublicRateTable caption={t.regions} labels={{ name: t.region, total: t.samples }}
+            rows={regions.map((row) => ({ key: row.region, name: row.region, total: row.sample_count, positive: row.positive_count, pct: row.positive_pct }))} />
+        </div>
       </div>
       <div className="ws-surface-body">
         <PublicRateTable caption={t.provinces} labels={{ name: t.province, detail: t.dominantToxin, total: t.samples }}

@@ -15,7 +15,7 @@ export type RiskLevel = (typeof levels)[number]
 /** None to Critical, for legends that list every level. */
 export const riskLevels: readonly RiskLevel[] = levels
 
-/** Groups under this many samples are shown de-emphasised and never ranked. The public page shows them like any other. */
+/** Groups under this many samples are marked on both maps and in the internal dashboard, and never ranked there. The public page still shows their numbers. */
 export const MIN_GROUP_SIZE = 5
 export const isSmallGroup = (sampleCount: number) => sampleCount < MIN_GROUP_SIZE
 /** For a sort: small groups after the others. */

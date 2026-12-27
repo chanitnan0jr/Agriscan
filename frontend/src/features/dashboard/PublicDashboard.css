@@ -31,3 +31,46 @@
 .public-notices { display: grid; gap: 0.5rem; }
 .public-dashboard .ws-surface-body > p + section { margin-top: 0.75rem; }
 .public-dashboard .ws-table-scroll { position: relative; }
+
+@media (width < 1024px) {
+  .public-regional-overview.ws-surface-body { padding: 0; }
+}
+@media (width >= 1024px) {
+  .public-regional-overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr); gap: 0.75rem 1.5rem; }
+  .public-regional-overview > .ws-surface-body { padding: 0; border: 0; }
+  .public-province-map { grid-row: 1 / span 3; display: grid; grid-template-rows: subgrid; }
+  .public-regions { grid-column: 2; grid-row: 2 / span 2; align-self: start; }
+  .public-regions .ws-table :is(th, td) { padding-inline: 0.375rem; }
+  .public-regions .ws-table thead th { white-space: normal; }
+  .public-regions .ws-table tbody th { overflow-wrap: break-word; }
+  .public-regions .public-rate { display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; min-width: 0; }
+  .public-regions .public-bar { flex: none; min-width: 0; }
+  .public-province-map .public-map-frame { height: 30rem; margin-top: 0; }
+  .public-province-map .public-map-legend { margin-top: 0; }
+}
+
+.public-map-frame { position: relative; isolation: isolate; container-type: inline-size; height: 26rem; margin-top: 0.75rem; overflow: hidden; border: 1px solid var(--ws-border); border-radius: 8px; background: var(--dashboard-map-bg); }
+.public-map-frame .leaflet-container { background: var(--dashboard-map-bg); font: inherit; }
+/* Preserve vertical scrolling even if a mouse previously enabled Leaflet dragging. */
+.public-dashboard .public-map-frame .leaflet-container.leaflet-touch-zoom { touch-action: pan-y; }
+@media (any-hover: hover) {
+  .public-map-frame .leaflet-container:not(.leaflet-grab) { cursor: grab; }
+}
+.public-map-frame .leaflet-interactive { cursor: inherit; }
+.public-map-frame .leaflet-tooltip { inline-size: max-content; max-inline-size: calc(50cqi - 0.625rem); white-space: normal; overflow-wrap: anywhere; background: var(--color-surface); border-color: var(--color-surface); color: var(--color-body); font-variant-numeric: tabular-nums; }
+.public-map-frame .leaflet-tooltip-left::before { border-left-color: var(--color-surface); }
+.public-map-frame .leaflet-tooltip-right::before { border-right-color: var(--color-surface); }
+.public-map-frame .leaflet-container .leaflet-control-attribution { background: var(--color-surface); color: var(--color-muted); font-size: 0.75rem; padding-inline: 0.375rem; }
+.public-map-frame .leaflet-container .leaflet-control-attribution a { color: var(--color-brand); }
+/* The frame cuts off an outline outside the map, and the tiles cover one inside it: draw it above them. */
+.public-map-frame .leaflet-container:focus-visible { outline: none; }
+.public-map-frame .leaflet-container:focus-visible::after { content: ""; position: absolute; z-index: 1001; inset: 0; pointer-events: none; outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.public-map-frame .leaflet-control-attribution a:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 0; }
+.app-dark .public-map-frame .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.75) contrast(0.9); }
+.public-map-frame .dash-map-zoom { position: absolute; z-index: 1000; inset-inline-start: 0.75rem; bottom: 1.75rem; display: flex; gap: 0.25rem; }
+.public-map-frame .dash-map-zoom .ws-control { width: 2.75rem; padding: 0; }
+.public-map-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.75rem; color: var(--color-body); font-size: 0.8125rem; }
+.public-map-legend li { display: inline-flex; align-items: center; gap: 0.375rem; }
+.public-map-legend i { width: 0.75rem; height: 0.75rem; flex-shrink: 0; border: 1px solid var(--dashboard-chart-outline); border-radius: 3px; }
+.public-map-legend i[data-mark="small"] { border-style: dashed; background: color-mix(in srgb, var(--dashboard-chart-risk-medium) 40%, transparent); }
+.public-map-legend i[data-mark="nodata"] { border-style: dotted; background: var(--dashboard-chart-nodata); }
