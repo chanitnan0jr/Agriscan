@@ -76,7 +76,7 @@
 
 **สมมติฐานสำหรับเริ่มพัฒนา** ใช้หนึ่งฐานข้อมูลต่อหนึ่งแล็บ ผู้กรอกระบุ `region` และ `province` ในโหมดลงทะเบียน เก็บทศนิยมตามความละเอียดที่ไฟล์ให้มา หากเปลี่ยนมาใช้ฐานเดียวกันหลายแล็บ ให้ทบทวนขอบเขต `lab_all_samples` และความเป็นเอกลักษณ์ของ `sample_id` ก่อน [Permission Matrix](PermissionMatrix/README.md#matrix) · [Database ERD](DatabaseERD/README.md)
 
-**ก่อนสลับระบบ** ทดสอบบัญชีผู้ใช้ใหม่ (Argon2id + Google OIDC โดยไม่ต้องทำ legacy Django PBKDF2 migration เพราะไม่มีผู้ใช้เก่าที่ต้องย้ายรหัสผ่าน) ปล่อย publisher/ตัวอ่าน/ตัวตรวจ Snapshot v2 ตามลำดับ และซ้อมกู้ dump ลง PostgreSQL 16 จุดกู้คืนอ้างอิงสำเนาที่กู้ได้จริง ส่วน 5 นาทีเป็นเวลาตั้งงานสำรอง [ย้ายบัญชี](DatabaseERD/README.md#account-migration) · [สลับ Snapshot](TechStack/Infrastructure.md#snapshot-cutover) · [จุดกู้คืน](TechStack/Infrastructure.md#backup-recovery-point)
+**ก่อนสลับระบบ** ทดสอบบัญชีผู้ใช้ใหม่ (Argon2id + Google OIDC โดยไม่ต้องทำ legacy Django PBKDF2 migration เพราะไม่มีผู้ใช้เก่าที่ต้องย้ายรหัสผ่าน) เผยแพร่ Snapshot v2 ครั้งแรกตามลำดับ และซ้อมกู้ dump ลง PostgreSQL 16 จุดกู้คืนอ้างอิงสำเนาที่กู้ได้จริง ส่วน 5 นาทีเป็นเวลาตั้งงานสำรอง [ย้ายบัญชี](DatabaseERD/README.md#account-migration) · [เผยแพร่ Snapshot](TechStack/Infrastructure.md#snapshot-cutover) · [จุดกู้คืน](TechStack/Infrastructure.md#backup-recovery-point)
 
 ---
 
