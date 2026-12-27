@@ -47,6 +47,8 @@ var (
 	ErrProcessOutOfOrder = errors.New("process step is out of order")
 	// ErrProcessComplete indicates the process already reached completed (409 PROCESS_COMPLETE).
 	ErrProcessComplete = errors.New("process is already completed")
+	// ErrProcessAtStart indicates the first step, which cannot be taken back (409 PROCESS_AT_START).
+	ErrProcessAtStart = errors.New("process is already at its first step")
 )
 
 // ProcessLog is one entry of a sample's process timeline. ConductedBy is the account that recorded the step;
@@ -126,6 +128,49 @@ func (r ProcessStepRequest) Normalize() (ProcessStepInput, error) {
 	}
 	if err := v.err(); err != nil {
 		return ProcessStepInput{}, err
+	}
+	return in, nil
+}
+
+// ProcessStepReversalRequest is the body of POST /api/v1/samples/{sample_id}/process-step-reversals.
+type ProcessStepReversalRequest struct {
+	State     string    `json:"state"`
+	Reason    string    `json:"reason"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ProcessStepReversalInput is a validated take-back command. State is the latest step the caller saw.
+type ProcessStepReversalInput struct {
+	State             string
+	Reason            string
+	ExpectedUpdatedAt time.Time
+}
+
+// checkReverse verifies want is still the latest step and that it is not registered.
+func checkReverse(latest, want string) error {
+	if latest != want {
+		return ErrProcessOutOfOrder
+	}
+	if latest == registeredState {
+		return ErrProcessAtStart
+	}
+	return nil
+}
+
+// Normalize validates a take-back request.
+func (r ProcessStepReversalRequest) Normalize() (ProcessStepReversalInput, error) {
+	v := &validator{}
+	state := strings.ToLower(v.required("state", r.State, maxLabelLen))
+	if state != "" && !slices.ContainsFunc(processSteps, func(s ProcessStep) bool { return s.State == state }) {
+		v.add("state", "INVALID_ENUM", "invalid state %q", state)
+	}
+	in := ProcessStepReversalInput{
+		State:             state,
+		Reason:            v.required("reason", r.Reason, maxNotesLen),
+		ExpectedUpdatedAt: r.UpdatedAt,
+	}
+	if err := v.err(); err != nil {
+		return ProcessStepReversalInput{}, err
 	}
 	return in, nil
 }

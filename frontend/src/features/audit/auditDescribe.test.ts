@@ -28,6 +28,8 @@ it.each([
   ['auth.sign_in_failed', { method: 'password', reason: 'wrong_password' }, 'Sign-in with password: wrong password', 'เข้าสู่ระบบด้วยรหัสผ่าน: รหัสผ่านไม่ถูกต้อง'],
   ['sample.process_step', { process: { from: null, to: 'analyzing' } }, 'Moved a sample to "Analyzing"', 'เลื่อนตัวอย่างไปขั้น "กำลังวิเคราะห์"'],
   ['sample.process_step', {}, 'Moved a sample to "—"', 'เลื่อนตัวอย่างไปขั้น "—"'],
+  ['sample.process_step_back', { process: { from: 'preparing', to: 'registered' } }, 'Took a sample back from "Preparing"', 'ถอยตัวอย่างจากขั้น "กำลังเตรียม"'],
+  ['sample.process_step_back', {}, 'Took a sample back from "—"', 'ถอยตัวอย่างจากขั้น "—"'],
   ['sample.export_records', { format: 'csv', row_count: 12 }, 'Exported records as CSV (12 rows)', 'ส่งออกข้อมูลเป็น CSV (12 แถว)'],
   ['sample.export_records', { format: 'xlsx', row_count: 0, aborted: true }, 'Exported records as XLSX (0 rows) · Stopped early', 'ส่งออกข้อมูลเป็น XLSX (0 แถว) · หยุดก่อนเสร็จ'],
   ['auth.sign_out', {}, 'Signed out', 'ออกจากระบบ'],
@@ -92,6 +94,16 @@ it('keeps a row per step even when a state repeats, and skips what is not a step
   expect(new Set(changes.map((row) => row.key)).size).toBe(2)
 })
 
+it('reads the removed process step of a take-back, with its reason', () => {
+  expect(rows({
+    process: { from: 'prepared', to: 'preparing' },
+    removed: { state: 'prepared', test_id: 'T-9', notes: 'ran twice', performed_by: 'Nok', conducted_by_id: 7, created_at: '2026-01-05T03:05:00Z' },
+    reason: 'approved by mistake',
+  })).toEqual(['Process step: Prepared > Preparing', 'Process step · Prepared: 05/01/2026 10:05 · Account #7 · Performed by: Nok · Test ID: T-9 · ran twice > —'])
+  expect(facts({ reason: 'approved by mistake' })).toEqual(['Reason: approved by mistake'])
+  expect(facts({ removed: 'odd' })).toEqual(['removed: odd'])
+})
+
 it('shows account changes and the process step', () => {
   expect(rows({
     name: { from: 'A', to: 'B' }, role: { from: 'researcher', to: 'administrator' }, is_active: { from: true, to: false },
@@ -149,9 +161,10 @@ const written = [
   // the fields of a sample
   'recorded_by_id', 'received_at', 'created_at', 'result_units', 'result_notes', 'process_logs',
   'district', 'collection_date', 'purpose', 'sample_type', 'processing_type', 'screening_result', 'collected_by', 'additional_info',
+  'removed',
 ]
 /** These hold other keys, so they never appear as a label themselves. */
-const containers = new Set(['fields', 'results', 'results_deleted', 'filters', 'process_logs'])
+const containers = new Set(['fields', 'results', 'results_deleted', 'filters', 'process_logs', 'removed'])
 
 it.each(['en', 'th'] as const)('has a label for every metadata field the backend writes (%s)', (locale) => {
   const labels = written.filter((key) => !containers.has(key))

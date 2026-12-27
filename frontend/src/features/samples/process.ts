@@ -21,6 +21,14 @@ export function nextProcessState(current: ProcessState | null): ProcessState | n
   return processStates[current === null ? 0 : processStates.indexOf(current) + 1] ?? null
 }
 
+/** The step that remains after taking back the latest log, or null when only registered is left (or a state this app does not know). */
+export function previousProcessState(logs: readonly ProcessLog[]): ProcessState | null {
+  const latest = currentProcessState(logs)
+  if (latest === null || latest === 'registered') return null
+  const remaining = logs.at(-2)?.state
+  return remaining !== undefined && isProcessState(remaining) ? remaining : null
+}
+
 export type AdvanceFailure =
   | WriteFailure
   | { readonly kind: 'order' }
@@ -31,6 +39,31 @@ export function classifyAdvanceError(error: unknown): AdvanceFailure {
   if (error instanceof ApiError && error.code === 'PROCESS_STEP_OUT_OF_ORDER') return { kind: 'order' }
   if (error instanceof ApiError && error.code === 'PROCESS_COMPLETE') return { kind: 'complete' }
   return classifyWriteError(error)
+}
+
+export type ReverseFailure =
+  | WriteFailure
+  | { readonly kind: 'order' }
+  | { readonly kind: 'start' }
+
+/** Maps a take-back error onto what the dialog should show; the two reverse conflicts have their own messages. */
+export function classifyReverseError(error: unknown): ReverseFailure {
+  if (error instanceof ApiError && error.code === 'PROCESS_STEP_OUT_OF_ORDER') return { kind: 'order' }
+  if (error instanceof ApiError && error.code === 'PROCESS_AT_START') return { kind: 'start' }
+  return classifyWriteError(error)
+}
+
+/** Field errors of a 422 for the take-back reason, keyed by input name. */
+export function reverseFieldErrors(failure: ReverseFailure | null): Readonly<Record<string, FieldError>> {
+  const byField: Record<string, FieldError> = {}
+  if (failure?.kind !== 'invalid') return byField
+  for (const error of failure.errors) if (error.field === 'reason') byField[error.field] = error
+  return byField
+}
+
+/** POST body: the latest state the page showed, the trimmed reason and the version. */
+export function reverseBody(state: ProcessState, reason: string, updatedAt: string): SampleWriteBody {
+  return { state, reason: reason.trim(), updated_at: updatedAt }
 }
 
 /** The optional inputs of the approval card, by API name. */

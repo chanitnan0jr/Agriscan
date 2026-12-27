@@ -8,7 +8,8 @@ GRANT SELECT, INSERT, DELETE ON user_sessions TO agriscan_app;
 GRANT UPDATE (expires_at) ON user_sessions TO agriscan_app;
 GRANT SELECT, INSERT, UPDATE ON user_auth_providers, samples, mycotoxin_results, external_weather_cache TO agriscan_app;
 GRANT DELETE ON user_auth_providers, samples, mycotoxin_results TO agriscan_app;
-GRANT SELECT, INSERT ON sample_process_logs TO agriscan_app;
+-- Taking back the latest approved step removes that one row; earlier steps stay.
+GRANT SELECT, INSERT, DELETE ON sample_process_logs TO agriscan_app;
 -- Import jobs are the history of imported files: the worker updates them and nothing removes them.
 GRANT SELECT, INSERT, UPDATE ON import_jobs TO agriscan_app;
 -- The activity log page reads every column; rows are never changed or removed by the application.

@@ -154,7 +154,7 @@ git apply /path/to/fixes.patch
 |---|---|
 | [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck` / `snapshot` / `create-admin`), wiring routes, timeouts, rate limiters, Docker runtime |
 | [`internal/platform`](./backend/internal/platform/README.md) | RFC 9457 `WriteProblem`, `SecurityHeaders`, `OriginVerify`, `IPRateLimiter`, `HMACSigner` |
-| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 5 บทบาทบัญชี + `guest` × 13 Actions, `ScopeFilter`, Middleware `Require(action)` |
+| [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 5 บทบาทบัญชี + `guest` × 14 Actions, `ScopeFilter`, Middleware `Require(action)` |
 | [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh`, session ต่ออุปกรณ์ (`user_sessions`), Bearer middleware, Google OIDC |
 | [`internal/users`](./backend/internal/users/README.md) | จัดการบัญชีโดย Administrator (`user:manage`), รหัสผ่านชั่วคราว, Administrator คนแรก, `audit_logs` |
 | [`internal/audit`](./backend/internal/audit/README.md) | Activity log: catalog ของ action, ตัวเขียน `audit_logs` ตัวเดียว, `GET /api/v1/audit-logs` (`audit:view`) |

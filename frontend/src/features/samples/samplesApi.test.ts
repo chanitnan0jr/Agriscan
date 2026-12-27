@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  advanceProcess, createSample, deleteSample, deleteSamples, exportSamples, getSample, listSampleFilterOptions, listSamples, saveSampleFile, toxinFamilies,
+  advanceProcess, createSample, deleteSample, deleteSamples, exportSamples, getSample, listSampleFilterOptions, listSamples, reverseProcess, saveSampleFile, toxinFamilies,
   updateSample,
 } from './samplesApi'
 
@@ -280,6 +280,22 @@ describe('sample writes', () => {
     expect(init?.body).toBe(JSON.stringify(body))
     await expect(advanceProcess('A', body, 'token')).rejects.toThrow('Invalid sample response')
     await expect(advanceProcess('A', body, 'token')).rejects.toMatchObject({ status: 409, code: 'PROCESS_STEP_OUT_OF_ORDER' })
+  })
+
+  it('POSTs the latest step and reason to the encoded process-step-reversals path', async () => {
+    const refreshed = { ...detail, process_logs: [processLog] }
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(refreshed))
+      .mockResolvedValueOnce(Response.json({ ...detail, process_logs: 'x' }))
+      .mockResolvedValueOnce(Response.json({ code: 'PROCESS_AT_START' }, { status: 409 }))
+    const body = { state: 'preparing', reason: 'wrong step', updated_at: detail.updated_at }
+    expect(await reverseProcess('A/B #1', body, 'token')).toEqual(refreshed)
+    const [url, init] = request.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/samples/A%2FB%20%231/process-step-reversals')
+    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token' } })
+    expect(init?.body).toBe(JSON.stringify(body))
+    await expect(reverseProcess('A', body, 'token')).rejects.toThrow('Invalid sample response')
+    await expect(reverseProcess('A', body, 'token')).rejects.toMatchObject({ status: 409, code: 'PROCESS_AT_START' })
   })
 })
 

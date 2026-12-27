@@ -330,7 +330,8 @@ var goTypes = map[string]any{
 	"SampleLocation": samples.SampleLocation{}, "Toxin": samples.Toxin{}, "ProvinceOption": samples.ProvinceOption{},
 	"SampleFilterOptions": samples.FilterOptions{}, "CreateSampleRequest": samples.CreateRequest{},
 	"PatchSampleRequest": samples.PatchRequest{}, "DeleteSamplesRequest": samples.DeleteSamplesRequest{}, "ProcessStepRequest": samples.ProcessStepRequest{},
-	"PrefillRequest": ingestion.PrefillRequest{}, "FailedRow": ingestion.FailedRow{},
+	"ProcessStepReversalRequest": samples.ProcessStepReversalRequest{},
+	"PrefillRequest":             ingestion.PrefillRequest{}, "FailedRow": ingestion.FailedRow{},
 	"PreviewResponse": ingestion.PreviewResponse{}, "ImportJob": ingestion.Job{},
 	"ImportJobDetail": importJobDetail{}, "ImportJobPage": ingestion.JobPage{},
 	"DashboardResponse": dashboard.Response{}, "DashboardSections": dashboard.Sections{}, "DateRange": dashboard.DateRange{},
@@ -656,7 +657,7 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 	bound("samples.maxCollectedByLen", "CreateSampleRequest.collected_by maxLength", "PatchSampleRequest.collected_by maxLength")
 	bound("samples.maxAdditionalLen", "CreateSampleRequest.additional_info maxLength", "PatchSampleRequest.additional_info maxLength")
 	bound("samples.maxTestIDLen", "ProcessStepRequest.test_id maxLength")
-	bound("samples.maxNotesLen", "ProcessStepRequest.notes maxLength")
+	bound("samples.maxNotesLen", "ProcessStepRequest.notes maxLength", "ProcessStepReversalRequest.reason maxLength")
 	bound("samples.maxPerformedByLen", "ProcessStepRequest.performed_by maxLength")
 	bound("samples.DefaultMaxFilterValues", "parameter region maxItems", "parameter province maxItems", "parameter sub_type maxItems")
 	bound("samples.DefaultMaxDelete", "DeleteSamplesRequest.sample_ids maxItems")

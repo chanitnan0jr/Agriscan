@@ -28,6 +28,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/samples", platform.NoStore(rbac.Require(rbac.ActionSampleCreate)(http.HandlerFunc(h.create))))
 	mux.Handle("PATCH /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleEdit)(http.HandlerFunc(h.update))))
 	mux.Handle("POST /api/v1/samples/{sample_id}/process-steps", platform.NoStore(rbac.Require(rbac.ActionSampleAdvanceProcess)(http.HandlerFunc(h.advanceProcess))))
+	mux.Handle("POST /api/v1/samples/{sample_id}/process-step-reversals", platform.NoStore(rbac.Require(rbac.ActionSampleReverseProcess)(http.HandlerFunc(h.reverseProcess))))
 	mux.Handle("DELETE /api/v1/samples/{sample_id}", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.delete))))
 	mux.Handle("POST /api/v1/sample-deletions", platform.NoStore(rbac.Require(rbac.ActionSampleDelete)(http.HandlerFunc(h.deleteSamples))))
 	mux.Handle("GET /api/v1/samples", platform.NoStore(requireView(http.HandlerFunc(h.list))))
@@ -163,6 +164,20 @@ func (h *Handler) advanceProcess(w http.ResponseWriter, r *http.Request) {
 	platform.WriteJSON(w, http.StatusOK, detail)
 }
 
+func (h *Handler) reverseProcess(w http.ResponseWriter, r *http.Request) {
+	var req ProcessStepReversalRequest
+	if !platform.DecodeJSONBody(w, r, &req, maxWriteBodyBytes) {
+		return
+	}
+	sf, _ := rbac.ScopeFilterFromContext(r.Context())
+	detail, err := h.svc.ReverseProcess(r.Context(), sf, r.PathValue("sample_id"), req)
+	if err != nil {
+		writeMutationProblem(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, http.StatusOK, detail)
+}
+
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	sf, _ := rbac.ScopeFilterFromContext(r.Context())
 	if err := h.svc.Delete(r.Context(), sf, r.PathValue("sample_id")); err != nil {
@@ -218,9 +233,11 @@ func writeMutationProblem(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrVersionConflict):
 		platform.WriteProblem(w, r, http.StatusConflict, "VERSION_CONFLICT", "sample was modified since you loaded it; reload and retry")
 	case errors.Is(err, ErrProcessOutOfOrder):
-		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER", "only the next process step can be approved; reload to see the current step")
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER", "only the next process step can be approved and only the latest step can be taken back; reload to see the current step")
 	case errors.Is(err, ErrProcessComplete):
 		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_COMPLETE", "all process steps are already completed")
+	case errors.Is(err, ErrProcessAtStart):
+		platform.WriteProblem(w, r, http.StatusConflict, "PROCESS_AT_START", "the first process step cannot be taken back")
 	default:
 		platform.WriteProblem(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "failed to save sample")
 	}

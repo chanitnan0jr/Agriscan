@@ -215,7 +215,7 @@ function DetailContent({ query, criteria, onApproved }: {
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
-  const { signInAgain, canAdvanceProcess, editScope, userId } = useOutletContext<SamplesOutletContext>()
+  const { signInAgain, canAdvanceProcess, canReverseProcess, editScope, userId } = useOutletContext<SamplesOutletContext>()
 
   if (query.isPending) {
     return (
@@ -245,7 +245,7 @@ function DetailContent({ query, criteria, onApproved }: {
           />
         </div>
         <aside className="sample-detail-aside">
-          {canAdvanceProcess && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
+          {(canAdvanceProcess || canReverseProcess) && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
           <ProcessTimeline logs={query.data.process_logs} flagged={query.data.status === 'flagged'} />
         </aside>
       </div>

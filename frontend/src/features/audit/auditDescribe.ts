@@ -133,6 +133,7 @@ export function describeMetadata(entry: AuditEntry, locale: Locale): { changes: 
     const nested = isRecord(value) && !Array.isArray(value) ? nestedChanges(key, value, locale) : null
     if (nested) changes.push(...nested)
     else if (key === 'process_logs' && Array.isArray(value)) changes.push(...stepChanges(value, locale))
+    else if (key === 'removed' && isRecord(value)) changes.push(...stepChanges([value], locale))
     // Before the diff test: export filters have `from` and `to` too, and they are a date range, not a change.
     else if (key === 'filters' && isRecord(value)) Object.entries(value).forEach(([name, item]) => fact(name, item))
     else if (isDiff(value)) changes.push(change(key, translate(labels, key), value.from, value.to, locale))
@@ -180,7 +181,7 @@ export function summary(entry: AuditEntry, locale: Locale): string {
   const values: Readonly<Record<string, string>> = {
     method: formatValue('method', method, locale),
     reason: formatValue('reason', reason, locale),
-    step: formatValue('process', isDiff(process) ? process.to : null, locale),
+    step: formatValue('process', isDiff(process) ? (entry.action === 'sample.process_step_back' ? process.from : process.to) : null, locale),
     format: formatValue('format', format, locale),
     rows: formatValue('row_count', row_count, locale),
   }

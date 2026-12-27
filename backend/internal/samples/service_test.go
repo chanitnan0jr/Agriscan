@@ -22,10 +22,15 @@ type stubStore struct {
 	deleteFn     func(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
 	deleteManyFn func(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error
 	advanceFn    func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
+	reverseFn    func(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error)
 }
 
 func (s *stubStore) AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error) {
 	return s.advanceFn(ctx, sampleID, scope, in)
+}
+
+func (s *stubStore) ReverseProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error) {
+	return s.reverseFn(ctx, sampleID, scope, in)
 }
 
 func (s *stubStore) CreateSample(ctx context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
@@ -397,6 +402,38 @@ func TestServiceWrites(t *testing.T) {
 			t.Fatalf("AdvanceProcess: id=%q in=%+v detail=%+v err=%v", gotID, gotIn, detail, err)
 		}
 		if _, err := svc.AdvanceProcess(ctx, scope, "ERR", ProcessStepRequest{UpdatedAt: stamp, State: "preparing"}); !errors.Is(err, ErrProcessComplete) {
+			t.Errorf("store error not propagated: %v", err)
+		}
+	})
+
+	t.Run("ReverseProcess validates id, updated_at and body before the store, then forwards the trimmed reason", func(t *testing.T) {
+		t.Parallel()
+		var gotID string
+		var gotIn ProcessStepReversalInput
+		svc := NewService(&stubStore{reverseFn: func(_ context.Context, id string, _ rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error) {
+			gotID, gotIn = id, in
+			if id == "ERR" {
+				return SampleDetail{}, ErrProcessAtStart
+			}
+			return SampleDetail{}, nil
+		}}, Config{MaxFilterValues: 20})
+		if _, err := svc.ReverseProcess(ctx, scope, " ", ProcessStepReversalRequest{}); !errors.Is(err, ErrValidation) {
+			t.Errorf("blank id err = %v", err)
+		}
+		if _, err := svc.ReverseProcess(ctx, scope, "A", ProcessStepReversalRequest{State: "preparing", Reason: "why"}); !errors.Is(err, ErrVersionRequired) {
+			t.Errorf("missing updated_at err = %v", err)
+		}
+		if _, err := svc.ReverseProcess(ctx, scope, "A", ProcessStepReversalRequest{UpdatedAt: stamp, State: "done", Reason: "why"}); issueFields(t, err)["state"] != "INVALID_ENUM" {
+			t.Errorf("bad state err = %v", err)
+		}
+		if _, err := svc.ReverseProcess(ctx, scope, "A", ProcessStepReversalRequest{UpdatedAt: stamp, State: "preparing", Reason: "  "}); issueFields(t, err)["reason"] != "MISSING_REQUIRED_FIELD" {
+			t.Errorf("blank reason err = %v", err)
+		}
+		detail, err := svc.ReverseProcess(ctx, scope, " A ", ProcessStepReversalRequest{UpdatedAt: stamp, State: "Preparing", Reason: " wrong "})
+		if err != nil || detail.ProcessLogs == nil || gotID != "A" || gotIn.State != "preparing" || gotIn.Reason != "wrong" || !gotIn.ExpectedUpdatedAt.Equal(stamp) {
+			t.Fatalf("ReverseProcess: id=%q in=%+v detail=%+v err=%v", gotID, gotIn, detail, err)
+		}
+		if _, err := svc.ReverseProcess(ctx, scope, "ERR", ProcessStepReversalRequest{UpdatedAt: stamp, State: "registered", Reason: "why"}); !errors.Is(err, ErrProcessAtStart) {
 			t.Errorf("store error not propagated: %v", err)
 		}
 	})

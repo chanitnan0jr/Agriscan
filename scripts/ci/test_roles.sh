@@ -44,7 +44,10 @@ DELETE FROM users WHERE email = 'ci-perms2@example.test';
 INSERT INTO samples (sample_id, sub_type, region, province) VALUES ('CI-PERMS', 'rice', 'Central', 'Bangkok');
 INSERT INTO mycotoxin_results (sample_id, toxin_code, value) SELECT id, 'AFB1', 1 FROM samples WHERE sample_id = 'CI-PERMS';
 INSERT INTO sample_process_logs (sample_id, state) SELECT id, 'registered' FROM samples WHERE sample_id = 'CI-PERMS';
+INSERT INTO sample_process_logs (sample_id, state) SELECT id, 'preparing' FROM samples WHERE sample_id = 'CI-PERMS';
 SELECT state, performed_by FROM sample_process_logs LIMIT 1;
+-- Taking back the latest approved step removes that one row.
+DELETE FROM sample_process_logs WHERE state = 'preparing' AND sample_id = (SELECT id FROM samples WHERE sample_id = 'CI-PERMS');
 -- Editing a sample can remove one result, and reads what it removed for the activity log.
 DELETE FROM mycotoxin_results WHERE toxin_code = 'AFB1' AND sample_id = (SELECT id FROM samples WHERE sample_id = 'CI-PERMS') RETURNING *;
 DELETE FROM samples WHERE sample_id = 'CI-PERMS';
@@ -63,6 +66,7 @@ BEGIN
      OR has_table_privilege('agriscan_app','audit_logs','DELETE')
      OR has_table_privilege('agriscan_app','audit_logs','TRUNCATE')
      OR has_table_privilege('agriscan_app','import_jobs','DELETE')
+     OR NOT has_table_privilege('agriscan_app','sample_process_logs','DELETE')
      OR has_column_privilege('agriscan_app','user_sessions','user_id','UPDATE')
      OR has_table_privilege('agriscan_backup','samples','INSERT')
      OR NOT has_table_privilege('agriscan_backup','samples','SELECT') THEN

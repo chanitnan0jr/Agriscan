@@ -74,6 +74,10 @@ func (stubSamplesStore) AdvanceProcess(context.Context, string, rbac.ScopeFilter
 	return samples.SampleDetail{}, nil
 }
 
+func (stubSamplesStore) ReverseProcess(context.Context, string, rbac.ScopeFilter, samples.ProcessStepReversalInput) (samples.SampleDetail, error) {
+	return samples.SampleDetail{}, nil
+}
+
 // testHandlers wires every module without a database, for tests that only need the routes.
 func testHandlers(t *testing.T) appHandlers {
 	t.Helper()

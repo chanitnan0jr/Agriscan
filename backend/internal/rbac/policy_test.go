@@ -30,6 +30,7 @@ func TestResolvePolicyMatrix(t *testing.T) {
 		{rbac.ActionSampleEdit, [6]rbac.DataScope{"", lab, lab, lab, own, ""}},
 		{rbac.ActionSampleDelete, [6]rbac.DataScope{"", lab, "", "", "", ""}},
 		{rbac.ActionSampleAdvanceProcess, [6]rbac.DataScope{"", lab, "", "", "", ""}},
+		{rbac.ActionSampleReverseProcess, [6]rbac.DataScope{"", lab, "", "", "", ""}},
 		{rbac.ActionSampleViewList, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},
 		{rbac.ActionSampleExportRecords, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},
 		{rbac.ActionDashboardInternal, [6]rbac.DataScope{"", lab, lab, lab, lab, ""}},

@@ -45,6 +45,12 @@ describe('guideSections', () => {
     expect(rows[5]?.[0]).toBe('Completed')
   })
 
+  it('says an administrator can take back the latest approved step', () => {
+    expect(english('workflow')).toContain('take back the latest step')
+    expect(english('workflow')).not.toContain('cannot be undone')
+    expect(text(th.find(({ id }) => id === 'workflow')?.blocks ?? [])).toContain('ถอยขั้นล่าสุด')
+  })
+
   it('warns in the import steps about blank toxin cells and confirming their count', () => {
     const stepsOf = (sections: typeof en) => {
       const importSteps = sections.find(({ id }) => id === 'import')?.blocks.find((block) => block.kind === 'steps')
