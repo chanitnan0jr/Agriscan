@@ -513,7 +513,7 @@ it('keeps risk, tested and positive toggleable and restores defaults on reset', 
   expect(table.getByRole('columnheader', { name: 'Risk' })).toBeVisible()
   expect(table.queryByRole('columnheader', { name: 'Toxins tested' })).not.toBeInTheDocument()
   expect(table.queryByRole('columnheader', { name: 'Toxins detected' })).not.toBeInTheDocument()
-  expect(localStorage.getItem('agriscan.samples.hidden-columns')).toBe('["region","district","received","tested","positive"]')
+  expect(localStorage.getItem('agriscan.samples.hidden-columns')).toBe('["region","district","received","tested","positive","recordedBy"]')
 })
 
 it.each([
@@ -967,7 +967,7 @@ it('shows the checkbox column and bulk bar only to those who can delete and keep
   expect(table.getAllByRole('checkbox')).toHaveLength(4)
 
   await user.click(screen.getByLabelText('Customize view'))
-  expect(screen.getAllByRole('switch')).toHaveLength(12)
+  expect(screen.getAllByRole('switch')).toHaveLength(13)
   expect(screen.queryByRole('switch', { name: /Select/ })).not.toBeInTheDocument()
   await user.click(screen.getByLabelText('Customize view'))
 
@@ -1199,6 +1199,39 @@ it('says the samples could not be loaded when a filter runs with the network dow
   onlineManager.setOnline(true)
   expect(await screen.findByRole('link', { name: 'Feed-1' })).toBeVisible()
   expect(screen.queryByRole('rowheader', { name: 'A+B' })).not.toBeInTheDocument()
+})
+
+it('asks the list for recorded_by=me and can show the recorder name from Customize view', async () => {
+  const user = userEvent.setup()
+  const request = mockList().list
+  request.mockImplementation(async () => Response.json({
+    data: [{ ...sample, recorded_by_name: 'Researcher A' }],
+    total: 1, page: 1, page_size: 25, status_counts,
+  }))
+  open('/samples?recorded_by=me')
+  await screen.findByRole('row', { name: /A\+B/ })
+  expect(request).toHaveBeenCalledWith('/api/v1/samples?recorded_by=me', expect.any(Object))
+  expect(screen.getByRole('combobox', { name: 'Recorded by' })).toHaveValue('me')
+  expect(screen.getByText('Recorded by: Me')).toBeVisible()
+  const table = within(screen.getByRole('table'))
+  expect(table.queryByRole('columnheader', { name: 'Recorded by' })).not.toBeInTheDocument()
+  await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'Recorded by' }))
+  expect(table.getByRole('columnheader', { name: 'Recorded by' })).toBeVisible()
+  expect(table.getByRole('cell', { name: 'Researcher A' })).toBeVisible()
+})
+
+it('shows Not specified when a visible recorder name is missing', async () => {
+  const user = userEvent.setup()
+  mockList().list.mockImplementation(async () => Response.json({
+    data: [{ ...sample, collection_date: '2026-05-02', recorded_by_name: null }],
+    total: 1, page: 1, page_size: 25, status_counts,
+  }))
+  open('/samples')
+  await screen.findByRole('row', { name: /A\+B/ })
+  await user.click(screen.getByLabelText('Customize view'))
+  await user.click(screen.getByRole('switch', { name: 'Recorded by' }))
+  expect(within(screen.getByRole('table')).getByRole('cell', { name: 'Not specified' })).toBeVisible()
 })
 
 it('normalizes the list address when closing a directly opened import', async () => {

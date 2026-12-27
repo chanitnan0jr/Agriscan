@@ -76,6 +76,29 @@ func TestHandlerRoutesAndResponses(t *testing.T) {
 		"/api/v1/samples/export?format=csv&from=2026-05-20&to=2026-05-01",
 		"/api/v1/samples/export?format=csv&region=%FF",
 		"/api/v1/samples/export?format=csv&sample_type=bogus",
+	} {
+		rec := httptest.NewRecorder()
+		withIdentity(researcher, baseMux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil ||
+			prob.Code != "VALIDATION_ERROR" || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s got (%d, %+v)", target, rec.Code, prob)
+		}
+	}
+
+	for _, target := range []string{
+		"/api/v1/samples/export?format=csv&recorded_by=7",
+		"/api/v1/samples/export?format=csv&recorded_by=ME",
+		"/api/v1/samples/export?format=csv&recorded_by=me&recorded_by=me",
+	} {
+		rec := httptest.NewRecorder()
+		withIdentity(researcher, baseMux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &prob) != nil ||
+			prob.Code != "VALIDATION_ERROR" || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s got (%d, %+v), want 400 VALIDATION_ERROR", target, rec.Code, prob)
+		}
+	}
+
+	for _, target := range []string{
 		overLimitQuery("/api/v1/samples/export?format=csv", "region"),
 		overLimitQuery("/api/v1/samples/export?format=csv", "province"),
 		overLimitQuery("/api/v1/samples/export?format=csv", "sub_type"),

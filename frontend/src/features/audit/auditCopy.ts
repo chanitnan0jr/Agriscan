@@ -50,7 +50,7 @@ const fields = {
     source: 'Made from', format: 'File format', data_scope: 'Data scope', row_count: 'Rows', toxin_columns: 'Toxin columns', aborted: 'Stopped early', everywhere: 'All devices',
     toxins_count: 'Toxin results', import_id: 'Import number', row_number: 'Row in the file', search: 'Search text', sort: 'Sort order', sample_ids_count: 'Selected samples',
     from: 'Start date', to: 'End date',
-    recorded_by_id: 'Registered by', received_at: 'Received', created_at: 'Created', result_units: 'Result units', result_notes: 'Result notes',
+    recorded_by: 'Recorded by', recorded_by_id: 'Registered by', received_at: 'Received', created_at: 'Created', result_units: 'Result units', result_notes: 'Result notes',
   },
   th: {
     food_feed_type: 'อาหารหรืออาหารสัตว์', sub_type: 'ชนิดสินค้า / ชนิดย่อย', region: 'ภูมิภาค', province: 'จังหวัด', district: 'อำเภอหรือเขต',
@@ -61,7 +61,7 @@ const fields = {
     source: 'ดำเนินการจาก', format: 'รูปแบบไฟล์', data_scope: 'ขอบเขตข้อมูล', row_count: 'จำนวนแถว', toxin_columns: 'จำนวนคอลัมน์สารพิษ', aborted: 'หยุดก่อนเสร็จ', everywhere: 'ทุกอุปกรณ์',
     toxins_count: 'จำนวนผลสารพิษ', import_id: 'เลขที่การนำเข้า', row_number: 'แถวในไฟล์', search: 'คำค้นหา', sort: 'การเรียงลำดับ', sample_ids_count: 'จำนวนตัวอย่างที่เลือก',
     from: 'วันที่เริ่ม', to: 'วันที่สิ้นสุด',
-    recorded_by_id: 'ผู้ลงทะเบียน', received_at: 'วันที่รับตัวอย่าง', created_at: 'วันที่สร้างรายการ', result_units: 'หน่วยของผล', result_notes: 'หมายเหตุของผล',
+    recorded_by: 'ผู้บันทึก', recorded_by_id: 'ผู้ลงทะเบียน', received_at: 'วันที่รับตัวอย่าง', created_at: 'วันที่สร้างรายการ', result_units: 'หน่วยของผล', result_notes: 'หมายเหตุของผล',
   },
 }
 
@@ -70,12 +70,12 @@ const codes = {
   en: {
     password: 'password', google: 'Google', google_sign_in: 'Google sign-in', cli: 'Command line', api: 'Users page',
     wrong_password: 'wrong password', inactive: 'account is deactivated', temporary_password_expired: 'temporary password expired', no_password: 'account has no password',
-    in_analysis: 'In analysis', own_samples: 'Own samples', lab_all_samples: 'All laboratory samples',
+    in_analysis: 'In analysis', own_samples: 'Own samples', me: 'The account that exported', lab_all_samples: 'All laboratory samples',
   },
   th: {
     password: 'รหัสผ่าน', google: ' Google', google_sign_in: 'การเข้าสู่ระบบด้วย Google', cli: 'บรรทัดคำสั่ง', api: 'หน้าผู้ใช้',
     wrong_password: 'รหัสผ่านไม่ถูกต้อง', inactive: 'บัญชีถูกปิดการใช้งาน', temporary_password_expired: 'รหัสผ่านชั่วคราวหมดอายุ', no_password: 'บัญชีไม่มีรหัสผ่าน',
-    in_analysis: 'กำลังดำเนินการ', own_samples: 'ตัวอย่างของตนเอง', lab_all_samples: 'ตัวอย่างทั้งหมดของห้องปฏิบัติการ',
+    in_analysis: 'กำลังดำเนินการ', own_samples: 'ตัวอย่างของตนเอง', me: 'บัญชีที่ส่งออก', lab_all_samples: 'ตัวอย่างทั้งหมดของห้องปฏิบัติการ',
   },
 }
 

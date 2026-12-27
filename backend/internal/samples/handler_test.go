@@ -134,6 +134,25 @@ func TestHandlerRoutesAndRBAC(t *testing.T) {
 		}
 	})
 
+	t.Run("recorded_by=me uses the session actor and unknown values are 400", func(t *testing.T) {
+		rec := do("/api/v1/samples?recorded_by=me", &researcher)
+		if rec.Code != http.StatusOK || lastFilter.RecordedBy != "me" || lastFilter.RecordedByID != 10 || lastFilter.Scope.ActorID != 10 {
+			t.Fatalf("recorded_by=me: code=%d filter=%+v", rec.Code, lastFilter)
+		}
+		other := do("/api/v1/samples?recorded_by=me", &assistant)
+		if other.Code != http.StatusOK || lastFilter.RecordedByID != 99 {
+			t.Fatalf("the same link must use the opener: code=%d filter=%+v", other.Code, lastFilter)
+		}
+		for _, target := range []string{
+			"/api/v1/samples?recorded_by=7",
+			"/api/v1/samples?recorded_by=10",
+			"/api/v1/samples?recorded_by=ME",
+			"/api/v1/samples?recorded_by=me&recorded_by=me",
+		} {
+			assertSampleProblem(t, do(target, &researcher), http.StatusBadRequest, "VALIDATION_ERROR")
+		}
+	})
+
 	t.Run("repeated filter values reach the service deduplicated and capped at the injected limit", func(t *testing.T) {
 		rec := do("/api/v1/samples?region=Central&region=%20North%20&region=Central&province=Bangkok&sub_type=Rice&sub_type=Maize&sample_type=%20field%20&sample_type=market&sample_type=field&sample_type=", &researcher)
 		if rec.Code != http.StatusOK || !slices.Equal(lastFilter.Region, []string{"Central", "North"}) ||

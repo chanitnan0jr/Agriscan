@@ -54,6 +54,10 @@ type QueryFilter struct {
 	From         *time.Time       `json:"-"`
 	To           *time.Time       `json:"-"`
 	Sort         string           `json:"sort,omitempty"`
+	// RecordedBy is "me" when the caller asks for samples they recorded; the account id never comes from the query.
+	RecordedBy string `json:"recorded_by,omitempty"`
+	// RecordedByID is the session actor, filled by NormalizeAndValidate when RecordedBy is "me".
+	RecordedByID int64 `json:"-"`
 }
 
 // ParseQueryFilter extracts shared sample filter parameters and YYYY-MM-DD bounds from q.
@@ -77,6 +81,10 @@ func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 	if err != nil {
 		return QueryFilter{}, err
 	}
+	recordedBy, err := parseRecordedBy(q)
+	if err != nil {
+		return QueryFilter{}, err
+	}
 	return QueryFilter{
 		Scope:        sf,
 		Search:       q.Get("search"),
@@ -89,7 +97,22 @@ func ParseQueryFilter(q url.Values, sf rbac.ScopeFilter) (QueryFilter, error) {
 		From:         from,
 		To:           to,
 		Sort:         q.Get("sort"),
+		RecordedBy:   recordedBy,
 	}, nil
+}
+
+func parseRecordedBy(q url.Values) (string, error) {
+	vals := q["recorded_by"]
+	if len(vals) == 0 {
+		return "", nil
+	}
+	if len(vals) != 1 {
+		return "", fmt.Errorf("%w: invalid recorded_by", ErrValidation)
+	}
+	if !utf8.ValidString(vals[0]) {
+		return "", fmt.Errorf("%w: recorded_by must be valid UTF-8", ErrValidation)
+	}
+	return strings.TrimSpace(vals[0]), nil
 }
 
 func parseMultiValue(raw []string, key string) ([]string, error) {
@@ -150,6 +173,8 @@ func (f *QueryFilter) NormalizeAndValidate() error {
 	f.FoodFeedType = strings.TrimSpace(f.FoodFeedType)
 	f.Status = strings.TrimSpace(f.Status)
 	f.Sort = strings.TrimSpace(f.Sort)
+	f.RecordedBy = strings.TrimSpace(f.RecordedBy)
+	f.RecordedByID = 0
 
 	for _, v := range f.SampleType {
 		if !slices.Contains(ValidSampleType, v) {
@@ -171,6 +196,16 @@ func (f *QueryFilter) NormalizeAndValidate() error {
 	}
 	if f.From != nil && f.To != nil && f.From.After(*f.To) {
 		return fmt.Errorf("%w: from date must not exceed to date", ErrValidation)
+	}
+	switch f.RecordedBy {
+	case "":
+	case "me":
+		if f.Scope.ActorID <= 0 {
+			return fmt.Errorf("%w: invalid recorded_by", ErrValidation)
+		}
+		f.RecordedByID = f.Scope.ActorID
+	default:
+		return fmt.Errorf("%w: invalid recorded_by", ErrValidation)
 	}
 	return nil
 }
@@ -209,6 +244,13 @@ func BuildWhere(f QueryFilter, sampleIDs []string) (string, []any, bool) {
 	case rbac.ScopeLabAllSamples:
 		clauses = append(clauses, "TRUE")
 	default:
+		return "", nil, false
+	}
+
+	if f.RecordedByID > 0 {
+		args = append(args, f.RecordedByID)
+		clauses = append(clauses, fmt.Sprintf("s.recorded_by_id = $%d", len(args)))
+	} else if f.RecordedBy != "" {
 		return "", nil, false
 	}
 

@@ -12,6 +12,11 @@ import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from 
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleTypes, samplesUrl } from './sampleCriteria'
 import type { SampleLocation } from './samplesApi'
 
+const recordedByChoices = ['me'] as const
+const recordedByCopy = {
+  en: { me: sampleCopy.en.recordedByMe },
+  th: { me: sampleCopy.th.recordedByMe },
+} as const
 const TEXT_DELAY = 350
 const emptyLocations: readonly SampleLocation[] = []
 const emptyVarieties: readonly string[] = []
@@ -302,6 +307,8 @@ export function SampleFilters({ criteria, options, onChange }: {
           labels={choiceCopy[locale].sample_type} all={t.allSampleTypes} disabled={false} onChange={choose} />
         <FilterSelect name="food_feed_type" label={t.food} value={shown.get('food_feed_type') ?? ''}
           options={sampleFoodTypes} labels={foodCopy[locale]} all={t.allFood} onChange={(value) => change('food_feed_type', value)} />
+        <FilterSelect name="recorded_by" label={t.recordedBy} value={shown.get('recorded_by') ?? ''}
+          options={recordedByChoices} labels={recordedByCopy[locale]} all={t.allRecorded} onChange={(value) => change('recorded_by', value)} />
       </div>
       {dateError && !datesOpen && <DateError id={dateErrorId} />}
       <OptionsNotice options={options} />

@@ -104,11 +104,11 @@ it('lists everything else as short facts, skipping empty ones', () => {
   expect(facts({
     test_id: '', notes: null, was_temporary: true, google_unlinked: false, expires_at: '2026-01-05T03:04:00Z', source: 'api', by: 'google_sign_in',
     row_count: 3, data_scope: 'own_samples', format: 'csv',
-    filters: { province: ['Bangkok', 'Nan'], from: '2026-01-01', to: '2026-01-31', search: 'rice', status: 'flagged' },
+    filters: { province: ['Bangkok', 'Nan'], from: '2026-01-01', to: '2026-01-31', search: 'rice', status: 'flagged', recorded_by: 'me' },
   })).toEqual([
     'Replaced a temporary password: Yes', 'Google link removed: No', 'Temporary password expires: 05/01/2026 10:04', 'Made from: Users page',
     'Through: Google sign-in', 'Rows: 3', 'Data scope: Own samples', 'File format: CSV', 'Province: Bangkok, Nan', 'Start date: 01/01/2026',
-    'End date: 31/01/2026', 'Search text: rice', 'Status: Flagged',
+    'End date: 31/01/2026', 'Search text: rice', 'Status: Flagged', 'Recorded by: The account that exported',
   ])
 })
 
@@ -144,7 +144,7 @@ it('offers details only for what the sentence does not say', () => {
 /** Every metadata key the backend writes (samples, ingestion, export with its filters, users, auth). */
 const written = [
   'fields', 'results', 'results_deleted', 'process', 'test_id', 'notes', 'performed_by', 'toxins_count', 'import_id', 'row_number',
-  'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort',
+  'format', 'data_scope', 'row_count', 'toxin_columns', 'aborted', 'filters', 'search', 'region', 'province', 'sub_type', 'food_feed_type', 'status', 'sort', 'recorded_by',
   'sample_ids_count', 'from', 'to', 'email', 'name', 'role', 'source', 'is_active', 'google_unlinked', 'expires_at', 'method', 'reason', 'by', 'was_temporary',
   // the fields of a sample
   'recorded_by_id', 'received_at', 'created_at', 'result_units', 'result_notes', 'process_logs',
@@ -175,6 +175,7 @@ it('reads every stored code of a known field in Thai', () => {
     by: ['google_sign_in'],
     source: ['cli', 'api'],
     data_scope: ['own_samples', 'lab_all_samples'],
+    recorded_by: ['me'],
   }
   for (const [key, values] of Object.entries(stored)) {
     for (const value of values) {

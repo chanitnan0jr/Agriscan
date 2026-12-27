@@ -138,6 +138,26 @@ func TestServiceList(t *testing.T) {
 		}
 	})
 
+	t.Run("recorded_by=me is filled from the session actor", func(t *testing.T) {
+		t.Parallel()
+		var got ListFilter
+		svc := NewService(&stubStore{listFn: func(_ context.Context, f ListFilter) ([]SampleListItem, int64, StatusCounts, error) {
+			got = f
+			return []SampleListItem{}, 0, StatusCounts{}, nil
+		}}, Config{MaxFilterValues: 20})
+		_, err := svc.List(ctx, ListFilter{QueryFilter: QueryFilter{
+			Scope: rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeLabAllSamples}, RecordedBy: "me",
+		}})
+		if err != nil || got.RecordedBy != "me" || got.RecordedByID != 10 {
+			t.Fatalf("session actor not applied: filter=%+v err=%v", got, err)
+		}
+		if _, err := svc.List(ctx, ListFilter{QueryFilter: QueryFilter{
+			Scope: rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeLabAllSamples}, RecordedBy: "11",
+		}}); !errors.Is(err, ErrValidation) {
+			t.Fatalf("other account id err=%v, want ErrValidation", err)
+		}
+	})
+
 	t.Run("propagates store error", func(t *testing.T) {
 		t.Parallel()
 		dbErr := errors.New("connection lost")

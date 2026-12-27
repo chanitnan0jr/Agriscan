@@ -292,3 +292,14 @@ it('preserves sample ownership on list rows and rejects invalid owner IDs', asyn
   await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+it('reads the recorder name on a list row and rejects a name that is not text', async () => {
+  const named = { ...row, recorded_by_name: 'Researcher A' }
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ...page, data: [named] }))
+    .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...row, recorded_by_name: 7 }] }))
+    .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...row, recorded_by_name: null }] }))
+  expect((await listSamples('', 'token', signal)).data).toEqual([named])
+  await expect(listSamples('', 'token', signal)).rejects.toThrow('Invalid sample list response')
+  expect((await listSamples('', 'token', signal)).data).toEqual([{ ...row, recorded_by_name: null }])
+})

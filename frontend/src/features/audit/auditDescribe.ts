@@ -51,6 +51,7 @@ const formatters: Readonly<Record<string, Formatter>> = {
   expires_at: (value) => formatDateTime(String(value)),
   received_at: (value) => formatDateTime(String(value)),
   created_at: (value) => formatDateTime(String(value)),
+  recorded_by: lookup(auditCodeCopy),
   recorded_by_id: accountNumber,
   conducted_by_id: accountNumber,
   notes: (value, locale) => noteText(locale, String(value)),

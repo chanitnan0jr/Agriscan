@@ -33,6 +33,16 @@ func TestHandlerGetDashboard(t *testing.T) {
 		t.Fatalf("guest status = %d, want 403", rec.Code)
 	}
 
+	for _, target := range []string{"/api/v1/dashboard?recorded_by=7", "/api/v1/dashboard?recorded_by=me&recorded_by=me"} {
+		req = httptest.NewRequest(http.MethodGet, target, nil)
+		req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s status = %d, want 400", target, rec.Code)
+		}
+	}
+
 	// 2. Invalid date query parameter -> 400 VALIDATION_ERROR.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard?to=2026-99-99", nil)
 	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 1, Role: rbac.RoleResearcher}))

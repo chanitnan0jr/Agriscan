@@ -288,6 +288,53 @@ func TestValidateFilterLimits(t *testing.T) {
 	}
 }
 
+func TestRecordedByMeFilter(t *testing.T) {
+	t.Parallel()
+	sf := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeLabAllSamples}
+
+	got, err := ParseQueryFilter(url.Values{"recorded_by": {" me "}}, sf)
+	if err != nil || got.RecordedBy != "me" || got.RecordedByID != 0 {
+		t.Fatalf("ParseQueryFilter recorded_by=me got %+v err=%v", got, err)
+	}
+	empty, err := ParseQueryFilter(url.Values{"recorded_by": {"  "}}, sf)
+	if err != nil || empty.RecordedBy != "" {
+		t.Fatalf("blank recorded_by got %+v err=%v", empty, err)
+	}
+	kept, err := ParseQueryFilter(url.Values{"recorded_by": {"7"}}, sf)
+	if err != nil || kept.RecordedBy != "7" {
+		t.Fatalf("ParseQueryFilter keeps the raw recorded_by for the service: %+v err=%v", kept, err)
+	}
+	for _, bad := range []url.Values{
+		{"recorded_by": {"me", "me"}},
+		{"recorded_by": {"me\xff"}},
+	} {
+		if _, err := ParseQueryFilter(bad, sf); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "recorded_by") {
+			t.Errorf("ParseQueryFilter(%v) err=%v, want ErrValidation for recorded_by", bad, err)
+		}
+	}
+
+	filter := QueryFilter{Scope: sf, RecordedBy: " me "}
+	if err := filter.NormalizeAndValidate(); err != nil || filter.RecordedBy != "me" || filter.RecordedByID != 7 {
+		t.Fatalf("NormalizeAndValidate recorded_by=me got %+v err=%v", filter, err)
+	}
+	unknown := QueryFilter{Scope: sf, RecordedBy: "7"}
+	if err := unknown.NormalizeAndValidate(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("account id in recorded_by err=%v, want ErrValidation", err)
+	}
+	noActor := QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}, RecordedBy: "me"}
+	if err := noActor.NormalizeAndValidate(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("recorded_by=me without actor err=%v, want ErrValidation", err)
+	}
+
+	where, args, ok := BuildWhere(QueryFilter{Scope: sf, RecordedBy: "me", RecordedByID: 7}, nil)
+	if !ok || where != "TRUE AND s.recorded_by_id = $1" || !slices.Equal(args, []any{int64(7)}) {
+		t.Fatalf("BuildWhere recorded_by=me where=%q args=%#v ok=%v", where, args, ok)
+	}
+	if _, _, ok := BuildWhere(QueryFilter{Scope: sf, RecordedBy: "me"}, nil); ok {
+		t.Fatal("recorded_by=me without the session id must fail closed")
+	}
+}
+
 func TestBuildWhereMultiValue(t *testing.T) {
 	t.Parallel()
 	sf := rbac.ScopeFilter{ActorID: 7, Scope: rbac.ScopeOwnSamples}

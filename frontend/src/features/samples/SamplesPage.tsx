@@ -40,9 +40,10 @@ const tableColumns = [
   { label: 'risk', sortable: false },
   { label: 'tested', sortable: false },
   { label: 'positive', sortable: false },
+  { label: 'recordedBy', sortable: false },
 ] as const
 
-const defaultHiddenColumns: readonly string[] = ['region', 'district', 'received', 'tested', 'positive']
+const defaultHiddenColumns: readonly string[] = ['region', 'district', 'received', 'tested', 'positive', 'recordedBy']
 
 const riskLabels = { positive: 'riskPositive', zero: 'riskNotDetected', pending: 'riskNoResults' } as const
 const riskIcons: Record<keyof typeof riskLabels, LucideIcon> = {
@@ -280,6 +281,7 @@ function SampleRow({ row, criteria, updating, columns, regionHidden, canEdit, ca
     status: <SampleStatusCell status={row.status} processState={row.process_state} />,
     tested: row.tested_toxin_count,
     positive: <span className={row.positive_toxin_count > 0 ? 'samples-positive-count' : undefined}>{row.positive_toxin_count}</span>,
+    recordedBy: row.recorded_by_name || t.unspecified,
   }
 
   return (

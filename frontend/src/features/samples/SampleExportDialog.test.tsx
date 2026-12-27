@@ -43,6 +43,16 @@ function mockApi(total: number | 'error') {
 
 const listCalls = (request: ReturnType<typeof mockApi>) => request.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/export'))
 
+it('counts and exports the recorded_by=me filter with the other current filters', async () => {
+  const request = mockApi(2)
+  const { user } = open('recorded_by=me&province=Bangkok')
+  expect(await screen.findByText('2 records')).toBeVisible()
+  expect(listCalls(request)).toEqual(['/api/v1/samples?recorded_by=me&province=Bangkok'])
+  expect(within(screen.getByRole('list', { name: 'Active filters' })).getByText('Recorded by · Me')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  expect(request).toHaveBeenLastCalledWith('/api/v1/samples/export?recorded_by=me&province=Bangkok&format=csv', expect.any(Object))
+})
+
 it('opens as a pop-up on the current filters, shows their count, and lets the user switch records and format', async () => {
   const request = mockApi(7)
   const { user, onClose } = open('province=Bangkok&status=in_analysis&sort=sample_id_asc&page=2&page_size=50')

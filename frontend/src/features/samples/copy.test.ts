@@ -26,6 +26,17 @@ it('labels the recorder field and the record-results action in both languages', 
   expect(sampleCopy.th.recordResults).toBe('บันทึกผลตรวจ')
 })
 
+it('labels the recorded-by-me filter in both languages', () => {
+  expect(sampleCopy.en.recordedByMe).toBe('Recorded by me')
+  expect(sampleCopy.th.recordedByMe).toBe('ที่ฉันบันทึก')
+  expect(sampleFilterChips(new URLSearchParams('recorded_by=me'), 'en')).toEqual([
+    { field: 'recorded_by', raw: 'me', label: 'Recorded by', value: 'Me' },
+  ])
+  expect(sampleFilterChips(new URLSearchParams('recorded_by=me'), 'th')).toEqual([
+    { field: 'recorded_by', raw: 'me', label: 'ผู้บันทึก', value: 'ฉัน' },
+  ])
+})
+
 it('maps API unit codes to display labels and falls back to the raw code', () => {
   expect(unitLabel('ug_kg')).toBe('µg/kg')
   expect(unitLabel('mg_l')).toBe('mg_l')
