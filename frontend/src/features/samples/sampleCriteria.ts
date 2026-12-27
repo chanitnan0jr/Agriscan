@@ -20,7 +20,7 @@ export type SampleSortColumn = keyof typeof sampleSortColumns
 export type SampleSort = (typeof sampleSortColumns)[SampleSortColumn][number]
 export const defaultSampleSort = sampleSortColumns.received[1]
 
-export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'sample_type', 'food_feed_type', 'status', 'from', 'to'] as const
+export const sampleFilterFields = ['search', 'region', 'province', 'sub_type', 'sample_type', 'food_feed_type', 'status', 'from', 'to', 'recorded_by'] as const
 const allCriteriaFields = [...sampleFilterFields, 'sort', 'page'] as const
 const sampleSorts = Object.values(sampleSortColumns).flat()
 /** These repeat in the URL and the API call: OR within a field, AND across fields. */
@@ -57,6 +57,8 @@ export function parseSampleCriteria(input: URLSearchParams): URLSearchParams | n
   if (result.getAll('sample_type').some((type) => !sampleTypes.some((choice) => choice === type))) return null
   const status = result.get('status')
   if (status && !sampleFilterStatuses.some((value) => value === status)) return null
+  const recordedBy = result.get('recorded_by')
+  if (recordedBy && recordedBy !== 'me') return null
   const sort = result.get('sort')
   if (sort) {
     if (!sampleSorts.some((choice) => choice === sort)) return null

@@ -194,7 +194,7 @@ it('renders every filter in one compact row with a date range disclosure', async
   const food = screen.getByRole('combobox', { name: 'Food or feed' })
   expect(within(food).getByRole('option', { name: 'All food / feed' })).toHaveValue('')
   expect(food).toHaveValue('')
-  expect(screen.getAllByRole('combobox')).toHaveLength(1)
+  expect(screen.getAllByRole('combobox')).toHaveLength(2)
   expect(screen.queryByRole('textbox', { name: 'Commodity' })).not.toBeInTheDocument()
   await user.click(screen.getByLabelText('Date range'))
   expect(screen.getByLabelText('Start date')).toHaveAttribute('placeholder', 'dd/mm/yyyy')
@@ -777,6 +777,19 @@ it('keeps Sample type usable while locations load or fail and shows unknown code
   expect(box('Sample type', 'Export')).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Remove filter: Sample type legacy_code' }))
   expect(failed.change).toHaveBeenLastCalledWith('', false)
+})
+
+it('offers Recorded by me, puts it in the URL and removes it from the chip', async () => {
+  const user = userEvent.setup()
+  const { change } = open('/samples')
+  const recorded = screen.getByRole('combobox', { name: 'Recorded by' })
+  expect(within(recorded).getByRole('option', { name: 'All recorders' })).toHaveValue('')
+  expect(within(recorded).getByRole('option', { name: 'Recorded by me' })).toHaveValue('me')
+  await user.selectOptions(recorded, 'me')
+  expect(change).toHaveBeenCalledExactlyOnceWith('recorded_by=me', false)
+  expect(screen.getByText('Recorded by: Me')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Remove filter: Recorded by Me' }))
+  expect(change).toHaveBeenLastCalledWith('', false)
 })
 
 it('keeps the Sample type popover open while ticking and closes on Escape back to its updated trigger', async () => {

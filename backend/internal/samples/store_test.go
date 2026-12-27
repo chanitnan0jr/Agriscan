@@ -141,6 +141,8 @@ func TestPGStoreIntegration(t *testing.T) {
 			QueryFilter{Region: []string{"Central", "North", "Northeast"}}, []string{sidA}},
 		{"own scope other user", rbac.ScopeFilter{ActorID: userBID, Scope: rbac.ScopeOwnSamples},
 			QueryFilter{Province: []string{"Bangkok", "Chiang Mai"}}, []string{sidB}},
+		{"recorded_by A", lab, QueryFilter{RecordedBy: "me", RecordedByID: userAID}, []string{sidA}},
+		{"recorded_by B never shows A", lab, QueryFilter{RecordedBy: "me", RecordedByID: userBID}, []string{sidB, sidC}},
 	} {
 		qf := tc.filter
 		qf.Scope, qf.Search, qf.Sort = tc.scope, ns, "sample_id_asc"
@@ -152,6 +154,22 @@ func TestPGStoreIntegration(t *testing.T) {
 		if err != nil || int(total) != len(tc.want) || !slices.Equal(got, tc.want) && (len(got) != 0 || len(tc.want) != 0) {
 			t.Errorf("%s: got total=%d rows=%v err=%v, want %v", tc.name, total, got, err, tc.want)
 		}
+	}
+
+	_, recordedTotal, recordedCounts, err := store.List(ctx, ListFilter{
+		QueryFilter: QueryFilter{Scope: lab, Search: ns, RecordedBy: "me", RecordedByID: userAID, Sort: "sample_id_asc"},
+		Page:        1, PageSize: 10,
+	})
+	if err != nil || recordedTotal != 1 || recordedCounts != (StatusCounts{Completed: 1}) {
+		t.Fatalf("recorded_by counts must follow the same filter: total=%d counts=%+v err=%v", recordedTotal, recordedCounts, err)
+	}
+
+	missingIDRows, missingIDTotal, missingIDCounts, err := store.List(ctx, ListFilter{
+		QueryFilter: QueryFilter{Scope: lab, Search: ns, RecordedBy: "me", Sort: "sample_id_asc"},
+		Page:        1, PageSize: 10,
+	})
+	if err != nil || missingIDTotal != 0 || missingIDCounts != (StatusCounts{}) || len(missingIDRows) != 0 {
+		t.Fatalf("recorded_by=me without an account id must give no rows: total=%d rows=%d err=%v", missingIDTotal, len(missingIDRows), err)
 	}
 
 	// 4. All 6 sort modes enforce exact distinct ordering (including NULLS LAST).

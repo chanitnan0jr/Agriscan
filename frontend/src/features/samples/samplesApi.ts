@@ -16,6 +16,7 @@ function isSummary(value: unknown): value is SampleSummary {
     && isCount(value['tested_toxin_count'])
     && isCount(value['positive_toxin_count'])
     && (owner === undefined || owner === null || isCount(owner))
+    && (value['recorded_by_name'] === undefined || isNullableString(value['recorded_by_name']))
     && (value['process_state'] === undefined || isNullableString(value['process_state']))
 }
 
@@ -34,6 +35,7 @@ export type SampleSummary = {
   tested_toxin_count: number
   positive_toxin_count: number
   recorded_by_id?: number | null
+  recorded_by_name?: string | null
   /** Latest process step on list rows (null when none); detail and write answers omit it. */
   process_state?: string | null
 }

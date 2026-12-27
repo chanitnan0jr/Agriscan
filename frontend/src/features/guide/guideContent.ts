@@ -10,7 +10,7 @@ type Text<K extends string> = Readonly<Record<K, string>>
 export type GuideLabels = {
   readonly samples: Text<
     | 'importData' | 'export' | 'exportThisSample' | 'exportAll' | 'exportFiltered' | 'exportCsv' | 'exportXlsx'
-    | 'allSamples' | 'statInQueue' | 'region' | 'province' | 'variety' | 'sampleType' | 'food' | 'dateRange' | 'clear' | 'exportCurrentSort'
+    | 'allSamples' | 'statInQueue' | 'region' | 'province' | 'variety' | 'sampleType' | 'food' | 'recordedBy' | 'dateRange' | 'clear' | 'exportCurrentSort'
   >
   readonly form: Text<
     | 'addSample' | 'sampleId' | 'subType' | 'province' | 'region' | 'district' | 'collectionDate' | 'create' | 'edit' | 'saveChanges'
@@ -177,7 +177,7 @@ function findingSamples({ locale, t, say, q }: Context): GuideBlock[] {
   const s = t.samples
   const status = statusCopy[locale]
   const tabs = [s.allSamples, status.completed, s.statInQueue, status.flagged].map(q).join(', ')
-  const filters = [s.region, s.province, s.variety, s.sampleType, s.food, s.dateRange].map(q).join(', ')
+  const filters = [s.region, s.province, s.variety, s.sampleType, s.food, s.recordedBy, s.dateRange].map(q).join(', ')
   return [
     h(say('Find samples in the list', 'ค้นหาตัวอย่างในรายการ')),
     list(

@@ -48,7 +48,7 @@ const en = {
   district: 'District', received: 'Received at', screening: 'Screening result',
   notes: 'Notes', results: 'Mycotoxin results', toxin: 'Toxin', value: 'Concentration', unit: 'Unit',
   updated: 'Updated', noResults: 'No test results have been recorded.', recordResults: 'Record results', unspecified: 'Not specified',
-  recordedBy: 'Recorded by',
+  recordedBy: 'Recorded by', recordedByMe: 'Recorded by me', me: 'Me', allRecorded: 'All recorders',
   detected: 'Positive', notDetected: 'Negative',
   foodFeed: 'Food / Feed', risk: 'Risk', samplesUnit: 'samples',
   riskPositive: 'Positive', riskNotDetected: 'Not detected', riskNoResults: 'No results',
@@ -109,7 +109,7 @@ export const sampleCopy = {
     district: 'อำเภอหรือเขต', received: 'เวลารับตัวอย่าง', screening: 'ผลคัดกรอง',
     notes: 'หมายเหตุ', results: 'ผลตรวจสารพิษจากเชื้อรา', toxin: 'สารพิษ', value: 'ความเข้มข้น', unit: 'หน่วย',
     updated: 'อัปเดตเมื่อ', noResults: 'ยังไม่มีผลตรวจที่บันทึกไว้', recordResults: 'บันทึกผลตรวจ', unspecified: 'ไม่ระบุ',
-    recordedBy: 'ผู้บันทึก',
+    recordedBy: 'ผู้บันทึก', recordedByMe: 'ที่ฉันบันทึก', me: 'ฉัน', allRecorded: 'ผู้บันทึกทุกคน',
     detected: 'ผลบวก', notDetected: 'ผลลบ',
     foodFeed: 'อาหาร / อาหารสัตว์', risk: 'ความเสี่ยง', samplesUnit: 'ตัวอย่าง',
     riskPositive: 'พบสารพิษ', riskNotDetected: 'ไม่พบ', riskNoResults: 'ยังไม่มีผล',
@@ -128,7 +128,7 @@ export type SampleFilterField = (typeof sampleFilterFields)[number]
 
 const filterLabels = {
   search: 'searchChip', region: 'region', province: 'province', sub_type: 'variety', sample_type: 'sampleType',
-  food_feed_type: 'food', status: 'status', from: 'from', to: 'to',
+  food_feed_type: 'food', status: 'status', from: 'from', to: 'to', recorded_by: 'recordedBy',
 } as const satisfies Record<SampleFilterField, keyof SampleCopy>
 
 export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
@@ -143,6 +143,7 @@ export function sampleFilterChips(criteria: URLSearchParams, locale: Locale) {
       if (field === 'status') value = statuses[raw] ?? raw
       if (field === 'food_feed_type') value = foods[raw] ?? raw
       if (field === 'sample_type') value = types[raw] ?? raw
+      if (field === 'recorded_by' && raw === 'me') value = t.me
       if (field === 'from' || field === 'to') value = formatDate(raw)
       chips.push({ field, raw, label: t[filterLabels[field]], value })
     }

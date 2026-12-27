@@ -192,6 +192,8 @@ func TestPGStoreIntegration(t *testing.T) {
 		{"sample_type single", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"field"}, Sort: "sample_id_asc"}, []string{sidA}},
 		{"sample_type OR two values", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, SampleType: []string{"market", "field"}, Sort: "sample_id_asc"}, []string{sidA, sidB}},
 		{"sample_type own not widened", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: userAID, Scope: rbac.ScopeOwnSamples}, SampleType: []string{"field", "market"}}, []string{sidA}},
+		{"recorded_by A", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, RecordedBy: "me", RecordedByID: userAID, Sort: "sample_id_asc"}, []string{sidA}},
+		{"recorded_by B never shows A", samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}, Search: ns, RecordedBy: "me", RecordedByID: userBID, Sort: "sample_id_asc"}, []string{sidB}},
 	} {
 		var got []string
 		if err := store.StreamSamples(ctx, Filter{QueryFilter: tc.filter}, func([]string) error { return nil }, func(r Row) error {

@@ -1475,6 +1475,7 @@
           {"$ref": "#/components/parameters/from"},
           {"$ref": "#/components/parameters/to"},
           {"$ref": "#/components/parameters/sort"},
+          {"$ref": "#/components/parameters/recorded_by"},
           {"$ref": "#/components/parameters/page"},
           {"$ref": "#/components/parameters/page_size"}
         ],
@@ -2986,7 +2987,8 @@
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
           {"$ref": "#/components/parameters/to"},
-          {"$ref": "#/components/parameters/sort"}
+          {"$ref": "#/components/parameters/sort"},
+          {"$ref": "#/components/parameters/recorded_by"}
         ],
         "responses": {
           "200": {
@@ -3072,7 +3074,8 @@
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
           {"$ref": "#/components/parameters/to"},
-          {"$ref": "#/components/parameters/sort"}
+          {"$ref": "#/components/parameters/sort"},
+          {"$ref": "#/components/parameters/recorded_by"}
         ],
         "responses": {
           "200": {
@@ -3171,7 +3174,8 @@
           {"$ref": "#/components/parameters/status"},
           {"$ref": "#/components/parameters/from"},
           {"$ref": "#/components/parameters/to"},
-          {"$ref": "#/components/parameters/sort"}
+          {"$ref": "#/components/parameters/sort"},
+          {"$ref": "#/components/parameters/recorded_by"}
         ],
         "responses": {
           "200": {
@@ -3395,6 +3399,13 @@
         "description": "Latest collection date, included.",
         "x-description-th": "วันที่เก็บตัวอย่างสุดท้าย (รวมวันนั้น)",
         "example": "2026-12-31"
+      },
+      "recorded_by": {
+        "name": "recorded_by",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["me"]},
+        "description": "Only samples recorded by the signed-in account. The server uses the session user id and does not accept another account id. Any other value, a repeated value, or non-UTF-8 text is 400.",
+        "x-description-th": "เฉพาะตัวอย่างที่บัญชีที่เข้าสู่ระบบบันทึก เซิร์ฟเวอร์ใช้รหัสผู้ใช้จาก session ไม่รับรหัสบัญชีของคนอื่น ค่าอื่น ค่าซ้ำ หรือข้อความที่ไม่ใช่ UTF-8 ได้ 400"
       },
       "sort": {
         "name": "sort",

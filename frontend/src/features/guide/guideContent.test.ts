@@ -103,7 +103,7 @@ describe('guideSections', () => {
     expect(english('samples')).toContain('press “form.removeResult” next to it, then “form.saveChanges”')
     expect(english('workflow')).toContain('enter that name under “process.performedBy”')
     expect(english('samples')).toContain('sample ID, commodity and province')
-    expect(english('samples')).toContain('Filter by “samples.region”, “samples.province”, “samples.variety”, “samples.sampleType”, “samples.food”, “samples.dateRange”.')
+    expect(english('samples')).toContain('Filter by “samples.region”, “samples.province”, “samples.variety”, “samples.sampleType”, “samples.food”, “samples.recordedBy”, “samples.dateRange”.')
     expect(english('export')).toContain('only when a filter is set on the list')
     expect(english('workflow')).toContain('whoever can edit the sample ticks “form.flag”')
   })

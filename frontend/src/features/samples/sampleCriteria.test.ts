@@ -96,6 +96,18 @@ describe('sample URLs', () => {
     },
   )
 
+  it('keeps recorded_by=me and rejects any other recorder value', () => {
+    expect(parseSampleCriteria(new URLSearchParams('recorded_by= me '))?.toString()).toBe('recorded_by=me')
+    expect(parseSampleCriteria(new URLSearchParams('recorded_by=7'))).toBeNull()
+    expect(parseSampleCriteria(new URLSearchParams('recorded_by=ME'))).toBeNull()
+    expect(parseSampleCriteria(new URLSearchParams('recorded_by=me&recorded_by=me'))).toBeNull()
+    const criteria = parseSampleCriteria(new URLSearchParams('recorded_by=me&sort=sample_id_asc&page=2'))
+    expect(criteria).not.toBeNull()
+    if (!criteria) return
+    expect(clearedSampleFilters(criteria).toString()).toBe('sort=sample_id_asc')
+    expect(sampleStatusUrl(criteria, 'completed')).toBe('/samples?recorded_by=me&sort=sample_id_asc&status=completed')
+  })
+
   it('keeps sample_type in record, status and export urls and clears it with the other filters', () => {
     const criteria = parseSampleCriteria(new URLSearchParams('sample_type=market&sample_type=field&sort=sample_id_asc&page=2'))
     expect(criteria).not.toBeNull()

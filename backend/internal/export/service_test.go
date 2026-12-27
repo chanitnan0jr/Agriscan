@@ -73,6 +73,7 @@ func TestServiceValidationAndErrors(t *testing.T) {
 		{"invalid status", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, Status: "deleted"}}, ErrValidation},
 		{"invalid sort", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, Sort: "evil;drop"}}, ErrValidation},
 		{"from > to", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, From: &from, To: &to}}, ErrValidation},
+		{"unknown recorded_by", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope, RecordedBy: "7"}}, ErrValidation},
 		{"empty normalized sample_ids", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope}, SampleIDs: []string{" ", ""}}, ErrValidation},
 		{"too many sample_ids", FormatCSV, Filter{QueryFilter: samples.QueryFilter{Scope: validScope}, SampleIDs: []string{"S1", "S2", "S3"}}, ErrValidation},
 	} {
@@ -81,6 +82,25 @@ func TestServiceValidationAndErrors(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
 		}
 	}
+
+	t.Run("recorded_by=me is filled from the session actor", func(t *testing.T) {
+		var got Filter
+		svc := NewService(&stubStore{
+			streamFn: func(_ context.Context, f Filter, onToxins func([]string) error, emit func(Row) error) error {
+				got = f
+				if err := onToxins(nil); err != nil {
+					return err
+				}
+				return emit(Row{})
+			},
+		}, Config{Now: fixedNow})
+		err := svc.Export(t.Context(), FormatCSV, Filter{QueryFilter: samples.QueryFilter{
+			Scope: rbac.ScopeFilter{ActorID: 10, Scope: rbac.ScopeLabAllSamples}, RecordedBy: "me",
+		}}, func(string, string) io.Writer { return io.Discard })
+		if err != nil || got.RecordedBy != "me" || got.RecordedByID != 10 {
+			t.Fatalf("session actor not applied: filter=%+v err=%v", got, err)
+		}
+	})
 
 	// Default Config constructor + concurrency saturation -> ErrTooManyExports.
 	defaultSvc := NewService(&stubStore{}, Config{})
