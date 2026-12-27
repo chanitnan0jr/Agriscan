@@ -25,6 +25,10 @@ export type AuthSession = {
 export type AuthContextValue = {
   readonly session: AuthSession | null
   readonly initializing: boolean
+  /** True when the first refresh could not ask the server (5xx, 429, network, or the time limit). */
+  readonly restoreFailed: boolean
+  /** Asks once more to restore the session, without reloading the page. */
+  readonly restoreSession: () => void
   readonly login: (email: string, password: string) => Promise<void>
   readonly forgetSession: () => void
   /** Swaps in the fresh session a password change returns, without signing out. */

@@ -27,7 +27,7 @@ function Host({ locale, signedIn }: { locale: Locale; signedIn: boolean }) {
     <MemoryRouter>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <AuthContext value={{
-          session: current, initializing: false, login: vi.fn(), logout: spies.logout, can: () => false,
+          session: current, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: spies.logout, can: () => false,
           forgetSession: spies.forgetSession, replaceSession: setCurrent,
           renameUser: (userId, name) => setCurrent((prev) => (prev?.user.id === userId ? { ...prev, user: { ...prev.user, name } } : prev)),
         }}>

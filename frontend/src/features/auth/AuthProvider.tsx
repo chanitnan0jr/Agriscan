@@ -1,28 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApiError, apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
+import { ApiError, DEFAULT_TIMEOUT_MS, apiRequest, onPasswordChangeRequired, onTokenUse } from '../../shared/api/client'
 import { AuthContext, parseAuthSession, type AuthSession } from './auth'
+
+function refreshCouldNotAsk(error: unknown): boolean {
+  return !(error instanceof ApiError && error.status === 401)
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null)
-  const [initializing, setInitializing] = useState(true)
+  // A sign-in settles it too: the answer to a refresh that was still on its way then changes nothing.
+  const [restore, setRestore] = useState<'asking' | 'failed' | 'settled'>('asking')
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    // setTimeout, not AbortSignal.timeout: the same limit as other requests, and tests can advance it with fake timers.
+    const timer = window.setTimeout(() => {
+      controller.abort(new DOMException('The operation timed out.', 'TimeoutError'))
+    }, DEFAULT_TIMEOUT_MS)
     let active = true
 
     void apiRequest('/api/v1/auth/refresh', { method: 'POST', signal: controller.signal })
       .then((body) => {
-        if (active) setSession((prev) => prev ?? parseAuthSession(body))
+        if (!active) return
+        setSession((prev) => prev ?? parseAuthSession(body))
+        setRestore('settled')
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setInitializing(false)
+      .catch((error: unknown) => {
+        if (active) setRestore((prev) => (prev === 'asking' && refreshCouldNotAsk(error) ? 'failed' : 'settled'))
       })
 
     return () => {
       active = false
+      window.clearTimeout(timer)
       controller.abort()
     }
+  }, [restoreAttempt])
+
+  const restoreSession = useCallback(() => {
+    setRestore('asking')
+    setRestoreAttempt((attempt) => attempt + 1)
   }, [])
 
   // Any request the API refuses with PASSWORD_CHANGE_REQUIRED means this session must still replace its temporary password.
@@ -40,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Invalid session response')
     }
     setSession(next)
+    setRestore('settled')
   }, [])
 
   const logout = useCallback(async (everywhere = false): Promise<void> => {
@@ -105,11 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession((prev) => (prev?.user.id === userId ? { ...prev, user: { ...prev.user, name } } : prev))
   }, [])
 
+  const initializing = restore === 'asking'
+  const restoreFailed = restore === 'failed'
   const value = useMemo(
-    () => ({ session, initializing, login, logout, can, forgetSession, replaceSession, renameUser }),
-    [session, initializing, login, logout, can, forgetSession, replaceSession, renameUser],
+    () => ({ session, initializing, restoreFailed, restoreSession, login, logout, can, forgetSession, replaceSession, renameUser }),
+    [session, initializing, restoreFailed, restoreSession, login, logout, can, forgetSession, replaceSession, renameUser],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>
 }
-

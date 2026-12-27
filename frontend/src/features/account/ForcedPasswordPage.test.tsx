@@ -15,7 +15,7 @@ function open(locale: Locale = 'en', logout = vi.fn(async () => undefined)) {
   render(
     <LocaleContext value={{ locale, setLocale: () => undefined }}>
       <AuthContext value={{
-        session, initializing: false, login: vi.fn(), can: () => false,
+        session, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), can: () => false,
         logout: spies.logout, replaceSession: spies.replaceSession, renameUser: () => undefined, forgetSession: spies.forgetSession,
       }}>
         <ForcedPasswordPage session={session} theme={{ dark: false, toggle: spies.toggle }} onOpenSignIn={spies.onOpenSignIn} onDone={spies.onDone} />

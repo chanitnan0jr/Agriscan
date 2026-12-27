@@ -25,6 +25,8 @@ describe('auth module', () => {
         value={{
           session: null,
           initializing: false,
+          restoreFailed: false,
+          restoreSession: () => undefined,
           login: async () => undefined,
           forgetSession: () => undefined,
           replaceSession: () => undefined, renameUser: () => undefined,

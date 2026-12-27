@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apiRequest } from '../../shared/api/client'
+import { DEFAULT_TIMEOUT_MS, apiRequest } from '../../shared/api/client'
 import { useAuth } from './auth'
 import { AuthProvider } from './AuthProvider'
 
@@ -17,16 +17,18 @@ const sampleSession = {
 }
 
 function Harness() {
-  const { session, initializing, login, logout, can, forgetSession } = useAuth()
+  const { session, initializing, restoreFailed, restoreSession, login, logout, can, forgetSession } = useAuth()
   return (
     <div>
       <span data-testid="init">{String(initializing)}</span>
+      <span data-testid="restore-failed">{String(restoreFailed)}</span>
       <span data-testid="user">{session ? session.user.name : 'guest'}</span>
       <span data-testid="can-view">{String(can('sample:view_list_detail'))}</span>
       <span data-testid="can-admin">{String(can('user:manage'))}</span>
       <button type="button" onClick={() => void login('researcher@tu.ac.th', 'secret').catch(() => undefined)}>
         do-login
       </button>
+      <button type="button" onClick={() => restoreSession()}>try-again</button>
       <button type="button" onClick={forgetSession}>forget-session</button>
       <button type="button" onClick={() => void logout().catch(() => undefined)}>
         do-logout
@@ -36,7 +38,22 @@ function Harness() {
   )
 }
 
+function hangUntilAbort(init?: RequestInit) {
+  return new Promise<Response>((_resolve, reject) => {
+    const signal = init?.signal
+    if (!signal) return
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+      return
+    }
+    signal.addEventListener('abort', () => {
+      reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+    })
+  })
+}
+
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -82,6 +99,7 @@ describe('AuthProvider', () => {
 
     await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
     expect(screen.getByTestId('user')).toHaveTextContent('guest')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
     expect(screen.getByTestId('can-view')).toHaveTextContent('false')
 
     await user.click(screen.getByRole('button', { name: 'do-login' }))
@@ -268,6 +286,157 @@ describe('AuthProvider', () => {
     await userEvent.click(screen.getByRole('button', { name: 'forget-session' }))
     expect(screen.getByTestId('user')).toHaveTextContent('guest')
     expect(screen.getByTestId('can-view')).toHaveTextContent('false')
+  })
+
+  it.each([
+    ['503', () => Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })],
+    ['500', () => Response.json({ code: 'INTERNAL' }, { status: 500 })],
+    ['429', () => Response.json({ code: 'RATE_LIMIT_EXCEEDED' }, { status: 429 })],
+    ['a network failure', () => { throw new TypeError('network down') }],
+  ] as const)('marks restore as failed when the first refresh ends with %s, and asks once more on retry', async (_label, fail) => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => fail())
+
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
+    expect(screen.getByTestId('user')).toHaveTextContent('guest')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('true')
+
+    let finishRetry!: (value: Response) => void
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRetry = resolve }))
+    await user.click(screen.getByRole('button', { name: 'try-again' }))
+    expect(screen.getByTestId('init')).toHaveTextContent('true')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+    await act(async () => { finishRetry(Response.json(sampleSession)) })
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/refresh', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('can be asked again after a retry that failed as well', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(sampleSession))
+
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('restore-failed')).toHaveTextContent('true'))
+    await user.click(screen.getByRole('button', { name: 'try-again' }))
+    await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('true')
+    await user.click(screen.getByRole('button', { name: 'try-again' }))
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+  })
+
+  it('treats a 401 on the retry as no session, not as a failed restore', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ code: 'MISSING_TOKEN' }, { status: 401 }))
+
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('restore-failed')).toHaveTextContent('true'))
+    await user.click(screen.getByRole('button', { name: 'try-again' }))
+    await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
+    expect(screen.getByTestId('user')).toHaveTextContent('guest')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+  })
+
+  it('stays guest without a failed restore when refresh returns 200 without a session', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('init')).toHaveTextContent('false'))
+    expect(screen.getByTestId('user')).toHaveTextContent('guest')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+  })
+
+  it('ends a refresh that never answers after the same time limit as other requests', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => hangUntilAbort(init))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    expect(screen.getByTestId('init')).toHaveTextContent('true')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1) })
+    expect(screen.getByTestId('init')).toHaveTextContent('true')
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(screen.getByTestId('init')).toHaveTextContent('false')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('true')
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.reason).toEqual(expect.objectContaining({ name: 'TimeoutError' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+  })
+
+  it('lets a successful sign-in end a failed restore', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(sampleSession))
+
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('restore-failed')).toHaveTextContent('true'))
+    await user.click(screen.getByRole('button', { name: 'do-login' }))
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+  })
+
+  it('counts an answer that stops half way as a failed restore', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => new Response(new ReadableStream({
+      start: (body) => { init?.signal?.addEventListener('abort', () => body.error(init.signal?.reason)) },
+    })))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS) })
+    expect(screen.getByTestId('init')).toHaveTextContent('false')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('true')
+    vi.useRealTimers()
+  })
+
+  it('keeps a sign-in made during a retry when that retry fails afterwards', async () => {
+    const user = userEvent.setup()
+    let finishRetry!: (value: Response) => void
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRetry = resolve }))
+      .mockResolvedValueOnce(Response.json(sampleSession))
+    render(<AuthProvider><Harness /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('restore-failed')).toHaveTextContent('true'))
+    await user.click(screen.getByRole('button', { name: 'try-again' }))
+    await user.click(screen.getByRole('button', { name: 'do-login' }))
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('Nida'))
+    expect(screen.getByTestId('init')).toHaveTextContent('false')
+    await act(async () => { finishRetry(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })) })
+    expect(screen.getByTestId('user')).toHaveTextContent('Nida')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+  })
+
+  it('does not treat a Strict Mode abort as a failed restore while the current refresh is pending', async () => {
+    const pending: { signal: AbortSignal | null | undefined; resolve: (response: Response) => void }[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise<Response>((resolve) => {
+      pending.push({ signal: init?.signal, resolve })
+    }))
+
+    render(<StrictMode><AuthProvider><Harness /></AuthProvider></StrictMode>)
+    expect(pending).toHaveLength(2)
+    const [aborted, current] = pending
+    if (!aborted || !current) throw new Error('Expected two refresh requests')
+    expect(aborted.signal?.aborted).toBe(true)
+
+    await act(async () => { aborted.resolve(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })) })
+    expect(screen.getByTestId('init')).toHaveTextContent('true')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
+
+    await act(async () => { current.resolve(Response.json(sampleSession)) })
+    expect(screen.getByTestId('init')).toHaveTextContent('false')
+    expect(screen.getByTestId('user')).toHaveTextContent('Nida')
+    expect(screen.getByTestId('restore-failed')).toHaveTextContent('false')
   })
 })
 

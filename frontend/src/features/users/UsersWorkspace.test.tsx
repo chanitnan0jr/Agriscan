@@ -51,7 +51,7 @@ function open(path = '/users') {
   render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
-        <AuthContext value={{ session, initializing: false, login: vi.fn(), logout: vi.fn(), can: () => true, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: spies.renameUser }}>
+        <AuthContext value={{ session, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn(), can: () => true, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: spies.renameUser }}>
           <QueryClientProvider client={client}>
             <UsersWorkspace session={session} onSignIn={spies.onSignIn} />
             <Location />

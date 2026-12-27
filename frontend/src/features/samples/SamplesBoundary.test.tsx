@@ -28,6 +28,8 @@ function makeAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
       permissions: [{ action: VIEW_SAMPLES_ACTION, data_scope: 'own_samples' }],
     },
     initializing: false,
+    restoreFailed: false,
+    restoreSession: vi.fn(),
     login: vi.fn(async () => undefined),
     logout: vi.fn(async () => undefined),
     forgetSession: vi.fn(),
@@ -80,6 +82,16 @@ describe('SamplesBoundary', () => {
     expect(screen.getByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(onOpenSignIn).toHaveBeenCalledOnce()
+  })
+
+  it('says the server cannot be reached when restore failed, and asks once more', async () => {
+    const user = userEvent.setup()
+    const restoreSession = vi.fn()
+    renderBoundary(makeAuth({ session: null, restoreFailed: true, restoreSession }))
+    expect(screen.getByRole('heading', { name: 'The server cannot be reached for the moment.' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Sign in to view samples' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(restoreSession).toHaveBeenCalledOnce()
   })
 
   it.each([

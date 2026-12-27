@@ -17,7 +17,7 @@ function open(current: AuthSession | null, allowed = true) {
     <MemoryRouter initialEntries={['/users']}>
       <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
         <AuthContext value={{
-          session: current, initializing: false, login: vi.fn(), logout: vi.fn(), replaceSession: vi.fn(), renameUser: () => undefined,
+          session: current, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn(), replaceSession: vi.fn(), renameUser: () => undefined,
           forgetSession: spies.forgetSession, can: (action) => allowed && action === 'user:manage',
         }}>
           <UsersPage onOpenSignIn={spies.onOpenSignIn} />

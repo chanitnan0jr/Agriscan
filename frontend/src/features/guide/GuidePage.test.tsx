@@ -14,7 +14,7 @@ afterEach(() => { scroll.mockReset() })
 
 function open(path: string, signedIn = false) {
   const auth: AuthContextValue = {
-    session: signedIn ? session : null, initializing: false, login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
+    session: signedIn ? session : null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
     forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: vi.fn(), can: () => false,
   }
   return render(

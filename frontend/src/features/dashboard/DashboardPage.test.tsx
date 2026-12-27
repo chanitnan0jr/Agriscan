@@ -18,7 +18,7 @@ const auth: AuthContextValue = {
     user: { id: 7, email: 'dev@example.invalid', name: 'Researcher', role: 'researcher', must_change_password: false },
     accessToken: 'user-a', expiresIn: 600, permissions: [viewPermission],
   },
-  initializing: false, login: vi.fn(), logout: vi.fn(), can: () => false, forgetSession: vi.fn(), replaceSession: () => undefined, renameUser: () => undefined,
+  initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn(), can: () => false, forgetSession: vi.fn(), replaceSession: () => undefined, renameUser: () => undefined,
 }
 const weatherUnavailable = () => Response.json({ status: 'unavailable', data: null })
 

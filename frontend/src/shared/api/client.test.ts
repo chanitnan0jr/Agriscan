@@ -180,6 +180,11 @@ describe('apiRequest', () => {
     })
   })
 
+  it('fails when the body of an answer stops half way', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(new ReadableStream({ start: (body) => body.error(new TypeError('cut off')) })))
+    await expect(apiRequest('/a')).rejects.toThrow('cut off')
+  })
+
   it('propagates network errors when fetch rejects', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('network down'))
     await expect(apiRequest('/api/v1/auth/refresh', { method: 'POST' })).rejects.toThrow('network down')

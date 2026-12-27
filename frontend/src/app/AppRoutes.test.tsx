@@ -1,9 +1,10 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { Link, MemoryRouter } from 'react-router'
+import { Link, MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue, type AuthSession } from '../features/auth/auth'
+import { AuthProvider } from '../features/auth/AuthProvider'
 import apiSpecFixture from '../features/guide/__fixtures__/spec.json'
 import { LocaleProvider } from '../shared/i18n/LocaleProvider'
 import { AppRoutes } from './AppRoutes'
@@ -60,6 +61,8 @@ const signedIn: AuthContextValue = {
     permissions: [permission],
   },
   initializing: false,
+  restoreFailed: false,
+  restoreSession: vi.fn(),
   login: vi.fn(async () => undefined),
   logout: vi.fn(async () => undefined),
   can: (action) => action === permission.action,
@@ -81,6 +84,7 @@ function open(path: string, auth: AuthContextValue) {
 
 beforeEach(() => vi.stubEnv('VITE_SNAPSHOT_URL', ''))
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   faults.account = false
@@ -825,4 +829,173 @@ it.each([10, 22])('guards a typed edit address for an assistant when the owner i
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   }
   expect(request).toHaveBeenCalledWith('/api/v1/sample-details?sample_id=A%2BB', expect.anything())
+})
+
+const restoredSession = {
+  access_token: 'access-1',
+  expires_in: 900,
+  user: { id: 10, email: 'a@example.invalid', name: 'Researcher A', role: 'researcher', must_change_password: false },
+  permissions: [{ action: 'sample:view_list_detail', data_scope: 'own_samples' }],
+}
+
+function Address() {
+  const { pathname, search } = useLocation()
+  return <span data-testid="address">{pathname + search}</span>
+}
+
+function openLive(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <AuthProvider>
+          <AppRoutes />
+          <Address />
+        </AuthProvider>
+      </LocaleProvider>
+    </MemoryRouter>,
+  )
+}
+
+function hangUntilAbort(init?: RequestInit) {
+  return new Promise<Response>((_resolve, reject) => {
+    const signal = init?.signal
+    if (!signal) return
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+      return
+    }
+    signal.addEventListener('abort', () => {
+      reject(signal.reason ?? new DOMException('aborted', 'AbortError'))
+    })
+  })
+}
+
+function samplesBody(path: string) {
+  if (path === '/api/v1/sample-filter-options') return { locations: [], sub_types: [], toxins: [], provinces: [] }
+  return emptyList
+}
+
+it('restores the samples page after a 503 refresh and keeps the filtered address', async () => {
+  const user = userEvent.setup()
+  let refreshes = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') {
+      refreshes += 1
+      return refreshes === 1
+        ? Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+        : Response.json(restoredSession)
+    }
+    return Response.json(samplesBody(String(path)))
+  })
+
+  openLive('/samples?province=Bangkok')
+  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  expect(screen.getByRole('status').closest('section')).not.toHaveFocus()
+  expect(await screen.findByRole('heading', { name: 'The server cannot be reached for the moment.' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toHaveFocus()
+  expect(screen.queryByRole('heading', { name: 'Sign in to view samples' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok')
+
+  let finishRetry!: (value: Response) => void
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') {
+      return new Promise<Response>((resolve) => { finishRetry = resolve })
+    }
+    return Response.json(samplesBody(String(path)))
+  })
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  expect(screen.getByRole('main')).toHaveFocus()
+  await act(async () => { finishRetry(Response.json(restoredSession)) })
+  expect(await screen.findByText('No samples match these filters.', {}, { timeout: 4000 })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Samples' })).toBeVisible()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok')
+  expect(document.body).not.toHaveFocus()
+  expect(screen.getByRole('main')).toHaveFocus()
+})
+
+it('asks a guest to sign in when the retry after a 503 answers 401', async () => {
+  const user = userEvent.setup()
+  let refreshes = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') {
+      refreshes += 1
+      return refreshes === 1
+        ? Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+        : Response.json({ code: 'MISSING_TOKEN' }, { status: 401 })
+    }
+    return Response.json(samplesBody(String(path)))
+  })
+
+  openLive('/samples?province=Bangkok')
+  expect(await screen.findByRole('heading', { name: 'The server cannot be reached for the moment.' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok')
+})
+
+it('shows the unreachable message when the first refresh never answers, after the request time limit', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => hangUntilAbort(init))
+  openLive('/samples?province=Bangkok')
+  expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+  expect(screen.getByRole('heading', { name: 'The server cannot be reached for the moment.' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toHaveFocus()
+  expect(screen.queryByRole('heading', { name: 'Sign in to view samples' })).not.toBeInTheDocument()
+  vi.useRealTimers()
+})
+
+it('never shows the unreachable message when refresh answers 401 at once', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'MISSING_TOKEN' }, { status: 401 }))
+  openLive('/samples?province=Bangkok')
+  expect(await screen.findByRole('heading', { name: 'Sign in to view samples' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+})
+
+it('lets a person sign in from the header after a 503 restore, and then shows the samples page', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+    if (path === '/api/v1/auth/login') return Response.json(restoredSession)
+    return Response.json(samplesBody(String(path)))
+  })
+
+  openLive('/samples?province=Bangkok')
+  expect(await screen.findByRole('heading', { name: 'The server cannot be reached for the moment.' })).toBeVisible()
+  const header = within(screen.getByRole('banner'))
+  await user.click(header.getByRole('button', { name: 'Sign in' }))
+  const dialog = screen.getByRole('dialog')
+  await user.type(within(dialog).getByLabelText('Email address'), 'a@example.invalid')
+  await user.type(within(dialog).getByLabelText('Password'), 'secret')
+  await user.click(within(dialog).getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByText('No samples match these filters.', {}, { timeout: 4000 })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok')
+})
+
+it('leaves the homepage, the public dashboard and the guide as they are when restore fails', async () => {
+  vi.stubEnv('VITE_SNAPSHOT_URL', 'https://snapshot.test/v2/')
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+    if (path === '/api/v1/auth/refresh') return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+    return Response.json({})
+  })
+
+  const home = openLive('/')
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Unleash Global Food Security')
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+  home.unmount()
+
+  const guide = openLive('/guide')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Guide' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
+  guide.unmount()
+
+  openLive('/dashboard')
+  await waitFor(() => expect(request.mock.calls.map(([url]) => String(url))).toContain('https://snapshot.test/v2/manifest.json'), { timeout: 4000 })
+  expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'The server cannot be reached for the moment.' })).not.toBeInTheDocument()
 })

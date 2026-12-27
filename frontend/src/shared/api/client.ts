@@ -1,4 +1,4 @@
-const DEFAULT_TIMEOUT_MS = 15_000
+export const DEFAULT_TIMEOUT_MS = 15_000
 
 /** One entry of the RFC 9457 `errors[]` extension (422 SAMPLE_INVALID). */
 export type FieldError = { readonly field: string; readonly code: string; readonly message: string }
@@ -137,9 +137,11 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     return null
   }
 
+  // Outside the try: an answer that stops half way is a failed request, not an empty one.
+  const text = await response.text()
   let parsed: unknown = null
   try {
-    parsed = JSON.parse(await response.text())
+    parsed = JSON.parse(text)
   } catch {
     // Non-JSON or empty bodies remain null.
   }

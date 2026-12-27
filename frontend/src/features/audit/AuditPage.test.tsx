@@ -19,7 +19,7 @@ function open(path = '/audit', { signedIn = true, allowed = true } = {}) {
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale: 'en', setLocale: () => undefined }}>
         <AuthContext value={{
-          session: signedIn ? session : null, initializing: false, login: vi.fn(), logout: vi.fn(), can: (action) => allowed && action === 'audit:view',
+          session: signedIn ? session : null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn(), can: (action) => allowed && action === 'audit:view',
           forgetSession: spies.forgetSession, replaceSession: vi.fn(), renameUser: vi.fn(),
         }}>
           <AuditPage onOpenSignIn={spies.onOpenSignIn} />
