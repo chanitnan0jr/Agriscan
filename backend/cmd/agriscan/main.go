@@ -144,7 +144,7 @@ func runServe(ctx context.Context) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openPool(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
@@ -230,6 +230,18 @@ func newHandler(ping func(context.Context) error, originSecret string, logger *s
 	h = platform.Logger(logger)(h)
 	h = platform.RequestID(h)
 	return h
+}
+
+// openPool opens the program pool. JIT stays off unless the DSN already sets jit: compiling a large plan can take longer than the query runs.
+func openPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ConnConfig.RuntimeParams["jit"] == "" {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
 func runHealthcheck(ctx context.Context) error {
