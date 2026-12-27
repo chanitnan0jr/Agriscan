@@ -349,12 +349,15 @@ func TestHandlerWrites(t *testing.T) {
 			return ErrProcessOutOfOrder
 		case "DONE":
 			return ErrProcessComplete
+		case "START":
+			return ErrProcessAtStart
 		case "DOWN":
 			return errors.New("db down")
 		}
 		return nil
 	}
 	var gotStep ProcessStepInput
+	var gotReverse ProcessStepReversalInput
 	store := &stubStore{
 		createFn: func(_ context.Context, in CreateInput, actorID int64) (SampleDetail, error) {
 			gotCreate, gotActor = in, actorID
@@ -381,6 +384,13 @@ func TestHandlerWrites(t *testing.T) {
 			}
 			return SampleDetail{SampleSummary: SampleSummary{SampleID: id}}, nil
 		},
+		reverseFn: func(_ context.Context, id string, sc rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error) {
+			gotScope, gotReverse = sc, in
+			if err := failWith(id); err != nil {
+				return SampleDetail{}, err
+			}
+			return SampleDetail{SampleSummary: SampleSummary{SampleID: id}}, nil
+		},
 	}
 	mux := http.NewServeMux()
 	NewHandler(NewService(store, Config{MaxFilterValues: 20})).Register(mux)
@@ -401,12 +411,13 @@ func TestHandlerWrites(t *testing.T) {
 
 	t.Run("RBAC: guest 401, researcher cannot delete, unknown role 403", func(t *testing.T) {
 		t.Parallel()
-		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}, {"POST", "/api/v1/samples/A/process-steps"}, {"POST", "/api/v1/sample-deletions"}} {
+		for _, tc := range []struct{ method, target string }{{"POST", "/api/v1/samples"}, {"PATCH", "/api/v1/samples/A"}, {"DELETE", "/api/v1/samples/A"}, {"POST", "/api/v1/samples/A/process-steps"}, {"POST", "/api/v1/samples/A/process-step-reversals"}, {"POST", "/api/v1/sample-deletions"}} {
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", nil), http.StatusUnauthorized, "MISSING_TOKEN")
 			assertSampleProblem(t, do(tc.method, tc.target, "{}", &rbac.Identity{UserID: 5, Role: "none"}), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 		}
 		assertSampleProblem(t, do("DELETE", "/api/v1/samples/A", "", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", "{}", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-step-reversals", "{}", researcher), http.StatusForbidden, "INSUFFICIENT_PERMISSION")
 	})
 
 	t.Run("process step is admin-only, maps the body and every domain error", func(t *testing.T) {
@@ -423,11 +434,47 @@ func TestHandlerWrites(t *testing.T) {
 			"STALE": {http.StatusConflict, "VERSION_CONFLICT"}, "ORDER": {http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER"},
 			"DONE": {http.StatusConflict, "PROCESS_COMPLETE"}, "DOWN": {http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
 		} {
-			assertSampleProblem(t, do("POST", "/api/v1/samples/"+id+"/process-steps", stepBody, admin), want[0].(int), want[1].(string))
+			rec := do("POST", "/api/v1/samples/"+id+"/process-steps", stepBody, admin)
+			assertSampleProblem(t, rec, want[0].(int), want[1].(string))
+			if id == "ORDER" {
+				var prob platform.Problem
+				if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || !strings.Contains(prob.Detail, "taken back") {
+					t.Fatalf("ORDER detail = %q err=%v, want a message that also covers taking a step back", prob.Detail, err)
+				}
+			}
 		}
 		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing","status":"completed"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
 		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-steps", `{"state":"nope","updated_at":"2026-01-02T03:04:05Z"}`, admin), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
+	})
+
+	t.Run("process step reversal is admin-only, maps the body and every domain error", func(t *testing.T) {
+		body := `{"state":"preparing","reason":"wrong step","updated_at":"2026-01-02T03:04:05Z"}`
+		rec := do("POST", "/api/v1/samples/OK-1/process-step-reversals", body, admin)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"sample_id":"OK-1"`) || !strings.Contains(rec.Body.String(), `"process_logs":[]`) {
+			t.Fatalf("reverse: %d %s", rec.Code, rec.Body.String())
+		}
+		if gotScope.ActorID != 1 || gotScope.Scope != rbac.ScopeLabAllSamples || gotReverse.State != "preparing" || gotReverse.Reason != "wrong step" || !gotReverse.ExpectedUpdatedAt.Equal(stamp) {
+			t.Fatalf("store got scope=%+v in=%+v", gotScope, gotReverse)
+		}
+		for id, want := range map[string][2]any{
+			"NOTFOUND": {http.StatusNotFound, "RESOURCE_NOT_FOUND"}, "FORBIDDEN": {http.StatusForbidden, "SCOPE_FORBIDDEN"},
+			"STALE": {http.StatusConflict, "VERSION_CONFLICT"}, "ORDER": {http.StatusConflict, "PROCESS_STEP_OUT_OF_ORDER"},
+			"START": {http.StatusConflict, "PROCESS_AT_START"}, "DOWN": {http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"},
+		} {
+			rec := do("POST", "/api/v1/samples/"+id+"/process-step-reversals", body, admin)
+			assertSampleProblem(t, rec, want[0].(int), want[1].(string))
+			if id == "ORDER" {
+				var prob platform.Problem
+				if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil || !strings.Contains(prob.Detail, "taken back") {
+					t.Fatalf("ORDER detail = %q err=%v, want a message that also covers taking a step back", prob.Detail, err)
+				}
+			}
+		}
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-step-reversals", `{"state":"preparing","reason":"x","status":"completed"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-step-reversals", `{"state":"preparing","reason":"x"}`, admin), http.StatusBadRequest, "VALIDATION_ERROR")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-step-reversals", `{"state":"preparing","reason":"  ","updated_at":"2026-01-02T03:04:05Z"}`, admin), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
+		assertSampleProblem(t, do("POST", "/api/v1/samples/A/process-step-reversals", `{"state":"nope","reason":"x","updated_at":"2026-01-02T03:04:05Z"}`, admin), http.StatusUnprocessableEntity, "SAMPLE_INVALID")
 	})
 
 	t.Run("create returns 201 with Location, owner from the token, and exact decimals", func(t *testing.T) {
@@ -480,6 +527,7 @@ func TestHandlerWrites(t *testing.T) {
 		for _, rec := range []*httptest.ResponseRecorder{
 			do("PATCH", "/api/v1/samples/A", `{"region":"R2"}`, researcher),
 			do("POST", "/api/v1/samples/A/process-steps", `{"state":"preparing"}`, admin),
+			do("POST", "/api/v1/samples/A/process-step-reversals", `{"state":"preparing","reason":"x"}`, admin),
 		} {
 			if body := rec.Body.String(); !strings.Contains(body, `"detail":"updated_at is required in the request body"`) {
 				t.Errorf("missing updated_at body = %s", body)

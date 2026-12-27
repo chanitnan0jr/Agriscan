@@ -84,6 +84,9 @@ func TestGroupOfAndActionsIn(t *testing.T) {
 	if groupOf(SignOut) != GroupSignIn || groupOf(AccountGoogleLinked) != GroupAccount || groupOf("something.new") != GroupOther {
 		t.Error("groupOf")
 	}
+	if groupOf(SampleProcessStepBack) != GroupSample {
+		t.Errorf("process step back group = %q", groupOf(SampleProcessStepBack))
+	}
 	got, ok := actionsIn([]string{"export", "user", "export"})
 	want := []string{"sample.export_records", "user.create", "user.delete", "user.reset_password", "user.update"}
 	if !ok || !slices.Equal(got, want) {

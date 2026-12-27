@@ -63,7 +63,7 @@ backend/
 ```
 
 ### 3.1 การบังคับสิทธิ์ Action + Data Scope (Q3)
-- Policy อยู่ใน Go map (`map[Role][]Permission` ใน [`internal/rbac/policy.go`](../../backend/internal/rbac/policy.go)) แยก 13 Actions ([Permission Matrix](../PermissionMatrix/README.md#matrix)) (โดย `dashboard:view_internal` แยกจาก `sample:export_records`) และย้ายขึ้น DB ได้ทันทีเมื่อสร้างหน้าจอ Custom Role UI ในอนาคต
+- Policy อยู่ใน Go map (`map[Role][]Permission` ใน [`internal/rbac/policy.go`](../../backend/internal/rbac/policy.go)) แยก 14 Actions ([Permission Matrix](../PermissionMatrix/README.md#matrix)) (โดย `dashboard:view_internal` แยกจาก `sample:export_records`) และย้ายขึ้น DB ได้ทันทีเมื่อสร้างหน้าจอ Custom Role UI ในอนาคต
 - Middleware ใส่ `DataScope` ของ Action ที่กำลังทำใน `context.Context` ขอบเขต `own_samples` กรอง `s.recorded_by_id` ส่วน `lab_all_samples` ครอบคลุมฐานข้อมูลของแล็บนั้นตามสมมติฐานหนึ่งแล็บต่อฐานข้อมูล งานอ่าน ส่งออก และ Dashboard ของบทบาทแล็บทั้งสี่ใช้ `lab_all_samples` ส่วน `own_samples` ใช้กับการแก้ไขและนำเข้าผลของ `research_assistant` การเขียนทับรหัสเดิมต้องตรวจ `sample:import_results` เพิ่มใน transaction ของแถว
 
 ระบบใช้ Greenfield Authentication (**Argon2id** ล้วนสำหรับรหัสผ่าน + Invite-Only **Google OIDC** ที่ล็อก `provider_user_id`) โดยไม่มี legacy Django PBKDF2 password migration [รายละเอียด `internal/auth`](../../backend/internal/auth/README.md) · [รายละเอียด `internal/rbac`](../../backend/internal/rbac/README.md)

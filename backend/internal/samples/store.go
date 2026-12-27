@@ -132,6 +132,7 @@ type Store interface {
 	DeleteSample(ctx context.Context, sampleID string, scope rbac.ScopeFilter) error
 	DeleteSamples(ctx context.Context, sampleIDs []string, scope rbac.ScopeFilter) error
 	AdvanceProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepInput) (SampleDetail, error)
+	ReverseProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error)
 }
 
 // PGStore implements Store backed by PostgreSQL 16.

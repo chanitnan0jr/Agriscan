@@ -152,7 +152,7 @@ erDiagram
 | `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
 | `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | แทนด้วย `import_jobs` ตารางเดียว หนึ่งแถวต่อหนึ่งไฟล์ เก็บว่าใครนำเข้าและได้ผลอย่างไร Preview ยังเป็นแบบ Stateless และไม่มีตาราง staging รายแถว ตัวไฟล์อยู่ในแถวเฉพาะระหว่างที่งานยังไม่จบ จึงไม่ต้องมี cleanup job |
 | `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วย `user_sessions` ตารางเดียว: เก็บเฉพาะ session ที่ยังเปิดอยู่ ลบแถว = ออกจากระบบเครื่องนั้นทันที จึงไม่ต้องเก็บรายการ token ที่ถูกยกเลิก · `users.token_version` จบทุก session พร้อมกันเมื่อเปลี่ยนรหัสผ่านหรือสิทธิ์ |
-| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 5 บทบาทบัญชี + `guest` ผู้ที่ไม่เข้าสู่ระบบ รวม 13 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
+| 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 5 บทบาทบัญชี + `guest` ผู้ที่ไม่เข้าสู่ระบบ รวม 14 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
 
 ### 2.2 คอลัมน์เดิมที่ปรับเพื่อลดหนี้ทางเทคนิค
 

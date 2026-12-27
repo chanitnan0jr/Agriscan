@@ -164,8 +164,8 @@ function workflow({ locale, t, say, q, lab }: Context): GuideSection {
       table(t.process.timelineTitle, [say('Step', 'ขั้นตอน'), say('Meaning', 'ความหมาย')],
         Object.entries(processStateCopy[locale]).map(([state, { description }]) => [stateLabel(locale, state), description])),
       p(say(
-        `Each step is approved by an administrator, one at a time and in order: open the sample and press ${q(t.process.approve)}. The system records who approved it; if someone else did the work, enter that name under ${q(t.process.performedBy)}. An approved step cannot be undone. Saving a result changes the status to ${q(status.completed)} by itself, unless it is ${q(status.flagged)}.`,
-        `ผู้ดูแลระบบอนุมัติทีละขั้นตามลำดับ โดยเปิดตัวอย่างแล้วกด ${q(t.process.approve)} ระบบบันทึกว่าใครเป็นผู้อนุมัติ หากผู้อื่นเป็นคนลงมือทำ ให้กรอกชื่อที่ช่อง ${q(t.process.performedBy)} ขั้นที่อนุมัติแล้วย้อนกลับไม่ได้ และเมื่อบันทึกผลตรวจ ระบบจะเปลี่ยนสถานะเป็น ${q(status.completed)} เอง ยกเว้นตัวอย่างที่มีสถานะ ${q(status.flagged)}`,
+        `Each step is approved by an administrator, one at a time and in order: open the sample and press ${q(t.process.approve)}. The system records who approved it; if someone else did the work, enter that name under ${q(t.process.performedBy)}. An administrator can take back the latest step. Saving a result changes the status to ${q(status.completed)} by itself, unless it is ${q(status.flagged)}.`,
+        `ผู้ดูแลระบบอนุมัติทีละขั้นตามลำดับ โดยเปิดตัวอย่างแล้วกด ${q(t.process.approve)} ระบบบันทึกว่าใครเป็นผู้อนุมัติ หากผู้อื่นเป็นคนลงมือทำ ให้กรอกชื่อที่ช่อง ${q(t.process.performedBy)} ผู้ดูแลระบบถอยขั้นล่าสุดได้ และเมื่อบันทึกผลตรวจ ระบบจะเปลี่ยนสถานะเป็น ${q(status.completed)} เอง ยกเว้นตัวอย่างที่มีสถานะ ${q(status.flagged)}`,
       )),
       link('/samples', appCopy[locale].samples, ['sample:view_list_detail']),
     ],

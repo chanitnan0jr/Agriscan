@@ -35,6 +35,7 @@ const (
 	ActionSampleEdit           Action = "sample:edit"
 	ActionSampleDelete         Action = "sample:delete"
 	ActionSampleAdvanceProcess Action = "sample:advance_process"
+	ActionSampleReverseProcess Action = "sample:reverse_process"
 	ActionSampleViewList       Action = "sample:view_list_detail"
 	ActionSampleExportRecords  Action = "sample:export_records"
 	ActionDashboardInternal    Action = "dashboard:view_internal"
@@ -120,6 +121,7 @@ var (
 		RoleAdministrator: slices.Concat(publicPermissions, labWritePermissions, []Permission{
 			{ActionSampleDelete, ScopeLabAllSamples},
 			{ActionSampleAdvanceProcess, ScopeLabAllSamples},
+			{ActionSampleReverseProcess, ScopeLabAllSamples},
 		}, labReadPermissions, []Permission{
 			{ActionUserManage, ScopeAllAccounts},
 			{ActionAuditView, ScopeAllAccounts},

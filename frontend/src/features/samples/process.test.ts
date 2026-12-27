@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../shared/api/client'
-import { advanceBody, advanceFieldErrors, classifyAdvanceError, currentProcessState, emptyApprovalInputs, nextProcessState, processStates } from './process'
+import { advanceBody, advanceFieldErrors, classifyAdvanceError, classifyReverseError, currentProcessState, emptyApprovalInputs, nextProcessState, previousProcessState, processStates, reverseBody, reverseFieldErrors } from './process'
 import type { ProcessLog } from './samplesApi'
 
 const log = (state: string): ProcessLog => ({ state, test_id: '', notes: '', conducted_by: null, performed_by: '', created_at: '2026-05-01T00:00:00Z' })
@@ -21,6 +21,17 @@ describe('process states', () => {
     expect(nextProcessState(null)).toBe('registered')
     expect(processStates.slice(0, -1).map((state) => nextProcessState(state))).toEqual(processStates.slice(1))
     expect(nextProcessState('completed')).toBeNull()
+  })
+
+  it('returns to the step that remains in the logs, including a jump from registered to completed', () => {
+    expect(previousProcessState([log('registered'), log('preparing')])).toBe('registered')
+    expect(previousProcessState([log('registered'), log('completed')])).toBe('registered')
+    expect(previousProcessState([log('registered')])).toBeNull()
+    expect(previousProcessState([log('preparing'), log('registered')])).toBeNull()
+    expect(previousProcessState([])).toBeNull()
+    expect(previousProcessState([log('registered'), log('archived')])).toBeNull()
+    expect(previousProcessState([log('preparing')])).toBeNull()
+    expect(previousProcessState([log('archived'), log('preparing')])).toBeNull()
   })
 })
 
@@ -57,6 +68,47 @@ describe('advanceFieldErrors', () => {
     expect(advanceFieldErrors(null)).toEqual({})
     expect(advanceFieldErrors({ kind: 'order' })).toEqual({})
     expect(advanceFieldErrors({ kind: 'conflict' })).toEqual({})
+  })
+})
+
+describe('classifyReverseError', () => {
+  it('gives the two reverse conflicts their own kinds', () => {
+    expect(classifyReverseError(problem(409, 'PROCESS_STEP_OUT_OF_ORDER'))).toEqual({ kind: 'order' })
+    expect(classifyReverseError(problem(409, 'PROCESS_AT_START'))).toEqual({ kind: 'start' })
+  })
+
+  it.each([
+    [409, 'VERSION_CONFLICT', 'conflict'], [401, 'X', 'expired'], [403, 'INSUFFICIENT_PERMISSION', 'denied'],
+    [404, 'RESOURCE_NOT_FOUND', 'missing'], [503, 'SERVICE_UNAVAILABLE', 'failed'], [400, 'VALIDATION_ERROR', 'failed'],
+  ] as const)('falls back to the shared write errors: %i %s is %s', (status, code, kind) => {
+    expect(classifyReverseError(problem(status, code))).toEqual({ kind })
+  })
+
+  it('treats a 422 with fields as invalid and anything that is not an API problem as failed', () => {
+    const errors = [{ field: 'reason', code: 'MISSING_REQUIRED_FIELD', message: 'required' }]
+    expect(classifyReverseError(problem(422, 'SAMPLE_INVALID', errors))).toEqual({ kind: 'invalid', errors })
+    expect(classifyReverseError(new TypeError('offline'))).toEqual({ kind: 'failed' })
+  })
+})
+
+describe('reverseFieldErrors', () => {
+  it('keys only the reason of the take-back dialog by name', () => {
+    const errors = [
+      { field: 'reason', code: 'MISSING_REQUIRED_FIELD', message: 'required' }, { field: 'state', code: 'INVALID_ENUM', message: 'bad' },
+    ]
+    expect(reverseFieldErrors({ kind: 'invalid', errors })).toEqual({ reason: errors[0] })
+  })
+
+  it('is empty for no failure and for every other kind', () => {
+    expect(reverseFieldErrors(null)).toEqual({})
+    expect(reverseFieldErrors({ kind: 'order' })).toEqual({})
+    expect(reverseFieldErrors({ kind: 'conflict' })).toEqual({})
+  })
+})
+
+describe('reverseBody', () => {
+  it('sends the latest state, the trimmed reason and the version', () => {
+    expect(reverseBody('prepared', '  wrong step  ', 'v1')).toEqual({ state: 'prepared', reason: 'wrong step', updated_at: 'v1' })
   })
 })
 

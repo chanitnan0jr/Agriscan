@@ -2367,6 +2367,129 @@
         }
       }
     },
+    "/api/v1/samples/{sample_id}/process-step-reversals": {
+      "post": {
+        "tags": ["Samples"],
+        "operationId": "reverseProcess",
+        "summary": "Take back the latest process step",
+        "x-summary-th": "ถอยขั้นตอนล่าสุด",
+        "description": "state names the latest step the caller saw. It must still be the latest step. The first step cannot be taken back. reason is required.",
+        "x-description-th": "state คือขั้นล่าสุดที่ผู้เรียกเห็น ต้องยังเป็นขั้นล่าสุด ถอย registered ไม่ได้ และต้องมี reason",
+        "x-access": "permission",
+        "x-rbac-actions": ["sample:reverse_process"],
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "sample_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64},
+            "description": "Sample ID.",
+            "x-description-th": "รหัสตัวอย่าง",
+            "example": "DEMO-2026-002"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ProcessStepReversalRequest"},
+              "example": {"state": "preparing", "reason": "Approved by mistake", "updated_at": "2026-03-03T04:00:00Z"}
+            }
+          },
+          "description": "JSON object, at most 64 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 64 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "200": {
+            "description": "The sample after the step was taken back.",
+            "x-description-th": "ตัวอย่างหลังถอยขั้นตอน",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SampleDetail"},
+                "example": {
+                  "id": 13,
+                  "sample_id": "DEMO-2026-002",
+                  "food_feed_type": "feed",
+                  "sub_type": "Maize",
+                  "region": "Central",
+                  "province": "Bangkok",
+                  "district": "",
+                  "collection_date": "2026-03-01",
+                  "purpose": null,
+                  "sample_type": null,
+                  "processing_type": null,
+                  "status": "pending",
+                  "screening_result": null,
+                  "collected_by": null,
+                  "recorded_by_id": 7,
+                  "recorded_by_name": "Example Researcher",
+                  "updated_by_id": 1,
+                  "received_at": "2026-03-02T03:00:00Z",
+                  "updated_at": "2026-03-03T05:00:00Z",
+                  "tested_toxin_count": 0,
+                  "positive_toxin_count": 0,
+                  "additional_info": null,
+                  "created_at": "2026-03-02T03:00:00Z",
+                  "mycotoxin_results": [],
+                  "process_logs": [
+                    {"state": "registered", "test_id": "", "notes": "", "conducted_by": "Example Researcher", "performed_by": "", "created_at": "2026-03-02T03:00:00Z"}
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN", "MISSING_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "404": {
+            "description": "Not found.",
+            "x-description-th": "ไม่พบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RESOURCE_NOT_FOUND"]
+          },
+          "409": {
+            "description": "Conflicts with the current data.",
+            "x-description-th": "ขัดกับข้อมูลปัจจุบัน",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VERSION_CONFLICT", "PROCESS_STEP_OUT_OF_ORDER", "PROCESS_AT_START"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SAMPLE_INVALID"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
     "/api/v1/import-templates": {
       "get": {
         "tags": ["Import"],
@@ -3718,8 +3841,8 @@
           "created_at": {"type": "string", "format": "date-time"},
           "action": {
             "type": "string",
-            "description": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.import_create, sample.import_overwrite, sample.import_results or sample.export_records.",
-            "x-description-th": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.import_create, sample.import_overwrite, sample.import_results หรือ sample.export_records"
+            "description": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.process_step_back, sample.import_create, sample.import_overwrite, sample.import_results or sample.export_records.",
+            "x-description-th": "auth.sign_in, auth.sign_in_failed, auth.sign_out, account.update, account.password_change, account.temporary_password_cleared, account.google_linked, user.create, user.update, user.reset_password, user.delete, sample.create, sample.update, sample.delete, sample.process_step, sample.process_step_back, sample.import_create, sample.import_overwrite, sample.import_results หรือ sample.export_records"
           },
           "group": {"type": "string", "enum": ["sign_in", "account", "user", "sample", "import", "export", "other"]},
           "resource_type": {"type": "string", "description": "sample or user.", "x-description-th": "sample หรือ user"},
@@ -4239,6 +4362,30 @@
           }
         },
         "required": ["state", "updated_at"]
+      },
+      "ProcessStepReversalRequest": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["registered", "preparing", "prepared", "analyzing", "recorded", "completed"],
+            "description": "The latest step the caller saw. It must still be the latest step.",
+            "x-description-th": "ขั้นล่าสุดที่ผู้เรียกเห็น ต้องยังเป็นขั้นล่าสุด"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Why the step is taken back. Required, trimmed.",
+            "x-description-th": "เหตุผลที่ถอยขั้นตอน บังคับ และตัดช่องว่างหัวท้าย"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "updated_at as you read it; an older value answers VERSION_CONFLICT.",
+            "x-description-th": "updated_at ตามที่อ่านมา ค่าเก่าจะได้ VERSION_CONFLICT"
+          }
+        },
+        "required": ["state", "reason", "updated_at"]
       },
       "PrefillRequest": {
         "type": "object",
@@ -4990,10 +5137,11 @@
     },
     "PROCESS_STEP_OUT_OF_ORDER": {
       "status": [409],
-      "description": "Only the next process step can be approved.",
-      "x-description-th": "อนุมัติได้เฉพาะขั้นตอนถัดไป"
+      "description": "Only the next process step can be approved, and only the latest step can be taken back.",
+      "x-description-th": "อนุมัติได้เฉพาะขั้นตอนถัดไป และถอยได้เฉพาะขั้นล่าสุด"
     },
     "PROCESS_COMPLETE": {"status": [409], "description": "Every process step is already done.", "x-description-th": "ทำครบทุกขั้นตอนแล้ว"},
+    "PROCESS_AT_START": {"status": [409], "description": "The first process step cannot be taken back.", "x-description-th": "ถอยขั้นแรกไม่ได้"},
     "SELF_CHANGE_FORBIDDEN": {
       "status": [409],
       "description": "You cannot change your own role, email or active state, reset your own password, or delete yourself here.",

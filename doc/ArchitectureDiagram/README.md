@@ -19,7 +19,7 @@
 ## 1. Architectural Drivers (Functional & Non-Functional)
 
 - **Import → Export (Q1, Q2, Q4)** Preview ลงลายเซ็นผูกกับผู้ใช้ ไฟล์ และชุดรหัสซ้ำ Commit ตรวจการยืนยันกับสิทธิ์แก้เดิมรายแถว คงเจ้าของและเวลารับ เก็บทศนิยมตามค่าที่ไฟล์ส่งมา และส่งออกค่าล่าสุดหรือ `"<LOD"` ตาม flag
-- **Permission-Based RBAC (Q3 ปรับตามมติเจ้าของ 26–27 ธันวาคม 2026):** Q3 เดิม 22 พ.ย. 2026 ใช้ 3 Role (`Guest`, `Researcher` = `own_samples`, `Administrator` = `lab_all_samples`); ปัจจุบันใช้ 5 บทบาทบัญชี (`administrator`, `head_researcher`, `researcher`, `research_assistant`, `user`) บวก `guest` ผู้ที่ไม่ได้เข้าสู่ระบบ 13 Actions โดย 4 บทบาทแล็บอ่าน/ส่งออก/ดู Dashboard เป็น `lab_all_samples`, `research_assistant` แก้ไข/นำเข้าผลเป็น `own_samples` และ `user` ได้เฉพาะ `public`/`public_aggregate` แยกสิทธิ์ดูยอดสรุปออกจากสิทธิ์ส่งออกด้วย Go Policy Map (`Action + DataScope`) [Permission Matrix](../PermissionMatrix/README.md#matrix)
+- **Permission-Based RBAC (Q3 ปรับตามมติเจ้าของ 26–27 ธันวาคม 2026):** Q3 เดิม 22 พ.ย. 2026 ใช้ 3 Role (`Guest`, `Researcher` = `own_samples`, `Administrator` = `lab_all_samples`); ปัจจุบันใช้ 5 บทบาทบัญชี (`administrator`, `head_researcher`, `researcher`, `research_assistant`, `user`) บวก `guest` ผู้ที่ไม่ได้เข้าสู่ระบบ 14 Actions โดย 4 บทบาทแล็บอ่าน/ส่งออก/ดู Dashboard เป็น `lab_all_samples`, `research_assistant` แก้ไข/นำเข้าผลเป็น `own_samples` และ `user` ได้เฉพาะ `public`/`public_aggregate` แยกสิทธิ์ดูยอดสรุปออกจากสิทธิ์ส่งออกด้วย Go Policy Map (`Action + DataScope`) [Permission Matrix](../PermissionMatrix/README.md#matrix)
 - **Dashboard & Homepage (Q5, Q6, Q7 ส่วนเปิด Public Dashboard):** หน้าแรกแบบกระชับ, เปิด Public Dashboard โดยไฟล์ Snapshot v2 เผยแพร่ยอดสรุปทุกขนาดกลุ่มไม่ปกปิดกลุ่มเล็ก (`suppressed_count` = 0 ตามมติเจ้าของ 27 ธันวาคม 2026 ที่แทนส่วนปกปิด `< 5` ของ Q7 เดิม), นับ `Positive Samples` จาก `> 0` ไม่มีตัวชี้วัดเกณฑ์ EU, และรวมกราฟสภาพอากาศ NASA POWER
 - **Availability และ Backup (โค้ดมีแล้ว ยังไม่มีหลักฐานการ deploy)** หน้า Guest อ่าน snapshot จาก CloudFront/S3 ได้ระหว่าง EC2 ล่ม พร้อมแสดงอายุข้อมูล EC2 รัน `api` และ `db` ในการออกแบบ MVP หนึ่งฐานข้อมูลแทนหนึ่งแล็บ ใช้ `pg_dump` On-Demand/Daily/Weekly และ DLM Daily EBS Snapshot จุดกู้คืนขึ้นกับสำเนาที่กู้ได้จริง [แผน Backup](../TechStack/Infrastructure.md#backup-recovery-point)
 
@@ -209,7 +209,7 @@ flowchart TD
 | `GET /samples/export` | 2 / 5 + export พร้อมกันสูงสุด 2 | `sample:export_records` |
 | `GET /dashboard`, `/dashboard/weather` | 5 / 10 | `dashboard:view_internal` |
 | `GET /samples`, `/samples/{id}`, `/sample-details`, `/sample-filter-options` | **ไม่มี limiter** | `sample:view_list_detail` |
-| `POST /samples` · `PATCH`/`DELETE /samples/{id}` · `POST /samples/{id}/process-steps` | ไม่มี limiter | `sample:create` · `sample:edit` · `sample:delete` · `sample:advance_process` |
+| `POST /samples` · `PATCH`/`DELETE /samples/{id}` · `POST /samples/{id}/process-steps` · `POST /samples/{id}/process-step-reversals` | ไม่มี limiter | `sample:create` · `sample:edit` · `sample:delete` · `sample:advance_process` · `sample:reverse_process` |
 | `POST /sample-deletions` | ไม่มี limiter | `sample:delete` |
 | `/users` (6 routes) | ไม่มี limiter | `user:manage` |
 | `GET /audit-logs` | ไม่มี limiter | `audit:view` |

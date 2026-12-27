@@ -11,7 +11,10 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 )
 
-const auditProcessStep = audit.SampleProcessStep
+const (
+	auditProcessStep     = audit.SampleProcessStep
+	auditProcessStepBack = audit.SampleProcessStepBack
+)
 
 // AdvanceProcess locks the sample, enforces scope, optimistic concurrency and step order, then in one
 // transaction appends the log, applies the mapped status (flagged stays) and writes the audit row.
@@ -51,6 +54,91 @@ func (s *PGStore) AdvanceProcess(ctx context.Context, sampleID string, scope rba
 		}
 		return sampleID, writeAudit(ctx, tx, scope.ActorID, auditProcessStep, sampleID, changes)
 	})
+}
+
+// ReverseProcess locks the sample, checks version and that in.State is still the latest step, then in one
+// transaction deletes that row, sets status from the step that remains (flagged stays) and writes the audit row.
+func (s *PGStore) ReverseProcess(ctx context.Context, sampleID string, scope rbac.ScopeFilter, in ProcessStepReversalInput) (SampleDetail, error) {
+	return s.inTx(ctx, "reverse process", func(tx pgx.Tx) (string, error) {
+		cur, err := LockSample(ctx, tx, sampleID, scope)
+		if err != nil {
+			return "", err
+		}
+		if !cur.versionMatches(in.ExpectedUpdatedAt) {
+			return "", ErrVersionConflict
+		}
+		if err := checkReverse(cur.LatestState, in.State); err != nil {
+			return "", err
+		}
+		removed, err := deleteLatestProcessLog(ctx, tx, cur.ID)
+		if err != nil {
+			return "", err
+		}
+		remaining, err := latestProcessState(ctx, tx, cur.ID)
+		if err != nil {
+			return "", err
+		}
+		if remaining == "" { // the only step of an older sample: without it the sample would have no process at all
+			return "", ErrProcessAtStart
+		}
+		next := cur.Fields
+		if next.Status != statusFlagged {
+			next.Status = StatusForState(remaining)
+		}
+		const updateQ = `UPDATE samples SET status = $2, updated_by_id = $3, updated_at = NOW() WHERE id = $1`
+		if _, err := tx.Exec(ctx, updateQ, cur.ID, next.Status, scope.ActorID); err != nil {
+			return "", fmt.Errorf("update sample status: %w", err)
+		}
+		changes := map[string]any{
+			"process": map[string]any{"from": removed.State, "to": remaining},
+			"removed": removed.audit(),
+			"reason":  in.Reason,
+			"fields":  diffMaps(fieldMap(cur.Fields), fieldMap(next)),
+		}
+		return sampleID, writeAudit(ctx, tx, scope.ActorID, auditProcessStepBack, sampleID, changes)
+	})
+}
+
+type removedProcessLog struct {
+	State         string
+	TestID        string
+	Notes         string
+	PerformedBy   string
+	ConductedByID *int64
+	CreatedAt     time.Time
+}
+
+func (r removedProcessLog) audit() map[string]any {
+	out := map[string]any{
+		"state": r.State, "test_id": r.TestID, "notes": r.Notes,
+		"performed_by": r.PerformedBy, "created_at": r.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if r.ConductedByID != nil {
+		out["conducted_by_id"] = *r.ConductedByID
+	}
+	return out
+}
+
+func deleteLatestProcessLog(ctx context.Context, tx pgx.Tx, sampleDBID int64) (removedProcessLog, error) {
+	const q = `
+		DELETE FROM sample_process_logs
+		WHERE id = (SELECT id FROM sample_process_logs WHERE sample_id = $1 ORDER BY id DESC LIMIT 1)
+		RETURNING state, test_id, notes, performed_by, conducted_by_id, created_at
+	`
+	var r removedProcessLog
+	if err := tx.QueryRow(ctx, q, sampleDBID).Scan(&r.State, &r.TestID, &r.Notes, &r.PerformedBy, &r.ConductedByID, &r.CreatedAt); err != nil {
+		return removedProcessLog{}, fmt.Errorf("delete process log: %w", err)
+	}
+	return r, nil
+}
+
+func latestProcessState(ctx context.Context, tx pgx.Tx, sampleDBID int64) (string, error) {
+	var state string
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT state FROM sample_process_logs WHERE sample_id = $1 ORDER BY id DESC LIMIT 1), '')`, sampleDBID).Scan(&state)
+	if err != nil {
+		return "", fmt.Errorf("read remaining process step: %w", err)
+	}
+	return state, nil
 }
 
 // RegisterProcess writes the `registered` step of a new sample and, when it was created already completed, the completed step too.

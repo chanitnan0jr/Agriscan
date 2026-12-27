@@ -1,6 +1,6 @@
 # `internal/rbac` — Role-Based Action & DataScope Authorization
 
-แพ็กเกจกลางสำหรับสิทธิ์ของบัญชี 5 บทบาทและผู้ที่ยังไม่เข้าสู่ระบบ (`guest`) สำหรับ 13 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
+แพ็กเกจกลางสำหรับสิทธิ์ของบัญชี 5 บทบาทและผู้ที่ยังไม่เข้าสู่ระบบ (`guest`) สำหรับ 14 actions แต่ละสิทธิ์ระบุขอบเขตข้อมูลจาก 5 ค่า โดย service และ store ใช้ขอบเขตนี้ตรวจสิทธิ์ระดับแถว
 
 > **เอกสารอ้างอิง:** [Permission Matrix](../../../doc/PermissionMatrix/README.md) · [`internal/platform`](../platform/README.md)
 
@@ -26,6 +26,7 @@
 | `sample:edit` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `own_samples` | — |
 | `sample:delete` | — | `lab_all_samples` | — | — | — | — |
 | `sample:advance_process` | — | `lab_all_samples` | — | — | — | — |
+| `sample:reverse_process` | — | `lab_all_samples` | — | — | — | — |
 | `sample:view_list_detail` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |
 | `sample:export_records` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |
 | `dashboard:view_internal` | — | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | `lab_all_samples` | — |

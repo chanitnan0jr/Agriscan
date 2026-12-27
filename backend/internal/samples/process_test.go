@@ -97,3 +97,59 @@ func TestProcessStepRequestNormalize(t *testing.T) {
 		t.Errorf("4096 runes must pass: %v", err)
 	}
 }
+
+func TestCheckReverse(t *testing.T) {
+	t.Parallel()
+	if err := checkReverse("preparing", "preparing"); err != nil {
+		t.Errorf("latest step: %v", err)
+	}
+	if err := checkReverse("completed", "completed"); err != nil {
+		t.Errorf("completed: %v", err)
+	}
+	if err := checkReverse("registered", "registered"); !errors.Is(err, ErrProcessAtStart) {
+		t.Errorf("registered err = %v, want ErrProcessAtStart", err)
+	}
+	if err := checkReverse("preparing", "registered"); !errors.Is(err, ErrProcessOutOfOrder) {
+		t.Errorf("stale latest err = %v, want ErrProcessOutOfOrder", err)
+	}
+	if err := checkReverse("registered", "preparing"); !errors.Is(err, ErrProcessOutOfOrder) {
+		t.Errorf("wrong named step err = %v, want ErrProcessOutOfOrder", err)
+	}
+	if err := checkReverse("", "registered"); !errors.Is(err, ErrProcessOutOfOrder) {
+		t.Errorf("empty timeline err = %v, want ErrProcessOutOfOrder", err)
+	}
+}
+
+func TestProcessStepReversalRequestNormalize(t *testing.T) {
+	t.Parallel()
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	in, err := ProcessStepReversalRequest{State: " Completed ", Reason: "  wrong step  ", UpdatedAt: stamp}.Normalize()
+	if err != nil || in.State != "completed" || in.Reason != "wrong step" || !in.ExpectedUpdatedAt.Equal(stamp) {
+		t.Fatalf("Normalize = %+v, %v", in, err)
+	}
+
+	_, err = ProcessStepReversalRequest{State: " ", Reason: "why"}.Normalize()
+	if got := issueFields(t, err); got["state"] != "MISSING_REQUIRED_FIELD" {
+		t.Errorf("blank state issues = %v", got)
+	}
+	_, err = ProcessStepReversalRequest{State: "done", Reason: "why"}.Normalize()
+	if got := issueFields(t, err); got["state"] != "INVALID_ENUM" {
+		t.Errorf("unknown state issues = %v", got)
+	}
+	_, err = ProcessStepReversalRequest{State: "preparing", Reason: "   "}.Normalize()
+	if got := issueFields(t, err); got["reason"] != "MISSING_REQUIRED_FIELD" {
+		t.Errorf("blank reason issues = %v", got)
+	}
+	_, err = ProcessStepReversalRequest{State: "preparing", Reason: strings.Repeat("n", 4097)}.Normalize()
+	if got := issueFields(t, err); got["reason"] != "VALIDATION_ERROR" {
+		t.Errorf("too long reason issues = %v", got)
+	}
+	_, err = ProcessStepReversalRequest{State: "preparing", Reason: "bad\x00"}.Normalize()
+	if got := issueFields(t, err); got["reason"] != "INVALID_TEXT" {
+		t.Errorf("NUL reason issues = %v", got)
+	}
+	if in, err = (ProcessStepReversalRequest{State: "preparing", Reason: strings.Repeat("ก", 4096), UpdatedAt: stamp}).Normalize(); err != nil || in.Reason != strings.Repeat("ก", 4096) {
+		t.Errorf("4096 runes must pass: %+v %v", in, err)
+	}
+}

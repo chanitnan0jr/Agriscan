@@ -236,3 +236,23 @@ func (s *Service) AdvanceProcess(ctx context.Context, scope rbac.ScopeFilter, sa
 	}
 	return withToxinLabels(detail), nil
 }
+
+// ReverseProcess takes back the latest process step of one sample; version, latest state and DataScope are enforced by the store under lock.
+func (s *Service) ReverseProcess(ctx context.Context, scope rbac.ScopeFilter, sampleID string, req ProcessStepReversalRequest) (SampleDetail, error) {
+	id := strings.TrimSpace(sampleID)
+	switch {
+	case id == "":
+		return SampleDetail{}, fmt.Errorf("%w: sample_id is required", ErrValidation)
+	case req.UpdatedAt.IsZero():
+		return SampleDetail{}, ErrVersionRequired
+	}
+	in, err := req.Normalize()
+	if err != nil {
+		return SampleDetail{}, err
+	}
+	detail, err := s.store.ReverseProcess(ctx, id, scope, in)
+	if err != nil {
+		return SampleDetail{}, err
+	}
+	return withToxinLabels(detail), nil
+}

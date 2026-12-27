@@ -23,7 +23,7 @@
 3. **หน้าแรกของระบบ (Homepage)**:
    - หน้าแรกแบบกระชับ: แนะนำระบบ, สลับภาษา TH/EN, ปุ่มไป Dashboard, ปุ่มเข้าสู่ระบบ และทางลัดไปยังพื้นที่ทำงานตามสิทธิ์ (Q6) → [Homepage.md](./Homepage.md)
 4. **การควบคุมสิทธิ์แบบจัดชุดสิทธิ์ (Permission-Based RBAC)**:
-   - รุ่น MVP ใช้ 5 บทบาทบัญชีคือ **`administrator`** (`Administrator`, ผู้ดูแลระบบ), **`head_researcher`** (`Head researcher`, หัวหน้านักวิจัย), **`researcher`** (`Researcher`, นักวิจัย), **`research_assistant`** (`Research assistant`, ผู้ช่วยวิจัย) และ **`user`** (`General user`, ผู้ใช้ทั่วไป) รวมกับ **`guest`** (`Guest`, ผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ ไม่ใช่บทบาทบัญชี) บน 13 actions (มติเจ้าของระบบ 26 ธันวาคม 2026 แทนที่ชุด 3 บทบาทของ Q3)
+   - รุ่น MVP ใช้ 5 บทบาทบัญชีคือ **`administrator`** (`Administrator`, ผู้ดูแลระบบ), **`head_researcher`** (`Head researcher`, หัวหน้านักวิจัย), **`researcher`** (`Researcher`, นักวิจัย), **`research_assistant`** (`Research assistant`, ผู้ช่วยวิจัย) และ **`user`** (`General user`, ผู้ใช้ทั่วไป) รวมกับ **`guest`** (`Guest`, ผู้เยี่ยมชมที่ไม่ได้เข้าสู่ระบบ ไม่ใช่บทบาทบัญชี) บน 14 actions (มติเจ้าของระบบ 26 ธันวาคม 2026 แทนที่ชุด 3 บทบาทของ Q3)
    - ขอบเขตข้อมูลปัจจุบัน: ทั้ง 4 บทบาทงานแล็บดูรายการ/รายละเอียด, ส่งออก และดู Dashboard ภายในด้วย `lab_all_samples` และสร้าง/นำเข้า Sample ใหม่ในชื่อตน ส่วนแก้ไขและนำเข้าผลหรือเขียนทับ (`sample:edit`, `sample:import_results`) ทำได้ `lab_all_samples` สำหรับ `Administrator`, `Head researcher`, `Researcher` แต่ `Research assistant` ทำได้เฉพาะ Sample ที่ตนบันทึก (`own_samples`, นอกขอบเขตได้ `403 SCOPE_FORBIDDEN` หรือแถว `SCOPE_FORBIDDEN` ในไฟล์); `Administrator` เพียงคนเดียวที่ลบ Sample, อนุมัติขั้นตอน, จัดการบัญชี (`user:manage`) และอ่าน activity log (`audit:view`); `General user` เข้าถึงเฉพาะหน้าแรก คู่มือ Public Dashboard และบัญชีของตน ส่วน `Guest` เข้าถึงหน้าแรก คู่มือ และ Public Dashboard
    - ระบบยังแยกสิทธิ์ตาม **Action + Data Scope** โดยแยกสิทธิ์ดูยอดสรุปออกจากสิทธิ์ส่งออกรายตัวอย่าง เพื่อให้เพิ่ม `Custom Role (Future)` ได้หลังรุ่นแรก → [Permission Matrix](../PermissionMatrix/README.md#matrix)
 
@@ -81,6 +81,7 @@
 | Sample | `sample:edit` | แก้ไขข้อมูล Sample และผลตรวจทีละตัว | `Administrator`, `Head researcher`, `Researcher` = `lab_all_samples` · `Research assistant` = `own_samples` (นอกขอบเขต `403 SCOPE_FORBIDDEN`) | **MVP** |
 | Sample | `sample:delete` | ลบ Sample ทีละตัวหรือหลายตัว | `Administrator` = `lab_all_samples` | **MVP** |
 | Sample | `sample:advance_process` | อนุมัติขั้นตอนถัดไปของ Sample | `Administrator` = `lab_all_samples` | **MVP** |
+| Sample | `sample:reverse_process` | ถอยขั้นล่าสุดของ Sample | `Administrator` = `lab_all_samples` | **MVP** |
 | Import/View | `sample:view_list_detail` | ดูตารางและรายละเอียด Sample รายตัวอย่าง | 4 บทบาทงานแล็บ = `lab_all_samples` | **MVP** |
 | Export | `sample:export_records` | **ส่งออกข้อมูล Sample และผลตรวจรายตัวอย่าง** *(แยกจากสิทธิ์ดูยอดสรุป)* | 4 บทบาทงานแล็บ = `lab_all_samples` | **MVP** |
 | Dashboard | `dashboard:view_internal` | ดูยอดสรุปบน Dashboard ภายในพร้อมตัวกรองและกราฟ NASA POWER | 4 บทบาทงานแล็บ = `lab_all_samples` | **MVP** |

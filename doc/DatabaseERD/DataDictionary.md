@@ -158,7 +158,7 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 
 ## 8. `sample_process_logs`
 
-ประวัติขั้นตอนของ Sample หนึ่งแถวต่อขั้น เพิ่มอย่างเดียว ไม่มีการแก้หรือลบทีละแถว (มาจาก `00003`) · PK `id` · FK `sample_id → samples(id) ON DELETE CASCADE` · ขั้นล่าสุดคือแถวที่ `id` มากที่สุด
+ประวัติขั้นตอนของ Sample หนึ่งแถวต่อขั้น ไม่มีการแก้แถวที่มีอยู่ (มาจาก `00003`) · PK `id` · FK `sample_id → samples(id) ON DELETE CASCADE` · ขั้นล่าสุดคือแถวที่ `id` มากที่สุด · Administrator ถอยขั้นล่าสุดได้โดยลบแถวนั้น (`POST /api/v1/samples/{sample_id}/process-step-reversals`) · บน production `agriscan_app` ได้ `SELECT`, `INSERT`, `DELETE` ตาม [`db-grants.sql`](../../infra/aws/db-grants.sql)
 
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
 |---|---|---|---|---|---|---|---|

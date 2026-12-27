@@ -23,10 +23,11 @@ const (
 	UserResetPassword Action = "user.reset_password"
 	UserDelete        Action = "user.delete"
 
-	SampleCreate      Action = "sample.create"
-	SampleUpdate      Action = "sample.update"
-	SampleDelete      Action = "sample.delete"
-	SampleProcessStep Action = "sample.process_step"
+	SampleCreate          Action = "sample.create"
+	SampleUpdate          Action = "sample.update"
+	SampleDelete          Action = "sample.delete"
+	SampleProcessStep     Action = "sample.process_step"
+	SampleProcessStepBack Action = "sample.process_step_back"
 
 	ImportCreate    Action = "sample.import_create"
 	ImportOverwrite Action = "sample.import_overwrite"
@@ -71,10 +72,11 @@ var catalog = map[Action]Group{
 	UserResetPassword: GroupUser,
 	UserDelete:        GroupUser,
 
-	SampleCreate:      GroupSample,
-	SampleUpdate:      GroupSample,
-	SampleDelete:      GroupSample,
-	SampleProcessStep: GroupSample,
+	SampleCreate:          GroupSample,
+	SampleUpdate:          GroupSample,
+	SampleDelete:          GroupSample,
+	SampleProcessStep:     GroupSample,
+	SampleProcessStepBack: GroupSample,
 
 	ImportCreate:    GroupImport,
 	ImportOverwrite: GroupImport,

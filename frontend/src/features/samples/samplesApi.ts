@@ -246,3 +246,8 @@ export async function deleteSamples(ids: readonly string[], token: string): Prom
 export async function advanceProcess(id: string, body: SampleWriteBody, token: string): Promise<SampleDetail> {
   return readWrittenSample(await apiRequest(samplePath(id) + '/process-steps', { method: 'POST', body, accessToken: token }))
 }
+
+/** POST /samples/{id}/process-step-reversals: state is the latest step the page showed; reason is required. */
+export async function reverseProcess(id: string, body: SampleWriteBody, token: string): Promise<SampleDetail> {
+  return readWrittenSample(await apiRequest(samplePath(id) + '/process-step-reversals', { method: 'POST', body, accessToken: token }))
+}

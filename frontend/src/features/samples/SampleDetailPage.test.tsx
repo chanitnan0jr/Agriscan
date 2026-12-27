@@ -18,16 +18,16 @@ const detail = {
 }
 const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 
-type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number; canAdvanceProcess?: boolean }
+type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number; canAdvanceProcess?: boolean; canReverseProcess?: boolean }
 
-function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false }: Access = {}) {
+function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false, canReverseProcess = false }: Access = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
-            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport, canDelete, canAdvanceProcess, editScope, userId }} />}>
+            <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain: vi.fn(), canExport, canDelete, canAdvanceProcess, canReverseProcess, editScope, userId }} />}>
               <Route path="/samples/detail" element={<SampleDetailPage />} />
             </Route>
           </Routes>
@@ -341,6 +341,21 @@ it('shows the process timeline to everyone who can see the sample, but no approv
   expect(steps[1]).toHaveTextContent('T-1')
   expect(steps[1]).toHaveTextContent('by a removed account')
   expect(screen.queryByRole('heading', { name: 'Approve next step' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Take back/ })).not.toBeInTheDocument()
+})
+
+it('lets an administrator take back the latest step and refreshes the timeline without another detail request', async () => {
+  const user = userEvent.setup()
+  const after = { ...detail, status: 'pending', mycotoxin_results: [], updated_at: '2026-05-03T00:00:00Z', process_logs: [twoSteps[0]] }
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
+    String(url).endsWith('/process-step-reversals') ? Response.json(after) : Response.json({ ...detail, status: 'in_progress', mycotoxin_results: [], process_logs: twoSteps })
+  ))
+  open('/samples/detail?sample_id=A%2BB', { canAdvanceProcess: true, canReverseProcess: true })
+  await user.click(await screen.findByRole('button', { name: 'Take back "Preparing"' }))
+  await user.type(within(screen.getByRole('dialog', { name: 'Take back this step?' })).getByLabelText(/^Reason/), 'wrong step')
+  await user.click(within(screen.getByRole('dialog', { name: 'Take back this step?' })).getByRole('button', { name: 'Take back' }))
+  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Process steps' })).getAllByRole('listitem')).toHaveLength(1))
+  expect(request.mock.calls.map(([url]) => String(url))).toEqual(['/api/v1/sample-details?sample_id=A%2BB', '/api/v1/samples/A%2BB/process-step-reversals'])
 })
 
 it('says once that a flagged sample stays flagged while its steps advance, also next to the approval card', async () => {
