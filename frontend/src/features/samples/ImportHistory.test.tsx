@@ -35,6 +35,7 @@ const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const row = (file: string, id: string) => screen.getByRole('row', { name: new RegExp(`^${file.replace('.', '\\.')} ?No\\. ${id}\\b`) })
 const cells = (file: string, id: string) => within(row(file, id)).getAllByRole('cell').map(cell => cell.textContent)
 const about = (file: string, id: string) => within(row(file, id)).getByRole('rowheader').textContent
+const historyTable = () => screen.getByRole('table', { name: 'Recent imports' }).parentElement
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
 afterEach(() => {
@@ -100,6 +101,121 @@ it('pages back in time and forward again', async () => {
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Previous' }))
   expect(screen.getByText('new.csv')).toBeVisible()
+})
+
+function holdOlderPage() {
+  let arrive: (page: { items: ImportJob[]; next_before: number | null }) => void = () => undefined
+  mockList.mockImplementation((before) => before === null
+    ? Promise.resolve({ items: [job], next_before: 12 })
+    : new Promise(resolve => { arrive = resolve }))
+  return (page: { items: ImportJob[]; next_before: number | null }) => arrive(page)
+}
+
+it('counts a second Next while the older page is still loading as the same press', async () => {
+  const arrive = holdOlderPage()
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await act(async () => { arrive({ items: [update], next_before: null }) })
+  await pass(0)
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  expect(screen.queryByText('new.csv')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('new.csv')).toBeVisible()
+  expect(screen.queryByText('results.xlsx')).toBeNull()
+})
+
+it('goes back to the newest page when Previous is pressed before the older page arrives', async () => {
+  const arrive = holdOlderPage()
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('new.csv')).toBeVisible()
+  expect(historyTable()).toHaveAttribute('aria-busy', 'false')
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await act(async () => { arrive({ items: [update], next_before: null }) })
+  await pass(0)
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  expect(screen.queryByText('new.csv')).toBeNull()
+})
+
+it('keeps the focus on Next while the older page loads', async () => {
+  holdOlderPage()
+  const user = renderHistory()
+  await pass(0)
+  const next = screen.getByRole('button', { name: 'Next' })
+  next.focus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+})
+
+it('says the table is busy while the older page loads and not afterwards', async () => {
+  const arrive = holdOlderPage()
+  const user = renderHistory()
+  await pass(0)
+  expect(historyTable()).toHaveAttribute('aria-busy', 'false')
+  expect(screen.queryByText('Loading recent imports…')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(historyTable()).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByText('Loading recent imports…')).toBeVisible()
+  expect(screen.getByText('new.csv')).toBeVisible()
+  await act(async () => { arrive({ items: [update], next_before: null }) })
+  await pass(0)
+  expect(historyTable()).toHaveAttribute('aria-busy', 'false')
+  expect(screen.queryByText('Loading recent imports…')).toBeNull()
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+})
+
+it('still pages while the same page is refreshing', async () => {
+  let arrive: (page: { items: ImportJob[]; next_before: number | null }) => void = () => undefined
+  mockList.mockResolvedValueOnce({ items: [{ ...job, status: 'processing', processed_rows: 30 }], next_before: 12 })
+    .mockImplementationOnce(() => new Promise(resolve => { arrive = resolve }))
+    .mockResolvedValueOnce({ items: [update], next_before: null })
+  const user = renderHistory()
+  await pass(0)
+  await pass(2100)
+  expect(mockList).toHaveBeenCalledTimes(2)
+  expect(historyTable()).toHaveAttribute('aria-busy', 'false')
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  await act(async () => { arrive({ items: [{ ...job, status: 'completed' }], next_before: 12 }) })
+})
+
+it('goes back one page at a time', async () => {
+  const pages = new Map<number | null, { items: ImportJob[]; next_before: number | null }>([
+    [null, { items: [job], next_before: 12 }],
+    [12, { items: [update], next_before: 11 }],
+    [11, { items: [{ ...update, id: 11, filename: 'oldest.csv' }], next_before: null }],
+  ])
+  mockList.mockImplementation(async (before) => pages.get(before) ?? { items: [], next_before: null })
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  expect(screen.getByText('oldest.csv')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByText('new.csv')).toBeVisible()
+})
+
+it('keeps the paging row while a newest page that left the cache loads again', async () => {
+  const arrive = holdOlderPage()
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await act(async () => { arrive({ items: [update], next_before: null }) })
+  await pass(6 * 60_000)
+  mockList.mockImplementation(() => new Promise(() => undefined))
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(historyTable()).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeVisible()
 })
 
 it('says when nothing was imported yet', async () => {

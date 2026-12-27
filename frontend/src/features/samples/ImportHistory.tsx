@@ -28,12 +28,12 @@ function JobRow({ job, showPerson, onOpen }: RowProps & { job: ImportJob }) {
   )
 }
 
-function JobTable({ jobs, ...row }: RowProps & { jobs: ImportJob[] }) {
+function JobTable({ jobs, busy, ...row }: RowProps & { jobs: ImportJob[]; busy: boolean }) {
   const { locale } = useLocale()
   const t = importCopy[locale]
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scroll region needs keyboard access.
-    <section className="ws-table-scroll" tabIndex={0} aria-label={t.recent}>
+    <section className="ws-table-scroll" tabIndex={0} aria-label={t.recent} aria-busy={busy}>
       <table className="ws-table import-history">
         <caption className="sr-only">{t.recent}</caption>
         <thead>
@@ -55,7 +55,7 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
   // The ids that the older pages start below; empty on the newest page.
   const [starts, setStarts] = useState<number[]>([])
   const before = starts.at(-1) ?? null
-  const { data, error, isPending, refetch } = useQuery({
+  const { data, error, isPending, isPlaceholderData, refetch } = useQuery({
     queryKey: [...importListKey, before],
     queryFn: ({ signal }) => listImportJobs(before, token, signal),
     placeholderData: keepPreviousData,
@@ -72,12 +72,13 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
       {data?.items.length === 0 && <p className="ws-section-note">{t.recentEmpty}</p>}
       {data && data.items.length > 0 && (
         <div className="ws-table-frame">
-          <JobTable jobs={data.items} {...row} />
-          {(before !== null || next !== null) && (
+          <JobTable jobs={data.items} busy={isPlaceholderData} {...row} />
+          {(before !== null || next !== null || isPlaceholderData) && (
             <div className="ws-pagination">
               <button type="button" className="ws-control" disabled={before === null} onClick={() => setStarts(prev => prev.slice(0, -1))}>{t.prev}</button>
+              <output className="min-w-0 flex-1 truncate text-center">{isPlaceholderData && t.recentLoading}</output>
               <button type="button" className="ws-control" disabled={next === null}
-                onClick={next === null ? undefined : () => setStarts(prev => [...prev, next])}>{t.next}</button>
+                onClick={next === null || isPlaceholderData ? undefined : () => setStarts(prev => [...prev, next])}>{t.next}</button>
             </div>
           )}
         </div>
