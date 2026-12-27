@@ -1,4 +1,5 @@
 """Exercise the release script with isolated files and stubbed host commands."""
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -56,8 +57,10 @@ class DeployTest(unittest.TestCase):
             (self.root / tool).write_text(STUB)
             (self.root / tool).chmod(0o700)
         script = (ROOT / "infra/aws/deploy").read_text()
+        self.assertIn("lock_file=/run/agriscan-release.lock\nlock_wait=120\n", script)
         script = script.replace("/opt/agriscan", str(self.root)).replace("/run/agriscan-release.lock", "lock")
         script = script.replace("/etc/agriscan/release.conf", "./release.conf")
+        script = script.replace("lock_wait=120", "lock_wait=1")
         (self.root / "deploy").write_text(script)
         (self.root / "bin").mkdir()
         (self.root / "bin/backup-lib.sh").write_text((ROOT / "infra/aws/backup-lib.sh").read_text())
@@ -99,6 +102,19 @@ class DeployTest(unittest.TestCase):
         events = self.deploy()
         self.assertLess(events.index("install"), events.index("config"))
         self.assertTrue((self.root / "backup-requests").is_dir())
+
+    def test_lock_timeout_keeps_the_current_release(self):
+        original = self.env.read_text()
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL="")
+        with (self.root / "lock").open("w") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run(["bash", "deploy", NEW], cwd=self.root, env=env,
+                                    capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.root / "events").exists())
+        self.assertFalse(list(self.root.glob(".release.*")))
+        self.assertEqual(self.env.read_text(), original)
+        self.assertIn("Could not acquire lock within 1 seconds", result.stderr)
 
     def test_missing_backup_lib_stops_before_any_change(self):
         (self.root / "bin/backup-lib.sh").unlink()

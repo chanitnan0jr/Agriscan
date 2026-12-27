@@ -1,11 +1,29 @@
+import fcntl
 import hashlib
 import json
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from snapshot import prepare, verify
+
+
+class PublishSnapshotTest(unittest.TestCase):
+    def test_lock_timeout_stops_publication(self):
+        aws = Path(__file__).resolve().parents[2] / "infra/aws"
+        with TemporaryDirectory() as tmp:
+            script = (aws / "publish-snapshot").read_text()
+            self.assertIn("lock_file=/run/agriscan-release.lock\nlock_wait=120\n", script)
+            script = script.replace("/opt/agriscan", tmp).replace("/run/agriscan-release.lock", "lock")
+            script = script.replace("/etc/agriscan/release.conf", "./release.conf")
+            script = script.replace("lock_wait=120", "lock_wait=1")
+            with (Path(tmp) / "lock").open("w") as holder:
+                fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), "Could not acquire lock within 1 seconds")
 
 
 class SnapshotTest(unittest.TestCase):

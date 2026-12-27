@@ -117,6 +117,8 @@ gpgv --keyring ./aws-cli.gpg awscliv2.sig awscliv2.zip && unzip -q awscliv2.zip 
 
 เทมเพลตใช้โดเมน CloudFront เริ่มต้นสำหรับผู้ใช้ ส่วน Route 53 record ใน stack ใช้กับ API origin เท่านั้น
 
+S3 ใช้ lifecycle rule ยกเลิก multipart upload ที่ยังไม่เสร็จหลังเริ่มไป 1 วัน ทุก prefix ใน `BackupBucket` (ไฟล์ dump) และ `FrontendBucket` (ไฟล์จาก `aws s3 sync`) ส่วน `SnapshotBucket` รับ payload ด้วย `put-object` และ manifest ขนาดเล็ก `HostRole` ยกเลิก multipart upload ได้บน object ใน `BackupBucket` และ `SnapshotBucket` ตามขอบเขตเดียวกับสิทธิ์เขียน
+
 ## อัปเดตและย้อนกลับ
 
 1. ตรวจ stack policy ด้วย `aws cloudformation get-stack-policy --stack-name "$STACK"` ตรวจ backup ล่าสุดและบันทึก image digest, frontend release, schema version และค่าพารามิเตอร์เดิมก่อนเปลี่ยน
@@ -127,6 +129,8 @@ gpgv --keyring ./aws-cli.gpg awscliv2.sig awscliv2.zip && unzip -q awscliv2.zip 
 ## ซ้อมกู้คืน PostgreSQL 16
 
 รันใน Bash ของ root บน EC2 ที่จะกู้คืน ใช้ PostgreSQL 16 ใน Compose และ role ที่ตั้งไว้แล้วผ่าน [db-roles.sql](db-roles.sql) ตั้ง `BACKUP_KEY` จากบันทึกงานสำรองและงด deploy จนกว่าจะตรวจผลเสร็จ ซ้อมกับเครื่องแยกอย่างน้อยไตรมาสละครั้ง
+
+`deploy`, `publish-snapshot`, `backup-db` และขั้นตอนสลับฐานใช้ lock เดียวกันที่ `/run/agriscan-release.lock` หากรอเกินกำหนด `deploy` และ `publish-snapshot` (120 วินาที) กับ `backup-db` (600 วินาที) จะแจ้งพาธและเวลารอทาง stderr แล้วจบด้วยสถานะล้มเหลว `backup-db` เก็บ marker ของงาน on-demand ไว้ให้ลองใหม่
 
 บันทึกฟังก์ชันไว้ในไฟล์สิทธิ์ 0600 เพื่อใช้ย้อนกลับจาก shell ใหม่ ไฟล์นี้ไม่มีรหัสผ่าน
 
