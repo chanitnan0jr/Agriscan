@@ -274,6 +274,7 @@ it.each([
   [400, 'VALIDATION_ERROR', 'request was rejected'],
   [401, 'INVALID_TOKEN', 'session has expired'],
   [403, 'INSUFFICIENT_PERMISSION', 'cannot perform this import'],
+  [408, 'UPLOAD_TIMEOUT', 'took too long to arrive'],
   [413, 'FILE_TOO_LARGE', 'Split the file'],
   [422, 'INVALID_FILE_FORMAT', 'required columns'],
   [429, 'RATE_LIMIT_EXCEEDED', 'service is busy'],
@@ -400,7 +401,8 @@ it('shows the import it was opened on, and goes back to the form from it', async
 it.each([
   [429, 'RATE_LIMIT_EXCEEDED', 'service is busy'],
   [409, 'IMPORT_IN_PROGRESS', 'previous import is still being saved'],
-] as const)('retains the confirmed preview, selected policy and blank-cells tick when the server cannot take the file yet (%s)', async (status, code, text) => {
+  [408, 'UPLOAD_TIMEOUT', 'nothing was saved'],
+] as const)('retains the confirmed preview, selected policy and blank-cells tick when the server did not take the file (%s)', async (status, code, text) => {
   mockPreview.mockResolvedValue({ ...preview, duplicate_sample_ids: ['ABC'], blank_toxin_cells: 3 })
   mockCommit.mockRejectedValueOnce(new ApiError(status, code, '')).mockResolvedValueOnce(job)
   const { user } = renderImport()

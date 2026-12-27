@@ -17,7 +17,7 @@ import { ModalDialog } from '../../shared/ui/ModalDialog'
 import { StatStrip } from '../../shared/ui/StatStrip'
 
 type FailureKey = 'invalidFormat' | 'invalidRequest' | 'denied' | 'expired' | 'limited' | 'reportLimit'
-  | 'verifyAgain' | 'busy' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
+  | 'verifyAgain' | 'busy' | 'tooSlow' | 'failedRequest' | 'unsupported' | 'empty' | 'tooBig' | 'oneFile'
 type Failure = { key: FailureKey; detail?: string; requestId?: string | null }
 
 type Review = { status: 'review'; file: File; data: ImportPreview; policy: DuplicatePolicy | null; blanksConfirmed: boolean; error?: Failure }
@@ -43,7 +43,7 @@ function fileProblem(file: File, count: number): FailureKey | null {
 const reportedProblems = new Map<string, FailureKey>([
   ['VALIDATION_ERROR', 'invalidRequest'], ['INVALID_FILE_FORMAT', 'invalidFormat'],
   ['FILE_TOO_LARGE', 'reportLimit'], ['RATE_LIMIT_EXCEEDED', 'limited'], ['PREVIEW_INVALID', 'verifyAgain'],
-  ['IMPORT_IN_PROGRESS', 'busy'],
+  ['IMPORT_IN_PROGRESS', 'busy'], ['UPLOAD_TIMEOUT', 'tooSlow'],
 ])
 
 function requestProblem(error: unknown): Failure | null {
@@ -433,7 +433,7 @@ export default function ImportDialog({ jobId, onJob, onClose }: {
     } catch (error) {
       if (controller.signal.aborted) return
       const failure = requestProblem(error)
-      if (failure?.key === 'limited' || failure?.key === 'busy') {
+      if (failure?.key === 'limited' || failure?.key === 'busy' || failure?.key === 'tooSlow') {
         setFlow({ ...review, error: failure })
         return
       }
