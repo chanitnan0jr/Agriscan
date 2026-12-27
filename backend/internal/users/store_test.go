@@ -187,3 +187,79 @@ func TestEveryUserForeignKeyIsCovered(t *testing.T) {
 		t.Fatalf("neverUsed covers %v, but the foreign keys to users(id) are %v", covered, want)
 	}
 }
+
+// TestListPlanDoesNotScanSamples fails when the accounts page reads samples or process logs
+// by sequential scan for the 25 rows, which happens when one account holds nearly every sample.
+func TestListPlanDoesNotScanSamples(t *testing.T) {
+	db := newTestDB(t)
+	ctx := t.Context()
+	store := NewPGStore(db.Pool)
+
+	// Unused accounts on both sides of the used ones: a range that is open at either end finds a neighbour's row.
+	unused := db.seed(t, "unused@lab.th", "E-unused", rbac.RoleResearcher)
+	heavy := db.seed(t, "heavy@lab.th", "A-heavy", rbac.RoleAdministrator)
+	recorded := db.seed(t, "recorded@lab.th", "B-recorded", rbac.RoleResearcher)
+	updated := db.seed(t, "updated@lab.th", "C-updated", rbac.RoleResearcher)
+	conducted := db.seed(t, "conducted@lab.th", "D-conducted", rbac.RoleResearcher)
+	for i := 6; i <= 100; i++ {
+		db.seed(t, fmt.Sprintf("u%03d@lab.th", i), fmt.Sprintf("User %03d", i), rbac.RoleResearcher)
+	}
+	db.exec(t, `INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id, updated_by_id)
+		SELECT 'H' || g, 'Rice', 'C', 'P', $1, $1 FROM generate_series(1, 2000) g`, heavy)
+	db.exec(t, `INSERT INTO sample_process_logs (sample_id, state, conducted_by_id)
+		SELECT id, 'registered', $1 FROM samples WHERE recorded_by_id = $1
+		UNION ALL
+		SELECT id, 'completed', $1 FROM samples WHERE recorded_by_id = $1`, heavy)
+	db.exec(t, `INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id) VALUES ('R1', 'Rice', 'C', 'P', $1)`, recorded)
+	db.exec(t, `UPDATE samples SET updated_by_id = $1 WHERE sample_id = 'H1'`, updated)
+	// With one account in the statistics the planner reads the whole log table for any account.
+	db.exec(t, `ANALYZE`)
+	db.exec(t, `INSERT INTO sample_process_logs (sample_id, state, conducted_by_id)
+		SELECT id, 'registered', $1 FROM samples WHERE sample_id = 'R1'`, conducted)
+
+	rows, total, err := store.List(ctx, ListFilter{Page: 1, PageSize: 25})
+	if err != nil || total != 100 || len(rows) != 25 {
+		t.Fatalf("list: n=%d total=%d err=%v", len(rows), total, err)
+	}
+	if rows[0].ID != heavy || rows[0].SampleCount != 2000 || rows[0].Deletable ||
+		rows[1].ID != recorded || rows[2].ID != updated || rows[3].ID != conducted || rows[4].ID != unused {
+		t.Fatalf("page order = %+v", rows[:5])
+	}
+	for i, want := range []struct {
+		count     int64
+		deletable bool
+	}{{2000, false}, {1, false}, {0, false}, {0, false}, {0, true}, {0, true}} {
+		one, err := store.Get(ctx, rows[i].ID)
+		if err != nil {
+			t.Fatalf("get %s: %v", rows[i].Email, err)
+		}
+		for _, u := range []User{rows[i], one} {
+			if u.SampleCount != want.count || u.Deletable != want.deletable {
+				t.Errorf("%s: count=%d deletable=%v, want %+v", u.Email, u.SampleCount, u.Deletable, want)
+			}
+		}
+	}
+
+	planRows, err := db.Query(ctx, `EXPLAIN `+userSelect+listWhere+` ORDER BY u.name, u.id LIMIT $4 OFFSET $5`,
+		nil, nil, nil, 25, 0)
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	defer planRows.Close()
+	var plan strings.Builder
+	for planRows.Next() {
+		var line string
+		if err := planRows.Scan(&line); err != nil {
+			t.Fatalf("plan line: %v", err)
+		}
+		plan.WriteString(line)
+		plan.WriteByte('\n')
+	}
+	if err := planRows.Err(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	text := plan.String()
+	if strings.Contains(text, "Seq Scan on samples") || strings.Contains(text, "Seq Scan on sample_process_logs") {
+		t.Fatalf("list plan scans samples or process logs:\n%s", text)
+	}
+}

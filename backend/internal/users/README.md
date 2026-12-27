@@ -27,7 +27,7 @@
 - บัญชีใช้บทบาท `administrator`, `head_researcher`, `researcher`, `research_assistant` หรือ `user` ค่าที่ส่งมาอย่าง `guest` คืน `INVALID_ENUM` บทบาท `user` ใช้หน้าบัญชีและจัดการรหัสผ่านกับเซสชันของตนเองได้
 - เปลี่ยนอีเมลเป็นที่อยู่อื่นลบการผูก Google (เปลี่ยนแค่ตัวพิมพ์ไม่ลบ) เปลี่ยน role/อีเมล/สถานะ หรือ reset เพิ่ม `token_version` จึงจบทุก session ของบัญชีนั้น
 - การเข้าสู่ระบบสำเร็จเขียน audit ในชื่อเจ้าของบัญชี จึงทำให้ลบไม่ได้ ส่วนการเข้าสู่ระบบไม่สำเร็จ (`actor_id` ว่าง) ไม่นับ · ตาราง `audit_logs` โตตามการเข้าสู่ระบบ จึงอ่านเพียงหนึ่งรายการจาก index แทนการนับ
-- ลบได้เฉพาะบัญชีที่ไม่มีตารางใดอ้างถึง `neverUsed` ใช้ `COUNT(*) = 0` ไม่ใช้ `NOT EXISTS` เพื่อให้ planner ใช้ index (หน้า 100 บัญชีกับ 50,000 Sample: ราว 1.2 วินาที เหลือ 40 มิลลิวินาที) เมื่อ migration เพิ่ม foreign key ไป `users(id)` ต้องเพิ่มใน `neverUsed` (`TestEveryUserForeignKeyIsCovered` จะ fail) และเพิ่มสิทธิ์ `SELECT` ของคอลัมน์นั้นให้ `agriscan_app` ใน [`db-grants.sql`](../../../infra/aws/db-grants.sql)
+- ลบได้เฉพาะบัญชีที่ไม่มีตารางใดอ้างถึง `neverUsed` อ่าน `samples` กับ `sample_process_logs` แบบเดียวกับ audit คือช่วง `>= u.id AND <= u.id` แล้วหยุดที่แถวแรกจาก index เพราะ `OR` ของสองคอลัมน์ทำให้ planner สแกนทั้งตารางเมื่อบัญชีเดียวนำเข้าเกือบทุก Sample และ `NOT EXISTS` ทำให้อ่านทั้งตารางเมื่อบัญชีไม่เคยถูกใช้ ตารางที่เล็กกว่ายังใช้ `COUNT(*) = 0` เมื่อ migration เพิ่ม foreign key ไป `users(id)` ต้องเพิ่มใน `neverUsed` (`TestEveryUserForeignKeyIsCovered` จะ fail) และเพิ่มสิทธิ์ `SELECT` ของคอลัมน์นั้นให้ `agriscan_app` ใน [`db-grants.sql`](../../../infra/aws/db-grants.sql)
 
 ## 3. การทดสอบ
 
