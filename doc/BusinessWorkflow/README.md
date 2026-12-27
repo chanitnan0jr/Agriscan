@@ -148,7 +148,7 @@ flowchart TD
     DATA --> N5{"sample_count ของกลุ่ม น้อยกว่า 5"}
     N5 -->|"ใช่"| SMALL["แสดงจางพร้อมป้าย n<5 และไม่นับใน top-3 ประโยค highest detection rate และ KPI Highest-risk commodity"]
     N5 -->|"ไม่"| FULL["แสดงปกติ ระดับความเสี่ยงจาก riskLevel"]
-    PUB --> SN["แสดงทุกกลุ่มพร้อมจำนวนตัวอย่าง ไม่มีป้าย n<5"]
+    PUB --> SN["แสดงทุกกลุ่มพร้อมจำนวนตัวอย่าง กลุ่ม n<5 สีจางบนแผนที่และในตารางอัตรา ซึ่งเรียงไว้ท้ายตาราง"]
 ```
 
 กติการะดับความเสี่ยงใน [`riskSummary.ts`](../../frontend/src/features/dashboard/riskSummary.ts) (`riskLevel`, `MIN_GROUP_SIZE = 5`, `isSmallGroup`): `none` = 0% พอดี, `low` < 25, `medium` ≥ 25, `high` ≥ 50, `critical` ≥ 75 ใช้ร่วมกันทั้งแผนที่ legend อันดับ และ pill สรุป KPI "Highest-risk commodity" เลือกจากกลุ่ม n ≥ 5 ที่ `positive_pct` สูงสุด (เสมอให้ n มากกว่า แล้วเรียงชื่อ) ไม่มีกลุ่มผ่านเกณฑ์ → `—` / "Not enough samples" การคลิกจังหวัดบนแผนที่สลับค่าใน `province` โดยไม่ล้าง `region` (`dashboardProvinceQuery`) และไม่มีตัวชี้วัดเกณฑ์ EU (Q5)

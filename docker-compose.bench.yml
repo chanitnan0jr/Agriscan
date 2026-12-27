@@ -1,5 +1,5 @@
 # Isolated local benchmark stack capped to One-Box EC2 t3.medium budget:
-# 2.0 vCPU total (1.0 api + 1.0 db), 512m RAM each, GOMEMLIMIT=400MiB, tmpfs /tmp 64m.
+# 2.0 vCPU total (1.0 api + 1.0 db), 512m RAM each, GOMEMLIMIT=400MiB, tmpfs /tmp 128m.
 # Go:     docker compose -p agriscan-bench -f docker-compose.bench.yml up -d --build --wait
 # Django: docker compose -p agriscan-django-bench --profile django -f docker-compose.bench.yml up -d --wait django-db django-backend
 services:
@@ -44,7 +44,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+      - /tmp:rw,noexec,nosuid,size=128m
     environment:
       PORT: "8080"
       GOMEMLIMIT: "400MiB"

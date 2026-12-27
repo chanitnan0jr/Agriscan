@@ -11,7 +11,7 @@ Measured **as-is** (zero application code changes) under One-Box EC2 `t3.medium`
 | **Host & Runtime** | `AMD Ryzen 5 5600H` (`12` threads, `27 GiB` RAM), Linux `6.19.14-108.fc42.x86_64`, `Docker 29.4.2` |
 | **Compose & Resource Caps** | [`docker-compose.bench.yml`](./docker-compose.bench.yml) (default Go stack + `--profile django` for Django V2 A/B) |
 | **CPU / Memory Limits** | `api`/`django-backend`: `1.0` vCPU, `512 MiB` RAM (`memswap_limit: 512m`) · `db`/`django-db`: `1.0` vCPU, `512 MiB` RAM (`postgres:16-alpine`) |
-| **Hardening & Ports (`docker-compose.bench.yml`)** | `api` (`127.0.0.1:8089:8080`, `uid 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:rw,noexec,nosuid,size=64m`, `GOMEMLIMIT=400MiB`) · `db` (`127.0.0.1:5439:5432`, `cap_drop: [ALL]` + `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]`) · `django-backend` (`127.0.0.1:8090:8000`, `WEB_WORKERS=2`, `ASYNC_TASKS_ENABLED=False`, `--profile django`) |
+| **Hardening & Ports (`docker-compose.bench.yml`)** | `api` (`127.0.0.1:8089:8080`, `uid 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:rw,noexec,nosuid,size=128m` (`64m` when measured), `GOMEMLIMIT=400MiB`) · `db` (`127.0.0.1:5439:5432`, `cap_drop: [ALL]` + `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]`) · `django-backend` (`127.0.0.1:8090:8000`, `WEB_WORKERS=2`, `ASYNC_TASKS_ENABLED=False`, `--profile django`) |
 | **Seeded Dataset (Identical)** | **3 users** (1 admin, 2 researchers), **3,000 samples**, **18,000 mycotoxin results** (6 toxins/sample across 10 canonical toxins, 6 regions, 12 provinces, 6 commodities) via [`seed-bench.sql`](./scripts/bench/seed-bench.sql) & [`seed-django-bench.py`](./scripts/bench/seed-django-bench.py) |
 | **Load Generator & Telemetry** | `grafana/k6:latest` on isolated Docker bridge network + [`monitor-stats.sh`](./scripts/bench/monitor-stats.sh) (`docker stats`, `/tmp` `df -k`, `pg_stat_activity`) |
 | **Breaking-Point Criteria** | `p95 > 500 ms` **or** error rate `> 1.0%` |
@@ -90,9 +90,11 @@ Fixtures generated via [`generate-import-files.py`](./scripts/bench/generate-imp
 
 **The two `Two-Phase` rows are older than the background import:** `POST /api/v1/imports` still saved every row before it answered `200`, so the latency is that of the whole import. It now answers `202` and saves in the background; [`k6-import-go.js`](./scripts/bench/k6-import-go.js) reports both times (`import_admitted_duration`, `import_job_duration`). They have not been measured again.
 
+**The three storm rows are older than the second upload slot:** they were measured with `MaxConcurrentUploads = 1` and a `/tmp` of `64 MiB`. Since 2026-12-27 two accounts can upload at the same time (`MaxConcurrentUploads = 2`, one file per account, read one after the other), and `/tmp` is `128 MiB` in every compose file. `/tmp` can therefore hold two waiting files at once, or one waiting file beside what the workbook being read unpacks there. The storms have not been measured again.
+
 **Verified Invariants:**
 - **Zero OOM / Restarts:** `OOMKilled=false`, `RestartCount=0` on both `api` and `db` after 1,500+ upload requests and committing 3,000 new samples (`6,000` total samples, `138,000` mycotoxin results, `3,000` audit logs).
-- **Exact 1.0× `/tmp` Cap Under Concurrency:** `MaxConcurrentUploads = 1` rejects overlapping uploads with HTTP `429` **before** `ParseMultipartForm`, holding `/tmp` strictly at `11.65 MiB` (for the `11.65 MiB` CSV) and `18.37 MiB` (for the `18.37 MiB` CSV) — never multiplying across 5 concurrent VUs and leaving `0.00 MiB` behind after completion.
+- **Exact 1.0× `/tmp` Cap Under Concurrency (as measured, one upload slot):** `MaxConcurrentUploads = 1` rejected overlapping uploads with HTTP `429` **before** `ParseMultipartForm`, holding `/tmp` strictly at `11.65 MiB` (for the `11.65 MiB` CSV) and `18.37 MiB` (for the `18.37 MiB` CSV) — never multiplying across 5 concurrent VUs and leaving `0.00 MiB` behind after completion.
 - **Flat RAM:** Peak Go API RAM stayed between `25.8 MiB` and `133.0 MiB` across all streaming CSV/XLSX previews and commits (26% of the `512 MiB` cap).
 
 ---
@@ -130,7 +132,7 @@ Identical hardware cap (`1.0` vCPU / `512 MiB` RAM for `django-backend` running 
 ### 5.3 Scope & Runtime Caveats
 
 - **`pgxpool` Default Sizing:** `pgxpool.New(ctx, dsn)` uses the driver default `MaxConns = max(4, runtime.NumCPU())`, which resolves to `12` connections on the `12`-thread host despite `cpus: 1.0` on `api`; combined with `1` telemetry query from `monitor-stats.sh`, PostgreSQL hits `13/13` active connections at 600 target RPS.
-- **`tmpfs` vs. `GOMEMLIMIT` Cgroup Accounting:** Multipart uploads larger than `4 MiB` spill into `/tmp` (`tmpfs size=64m`), whose page cache counts against the `512 MiB` container cgroup memory cap outside Go's `GOMEMLIMIT=400MiB` heap target, while `loadImportFile` also buffers `<= 20 MiB` in heap for SHA-256 verification and two-pass commit; `MaxConcurrentUploads=1` and the `64m` `tmpfs` cap keep peak observed API memory `<= 133.0 MiB`.
+- **`tmpfs` vs. `GOMEMLIMIT` Cgroup Accounting:** Multipart uploads larger than `4 MiB` spill into `/tmp` (`tmpfs`), whose page cache counts against the `512 MiB` container cgroup memory cap outside Go's `GOMEMLIMIT=400MiB` heap target, while `loadImportFile` also buffers `<= 20 MiB` in heap for SHA-256 verification and two-pass commit; `MaxConcurrentUploads=1` and the `64m` `tmpfs` cap of that run kept peak observed API memory `<= 133.0 MiB`.
 - **Local Network Scope:** Benchmarks run over an isolated local Docker bridge network without CloudFront TLS/WAN RTT or AWS EBS IOPS throttling.
 
 ---
