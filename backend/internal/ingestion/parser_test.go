@@ -214,7 +214,7 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 		strings.Repeat("x", 65) + ",Rice,Central,Bangkok,,,,,,,,,,,1,9\n" +
 		"BAD-SUB,,Central,Bangkok,,,,,,,,,,,1,9\n" +
 		"LONG-SUB," + strings.Repeat("ก", 101) + ",Central,Bangkok,,,,,,,,,,,1,9\n" +
-		"BAD-REG,Rice,,Bangkok,,,,,,,,,,,1,9\n" +
+		"BAD-REG,Rice,Southern,Bangkok,,,,,,,,,,,1,9\n" +
 		"BAD-PROV,Rice,Central,,,,,,,,,,,,1,9\n" +
 		"BAD-DIST,Rice,Central,Bangkok," + strings.Repeat("d", 101) + ",,,,,,,,,,1,9\n" +
 		"BAD-DATE,Rice,Central,Bangkok,,bad-date,,,,,,,,,1,9\n" +
@@ -239,7 +239,7 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 		{strings.Repeat("x", 65), "VALIDATION_ERROR"},
 		{"BAD-SUB", "MISSING_REQUIRED_FIELD"},
 		{"LONG-SUB", "VALIDATION_ERROR"},
-		{"BAD-REG", "MISSING_REQUIRED_FIELD"},
+		{"BAD-REG", "REGION_MISMATCH"},
 		{"BAD-PROV", "MISSING_REQUIRED_FIELD"},
 		{"BAD-DIST", "VALIDATION_ERROR"},
 		{"BAD-DATE", "INVALID_DATE"},
@@ -1036,7 +1036,7 @@ func TestLegacyDashboardScreeningHeader(t *testing.T) {
 		t.Fatalf("rows = %d, error = %v", rows, err)
 	}
 	if _, err := upload.scan(ModeCreate, func(ParsedRow, *FailedRow) error { return nil }); !errors.Is(err, ErrInvalidFileFormat) {
-		t.Fatalf("create requires region and province: %v", err)
+		t.Fatalf("create requires province: %v", err)
 	}
 }
 
@@ -1052,10 +1052,10 @@ func TestCreateRowLocationValidation(t *testing.T) {
 		"MADE-UP,Rice,R2,P,1\n"+
 		"NO-REGION,Rice,,Bangkok,1\n"+
 		"LONG-PROV,Rice,Central,"+long+",1\n"), ModeCreate, DefaultMaxFileBytes)
-	if err != nil || len(res.ValidRows) != 2 || len(res.FailedRows) != 5 {
+	if err != nil || len(res.ValidRows) != 3 || len(res.FailedRows) != 4 {
 		t.Fatalf("result = %+v err=%v", res, err)
 	}
-	for i, want := range [][2]string{{"Northern", "Chiang Mai"}, {"Central", "Bangkok"}} {
+	for i, want := range [][2]string{{"Northern", "Chiang Mai"}, {"Central", "Bangkok"}, {"Central", "Bangkok"}} {
 		if row := res.ValidRows[i]; row.Region != want[0] || row.Province != want[1] {
 			t.Errorf("row %s stored %s/%s, want canonical %s/%s", row.SampleID, row.Region, row.Province, want[0], want[1])
 		}
@@ -1064,7 +1064,6 @@ func TestCreateRowLocationValidation(t *testing.T) {
 		{"BAD-PROV", "INVALID_ENUM", `unknown province "Atlantis"`},
 		{"BAD-REGION", "REGION_MISMATCH", `region "Southern" does not match province Chiang Mai; expected Northern`},
 		{"MADE-UP", "INVALID_ENUM", `unknown province "P"`},
-		{"NO-REGION", "MISSING_REQUIRED_FIELD", "region is required"},
 		{"LONG-PROV", "VALIDATION_ERROR", "province exceeds 100 characters"},
 	} {
 		if f := res.FailedRows[i]; f.SampleID != want.id || f.Code != want.code || f.ImportError != want.msg {
@@ -1398,5 +1397,306 @@ func TestEmptyRowsSkippedAtEveryHeaderPosition(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Old SampleList export: 15 columns in this order. CSV quotes every data cell; a missing
+// region, province, district, sub-type or collection date is null or undefined; a missing
+// purpose, sample type, recorder, note or received date is '-'; Last Updated By is empty
+// when nobody changed the row. XLSX uses the same words, except a missing date or district
+// is an empty cell.
+var legacyExportHeader = []string{
+	"Sample ID", "Region", "Province", "District", "Food / Feed", "Sub-type", "Collection Date",
+	"Received At", "Status", "Risk Level", "Purpose", "Sample Type", "Recorded By", "Additional Info", "Last Updated By",
+}
+
+func legacyExportRows(xlsx bool) [][]string {
+	missingDate, missingDistrict := "null", "undefined"
+	if xlsx {
+		missingDate, missingDistrict = "", ""
+	}
+	return [][]string{
+		{"LEG-FULL", "Central", "Bangkok", "Chatuchak", "Food", "Rice", "2026-05-12", "2026-05-12T08:15:00.000Z", "completed", "Low", "research", "field", "Ann", "note", "Bee"},
+		{"LEG-NOREG", "null", "Chiang Mai", "Mueang", "Feed", "Maize", "2026-05-13", "2026-05-13T09:00:00.000Z", "pending", "High", "customer", "market", "Bob", "หมายเหตุ", ""},
+		{"LEG-NODIST", "Northern", "Chiang Mai", missingDistrict, "Food", "Rice", "2026-05-14", "2026-05-14T10:00:00.000Z", "pending", "Low", "research", "field", "Ann", "note", ""},
+		{"LEG-NODATE", "undefined", "Bangkok", "Chatuchak", "Food", "Rice", missingDate, "-", "pending", "Low", "-", "-", "-", "-", ""},
+		{"LEG-NOPURP", "Central", "Bangkok", "Chatuchak", "Food", "Rice", "2026-05-15", "2026-05-15T11:00:00.000Z", "completed", "Low", "-", "storage", "Ann", "note", "Bee"},
+		{"LEG-NOTYPE", "Central", "Bangkok", "Chatuchak", "Feed", "Maize", "2026-05-16", "2026-05-16T12:00:00.000Z", "completed", "High", "customer", "-", "Bob", "note", ""},
+		{"LEG-NONOTE", "Central", "Bangkok", "Chatuchak", "Food", "Rice", "2026-05-17", "2026-05-17T13:00:00.000Z", "pending", "Low", "research", "export", "Ann", "-", ""},
+	}
+}
+
+func quotedLegacyCSV(rows [][]string) string {
+	var b strings.Builder
+	b.WriteString(strings.Join(legacyExportHeader, ","))
+	b.WriteByte('\n')
+	for _, row := range rows {
+		for i, cell := range row {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteByte('"')
+			b.WriteString(strings.ReplaceAll(cell, `"`, `""`))
+			b.WriteByte('"')
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func legacyExportWorkbook(t *testing.T, rows [][]string) *bytes.Buffer {
+	t.Helper()
+	book := excelize.NewFile()
+	defer func() { _ = book.Close() }()
+	if err := book.SetSheetRow("Sheet1", "A1", &legacyExportHeader); err != nil {
+		t.Fatal(err)
+	}
+	for i, row := range rows {
+		cell, err := excelize.CoordinatesToCellName(1, i+2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := book.SetSheetRow("Sheet1", cell, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buf
+}
+
+func TestLegacyLabExportImportsWithoutEdits(t *testing.T) {
+	t.Parallel()
+	wantCreateIgnored := []string{"Received At", "Status", "Risk Level", "Recorded By", "Last Updated By"}
+	wantUpdateIgnored := []string{
+		"Region", "Province", "District", "Food / Feed", "Sub-type", "Collection Date",
+		"Received At", "Status", "Risk Level", "Purpose", "Sample Type", "Recorded By", "Additional Info", "Last Updated By",
+	}
+	for _, ext := range []string{".csv", ".xlsx"} {
+		t.Run(ext, func(t *testing.T) {
+			t.Parallel()
+			xlsx := ext == ".xlsx"
+			rows := legacyExportRows(xlsx)
+			open := func() io.Reader {
+				if xlsx {
+					return legacyExportWorkbook(t, rows)
+				}
+				return strings.NewReader(quotedLegacyCSV(rows))
+			}
+			file, err := loadImportFile("legacy-export"+ext, open(), ModeCreate, DefaultMaxFileBytes)
+			if err != nil {
+				t.Fatalf("loadImportFile: %v", err)
+			}
+			var valid []ParsedRow
+			var failed []FailedRow
+			total, ignored, err := file.scanWithHeader(ModeCreate, func(row ParsedRow, failure *FailedRow) error {
+				if failure != nil {
+					failed = append(failed, *failure)
+				} else {
+					valid = append(valid, row)
+				}
+				return nil
+			})
+			if err != nil || total != 7 || len(valid) != 7 || len(failed) != 0 {
+				t.Fatalf("preview total=%d valid=%d failed=%+v err=%v", total, len(valid), failed, err)
+			}
+			if !slices.Equal(ignored, wantCreateIgnored) {
+				t.Fatalf("ignored columns = %v, want %v", ignored, wantCreateIgnored)
+			}
+			full := valid[0]
+			if full.SampleID != "LEG-FULL" || full.FoodFeedType == nil || *full.FoodFeedType != "food" ||
+				full.SubType != "Rice" || full.Region != "Central" || full.Province != "Bangkok" || full.District != "Chatuchak" ||
+				full.CollectionDate == nil || full.CollectionDate.Format("2006-01-02") != "2026-05-12" ||
+				full.Purpose == nil || *full.Purpose != "research" || full.SampleType == nil || *full.SampleType != "field" ||
+				full.AdditionalInfo == nil || *full.AdditionalInfo != "note" {
+				t.Fatalf("legacy full row = %+v", full)
+			}
+			noRegion := valid[1]
+			if noRegion.SampleID != "LEG-NOREG" || noRegion.Region != "Northern" || noRegion.Province != "Chiang Mai" ||
+				noRegion.FoodFeedType == nil || *noRegion.FoodFeedType != "feed" ||
+				noRegion.AdditionalInfo == nil || *noRegion.AdditionalInfo != "หมายเหตุ" {
+				t.Fatalf("legacy missing region = %+v", noRegion)
+			}
+			if valid[2].District != "" || valid[3].CollectionDate != nil || valid[3].Region != "Central" ||
+				valid[3].Purpose != nil || valid[3].SampleType != nil || valid[3].AdditionalInfo != nil ||
+				valid[4].Purpose != nil || valid[5].SampleType != nil || valid[6].AdditionalInfo != nil {
+				t.Fatalf("legacy optional blanks: dist=%q date=%v region=%q purpose=%v type=%v note=%v / %v / %v / %v",
+					valid[2].District, valid[3].CollectionDate, valid[3].Region, valid[3].Purpose, valid[3].SampleType,
+					valid[3].AdditionalInfo, valid[4].Purpose, valid[5].SampleType, valid[6].AdditionalInfo)
+			}
+
+			commit, err := parseFile("legacy-export"+ext, open(), ModeCreate, DefaultMaxFileBytes)
+			if err != nil || len(commit.ValidRows) != 7 || commit.ValidRows[1].Region != "Northern" || commit.ValidRows[2].District != "" {
+				t.Fatalf("import = %+v err=%v", commit, err)
+			}
+
+			upd, err := loadImportFile("legacy-export"+ext, open(), ModeUpdate, DefaultMaxFileBytes)
+			if err != nil {
+				t.Fatalf("update load: %v", err)
+			}
+			var updFailed []FailedRow
+			updTotal, updIgnored, err := upd.scanWithHeader(ModeUpdate, func(_ ParsedRow, failure *FailedRow) error {
+				if failure != nil {
+					updFailed = append(updFailed, *failure)
+				}
+				return nil
+			})
+			if err != nil || updTotal != 7 || len(updFailed) != 7 || updFailed[0].Code != "NO_UPDATABLE_FIELDS" {
+				t.Fatalf("update preview total=%d failed=%+v err=%v", updTotal, updFailed, err)
+			}
+			if !slices.Equal(updIgnored, wantUpdateIgnored) {
+				t.Fatalf("update ignored = %v, want %v", updIgnored, wantUpdateIgnored)
+			}
+			updCommit, err := parseFile("legacy-export"+ext, open(), ModeUpdate, DefaultMaxFileBytes)
+			if err != nil || len(updCommit.FailedRows) != 7 || updCommit.FailedRows[0].Code != "NO_UPDATABLE_FIELDS" {
+				t.Fatalf("update import = %+v err=%v", updCommit, err)
+			}
+		})
+	}
+}
+
+func TestCreateWithoutRegionColumnUsesProvinceRegion(t *testing.T) {
+	t.Parallel()
+	const csv = "sample_id,sub_type,province\nLAB-NR,Rice,เชียงใหม่\n"
+	res, err := parseFile("no-region.csv", strings.NewReader(csv), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 || res.ValidRows[0].Region != "Northern" || res.ValidRows[0].Province != "Chiang Mai" {
+		t.Fatalf("missing region column: %+v err=%v", res, err)
+	}
+	xlsx := unnamedColumnsWorkbook(t, csv)
+	xres, err := parseFile("no-region.xlsx", xlsx, ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(xres.ValidRows) != 1 || xres.ValidRows[0].Region != "Northern" {
+		t.Fatalf("missing region column xlsx: %+v err=%v", xres, err)
+	}
+}
+
+func TestOptionalDashAndNullAreEmpty(t *testing.T) {
+	t.Parallel()
+	header := "sample_id,sub_type,region,province,collection_date,purpose,sample_type,processing_type,collected_by,additional_info,food_feed_type,district,screening_result,AFB1\n"
+	ok := "LAB-OK,Rice, NULL ,Bangkok, - ,NULL,null, Null , - , undefined , UNDEFINED , - ,positive,1\n"
+	res, err := parseFile("optional.csv", strings.NewReader(header+ok), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 {
+		t.Fatalf("optional markers: %+v err=%v", res, err)
+	}
+	row := res.ValidRows[0]
+	if row.SubType != "Rice" || row.Region != "Central" || row.Province != "Bangkok" || row.District != "" ||
+		row.CollectionDate != nil || row.Purpose != nil || row.SampleType != nil || row.ProcessingType != nil ||
+		row.CollectedBy != nil || row.AdditionalInfo != nil || row.FoodFeedType != nil ||
+		row.ScreeningResult == nil || *row.ScreeningResult != "positive" {
+		t.Fatalf("sample-detail markers stored %+v", row)
+	}
+
+	for _, tc := range []struct {
+		name, row, code string
+	}{
+		{"required province dash", "LAB-P,Rice,Central,-,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "MISSING_REQUIRED_FIELD"},
+		{"required province null", "LAB-PN,Rice,Central,null,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "MISSING_REQUIRED_FIELD"},
+		{"required sub_type dash", "LAB-S,-,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "MISSING_REQUIRED_FIELD"},
+		{"required sub_type undefined", "LAB-SU,undefined,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "MISSING_REQUIRED_FIELD"},
+		{"required sub_type empty stays required", "LAB-SE,,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "MISSING_REQUIRED_FIELD"},
+		{"toxin dash stays unread", "LAB-T,Rice,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,-\n", "INVALID_TOXIN_VALUE"},
+		{"toxin null stays unread", "LAB-N,Rice,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,null\n", "INVALID_TOXIN_VALUE"},
+		{"toxin undefined stays unread", "LAB-TU,Rice,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,undefined\n", "INVALID_TOXIN_VALUE"},
+		{"screening dash stays strict", "LAB-SCR,Rice,Central,Bangkok,2026-05-12,research,field,raw,Ann,note,food,Muang,-,1\n", "INVALID_ENUM"},
+		{"region mismatch stays", "LAB-RM,Rice,Southern,Chiang Mai,2026-05-12,research,field,raw,Ann,note,food,Muang,positive,1\n", "REGION_MISMATCH"},
+	} {
+		got, err := parseFile(tc.name+".csv", strings.NewReader(header+tc.row), ModeCreate, DefaultMaxFileBytes)
+		if err != nil || len(got.FailedRows) != 1 || got.FailedRows[0].Code != tc.code {
+			t.Errorf("%s: %+v err=%v, want %s", tc.name, got, err, tc.code)
+		}
+	}
+
+	xlsx := unnamedColumnsWorkbook(t, header+ok)
+	xres, err := parseFile("optional.xlsx", xlsx, ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(xres.ValidRows) != 1 || xres.ValidRows[0].Purpose != nil || xres.ValidRows[0].CollectionDate != nil ||
+		xres.ValidRows[0].District != "" || xres.ValidRows[0].Region != "Central" {
+		t.Fatalf("optional markers xlsx: %+v err=%v", xres, err)
+	}
+
+	upd, err := parseFile("optional-upd.csv", strings.NewReader("sample_id,screening_result,AFB1\nLAB-U,-,1\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil || len(upd.FailedRows) != 1 || upd.FailedRows[0].Code != "INVALID_ENUM" {
+		t.Fatalf("update screening dash: %+v err=%v", upd, err)
+	}
+}
+
+func TestFoodFeedHeaderAliasesAndIgnoredColumns(t *testing.T) {
+	t.Parallel()
+	file, err := loadImportFile("food.csv", strings.NewReader(
+		"sample_id,Food / Feed,Food / Feed,sub_type,province,ชนิดสินค้า,unknown_col\n"+
+			"LAB-FF,feed,food,Rice,Bangkok,ข้าว,x\n"), ModeCreate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row ParsedRow
+	_, ignored, err := file.scanWithHeader(ModeCreate, func(parsed ParsedRow, failure *FailedRow) error {
+		if failure != nil {
+			t.Fatalf("row failed: %+v", failure)
+		}
+		row = parsed
+		return nil
+	})
+	if err != nil || row.FoodFeedType == nil || *row.FoodFeedType != "feed" || row.Region != "Central" {
+		t.Fatalf("Food / Feed row = %+v ignored=%v err=%v", row, ignored, err)
+	}
+	if !slices.Equal(ignored, []string{"Food / Feed", "ชนิดสินค้า", "unknown_col"}) {
+		t.Fatalf("ignored = %v", ignored)
+	}
+
+	twoRow := "Sample,,,,,,AFB1 Results\n" +
+		"Name,Food / Feed,sub_type,province,collection_date,purpose,Final Conc.\n" +
+		"LAB-2R,Food,Rice,Bangkok,-,-,7.5\n"
+	two, err := parseFile("two.csv", strings.NewReader(twoRow), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(two.ValidRows) != 1 || two.ValidRows[0].FoodFeedType == nil || *two.ValidRows[0].FoodFeedType != "food" ||
+		two.ValidRows[0].CollectionDate != nil || two.ValidRows[0].Purpose != nil {
+		t.Fatalf("two-row Food / Feed: %+v err=%v", two, err)
+	}
+
+	upd, err := loadImportFile("upd.csv", strings.NewReader("sample_id,Food / Feed,AFB1\nLAB-U,food,2\n"), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, updIgnored, err := upd.scanWithHeader(ModeUpdate, func(parsed ParsedRow, failure *FailedRow) error {
+		if failure != nil || parsed.FoodFeedType != nil {
+			t.Fatalf("update must ignore Food / Feed: %+v %+v", parsed, failure)
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(updIgnored, []string{"Food / Feed"}) {
+		t.Fatalf("update ignored = %v err=%v", updIgnored, err)
+	}
+}
+
+func TestCurrentExportRoundTripKeepsSampleDetails(t *testing.T) {
+	t.Parallel()
+	const csv = "sample_id,food_feed_type,sub_type,region,province,district,collection_date,purpose,sample_type,processing_type,collected_by,additional_info,screening_result,status,recorded_by,received_at,AFB1\n" +
+		"LAB-RT,food,Rice,Central,Bangkok,Chatuchak,2026-05-12,research,field,raw,Ann,note,positive,completed,Ann,2026-05-12T00:00:00Z,7.5\n"
+	res, err := parseFile("export.csv", strings.NewReader(csv), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.ValidRows) != 1 {
+		t.Fatalf("export csv: %+v err=%v", res, err)
+	}
+	row := res.ValidRows[0]
+	if row.SampleID != "LAB-RT" || row.FoodFeedType == nil || *row.FoodFeedType != "food" || row.SubType != "Rice" ||
+		row.Region != "Central" || row.Province != "Bangkok" || row.District != "Chatuchak" ||
+		row.CollectionDate == nil || row.CollectionDate.Format("2006-01-02") != "2026-05-12" ||
+		row.Purpose == nil || *row.Purpose != "research" || row.SampleType == nil || *row.SampleType != "field" ||
+		row.ProcessingType == nil || *row.ProcessingType != "raw" || row.CollectedBy == nil || *row.CollectedBy != "Ann" ||
+		row.AdditionalInfo == nil || *row.AdditionalInfo != "note" || row.ScreeningResult == nil || *row.ScreeningResult != "positive" ||
+		len(row.Results) != 1 || row.Results[0] != (ParsedToxin{"AFB1", "7.5", false}) {
+		t.Fatalf("round trip row = %+v", row)
+	}
+	xlsx := unnamedColumnsWorkbook(t, csv)
+	xres, err := parseFile("export.xlsx", xlsx, ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(xres.ValidRows) != 1 || xres.ValidRows[0].Region != "Central" || xres.ValidRows[0].Results[0].Value != "7.5" {
+		t.Fatalf("export xlsx: %+v err=%v", xres, err)
+	}
+}
+
+func TestLongRegionStillRejected(t *testing.T) {
+	t.Parallel()
+	csv := "sample_id,sub_type,region,province\nLAB-LR,Rice," + strings.Repeat("ก", 101) + ",Bangkok\n"
+	res, err := parseFile("long-region.csv", strings.NewReader(csv), ModeCreate, DefaultMaxFileBytes)
+	if err != nil || len(res.FailedRows) != 1 || res.FailedRows[0].Code != "VALIDATION_ERROR" || res.FailedRows[0].ImportError != "region exceeds 100 characters" {
+		t.Fatalf("long region: %+v err=%v", res, err)
 	}
 }

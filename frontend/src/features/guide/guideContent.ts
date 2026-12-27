@@ -237,8 +237,8 @@ function importValues({ say }: Context): GuideBlock {
     ['collection_date', 'YYYY-MM-DD'],
     ['province', say('Thai or English name', 'ชื่อภาษาไทยหรืออังกฤษ')],
     ['region', say(
-      'The region the province belongs to: Northern, Northeastern, Central, Eastern, Western, Southern. Also North, Northeast, Isan, East, West, South, or the Thai name (ภาคเหนือ, ภาคตะวันออกเฉียงเหนือ, ภาคอีสาน, ภาคกลาง, ภาคตะวันออก, ภาคตะวันตก, ภาคใต้).',
-      'ภูมิภาคของจังหวัดนั้น: ภาคเหนือ, ภาคตะวันออกเฉียงเหนือ, ภาคอีสาน, ภาคกลาง, ภาคตะวันออก, ภาคตะวันตก, ภาคใต้ หรือภาษาอังกฤษ Northern, Northeastern, Central, Eastern, Western, Southern (ใช้ North, Northeast, Isan, East, West, South ได้ด้วย)',
+      'Optional. Leave blank to use the region of the province. If you fill it, it must be the region the province belongs to: Northern, Northeastern, Central, Eastern, Western, Southern. Also North, Northeast, Isan, East, West, South, or the Thai name (ภาคเหนือ, ภาคตะวันออกเฉียงเหนือ, ภาคอีสาน, ภาคกลาง, ภาคตะวันออก, ภาคตะวันตก, ภาคใต้).',
+      'ไม่บังคับ เว้นว่างได้ ระบบใช้ภูมิภาคของจังหวัด หากกรอก ต้องเป็นภูมิภาคของจังหวัดนั้น: ภาคเหนือ, ภาคตะวันออกเฉียงเหนือ, ภาคอีสาน, ภาคกลาง, ภาคตะวันออก, ภาคตะวันตก, ภาคใต้ หรือภาษาอังกฤษ Northern, Northeastern, Central, Eastern, Western, Southern (ใช้ North, Northeast, Isan, East, West, South ได้ด้วย)',
     )],
   ])
 }
@@ -281,7 +281,7 @@ function importing(context: Context): GuideSection {
     audience: lab,
     blocks: [
       table(i.mode, [i.mode, say('Required columns', 'คอลัมน์ที่ต้องมี'), say('Other columns', 'คอลัมน์อื่น')], [
-        [i.create, 'sample_id, sub_type, region, province', say('food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result, one column per toxin', 'food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result และหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิด')],
+        [i.create, 'sample_id, sub_type, province', say('region (leave blank to use the province), food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result, one column per toxin', 'region (เว้นว่างได้ ระบบใช้ภูมิภาคของจังหวัด), food_feed_type, district, collection_date, purpose, sample_type, processing_type, collected_by, additional_info, screening_result และหนึ่งคอลัมน์ต่อสารพิษหนึ่งชนิด')],
         [i.update, say('sample_id, and screening_result or at least one toxin column', 'sample_id และ screening_result หรือคอลัมน์สารพิษอย่างน้อยหนึ่งคอลัมน์'), '—'],
       ]),
       p(say(
