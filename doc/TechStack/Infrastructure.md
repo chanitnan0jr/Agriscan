@@ -75,10 +75,49 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 - **บัญชีที่เข้าสู่ระบบ (`/api/*`):** CloudFront คืน `502`/`503`/`504` → Frontend แสดงแบนเนอร์แจ้งระบบกำลังกู้คืนพร้อมปุ่มลองใหม่โดยไม่เด้งหน้าขาว
 
 ### 3.3 กรณี EC2 หรือ EBS เสียหายถาวร (Disaster Recovery Runbook)
-1. สร้าง EC2 ใหม่จาก AMI/CloudFormation และผูก **Elastic IP** เดิม
-2. ดึง `.env.ec2` จาก **AWS SSM Parameter Store / Secrets Manager** และ pull Docker image ล่าสุดจาก ECR/GHCR
-3. กู้ฐานข้อมูลจาก **S3 Logical Backup (`pg_restore`)** ล่าสุด (หรือสร้าง volume จาก **AWS DLM EBS Snapshot**)
-4. รัน `docker compose up -d`, ตรวจ `https://<main-cloudfront>/health` ให้ได้ `200 OK`, และรัน `agriscan snapshot publish` 1 รอบ
+ลำดับนี้มาจากการอ่านสคริปต์และเทมเพลต ยังไม่เคยซ้อมบน AWS จริง อย่าเขียน `/opt/agriscan/.env.ec2` เอง [deploy](../../infra/aws/deploy) สร้างไฟล์นี้จาก SSM พร้อม `API_IMAGE` และ `SCHEMA_VERSION` หลัง API ผ่าน health check ก่อนหน้านั้นงานสำรอง การเผยแพร่ snapshot และคู่มือกู้ฐานยังใช้ไม่ได้
+
+1. **หยุดงานเผยแพร่** ตั้ง GitHub Variable `SNAPSHOT_ENABLED=false` ก่อน ไม่เช่นนั้นงานรายชั่วโมงอาจเผยแพร่ฐานที่ยังว่างทับ Dashboard สาธารณะ
+2. **สร้างเครื่องแทน** ตาม [เปลี่ยน EC2 ที่เสีย](../../infra/aws/README.md#เปลี่ยน-ec2-ที่เสีย) เพื่อให้ stack ผูก Elastic IP, ดิสก์ข้อมูล และสิทธิ์ deploy กับเครื่องใหม่ให้
+3. **เลือกรุ่นที่จะ deploy** ตาม [เลือก digest](#recovery-digest) ด้านล่าง
+4. **ติดตั้งเครื่อง** [AWS CLI](../../infra/aws/README.md#ติดตั้ง-aws-cli-v2-บน-ec2) แล้วทำเฉพาะข้อ 2, 3 และ 5 ของ [เตรียม EC2 ก่อน deploy ครั้งแรก](CICD.md#เตรียม-ec2-ก่อน-deploy-ครั้งแรก) ด้วยไฟล์จาก commit ของ digest ที่เลือก
+   - ยังไม่รันบรรทัด `systemctl enable --now` ของงานสำรองจนถึงขั้นที่ 6 และไม่ใช้ workflow Deploy backend เพราะจะลง schema ของ `main`
+   - SecureString `production-env` มีอยู่แล้ว ไม่ต้องสร้างใหม่
+   - เทมเพลตไม่ได้ติดตั้ง TLS ต้องนำใบรับรองและ config ของ reverse proxy กลับมาเอง หากยังไม่มี `deploy` จะหยุดที่การตรวจผ่าน CloudFront และไม่สร้าง `.env.ec2` จึงต้องเก็บสำเนาสองอย่างนี้ไว้นอกเครื่องตั้งแต่ก่อนเปิดบริการ
+5. **นำข้อมูลกลับ** เลือกทางเดียว
+   - **ดิสก์ข้อมูลเดิมยังดี หรือกู้จาก DLM snapshot:** [mount](../../infra/aws/README.md#ติดตั้งดิสก์-postgresql) โดยไม่ใช้ `--initialize` ดิสก์ที่กู้จาก snapshot มี ID ใหม่ ให้ใช้ ID นั้นและเทียบ serial กับ `lsblk` ฐานมี role และข้อมูลแล้ว รหัสใน SSM ต้องตรงกับฐานนั้น จากนั้น [deploy digest](CICD.md#deploy-digest)
+   - **เหลือแต่ไฟล์สำรองใน S3:** mount ดิสก์ว่างด้วย `--initialize` แล้ว [เตรียม role](CICD.md#เตรียมสิทธิ์ฐานข้อมูลครั้งเดียว) [deploy digest](CICD.md#deploy-digest) ที่ schema ตรงกับไฟล์สำรอง แล้ว [กู้และสลับฐาน](../../infra/aws/README.md#ซ้อมกู้คืน-postgresql-16)
+6. **ตรวจ** ให้ `/health` ตอบ ok และจำนวนตัวอย่างในระบบตรงกับที่คาด แล้วเปิดและตรวจงานสำรองด้วยบล็อกนี้ คำสั่งที่สองต้องจบโดยไม่มีข้อผิดพลาดและมีไฟล์ใหม่ใน `daily/` คำสั่งที่สามต้องแสดงเวลารอบถัดไปของทั้งรายวันและรายสัปดาห์ คำสั่งสุดท้ายต้องตอบ `active`
+
+   ```bash
+   sudo systemctl enable --now agriscan-backup-daily.timer agriscan-backup-weekly.timer agriscan-backup-on-demand.path
+   sudo systemctl start agriscan-backup@daily.service
+   systemctl list-timers 'agriscan-backup-*'
+   systemctl is-active agriscan-backup-on-demand.path
+   ```
+7. **เปิดงานเผยแพร่** [เผยแพร่ snapshot ด้วยมือ](CICD.md#snapshot-manual-test) 1 รอบ แล้วตั้ง `SNAPSHOT_ENABLED=true` กลับ
+
+<a id="recovery-digest"></a>
+
+**เลือก digest** หากใช้ดิสก์ข้อมูลเดิม ใช้รุ่นที่รันล่าสุดซึ่งติดแท็ก `keep-live` ส่วนรุ่นก่อนหน้าติดแท็ก `keep-previous` รันจากเครื่องที่มีสิทธิ์อ่าน ECR โดยใส่ค่าจาก output ของ stack
+
+```bash
+export AWS_REGION='ค่า Region ของ stack' REGISTRY_URL='ค่า output RegistryUrl'
+aws ecr batch-get-image --repository-name "${REGISTRY_URL#*/}" --image-ids imageTag=keep-live \
+  --query 'images[0].imageId.imageDigest' --output text
+```
+
+แท็กและ summary ของ Deploy backend ใน GitHub ถูกเขียนก่อนรู้ผล deploy ให้ดูว่ารอบนั้นจบแบบสำเร็จหรือไม่ หากล้มเหลวก่อน migration ให้ใช้รุ่นของรอบสำเร็จล่าสุด หากล้มเหลวหลัง migration ฐานในดิสก์เป็น schema ของรุ่นใหม่แล้ว ให้ทำตาม [การกู้เมื่อ deploy ล้มเหลว](CICD.md#การกู้เมื่อ-deploy-ล้มเหลว) log ของคำสั่ง SSM ในรอบนั้นบอกว่าหยุดที่ขั้นใด
+
+หากกู้จากไฟล์สำรอง ให้อ่านเลข schema จากไฟล์ก่อน deploy บนเครื่องของผู้ดูแลที่มีสิทธิ์อ่านถังสำรองและมี `pg_restore` รุ่น 16 ไม่ต้องมีฐานข้อมูล ตั้ง `BACKUP_BUCKET` และ `BACKUP_KEY` ตาม [คู่มือกู้ฐาน](../../infra/aws/README.md#ซ้อมกู้คืน-postgresql-16) ไฟล์นี้มีข้อมูลของผู้ใช้ ให้ลบเมื่อเสร็จ
+
+```bash
+umask 077
+aws s3 cp "s3://$BACKUP_BUCKET/$BACKUP_KEY" backup.dump
+pg_restore --data-only --table=goose_db_version -f - backup.dump
+```
+
+ค่า `version_id` สูงสุดต้องตรงกับเลขไฟล์สูงสุดใน `backend/db/migrations` ของ commit ที่สร้าง digest หากไม่มีแถวใด ไฟล์นั้นถูกเก็บก่อนมี schema และใช้กู้ไม่ได้ ไฟล์ใน `pre-migration/` มี digest ของรุ่นที่กำลังขึ้นอยู่ในชื่อ แต่ข้อมูลเป็น schema ของรุ่นก่อนหน้า ถ้า digest ที่ตรงหมดอายุใน ECR แล้ว ให้ใช้ไฟล์สำรองอื่น หรือ build image จาก commit นั้นและ push เข้า ECR ใหม่ ถ้า deploy ผิดรุ่นไปแล้วให้เริ่มใหม่บนดิสก์ว่าง เพราะ deploy ไม่ย้อน schema
 
 ---
 

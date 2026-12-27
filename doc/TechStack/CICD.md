@@ -90,7 +90,7 @@ sudo systemctl enable --now agriscan-backup-daily.timer agriscan-backup-weekly.t
 ```
 
 3. ให้ root สร้าง `/etc/agriscan/release.conf` สิทธิ์ 0600 ใส่ shell assignments สำหรับ `STACK_NAME`, `AWS_REGION`, `REGISTRY_URL`, `SITE_URL` (HTTPS URL ของ CloudFront ไม่มี slash ท้าย), `BACKUP_BUCKET` และ `SNAPSHOT_BUCKET` จาก stack นี้เท่านั้น ไฟล์นี้ถูกอ่านด้วย Bash โดยตรง
-4. สร้าง SecureString `/<stack-name>/production-env` รูปแบบ Compose env file ประกอบด้วย `POSTGRES_PASSWORD` ของผู้ดูแล, `APP_PASSWORD`, `MIGRATOR_PASSWORD`, `BACKUP_PASSWORD` สุ่มแยกกันเป็น hex 64 หลัก เขียนแบบ KEY=value ทีละบรรทัด ไม่มี quote หรือช่องว่าง, `JWT_SECRET` อย่างน้อย 32 ไบต์ และ `ORIGIN_VERIFY_SECRET` ตรงกับ CloudFront หากเปิด Google ให้เพิ่ม `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` เก็บเฉพาะตัวแปรแอป การหมุนรหัสผ่านฐานที่มีข้อมูลแล้วต้องเปลี่ยนรหัส role ใน PostgreSQL ให้ตรงด้วย
+4. สร้าง SecureString `/<stack-name>/production-env` รูปแบบ Compose env file ประกอบด้วย `POSTGRES_PASSWORD` ของผู้ดูแล, `APP_PASSWORD`, `MIGRATOR_PASSWORD`, `BACKUP_PASSWORD` สุ่มแยกกันเป็น hex 64 หลัก เขียนแบบ KEY=value ทีละบรรทัด ไม่มี quote หรือช่องว่าง, `JWT_SECRET` อย่างน้อย 32 ไบต์ และ `ORIGIN_VERIFY_SECRET` ตรงกับ CloudFront หากเปิด Google ให้เพิ่ม `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` เก็บเฉพาะตัวแปรแอป การเปลี่ยนรหัสของฐานที่มีข้อมูลแล้วดู [หมุนรหัสผ่านฐานที่ใช้งานอยู่](#หมุนรหัสผ่านฐานที่ใช้งานอยู่)
 5. เตรียม HTTPS สำหรับ `OriginDomain:443` บน host ให้ส่งต่อไปยัง `127.0.0.1:8082` พร้อมใบรับรองที่ CloudFront เชื่อถือ [Compose](../../docker-compose.ec2.yml) เปิด HTTP เฉพาะ loopback การตั้ง TLS และต่ออายุใบรับรองเป็นงานเตรียม host ที่ยังต้องทำ
 6. เตรียม role ตามหัวข้อถัดไปแล้วเรียก Deploy backend แล้วตรวจ SSM command ID, object ใน `pre-migration/` และ health จากนั้นเรียก Deploy frontend ตรวจหน้า SPA และ login จาก URL จริง
 
@@ -116,6 +116,32 @@ export API_IMAGE="$REGISTRY_URL:bootstrap"
 ```
 
 ใน psql ใช้ `\password agriscan_app`, `\password agriscan_migrator`, `\password agriscan_backup` ทีละคำสั่ง ใส่ค่าที่ตรงกับแต่ละ password ใน SSM แล้วออกด้วย `\q` และปิด root shell เพื่อทำลายไฟล์ชั่วคราว ให้ใช้ขั้นตอนตั้งรหัสซ้ำเฉพาะ role ที่หมุนรหัส การ deploy ปกติใช้ migrator ลง schema และ GRANT ตาม [db-grants.sql](../../infra/aws/db-grants.sql) ใช้ backup อ่านข้อมูล และให้ API ใช้ agriscan_app หลัง restore ให้ตรวจเจ้าของตารางและ GRANT อีกครั้งก่อนสลับฐาน
+
+<a id="deploy-digest"></a>
+
+### Deploy digest ที่เลือกเอง
+
+Deploy backend สร้าง image จาก `main` ทุกครั้ง หากต้องการรุ่นที่อยู่ใน ECR แล้ว ให้รันบน EC2 แล้วพิมพ์ digest เต็มที่ขึ้นต้นด้วย `sha256:`
+
+```bash
+read -rp 'digest: ' digest
+sudo /opt/agriscan/bin/deploy "$digest"
+```
+
+### หมุนรหัสผ่านฐานที่ใช้งานอยู่
+
+1. งด deploy อื่น จด digest ที่ใช้อยู่ด้วย `sudo grep '^API_IMAGE=' /opt/agriscan/.env.ec2` และเตรียมค่าใหม่ของ SecureString `production-env` ให้พร้อมบันทึก
+2. เปิด shell ของ root ด้วย `sudo -i` แล้วรันบล็อกนี้ ใช้ `\password` เฉพาะ role ที่หมุน ไม่ต้องรัน `db-roles.sql` ซ้ำ
+
+   ```bash
+   cd /opt/agriscan
+   docker compose --env-file .env.ec2 -f docker-compose.ec2.yml exec db \
+     sh -c 'psql -U "$POSTGRES_USER" -d agriscan'
+   ```
+
+3. บันทึก SecureString แล้ว [deploy digest เดิม](#deploy-digest) ทันที
+
+จนกว่า deploy จะสำเร็จ งานสำรองล้มเหลวถ้าหมุน `agriscan_backup` และ API เปิดการเชื่อมต่อใหม่ไม่ได้ถ้าหมุน `agriscan_app` เมื่อเสร็จให้ `/health` ตอบ ok แล้วรัน `sudo systemctl start agriscan-backup@daily.service` และดูว่า `sudo journalctl -u agriscan-backup@daily.service -n 20 --no-pager` มีบรรทัด `s3://` ของรอบนี้
 
 ## การกู้เมื่อ deploy ล้มเหลว
 

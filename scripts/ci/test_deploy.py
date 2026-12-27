@@ -26,7 +26,7 @@ case "$(basename "$0") $*" in
   "aws ecr put-image"*) record protect ;;
   "docker pull"*) record pull ;;
   "docker login"*) cat >/dev/null ;;
-  "docker compose "*"config --quiet") record config ;;
+  "docker compose "*"config --quiet") grep -q "^API_IMAGE=ecr/repo@sha256:" "$3"; record config ;;
   "docker compose "*"120 db") record db ;;
   "docker compose "*"120 api")
     if [[ "$(basename "$3")" == "rollback.env" ]]; then cp "$3" rollback-seen; record rollback; else record switch; fi ;;
@@ -169,6 +169,12 @@ class DeployTest(unittest.TestCase):
         self.assertNotIn("rollback", self.deploy("health"))
 
     def test_first_deploy(self):
+        self.env.unlink()
+        self.assertEqual(self.deploy()[-2:], ["switch", "health"])
+        self.assertIn(f"API_IMAGE=ecr/repo@{NEW}", self.env.read_text().splitlines())
+        self.assertIn("SCHEMA_VERSION=2", self.env.read_text().splitlines())
+
+    def test_failed_first_deploy_has_nothing_to_roll_back_to(self):
         self.env.unlink()
         self.assertNotIn("rollback", self.deploy("switch"))
 
