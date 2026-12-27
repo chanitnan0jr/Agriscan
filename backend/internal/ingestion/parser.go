@@ -421,6 +421,7 @@ var metadataAliases = map[string]colKind{
 	"samplecode":             colSampleID,
 	"foodfeedtype":           colFoodFeedType,
 	"foodorfeed":             colFoodFeedType,
+	"foodfeed":               colFoodFeedType,
 	"type":                   colFoodFeedType,
 	"subtype":                colSubType,
 	"commodity":              colSubType,
@@ -490,8 +491,8 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	if !seen[colSampleID] {
 		return headerSpec{}, false, fmt.Errorf("%w: sample_id column is required", ErrInvalidFileFormat)
 	}
-	if mode == ModeCreate && (!seen[colSubType] || !seen[colRegion] || !seen[colProvince]) {
-		return headerSpec{}, false, fmt.Errorf("%w: sub_type, region, and province columns are required in create mode", ErrInvalidFileFormat)
+	if mode == ModeCreate && (!seen[colSubType] || !seen[colProvince]) {
+		return headerSpec{}, false, fmt.Errorf("%w: sub_type and province columns are required in create mode", ErrInvalidFileFormat)
 	}
 	spec.toxinCount = len(seenToxins)
 	spec.hasUpdatable = seen[colScreeningResult] || seen[colToxin]
@@ -756,6 +757,11 @@ func applyColumnCell(
 	setErr func(string, string),
 ) {
 	switch def.kind {
+	case colIgnore, colSampleID, colScreeningResult, colToxin:
+	default:
+		val = blankDetailMarker(val)
+	}
+	switch def.kind {
 	case colIgnore, colSampleID:
 	case colFoodFeedType:
 		assignOptionalEnum(val, "food_feed_type", samples.ValidFoodFeed, &out.FoodFeedType, setErr)
@@ -837,7 +843,9 @@ func validateParsedRow(mode Mode, out *ParsedRow, hasUpdatable bool, seenIDs map
 
 	if mode == ModeCreate {
 		validateRequiredText(out.SubType, "sub_type", 100, setErr)
-		validateRequiredText(out.Region, "region", 100, setErr)
+		if utf8.RuneCountInString(out.Region) > 100 {
+			setErr("VALIDATION_ERROR", "region exceeds 100 characters")
+		}
 		validateRequiredText(out.Province, "province", 100, setErr)
 		canonicalizeLocation(out, setErr)
 		if utf8.RuneCountInString(out.District) > 100 {
@@ -870,6 +878,17 @@ func canonicalizeLocation(out *ParsedRow, setErr func(string, string)) {
 		return
 	}
 	out.Region, out.Province = prov.Region, prov.Name
+}
+
+// blankDetailMarker treats '-', 'null', 'undefined' and blank sample-detail cells as empty, in any case.
+// sample_id, screening_result and toxin cells keep those markers: '-' may mean a negative screen, and a toxin
+// that was not tested is not <LOD.
+func blankDetailMarker(val string) string {
+	switch strings.ToLower(val) {
+	case "", "-", "null", "undefined":
+		return ""
+	}
+	return val
 }
 
 func assignOptionalEnum(val, field string, allowed []string, dst **string, setErr func(string, string)) {
