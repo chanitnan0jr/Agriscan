@@ -101,13 +101,17 @@ func NewPGStore(pool *pgxpool.Pool) *PGStore {
 
 // neverUsed is the single definition of "this account was never used", shared by the deletable flag
 // and by Delete. It lists every foreign key that references users(id); TestEveryUserForeignKeyIsCovered
-// fails when a migration adds another one. It counts instead of using NOT EXISTS: the planner assumes any id has many
-// rows and picks a sequential scan "until the first match", which for an unused account reads the whole table.
-// The audit log is the exception: it grows with every sign-in, so counting one person's rows is too slow. The range
-// form of the equality and the matching ORDER BY make the planner read one index entry instead.
+// fails when a migration adds another one. Samples, process logs and the audit log grow without bound, so
+// each lookup uses the range form of the equality and a matching ORDER BY and stops at the first index entry.
+// One OR over recorded_by_id and updated_by_id would make the planner scan samples. The smaller tables still count:
+// NOT EXISTS made the planner read those whole tables for an unused account.
 const neverUsed = `
-	(SELECT COUNT(*) FROM samples s WHERE s.recorded_by_id = u.id OR s.updated_by_id = u.id) = 0
-	AND (SELECT COUNT(*) FROM sample_process_logs l WHERE l.conducted_by_id = u.id) = 0
+	(SELECT s.recorded_by_id FROM samples s WHERE s.recorded_by_id >= u.id AND s.recorded_by_id <= u.id
+	     ORDER BY s.recorded_by_id LIMIT 1) IS NULL
+	AND (SELECT s.updated_by_id FROM samples s WHERE s.updated_by_id >= u.id AND s.updated_by_id <= u.id
+	     ORDER BY s.updated_by_id LIMIT 1) IS NULL
+	AND (SELECT l.conducted_by_id FROM sample_process_logs l WHERE l.conducted_by_id >= u.id AND l.conducted_by_id <= u.id
+	     ORDER BY l.conducted_by_id LIMIT 1) IS NULL
 	AND (SELECT COUNT(*) FROM import_jobs j WHERE j.user_id = u.id) = 0
 	AND (SELECT COUNT(*) FROM user_sessions e WHERE e.user_id = u.id) = 0
 	AND (SELECT a.id FROM audit_logs a WHERE a.actor_id >= u.id AND a.actor_id <= u.id
@@ -119,7 +123,7 @@ const userSelect = `
 	       u.temporary_password_expires_at IS NOT NULL,
 	       u.password_hash IS NOT NULL,
 	       EXISTS (SELECT 1 FROM user_auth_providers g WHERE g.user_id = u.id),
-	       (SELECT COUNT(*) FROM samples o WHERE o.recorded_by_id = u.id),` + neverUsed + `,
+	       (SELECT COUNT(*) FROM samples o WHERE o.recorded_by_id >= u.id AND o.recorded_by_id <= u.id),` + neverUsed + `,
 	       u.created_at, u.updated_at
 	FROM users u`
 
