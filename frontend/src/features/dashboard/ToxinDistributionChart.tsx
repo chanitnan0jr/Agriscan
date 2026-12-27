@@ -1,5 +1,5 @@
 import { Bar, BarChart, CartesianGrid, Cell, Label, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { chartVar } from './chartColors'
+import { chartTooltip, chartVar } from './chartColors'
 import { useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
@@ -30,7 +30,7 @@ export default function ToxinDistributionChart({ data }: { data: DashboardSectio
             <YAxis domain={[0, 100]} tick={{ ...tick, fontSize: 10 }} axisLine={false} tickLine={false} unit="%">
               <Label value={t.burdenY} angle={-90} position="insideLeft" offset={0} fill="var(--color-muted)" style={{ ...axisTitle, textAnchor: 'middle' }} />
             </YAxis>
-            <Tooltip />
+            <Tooltip {...chartTooltip} labelFormatter={(count) => bucketLabel(String(count))} />
             <Bar dataKey="pct" name={t.positive_samples} unit="%" radius={[12, 12, 0, 0]} maxBarSize={50} isAnimationActive={false}>
               {buckets.map((bucket, index) => <Cell key={bucket} fill={chartVar('rate-' + (index + 1))} />)}
             </Bar>

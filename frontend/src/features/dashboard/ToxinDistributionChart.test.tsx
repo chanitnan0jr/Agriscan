@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
@@ -71,4 +71,14 @@ it('labels the buckets in Thai', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'switch' }))
   expect(screen.getByText('จำนวนสารต่อตัวอย่าง:')).toBeVisible()
   expect(screen.getAllByText('2 ชนิด').length).toBeGreaterThan(0)
+})
+
+it('names the bucket in a tooltip with the colours of the theme', async () => {
+  render(view({ '1': 1, '2': 3, '3': 0, '4+': 0 }))
+  const graph = screen.getByRole('region', { name: 'Toxins per positive sample' })
+  fireEvent.mouseMove(graph.querySelector('.recharts-wrapper') as HTMLElement, { clientX: 270, clientY: 116 })
+  await waitFor(() => expect(graph.querySelector('.recharts-tooltip-wrapper')).toHaveTextContent(/^2 ToxinsPositive samples : 75%$/))
+  expect(graph.querySelector('.recharts-default-tooltip')).toHaveAttribute('style', expect.stringContaining('background: var(--color-surface)'))
+  expect(graph.querySelector('.recharts-tooltip-item')).toHaveAttribute('style', expect.stringContaining('color: var(--color-body)'))
+  expect(graph.querySelector('.recharts-tooltip-cursor')).toHaveAttribute('fill', 'var(--dashboard-chart-grid)')
 })

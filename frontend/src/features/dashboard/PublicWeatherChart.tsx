@@ -1,7 +1,7 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
-import { chartVar } from './chartColors'
+import { chartTooltip, chartVar } from './chartColors'
 import type { WeatherResponse } from './dashboardApi'
 import { publicCopy } from './publicCopy'
 import { weatherSeries } from './weatherSeries'
@@ -23,9 +23,6 @@ const dot = { r: 2.5, fill: 'var(--color-surface)', strokeDasharray: 'none' }
 const activeDot = { stroke: 'var(--color-surface)' }
 const readingDomain = ['auto', 'auto'] as const
 const rainDomain = [0, 'auto'] as const
-const cursor = { stroke: chartVar('outline') }
-const tooltipStyle = { background: 'var(--color-surface)', border: '1px solid var(--ws-border)', borderRadius: 8, color: 'var(--color-body)' }
-const tooltipText = { color: 'var(--color-body)' }
 
 function plotData(points: readonly Point[]) {
   const ticks = points.map(({ date, ...readings }) => ({ ...readings, day: Date.parse(date) / dayMs }))
@@ -59,7 +56,7 @@ function WeatherPlot({ series, data, ticks }: { series: SeriesGroup; data: PlotP
             <XAxis dataKey="day" type="number" domain={['dataMin', 'dataMax']} ticks={ticks} interval="preserveStartEnd"
               tickFormatter={(day: number) => displayDay(day).slice(0, 5)} tick={axisTick} tickLine={false} axisLine={false} />
             <YAxis domain={series[0].axis === 'rain' ? rainDomain : readingDomain} width="auto" tick={axisTick} tickLine={false} axisLine={false} />
-            <Tooltip labelFormatter={(day) => displayDay(Number(day))} contentStyle={tooltipStyle} itemStyle={tooltipText} cursor={cursor} />
+            <Tooltip {...chartTooltip} labelFormatter={(day) => displayDay(Number(day))} />
             {series.map(({ key, label, stroke, dash, weight }) => (
               <Line key={key} dataKey={key} name={t[label]} stroke={stroke} strokeWidth={weight} strokeDasharray={dash}
                 dot={dot} activeDot={activeDot} connectNulls={false} isAnimationActive={false} />

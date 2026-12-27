@@ -5,7 +5,7 @@ import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import { weatherQueryOptions, type DashboardScope, type WeatherResponse } from './dashboardApi'
 import { AlertCircle, ChevronDown, CloudRain, Droplets, Loader2, MapPin, Thermometer, Waves } from 'lucide-react'
-import { chartVar } from './chartColors'
+import { chartTooltip, chartVar } from './chartColors'
 import { DashboardCard } from './DashboardCard'
 import { weatherSeries } from './weatherSeries'
 import {
@@ -118,7 +118,7 @@ function WeatherReadings({ data }: { data: NonNullable<WeatherResponse['data']> 
             <YAxis yAxisId="temp" width={42} unit="°" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="humidity" orientation="right" width={44} unit="%" tick={tick} tickLine={false} axisLine={false} />
             <YAxis yAxisId="rain" hide />
-            <Tooltip labelFormatter={(label) => formatDate(String(label))} contentStyle={{ borderRadius: 14, border: '1px solid var(--db-card-border)', background: 'var(--color-surface)', color: 'var(--color-body)', boxShadow: 'var(--db-card-shadow)' }} />
+            <Tooltip {...chartTooltip} labelFormatter={(label) => formatDate(String(label))} />
             {metricConfig.map(({ key, axis, stroke, dash, weight }) => (
               <Line key={key} yAxisId={axis} type="monotone" dataKey={key} name={t[key]} stroke={stroke}
                 strokeWidth={weight} strokeDasharray={dash} dot={false} isAnimationActive={false} />

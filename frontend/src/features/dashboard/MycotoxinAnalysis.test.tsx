@@ -11,6 +11,13 @@ const extraToxins = [
   { toxin_code: 'ZEA', label: 'Zearalenone', tested_count: 10, positive_count: 8, positive_pct: 80 },
 ]
 
+/** The box of recharts is white and its text takes the colours of the bars: unreadable in the dark theme. */
+function expectThemeColours(chart: HTMLElement) {
+  expect(chart.querySelector('.recharts-default-tooltip')).toHaveAttribute('style', expect.stringMatching(/background: var\(--color-surface\).* color: var\(--color-body\)/))
+  for (const item of chart.querySelectorAll('.recharts-tooltip-item')) expect(item).toHaveAttribute('style', expect.stringContaining('color: var(--color-body)'))
+  expect(chart.querySelector('.recharts-tooltip-cursor')).toHaveAttribute('fill', 'var(--dashboard-chart-grid)')
+}
+
 it('renders the Recharts legacy charts with counts and an accessible sparse heatmap', () => {
   const sections = fixture.sections
   const { container } = render(<LocaleProvider><MycotoxinAnalysis {...sections} toxins={{ distribution: [
@@ -254,7 +261,7 @@ it('fades toxin bars tested in fewer than 5 samples, marks them and lists every 
   expect(screen.getByText(/^\* n<5: fewer than 5 samples/)).toBeVisible()
 })
 
-it('shows positive over tested and the rate in the toxin tooltip', async () => {
+it('shows positive over tested and the rate once in a toxin tooltip with the colours of the theme', async () => {
   const { container } = render(<LocaleProvider><MycotoxinAnalysis {...fixture.sections} toxins={{ distribution: [
     { toxin_code: 'AFB1', label: 'Aflatoxin B1', tested_count: 2000, positive_count: 1000, positive_pct: 50 },
   ] }} /></LocaleProvider>)
@@ -262,7 +269,16 @@ it('shows positive over tested and the rate in the toxin tooltip', async () => {
   const surface = chart.querySelector('.recharts-wrapper') as HTMLElement
   fireEvent.mouseMove(surface, { clientX: 120, clientY: 116 })
   const tooltip = container.querySelector('.recharts-tooltip-wrapper')
-  await waitFor(() => expect(tooltip).toHaveTextContent('Detection rate : 50% (1,000/2,000)'))
+  await waitFor(() => expect(tooltip).toHaveTextContent(/^AFB1Detection rate : 50% \(1,000\/2,000\)$/))
+  expectThemeColours(chart)
+})
+
+it('shows the counts of a commodity in a tooltip with the colours of the theme', async () => {
+  render(<LocaleProvider><MycotoxinAnalysis {...fixture.sections} /></LocaleProvider>)
+  const chart = screen.getByRole('region', { name: 'Sample Coverage & Detection by Commodity' })
+  fireEvent.mouseMove(chart.querySelector('.recharts-wrapper') as HTMLElement, { clientX: 200, clientY: 116 })
+  await waitFor(() => expect(chart.querySelector('.recharts-tooltip-wrapper')).toHaveTextContent(/^RiceDetected : \d+No detection : \d+$/))
+  expectThemeColours(chart)
 })
 
 it('shows no star or note when every toxin was tested in at least 5 samples', () => {
