@@ -126,9 +126,28 @@ S3 ใช้ lifecycle rule ยกเลิก multipart upload ที่ยั�
 3. เมื่อผ่านการตรวจ ให้ execute change set แล้วใช้ `aws cloudformation wait stack-update-complete --stack-name "$STACK"` ตรวจ events เมื่อเกิดข้อผิดพลาด CloudFormation จะพยายาม rollback ตามค่าเริ่มต้น หากต้องย้อนหลัง update สำเร็จ ให้สร้าง change set จากเทมเพลตและพารามิเตอร์รุ่นเดิม
 4. เมื่อต้องย้อนแอป ให้หยุดการเขียน ตรวจความเข้ากันได้ของ schema แล้วใช้ image digest กับ frontend รุ่นก่อน หากต้องกู้ DB ให้เทียบข้อมูลที่เพิ่มหลัง backup ก่อนสลับฐาน
 
+## เปลี่ยน EC2 ที่เสีย
+
+ให้ CloudFormation สร้างเครื่องแทน อย่าสร้าง EC2 เอง เพราะ instance profile, security group, UserData, Elastic IP และสิทธิ์ SSM ของ GitHub ผูกกับ `Host` ใน stack ขั้นตอนนี้ยังไม่เคยซ้อมบน AWS จริง
+
+1. หยุดเครื่องเดิมถ้ายังเข้าถึงได้ และถอดดิสก์ตาม output `DatabaseVolumeId` ออกจากเครื่องเดิม ดิสก์หนึ่งลูกแนบได้ทีละเครื่อง
+2. ผ่อน stack policy ชั่วคราวเฉพาะการแทนที่ `Host` และ `DatabaseAttachment` โดยคงข้อห้ามของ `DatabaseVolume` และ `Address` ในสำเนาของ [stack-policy.json](stack-policy.json) แล้วใช้ `aws cloudformation set-stack-policy`
+3. สร้าง change set ตาม [สร้างครั้งแรก](#สร้างครั้งแรก) โดยเปลี่ยน `AmiId` เป็น AMI ของ Ubuntu 24.04 รุ่นอื่น ค่าที่เปลี่ยนทำให้ `Host` ถูกแทนที่ ตรวจว่า change set ไม่แทนที่หรือลบ `DatabaseVolume` และ `Address` ก่อน execute
+4. รอ `aws cloudformation wait stack-update-complete --stack-name "$STACK"` แล้วใส่ [stack-policy.json](stack-policy.json) ฉบับเดิมกลับทันที
+5. ใส่ output `InstanceId` ใหม่ใน GitHub Variable `INSTANCE_ID` ของทั้ง environment backend และ snapshot
+
+หากดิสก์ข้อมูลเสีย ให้สร้างดิสก์แทนใน Availability Zone เดียวกัน จาก DLM snapshot หรือเป็นดิสก์ว่างแบบเข้ารหัส ติดแท็ก `AgriScanStack=<ชื่อ stack>` เพื่อให้ DLM สำรองต่อ แล้วถอดดิสก์เดิมและแนบดิสก์นี้ที่ `/dev/sdf` เอง เก็บดิสก์เดิมไว้ stack ยังอ้าง `DatabaseVolume` ลูกเดิม จึงต้องวางแผนนำดิสก์ใหม่เข้า stack ก่อนอัปเดต stack ครั้งต่อไป
+
+หากดิสก์เดิมถูกลบไปแล้ว ขั้นที่ 3 จะล้มเหลวเพราะ `DatabaseAttachment` อ้างดิสก์ที่ไม่มี ให้แก้ในสำเนาของเทมเพลตก่อนสร้าง change set โดยเพิ่ม volume ชื่อใหม่ที่มีคุณสมบัติเดียวกับ `DatabaseVolume` (เพิ่ม `SnapshotId` เมื่อกู้จาก DLM snapshot) แล้วเปลี่ยน `DatabaseAttachment` และ output `DatabaseVolumeId` ไปอ้างชื่อใหม่ ใส่ชื่อใหม่ใน stack policy ด้วย และตรวจว่า change set ไม่แทนที่ `Address`
+
 ## ซ้อมกู้คืน PostgreSQL 16
 
-รันใน Bash ของ root บน EC2 ที่จะกู้คืน ใช้ PostgreSQL 16 ใน Compose และ role ที่ตั้งไว้แล้วผ่าน [db-roles.sql](db-roles.sql) ตั้ง `BACKUP_KEY` จากบันทึกงานสำรองและงด deploy จนกว่าจะตรวจผลเสร็จ ซ้อมกับเครื่องแยกอย่างน้อยไตรมาสละครั้ง
+รันใน Bash ของ root บน EC2 ที่จะกู้คืน ใช้ PostgreSQL 16 ใน Compose และ role ที่ตั้งไว้แล้วผ่าน [db-roles.sql](db-roles.sql) ไฟล์ `.env.ec2` ต้องมาจาก deploy ที่สำเร็จ ห้ามเขียนเอง งด deploy จนกว่าจะตรวจผลเสร็จ ซ้อมกับเครื่องแยกอย่างน้อยไตรมาสละครั้ง
+
+ตั้ง `BACKUP_KEY` เป็นส่วนหลัง `s3://<ชื่อถัง>/` ของบรรทัดที่งานสำรองพิมพ์หลังอัปโหลดสำเร็จ เช่น `daily/20261228T190000Z.dump`
+
+- บนเครื่องเดิม อ่านด้วย `sudo journalctl -u agriscan-backup@daily.service --no-pager` เปลี่ยน `daily` เป็น `weekly` หรือ `on-demand` ได้
+- เมื่อเครื่องเดิมหาย ให้ผู้ดูแลตั้ง `BACKUP_BUCKET` จาก output ของ stack แล้วรัน `aws s3 ls --recursive "s3://$BACKUP_BUCKET/"` จากเครื่องของตน เพราะ role ของ EC2 ไม่มีสิทธิ์แสดงรายชื่อไฟล์
 
 `deploy`, `publish-snapshot`, `backup-db` และขั้นตอนสลับฐานใช้ lock เดียวกันที่ `/run/agriscan-release.lock` หากรอเกินกำหนด `deploy` และ `publish-snapshot` (120 วินาที) กับ `backup-db` (600 วินาที) จะแจ้งพาธและเวลารอทาง stderr แล้วจบด้วยสถานะล้มเหลว `backup-db` เก็บ marker ของงาน on-demand ไว้ให้ลองใหม่
 

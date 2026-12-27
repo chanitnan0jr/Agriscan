@@ -26,7 +26,7 @@ case "$(basename "$0") $*" in
     if flock -n lock true; then echo "a try without the release lock" >&2; exit 2; fi
     record mount ;;
   "sleep 30") flock -n lock true && record pause ;;
-  "aws s3 cp"*) echo "$4" > uploaded; record upload ;;
+  "aws s3 cp"*" --only-show-errors") echo "$4" > uploaded; record upload ;;
   "docker compose "*"pg_restore --list") record verify; grep -q dump ;;
   "docker compose "*"exec psql "*)
     input=$(cat)
@@ -79,8 +79,9 @@ class BackupDbTest(unittest.TestCase):
                 result = self.run_backup(kind)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.events(), ["mount", "dump", "verify", "upload"])
-                self.assertRegex((self.root / "uploaded").read_text().strip(),
-                                 rf"^s3://backups/{kind}/\d{{8}}T\d{{6}}Z\.dump$")
+                uploaded = (self.root / "uploaded").read_text().strip()
+                self.assertRegex(uploaded, rf"^s3://backups/{kind}/\d{{8}}T\d{{6}}Z\.dump$")
+                self.assertEqual(result.stdout, uploaded + "\n")
         self.assertFalse(list(self.root.glob("tmp.*")))
 
     def test_rejects_unknown_kind(self):
@@ -145,6 +146,8 @@ class BackupDbTest(unittest.TestCase):
                 self.assertEqual(self.events()[-1], failure)
                 if failure != "upload":
                     self.assertNotIn("upload", self.events())
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("s3://", result.stderr)
         for kind in ("daily", "weekly"):
             with self.subTest(kind=kind):
                 (self.root / "events").write_text("")

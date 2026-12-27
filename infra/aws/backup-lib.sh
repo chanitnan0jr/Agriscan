@@ -17,6 +17,7 @@ db_client() {
 psql_cmd='exec psql -d "$DATABASE_URL" -XqAt -v ON_ERROR_STOP=1'
 
 # backup_dump <s3-key>: dump under the shared advisory lock, verify the archive, upload it.
+# Prints the S3 URI on stdout only after the upload succeeded.
 # Needs $work, a scratch directory owned by the caller.
 backup_dump() {
   # shellcheck disable=SC2154
@@ -28,5 +29,6 @@ SELECT pg_advisory_lock(26116001) \g /dev/null
 \endif
 SQL
   db_client backup 'pg_restore --list' < "$work/db.dump" >/dev/null
-  aws s3 cp "$work/db.dump" "s3://${BACKUP_BUCKET:?}/$1" --only-show-errors
+  aws s3 cp "$work/db.dump" "s3://${BACKUP_BUCKET:?}/$1" --only-show-errors &&
+    printf 's3://%s/%s\n' "$BACKUP_BUCKET" "$1"
 }
