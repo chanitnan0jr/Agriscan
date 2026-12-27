@@ -1,19 +1,20 @@
 # Database ERD & SQL Schema (AgriScan Pro รุ่น Rewrite MVP)
 
-แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 9 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00009)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
+แผนภาพและสคีมาฐานข้อมูล PostgreSQL 16 ฉบับกระชับสำหรับรุ่น MVP — อ้างอิงจาก `DB_Document.md` (ใน repository เดิม) แล้วตัดตารางที่อยู่นอกขอบเขต MVP, ตาราง Django boilerplate และตาราง premature abstraction ออกทั้งหมด ลดจาก **26 ตารางในระบบเดิม เหลือเพียง 10 ตารางหลัก** [ต้นฉบับ ERD (draw.io)](./AgriScan-Database-ERD.drawio) · [PostgreSQL Schema (สำเนาของ goose migrations 00001–00010)](./schema.sql) · [Data Dictionary](./DataDictionary.md) · [Database Tech Stack](../TechStack/Database.md) · [บันทึกส่งต่อ](../agent.md)
 
 ---
 
-## 1. Entity-Relationship Diagram (9 Tables · PostgreSQL 16)
+## 1. Entity-Relationship Diagram (10 Tables · PostgreSQL 16)
 
-สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`, `00009_legacy_roles.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งเก้าตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
+สถานะ: **IMPLEMENTED** — สคีมาจริงอยู่ใน [`backend/db/migrations/`](../../backend/db/migrations/) (`00001_initial_schema.sql`, `00002_samples_received_at_indexes.sql`, `00003_sample_process_logs.sql`, `00004_users_temporary_password.sql`, `00005_audit_log_indexes.sql`, `00006_process_log_performed_by.sql`, `00007_import_jobs.sql`, `00008_user_sessions.sql`, `00009_legacy_roles.sql`, `00010_password_resets.sql`) และ [`schema.sql`](./schema.sql) ในโฟลเดอร์นี้เป็นสำเนาเอกสารที่ต่อไฟล์ทั้งสิบตามลำดับ (ซิงก์ตรงกับ migration) รายละเอียดทุกคอลัมน์ ผู้เขียน/ผู้อ่าน และจุดบังคับกติกาอยู่ใน [DataDictionary.md](./DataDictionary.md)
 
-> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00009` เมื่อ 27 ธันวาคม 2026 (CHECK ของ `users.role` มี 5 ค่าตาม `00009` ซึ่งแทนที่ CHECK เดิมของ `00001` ที่ยังเห็นใน `schema.sql`) หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
+> **หมายเหตุ:** `erd.svg` และ `AgriScan-Database-ERD.drawio` แก้ด้วยมือ (ไม่ได้สร้างจาก migration) ตรวจตารางให้ตรงกับ `00001`–`00010` เมื่อ 28 ธันวาคม 2026 (CHECK ของ `users.role` มี 5 ค่าตาม `00009` ซึ่งแทนที่ CHECK เดิมของ `00001` ที่ยังเห็นใน `schema.sql`) หากไม่ตรงกัน ให้ยึด Mermaid ด้านล่างและ [`schema.sql`](./schema.sql)
 
 ```mermaid
 erDiagram
     users ||--o{ user_auth_providers : "CASCADE"
     users ||--o{ user_sessions : "CASCADE"
+    users ||--o| password_resets : "CASCADE"
     users |o--o{ samples : "recorded_by_id SET NULL"
     users |o--o{ samples : "updated_by_id SET NULL"
     users |o--o{ audit_logs : "actor_id SET NULL"
@@ -48,6 +49,13 @@ erDiagram
         bigint user_id FK
         timestamptz created_at
         timestamptz expires_at "moved by every refresh"
+    }
+    password_resets {
+        bigint user_id PK "FK users, newest link only"
+        bytea token_hash UK "SHA-256 of the token in the link"
+        int token_version "users.token_version at the request"
+        timestamptz requested_at
+        timestamptz expires_at "30 minutes"
     }
     samples {
         bigint id PK
@@ -138,18 +146,18 @@ erDiagram
 
 ภาพ SVG (แก้ด้วยมือ ตามหมายเหตุด้านบน):
 
-![แผนภาพ Database ERD รุ่น MVP จำนวน 9 ตารางหลัก](./erd.svg)
+![แผนภาพ Database ERD รุ่น MVP จำนวน 10 ตารางหลัก](./erd.svg)
 
 ---
 
-## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 9 Tables)
+## 2. สรุปการตัดทอนจากฐานข้อมูลเดิม (26 Tables → 10 Tables)
 
 ### 2.1 ตารางที่ตัดออก (19 ตารางจากระบบเดิม + ตัดตารางเก็งอนาคต)
 
 | กลุ่มตารางที่ตัดออก | เหตุผลและสิ่งที่ใช้แทนใน MVP |
 |---|---|
 | `samples_predictioncontext`, `samples_predictionestimate`, `notifications_notification`, `core_homepagecontent` | ฟีเจอร์นอกขอบเขต MVP (ML, Notifications, Homepage CMS ตาม Q6) |
-| `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | ไม่ส่งอีเมล (Administrator ออกรหัสผ่านชั่วคราวและเปลี่ยนอีเมลให้); ประวัติสำคัญรวมใน `audit_logs` เดียว |
+| `accounts_passwordresetotp`, `accounts_emailchangerequest`, `accounts_useractionlog` | รหัส OTP แทนด้วยลิงก์ใน `password_resets` ตารางเดียว แถวเดียวต่อบัญชี (Administrator ยังออกรหัสผ่านชั่วคราวได้); การเปลี่ยนอีเมลทำโดย Administrator; ประวัติสำคัญรวมใน `audit_logs` เดียว |
 | `samples_dashboardimport` *(และไม่สร้างตาราง `import_sessions`)* | แทนด้วย `import_jobs` ตารางเดียว หนึ่งแถวต่อหนึ่งไฟล์ เก็บว่าใครนำเข้าและได้ผลอย่างไร Preview ยังเป็นแบบ Stateless และไม่มีตาราง staging รายแถว ตัวไฟล์อยู่ในแถวเฉพาะระหว่างที่งานยังไม่จบ จึงไม่ต้องมี cleanup job |
 | `token_blacklist_outstandingtoken`, `token_blacklist_blacklistedtoken` | แทนที่ด้วย `user_sessions` ตารางเดียว: เก็บเฉพาะ session ที่ยังเปิดอยู่ ลบแถว = ออกจากระบบเครื่องนั้นทันที จึงไม่ต้องเก็บรายการ token ที่ถูกยกเลิก · `users.token_version` จบทุก session พร้อมกันเมื่อเปลี่ยนรหัสผ่านหรือสิทธิ์ |
 | 9 ตารางระบบ Django (`auth_group`, `auth_permission`, `django_session`, ฯลฯ) *(และไม่สร้าง `roles`/`role_permissions`/`toxin_catalog` ใน DB ตอน MVP)* | 5 บทบาทบัญชี + `guest` ผู้ที่ไม่เข้าสู่ระบบ รวม 14 Actions อยู่ใน Go Policy Map (`internal/rbac/policy.go`) ที่แยก Action + DataScope ชัดเจน (ย้ายขึ้น DB ได้เมื่อมี Custom Role UI) และ 41 สารพิษคงที่อยู่ใน `internal/samples/toxins.go` (0 join, 0 seed drift) |
@@ -170,6 +178,7 @@ erDiagram
 |---|---|---|
 | `users` → `user_auth_providers` | `1 : 0..N` | `CASCADE` |
 | `users` → `user_sessions` (`user_id`) | `1 : 0..N` | `CASCADE` · หนึ่งแถวต่อหนึ่งอุปกรณ์ที่ยังเข้าสู่ระบบ |
+| `users` → `password_resets` (`user_id`) | `1 : 0..1` | `CASCADE` · ลิงก์ล่าสุดของบัญชีเท่านั้น |
 | `users` → `samples` (`recorded_by_id`, `updated_by_id`) | `1 : 0..N` | `SET NULL` (ข้อมูลแล็บไม่หายแม้ปิดบัญชี) |
 | `users` → `audit_logs` (`actor_id`) | `1 : 0..N` | `SET NULL` |
 | `users` → `user_auth_providers` ต่อ provider | `1 : 0..1` ต่อ `provider` | `UNIQUE (user_id, provider)` และ `UNIQUE (provider, provider_user_id)` |

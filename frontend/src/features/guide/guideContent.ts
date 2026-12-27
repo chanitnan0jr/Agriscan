@@ -379,8 +379,8 @@ function account({ t, say, q }: Context): GuideSection {
       ),
       p(a.passwordRule),
       p(say(
-        `Forgot your password, or the temporary one ran out? Ask an administrator to reset it. The system sends no email.`,
-        `ลืมรหัสผ่าน หรือรหัสผ่านชั่วคราวหมดอายุ? ให้ผู้ดูแลระบบรีเซ็ตให้ ระบบไม่ส่งอีเมล`,
+        `Forgot your password, or the temporary one ran out? Press ${q(appCopy.en.forgotPassword)} in the sign-in window and enter your email address. The link in the email works once, for 30 minutes. No email? Ask an administrator to reset your password.`,
+        `ลืมรหัสผ่าน หรือรหัสผ่านชั่วคราวหมดอายุ? กด ${q(appCopy.th.forgotPassword)} ในหน้าต่างเข้าสู่ระบบแล้วกรอกอีเมลของคุณ ลิงก์ในอีเมลใช้ได้ครั้งเดียวภายใน 30 นาที ถ้าไม่ได้รับอีเมล ให้ผู้ดูแลระบบรีเซ็ตรหัสผ่านให้`,
       )),
       h(say('Later changes', 'การเปลี่ยนภายหลัง')),
       p(say(

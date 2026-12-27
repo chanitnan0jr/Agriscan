@@ -6,6 +6,8 @@ GRANT UPDATE (email, name, password_hash, role, token_version, is_active, tempor
 -- A session row is added at sign-in, moved by a refresh and removed at sign-out.
 GRANT SELECT, INSERT, DELETE ON user_sessions TO agriscan_app;
 GRANT UPDATE (expires_at) ON user_sessions TO agriscan_app;
+-- The newest reset link of an account replaces the one before it, and using it removes it.
+GRANT SELECT, INSERT, UPDATE, DELETE ON password_resets TO agriscan_app;
 GRANT SELECT, INSERT, UPDATE ON user_auth_providers, samples, mycotoxin_results, external_weather_cache TO agriscan_app;
 GRANT DELETE ON user_auth_providers, samples, mycotoxin_results TO agriscan_app;
 -- Taking back the latest approved step removes that one row; earlier steps stay.

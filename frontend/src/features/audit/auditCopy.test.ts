@@ -13,7 +13,7 @@ it('names every filter group and every action the API writes', () => {
   expect(Object.keys(auditGroupCopy.en)).toEqual([...auditGroups])
   expect(Object.keys(auditActionCopy.en)).toEqual([
     'auth.sign_in', 'auth.sign_in_failed', 'auth.sign_out', 'account.google_linked', 'account.update', 'account.password_change',
-    'account.temporary_password_cleared', 'user.create', 'user.update', 'user.reset_password', 'user.delete', 'sample.create', 'sample.update',
+    'account.password_reset_request', 'account.password_reset', 'account.temporary_password_cleared', 'user.create', 'user.update', 'user.reset_password', 'user.delete', 'sample.create', 'sample.update',
     'sample.delete', 'sample.process_step', 'sample.process_step_back', 'sample.import_create', 'sample.import_overwrite', 'sample.import_results', 'sample.export_records',
   ])
 })

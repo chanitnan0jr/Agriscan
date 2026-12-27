@@ -3,7 +3,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import emblem from '../../shared/assets/thammasat-emblem.webp'
-import { failureText, useLocale, type Locale } from '../../shared/i18n/locale'
+import { appCopy, failureText, useLocale, type Locale } from '../../shared/i18n/locale'
 import { useAuth } from './auth'
 
 const en = {
@@ -11,7 +11,6 @@ const en = {
   subtitle: 'Use your invited account.',
   email: 'Email address',
   password: 'Password',
-  forgotPassword: 'Forgot your password? Ask an administrator to reset it.',
   showPassword: 'Show password',
   hidePassword: 'Hide password',
   close: 'Close',
@@ -37,7 +36,6 @@ const text = {
     subtitle: 'ใช้บัญชีที่ได้รับเชิญ',
     email: 'อีเมล',
     password: 'รหัสผ่าน',
-    forgotPassword: 'ลืมรหัสผ่าน? ให้ผู้ดูแลระบบรีเซ็ตให้',
     showPassword: 'แสดงรหัสผ่าน',
     hidePassword: 'ซ่อนรหัสผ่าน',
     close: 'ปิด',
@@ -196,7 +194,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
             <div className="grid text-xs font-semibold text-muted">
               <label htmlFor={`${titleId}-pw`}>{labels.password}</label>
               <div className="relative">
-                <Field id={`${titleId}-pw`} className="pe-11!" type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" aria-describedby={`${titleId}-pw-hint`} />
+                <Field id={`${titleId}-pw`} className="pe-11!" type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" />
                 <button
                   type="button"
                   aria-label={showPassword ? labels.hidePassword : labels.showPassword}
@@ -207,7 +205,7 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
                   {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                 </button>
               </div>
-              <p id={`${titleId}-pw-hint`} className="mt-1 font-normal">{labels.forgotPassword}</p>
+              <Link to="/forgot-password" onClick={() => dialog.current?.close()} className="mt-1 w-fit py-1 font-normal text-brand underline">{appCopy[locale].forgotPassword}</Link>
             </div>
           </>
         )}

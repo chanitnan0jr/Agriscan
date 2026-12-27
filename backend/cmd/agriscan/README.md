@@ -14,6 +14,7 @@
 | [`snapshot.go`](./snapshot.go) | [`snapshot_test.go`](./snapshot_test.go) | `agriscan snapshot publish` (flags/env, wiring `dashboard.PGStore` + weather + `snapshot.Publisher`) |
 | [`createadmin.go`](./createadmin.go) | [`createadmin_test.go`](./createadmin_test.go) | `agriscan create-admin` สร้าง (หรือแทนที่บัญชีที่ยังไม่มีใครรับไป) Administrator คนแรกผ่าน `users.Service` |
 | [`importlegacy.go`](./importlegacy.go) | [`importlegacy_test.go`](./importlegacy_test.go) | `agriscan import-legacy` ย้ายตัวอย่าง ผลตรวจ และขั้นตอนจากสำเนาฐานเดิม |
+| [`mail.go`](./mail.go) | [`mail_test.go`](./mail_test.go) | อ่านและตรวจค่า `SMTP_*`, `MAIL_FROM`, `SITE_URL` สำหรับลิงก์ตั้งรหัสผ่านใหม่ |
 
 ---
 
@@ -40,6 +41,11 @@
 | `GOOGLE_CLIENT_ID` | เฉพาะ OIDC | ว่าง | Google OAuth Client ID |
 | `GOOGLE_CLIENT_SECRET` | เฉพาะ OIDC | ว่าง | Google OAuth Client Secret |
 | `GOOGLE_REDIRECT_URI` | เฉพาะ OIDC | ว่าง | Google OAuth Redirect URI |
+| `SMTP_HOST` | ไม่ | ว่าง | เซิร์ฟเวอร์ส่งอีเมล ว่าง = ปิดการตั้งรหัสผ่านใหม่ทางอีเมล ถ้าตั้งแล้วค่าที่เหลือไม่ครบหรือผิด ระบบจะไม่เริ่มทำงาน |
+| `SMTP_PORT` | ไม่ | `587` | `465` ใช้ TLS ตั้งแต่เริ่ม พอร์ตอื่นใช้ STARTTLS ([`internal/mail`](../../internal/mail/README.md)) |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | ไม่ | ว่าง | ต้องตั้งคู่กัน |
+| `MAIL_FROM` | เมื่อตั้ง `SMTP_HOST` | — | ผู้ส่ง เช่น `AgriScan Pro <no-reply@example.org>` ถ้าใส่แค่อีเมลจะใช้ชื่อ AgriScan Pro |
+| `SITE_URL` | เมื่อตั้ง `SMTP_HOST` | — | ที่อยู่ของเว็บในลิงก์ เป็น `https://…` ไม่มี path (`http://` ได้เฉพาะเครื่องนี้) |
 | `NASA_POWER_BASE_URL` | ไม่ | `https://power.larc.nasa.gov/api/temporal/hourly/point` | Endpoint ของ NASA POWER Hourly API สำหรับโมดูล [`weather`](../../internal/weather/README.md) |
 | `WEATHER_MAX_WINDOW_DAYS` | ไม่ | `30` | จำนวนวันสูงสุดของช่วงสภาพอากาศ (จำนวนเต็ม `1`–`366`) ทั้ง `serve` และ `snapshot publish` ตรวจค่าก่อนเชื่อมต่อฐานข้อมูล แม้ใช้ `--weather=false` เมื่อมีข้อมูลอากาศ ค่า `data.window.max_days` จะแสดงจำนวนวันที่ตั้งไว้ |
 | `SAMPLES_MAX_FILTER_VALUES` | ไม่ | `20` | จำนวนค่าไม่ซ้ำสูงสุดต่อฟิลด์ของ `region`/`province`/`sub_type` ที่ซ้ำได้ (จำนวนเต็ม `1`–`1000`) เกินได้ `400` ส่งเข้า service ของ samples (`Config.MaxFilterValues`), dashboard (`NewService`), export และ weather (`Config.MaxFilterValues`) ซึ่งเรียก `samples.ValidateFilterLimits` · เมนูตัวกรองบนหน้าเว็บจำกัดไว้ที่ 20 ค่าต่อฟิลด์แยกจากตัวแปรนี้ ตั้งสูงกว่า 20 เมนูก็ยังเลือกได้ 20 ค่า ตั้งต่ำกว่า 20 เมนูเลือกได้เกินที่ API รับจนได้ `400` |
@@ -69,13 +75,13 @@ flowchart LR
   - `ReadHeaderTimeout: 10s`, `ReadTimeout: 30s`, `WriteTimeout: 60s`, `IdleTimeout: 120s`, `MaxHeaderBytes: 64 KiB` เส้นทางรับไฟล์นำเข้าขยายเป็น `UploadReadTimeout 75s` และ `UploadWriteTimeout 90s` หลังบัญชีได้ที่อัปโหลดแล้ว คำขอถัดไปบนการเชื่อมต่อเดิมกลับไปใช้เพดานของเซิร์ฟเวอร์
   - `GET /health` ใช้ query timeout `2s` ต่อ `pool.Ping` และตั้ง `Cache-Control: no-store` (`200 {"status":"ok"}` หรือ `503 SERVICE_UNAVAILABLE`)
 - **ตัวจำกัดคำขอต่อ IP** ใช้ `trustedHops = 1` เมื่อกำหนด `ORIGIN_VERIFY_SECRET` และ `0` สำหรับการเชื่อมต่อโดยตรง
-  - `POST /api/v1/auth/login` และ `POST /api/v1/auth/password` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
+  - `POST /api/v1/auth/login`, `POST /api/v1/auth/password`, `POST /api/v1/auth/password-reset` และ `POST /api/v1/auth/password-reset/confirm` ใช้ bucket ร่วมกันที่ `1 req/s` และ burst `5`
   - Refresh, Logout (รวม `logout-all`) และ Google OAuth start/callback ใช้ bucket ร่วมกันที่ `10 req/s` และ burst `20`
   - Import Preview และ `POST /imports` ใช้ bucket ร่วมกันที่ `2 req/s` และ burst `5` ตัวจำกัดงานอัปโหลดของทั้งสองเส้นทางรับพร้อมกันได้สองไฟล์ บัญชีละหนึ่ง และอ่านทีละไฟล์ เมื่อเต็ม API คืน `429` พร้อม `Retry-After`
   - `GET /api/v1/samples/export` ใช้ rate limiter `2 req/s` และ burst `5` ร่วมกับ semaphore `MaxConcurrentExports` (`2`) และเพดาน `MaxXLSXRows` (`10,000`) คืน `429` พร้อม `Retry-After` หรือ `400` เมื่อเกินแถว XLSX
   - `GET /api/v1/dashboard` และ `GET /api/v1/dashboard/weather` ใช้ rate limiter `5 req/s` และ burst `10` พร้อม DB Cache (`external_weather_cache`) และ fallback `fresh | stale | unavailable`
 - **โมดูลที่เปิดใช้งาน** [Auth](../../internal/auth/README.md) · [Users](../../internal/users/README.md) · [Audit](../../internal/audit/README.md) · [Samples](../../internal/samples/README.md) · [Import](../../internal/ingestion/README.md) · [Export](../../internal/export/README.md) · [Dashboard](../../internal/dashboard/README.md) · [Weather](../../internal/weather/README.md) · [Platform](../../internal/platform/README.md) · [RBAC](../../internal/rbac/README.md)
-- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 36 เส้นทาง `/api/v1` (auth 10, users 6, audit 1, samples 9, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
+- **เส้นทางที่ลงทะเบียนใน `newHandler`** `GET /health` + 40 เส้นทาง `/api/v1` (auth 13, users 6, audit 1, samples 10, import/templates 6, export 1, dashboard 1, weather 1, openapi 1)
 - **คำสั่ง CLI** [Public Snapshot](../../internal/snapshot/README.md) (`agriscan snapshot publish`, ไม่มี route HTTP)
 - **ตัวทำงานนำเข้า** `runServe` เริ่ม [`ingestion.Service.RunJobs`](../../internal/ingestion/runner.go) ผ่าน `startWorker` ตอนปิดระบบจะรอให้หยุดก่อนเขียน marker สำรองข้อมูลและปิด pool งานที่ค้างทำต่อเมื่อเปิดใหม่
 - **On-Demand Backup** [Backup](../../internal/backup/README.md) `runServe` ต่อ `ingestion.Config.Backup` กับ debouncer เมื่อตั้ง `BACKUP_REQUEST_FILE` (ว่าง = ปิด) ปรับเวลาได้ด้วย `BACKUP_DEBOUNCE` (ค่าเริ่มต้น `5m`) และ `BACKUP_MAX_WAIT` (ค่าเริ่มต้น `15m`) เป็น Go duration ที่เป็นบวก ปิดระบบแล้วจะเขียน marker ทันทีหากยังมีคำขอค้าง

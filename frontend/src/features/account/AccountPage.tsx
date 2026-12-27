@@ -4,7 +4,7 @@ import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { AuthGate } from '../auth/AuthGate'
 import { useAuth, type AuthSession } from '../auth/auth'
-import type { Account } from './accountApi'
+import { changePassword, type Account } from './accountApi'
 import { accountCopy, fillEmail } from './accountCopy'
 import { GeneralAlert } from './GeneralAlert'
 import { PasswordForm } from './PasswordForm'
@@ -62,10 +62,11 @@ function AccountContent({ session, theme, onSignIn }: { session: AuthSession; th
     patchAccount({ name: saved.name })
     renameUser(session.user.id, saved.name)
   }
-  function passwordChanged(next: AuthSession) {
+  async function savePassword(current: string | null, next: string) {
+    const fresh = await changePassword(current, next, token)
     // Known from the success itself: the form must not wait for (or depend on) the reload to switch to "change password".
     patchAccount({ has_password: true, must_change_password: false })
-    replaceSession(next)
+    replaceSession(fresh)
   }
   const passwordTitle = account.has_password ? t.passwordTitle : t.setPasswordTitle
   return (
@@ -73,8 +74,8 @@ function AccountContent({ session, theme, onSignIn }: { session: AuthSession; th
       <Section title={t.profile}><ProfileForm account={account} token={token} onSaved={nameSaved} onSignIn={onSignIn} /></Section>
       <Section title={passwordTitle}>
         <p className="ws-section-note">{account.has_password ? t.passwordIntro : t.setPasswordIntro}</p>
-        <PasswordForm title={passwordTitle} token={token} email={account.email} hasPassword={account.has_password}
-          onChanged={passwordChanged} onSignIn={onSignIn} />
+        <PasswordForm title={passwordTitle} email={account.email} hasPassword={account.has_password}
+          save={savePassword} onSignIn={onSignIn} />
       </Section>
       <Section title={t.google}><GoogleStatus account={account} /></Section>
       <Section title={t.devices}>

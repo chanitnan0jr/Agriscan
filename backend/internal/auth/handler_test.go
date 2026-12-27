@@ -68,7 +68,7 @@ func TestAuthHandlersFlow(t *testing.T) {
 		User{ID: 4, Email: "googleonly@lab.th", Name: "Google Only", Role: rbac.RoleResearcher, PasswordHash: nil, TokenVersion: 1, IsActive: true},
 	)
 	gStub := &stubGoogle{id: GoogleIdentity{Sub: "google-sub-4", Email: "googleonly@lab.th", EmailVerified: true, HostedDomain: "lab.th"}}
-	svc := NewService(store, tm, gStub)
+	svc := NewService(store, tm, gStub, Config{})
 	h := NewHandler(svc, false)
 	mux := http.NewServeMux()
 	h.Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
@@ -365,7 +365,7 @@ func TestAuthHandlersFlow(t *testing.T) {
 	gStub.err = errors.New("exchange failed")
 	assertSignInError(doCallback(oauthState, "ok-code", stateCookie), "INVALID_CREDENTIALS")
 
-	hNoGoogle := NewHandler(NewService(store, tm, nil), false)
+	hNoGoogle := NewHandler(NewService(store, tm, nil, Config{}), false)
 	for _, serve := range []http.HandlerFunc{hNoGoogle.GoogleStart, hNoGoogle.GoogleCallback} {
 		rec := httptest.NewRecorder()
 		serve(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/start", nil))
@@ -388,7 +388,7 @@ func TestOwnAccountHandlers(t *testing.T) {
 		User{ID: 1, Email: "temp@lab.th", Name: "Temp User", Role: rbac.RoleAdministrator, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &later},
 		User{ID: 2, Email: "late@lab.th", Name: "Late User", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true, MustChangePassword: true, TemporaryPasswordExpiresAt: &earlier},
 	)
-	svc := NewService(store, tm, nil)
+	svc := NewService(store, tm, nil, Config{})
 	mux := http.NewServeMux()
 	NewHandler(svc, false).Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))
 	mux.HandleFunc("GET /api/v1/samples/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
@@ -541,7 +541,7 @@ func TestAuthOutageAnswers503(t *testing.T) {
 	tm := NewTokenManager(signer)
 	hash := testHashPassword(t, "right-password")
 	store := newMemStore(User{ID: 1, Email: "me@lab.th", Name: "Me", Role: rbac.RoleResearcher, PasswordHash: &hash, TokenVersion: 1, IsActive: true})
-	svc := NewService(store, tm, nil)
+	svc := NewService(store, tm, nil, Config{})
 	h := NewHandler(svc, false)
 	mux := http.NewServeMux()
 	h.Register(mux, platform.NewIPRateLimiter(100, 100, 0), platform.NewIPRateLimiter(100, 100, 0))

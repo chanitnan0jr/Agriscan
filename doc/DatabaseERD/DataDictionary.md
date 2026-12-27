@@ -1,6 +1,6 @@
 # Data Dictionary (AgriScan Pro รุ่น Rewrite MVP)
 
-พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 9 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00004_users_temporary_password.sql`](../../backend/db/migrations/00004_users_temporary_password.sql) และ [`00005_audit_log_indexes.sql`](../../backend/db/migrations/00005_audit_log_indexes.sql) และ [`00006_process_log_performed_by.sql`](../../backend/db/migrations/00006_process_log_performed_by.sql) และ [`00007_import_jobs.sql`](../../backend/db/migrations/00007_import_jobs.sql) และ [`00008_user_sessions.sql`](../../backend/db/migrations/00008_user_sessions.sql) และ [`00009_legacy_roles.sql`](../../backend/db/migrations/00009_legacy_roles.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
+พจนานุกรมข้อมูลของ PostgreSQL 16 ทั้ง 10 ตาราง สถานะ **IMPLEMENTED** — ที่มา: [`backend/db/migrations/00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) และ [`00002_samples_received_at_indexes.sql`](../../backend/db/migrations/00002_samples_received_at_indexes.sql) และ [`00003_sample_process_logs.sql`](../../backend/db/migrations/00003_sample_process_logs.sql) และ [`00004_users_temporary_password.sql`](../../backend/db/migrations/00004_users_temporary_password.sql) และ [`00005_audit_log_indexes.sql`](../../backend/db/migrations/00005_audit_log_indexes.sql) และ [`00006_process_log_performed_by.sql`](../../backend/db/migrations/00006_process_log_performed_by.sql) และ [`00007_import_jobs.sql`](../../backend/db/migrations/00007_import_jobs.sql) และ [`00008_user_sessions.sql`](../../backend/db/migrations/00008_user_sessions.sql) และ [`00009_legacy_roles.sql`](../../backend/db/migrations/00009_legacy_roles.sql) และ [`00010_password_resets.sql`](../../backend/db/migrations/00010_password_resets.sql) · ผู้เขียน/ผู้อ่านสรุปจาก `backend/internal/*/store.go` · [ERD](./README.md) · [schema.sql](./schema.sql) · [Database Tech Stack](../TechStack/Database.md)
 
 คำย่อ: **W** = ผู้เขียน (module ที่ INSERT/UPDATE) · **R** = ผู้อ่าน · ความหมายที่ยืนยันจากโค้ดไม่ได้ระบุ `NEEDS CONFIRMATION`
 
@@ -141,11 +141,11 @@ Partial indexes: `idx_results_positive_sample_toxin (sample_id, toxin_code) WHER
 | คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย | W | R |
 |---|---|---|---|---|---|---|---|
 | `id` | BIGSERIAL | NO | sequence | PK | — | DB | — |
-| `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ (`NULL` = `create-admin` จาก CLI) | ingestion, export, samples, auth, users | users (ตรวจว่าบัญชีเคยใช้งาน) |
-| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) , `sample.export_records` (export), `user.create`, `user.update`, `user.reset_password`, `user.delete` (users) และ `account.update`, `account.password_change`, `account.temporary_password_cleared` (auth) | ingestion, export | — |
+| `actor_id` | BIGINT | YES | — | FK users SET NULL | ผู้ทำรายการ (`NULL` = `create-admin` จาก CLI หรือผู้ที่ยังไม่เข้าสู่ระบบ เช่น ขอลิงก์ตั้งรหัสผ่าน) | ingestion, export, samples, auth, users | users (ตรวจว่าบัญชีเคยใช้งาน) |
+| `action` | VARCHAR(64) | NO | — | — | `sample.import_create`, `sample.import_overwrite`, `sample.import_results` (ingestion), `sample.create`, `sample.update`, `sample.process_step`, `sample.delete` (samples) , `sample.export_records` (export), `user.create`, `user.update`, `user.reset_password`, `user.delete` (users) และ `account.update`, `account.password_change`, `account.password_reset_request`, `account.password_reset`, `account.temporary_password_cleared` (auth) | ingestion, export | — |
 | `resource_type` | VARCHAR(64) | NO | — | — | `'sample'` (ingestion, export, samples) หรือ `'user'` (users รวม `create-admin`, และ auth) | ingestion, export, samples, auth, users | — |
 | `resource_id` | VARCHAR(128) | NO | `''` | — | ingestion และ samples = `sample_id`; export = `''`; auth และ users = `users.id` เป็นข้อความ | ingestion, export, samples, auth, users | — |
-| `metadata` | JSONB | NO | `'{}'` | — | `sample.import_create`: `{toxins_count, import_id, row_number}`; `sample.import_overwrite`/`sample.import_results`: `{toxins_count, import_id, row_number, fields, results}` แบบ `{from, to}` เฉพาะค่าที่เปลี่ยน; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}` (`to: null` ใน `results` = ผลถูกลบ พร้อม `result_units?`/`result_notes?` ของผลที่ลบ); `sample.delete`: สำเนาเต็มของสิ่งที่ถูกลบ `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}, result_units?, result_notes?, process_logs?}` (อ่านใน transaction เดียวกัน; `fields` รวม `recorded_by_id`, `received_at`, `created_at`); `from` ไม่ถูกตัด ส่วน `to` ตัดที่ 200 ตัวอักษร; `sample.process_step`: `{process: {from, to}, test_id, notes, performed_by, fields}`; บัญชี: `user.create` `{email, name, role, source}` (`source` = `api` หรือ `cli`), `user.update`/`account.update` ฟิลด์ที่เปลี่ยนแบบ `{from, to}` (`google_unlinked` เมื่อลบการผูก), `user.reset_password` `{expires_at}` (`create-admin` ที่แทนที่บัญชีค้างเพิ่ม `source: "cli"` ทั้งใน `user.update` และ `user.reset_password`), `user.delete` `{email, name, role}`, `account.password_change` `{was_temporary}`, `account.temporary_password_cleared` `{by}`; `auth.sign_in` `{method}`, `auth.sign_in_failed` `{method, reason}`, `auth.sign_out` `{}` หรือ `{everywhere: true}`, `account.google_linked` `{}` ไม่มีรหัสผ่านหรือ hash | ingestion, export, samples, auth, users | — |
+| `metadata` | JSONB | NO | `'{}'` | — | `sample.import_create`: `{toxins_count, import_id, row_number}`; `sample.import_overwrite`/`sample.import_results`: `{toxins_count, import_id, row_number, fields, results}` แบบ `{from, to}` เฉพาะค่าที่เปลี่ยน; export: `{format, data_scope, row_count, toxin_columns, aborted?, filters{...}}` (`AuditMetadata` ใน [`export/store.go`](../../backend/internal/export/store.go)); `sample.create`/`sample.update`: `{fields, results}` แบบ `{from, to}` (`to: null` ใน `results` = ผลถูกลบ พร้อม `result_units?`/`result_notes?` ของผลที่ลบ); `sample.delete`: สำเนาเต็มของสิ่งที่ถูกลบ `{fields: {<ฟิลด์>: {from, to: null}}, results_deleted: {<toxin>: "<ค่า>" | "<LOD"}, result_units?, result_notes?, process_logs?}` (อ่านใน transaction เดียวกัน; `fields` รวม `recorded_by_id`, `received_at`, `created_at`); `from` ไม่ถูกตัด ส่วน `to` ตัดที่ 200 ตัวอักษร; `sample.process_step`: `{process: {from, to}, test_id, notes, performed_by, fields}`; บัญชี: `user.create` `{email, name, role, source}` (`source` = `api` หรือ `cli`), `user.update`/`account.update` ฟิลด์ที่เปลี่ยนแบบ `{from, to}` (`google_unlinked` เมื่อลบการผูก), `user.reset_password` `{expires_at}` (`create-admin` ที่แทนที่บัญชีค้างเพิ่ม `source: "cli"` ทั้งใน `user.update` และ `user.reset_password`), `user.delete` `{email, name, role}`, `account.password_change`, `account.password_reset_request`, `account.password_reset` `{was_temporary}`, `account.temporary_password_cleared` `{by}`; `auth.sign_in` `{method}`, `auth.sign_in_failed` `{method, reason}`, `auth.sign_out` `{}` หรือ `{everywhere: true}`, `account.google_linked` `{}` ไม่มีรหัสผ่านหรือ hash | ingestion, export, samples, auth, users | — |
 | `created_at` | TIMESTAMPTZ | NO | `NOW()` | — | เวลาเกิดเหตุการณ์ | DB | — |
 
 - import เขียน audit ใน transaction เดียวกับ sample/results (`withSampleTx`) — สำเร็จพร้อมกันหรือ rollback พร้อมกัน · `import_id` คือ `import_jobs.id` (ไม่มี FK) คู่กับ `row_number` บอกว่าแถวใดของไฟล์บันทึกแล้ว งานที่เริ่มใหม่หลังระบบหยุดจึงอ่านจากที่นี่เพื่อทำต่อ แถวที่นำเข้าก่อน `00007` ไม่มี `import_id`
@@ -223,7 +223,25 @@ Index `idx_sample_process_logs_sample (sample_id, id)` และ `idx_sample_pro
 
 ---
 
-## 11. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
+## 11. `password_resets`
+
+ลิงก์ตั้งรหัสผ่านใหม่ล่าสุดของแต่ละบัญชี (มาจาก `00010`) ขอใหม่แล้วแทนแถวเดิม ลิงก์เก่าจึงใช้ไม่ได้ · PK `user_id` · FK `user_id → users(id) ON DELETE CASCADE` · เขียนและอ่านโดย [`auth/store_reset.go`](../../backend/internal/auth/store_reset.go)
+
+| คอลัมน์ | ชนิด | Null | Default | Constraint | ความหมาย |
+|---|---|---|---|---|---|
+| `user_id` | BIGINT | NO | — | PK, FK users CASCADE | บัญชีที่ขอ |
+| `token_hash` | BYTEA | NO | — | UNIQUE | SHA-256 ของ token ในลิงก์ ตัว token อยู่ในอีเมลเท่านั้น |
+| `token_version` | INT | NO | — | — | `users.token_version` ตอนขอ ถ้ารหัสผ่าน อีเมล role หรือสถานะเปลี่ยนหลังจากนั้น ลิงก์ใช้ไม่ได้ |
+| `requested_at` | TIMESTAMPTZ | NO | `NOW()` | — | ใช้เว้นระยะ 2 นาทีต่อบัญชี |
+| `expires_at` | TIMESTAMPTZ | NO | — | — | 30 นาทีหลังขอ |
+
+- ตั้งรหัสผ่านสำเร็จแล้วลบแถว ลิงก์จึงใช้ได้ครั้งเดียว แถวที่หมดอายุอยู่ต่อจนมีการขอใหม่ อย่างมากหนึ่งแถวต่อบัญชี จึงไม่มีงานล้างข้อมูล
+- การขอลิงก์ไม่นับเป็นการใช้งานบัญชี บัญชีที่ไม่เคยใช้งานจึงยังลบได้
+- role ของแอปมีสิทธิ์ `SELECT`, `INSERT`, `UPDATE`, `DELETE` ([`db-grants.sql`](../../infra/aws/db-grants.sql))
+
+---
+
+## 12. สิ่งที่ไม่มีใน schema (ตรวจแล้ว)
 
 - ไม่มี trigger, enum type หรือ view — enum ทั้งหมดเป็น `CHECK` บน `VARCHAR`; `updated_at` ตั้งในคำสั่ง SQL ของแอป ไม่ใช่ trigger
 - ไม่มีตาราง public snapshot — [`internal/snapshot`](../../backend/internal/snapshot/README.md) เป็น publisher ที่คำนวณและเผยแพร่ไฟล์ JSON (ไม่มีตาราง snapshot ใน DB)

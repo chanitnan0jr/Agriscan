@@ -816,6 +816,187 @@
         }
       }
     },
+    "/api/v1/auth/password-reset": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "getPasswordReset",
+        "summary": "See whether a reset link can be sent",
+        "x-summary-th": "ตรวจว่าส่งลิงก์ตั้งรหัสผ่านใหม่ได้หรือไม่",
+        "description": "enabled is false on a server that has no email set up; an administrator then resets passwords.",
+        "x-description-th": "enabled เป็น false เมื่อเซิร์ฟเวอร์ไม่ได้ตั้งค่าอีเมล ผู้ดูแลระบบเป็นผู้รีเซ็ตรหัสผ่านให้",
+        "x-access": "public",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Whether links can be sent.",
+            "x-description-th": "ส่งลิงก์ได้หรือไม่",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasswordResetStatus"}, "example": {"enabled": true}}}
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      },
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "requestPasswordReset",
+        "summary": "Ask for a link to set a new password",
+        "x-summary-th": "ขอลิงก์ตั้งรหัสผ่านใหม่",
+        "description": "The answer is the same whether or not the address has an account. An active account gets an email with a link that works once, for 30 minutes; a newer link replaces it, and a request within 2 minutes of the last link sends nothing. It shares its rate limit with sign-in.",
+        "x-description-th": "คำตอบเหมือนกันไม่ว่าอีเมลนั้นมีบัญชีหรือไม่ บัญชีที่เปิดใช้งานจะได้อีเมลพร้อมลิงก์ที่ใช้ได้ครั้งเดียวภายใน 30 นาที ลิงก์ใหม่แทนลิงก์เก่า และคำขอภายใน 2 นาทีหลังลิงก์ล่าสุดจะไม่ส่งอีเมล ใช้โควตาร่วมกับการเข้าสู่ระบบ",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 1, "burst": 5, "bucket": "login"},
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PasswordResetRequest"},
+              "example": {"email": "researcher@example.test"}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. A link is on its way if the address has an active account.",
+            "x-description-th": "รับคำขอแล้ว ถ้าอีเมลนี้มีบัญชีที่เปิดใช้งาน ลิงก์กำลังไปถึง"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-reset/confirm": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "confirmPasswordReset",
+        "summary": "Set a new password with a link",
+        "x-summary-th": "ตั้งรหัสผ่านใหม่ด้วยลิงก์",
+        "description": "Uses the link up, ends every session of the account and clears a temporary password. It opens no session: sign in with the new password. A refused password leaves the link usable.",
+        "x-description-th": "ใช้ลิงก์แล้วหมดไป จบทุกเซสชันของบัญชี และล้างรหัสผ่านชั่วคราว ไม่เปิดเซสชันใหม่ ให้เข้าสู่ระบบด้วยรหัสผ่านใหม่ ถ้ารหัสผ่านไม่ผ่านการตรวจ ลิงก์ยังใช้ได้",
+        "x-access": "public",
+        "x-rate-limit": {"requests_per_second": 1, "burst": 5, "bucket": "login"},
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PasswordResetConfirmRequest"},
+              "example": {"token": "<token from the link>", "new_password": "<new password, 12 characters or more>"}
+            }
+          },
+          "description": "JSON object, at most 16 KiB. Unknown fields are refused.",
+          "x-description-th": "JSON ขนาดไม่เกิน 16 KiB ไม่รับฟิลด์ที่ไม่รู้จัก"
+        },
+        "responses": {
+          "204": {
+            "description": "Password set.",
+            "x-description-th": "ตั้งรหัสผ่านแล้ว"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "x-description-th": "คำขอไม่ถูกต้อง",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["VALIDATION_ERROR", "RESET_LINK_INVALID"]
+          },
+          "401": {
+            "description": "Not signed in.",
+            "x-description-th": "ยังไม่ได้เข้าสู่ระบบ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INVALID_TOKEN"]
+          },
+          "403": {
+            "description": "Not allowed.",
+            "x-description-th": "ไม่อนุญาต",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
+          },
+          "422": {
+            "description": "Understood but invalid.",
+            "x-description-th": "ข้อมูลไม่ผ่านการตรวจ",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["PASSWORD_INVALID"]
+          },
+          "429": {
+            "description": "Too many requests.",
+            "x-description-th": "ส่งคำขอมากเกินไป",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
+          },
+          "500": {
+            "description": "Server error.",
+            "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["INTERNAL_ERROR"]
+          },
+          "503": {
+            "description": "Temporarily unavailable.",
+            "x-description-th": "ใช้งานไม่ได้ชั่วคราว",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["SERVICE_UNAVAILABLE"]
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": ["Users"],
@@ -3707,6 +3888,13 @@
         "required": ["email", "password"]
       },
       "UpdateAccountRequest": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 255}}, "required": ["name"]},
+      "PasswordResetStatus": {"type": "object", "properties": {"enabled": {"type": "boolean"}}, "required": ["enabled"]},
+      "PasswordResetRequest": {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]},
+      "PasswordResetConfirmRequest": {
+        "type": "object",
+        "properties": {"token": {"type": "string"}, "new_password": {"type": "string", "minLength": 12, "maxLength": 128}},
+        "required": ["token", "new_password"]
+      },
       "ChangePasswordRequest": {
         "type": "object",
         "properties": {
@@ -5092,6 +5280,11 @@
       "status": [401],
       "description": "The email or password is wrong.",
       "x-description-th": "อีเมลหรือรหัสผ่านผิด"
+    },
+    "RESET_LINK_INVALID": {
+      "status": [400],
+      "description": "The link for a new password was used, replaced by a newer one, or is too old.",
+      "x-description-th": "ลิงก์ตั้งรหัสผ่านใหม่ถูกใช้ไปแล้ว มีลิงก์ใหม่กว่า หรือหมดอายุ"
     },
     "TEMPORARY_PASSWORD_EXPIRED": {
       "status": [401],

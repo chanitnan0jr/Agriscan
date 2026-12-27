@@ -25,6 +25,17 @@ const en = {
   forcedTitle: 'Set your own password', forcedIntro: 'You signed in with a temporary password. Choose your own password to continue. Other pages stay locked until you do, and other devices are signed out.',
   temporaryHint: 'The temporary password an administrator gave you.',
   signOut: 'Sign out', forcedSetup: 'Display and sign-out',
+  forgotTitle: 'Forgot your password', forgotIntro: 'Enter the email address of your account. A link to set a new password comes by email.',
+  forgotSend: 'Send the link', forgotSending: 'Sending…', errEmail: 'Enter a complete email address.',
+  forgotSentTitle: 'Check your email',
+  forgotSent: 'If {email} has an account, a link is on its way. It works once, for 30 minutes.',
+  forgotSentHelp: 'Nothing after a few minutes? Look in the spam folder and check the address above, then ask again or contact an administrator.',
+  forgotAgain: 'Use another address or ask again',
+  forgotOff: 'This site cannot send email yet. Ask an administrator to reset your password.', forgotChecking: 'One moment…',
+  resetTitle: 'Set a new password', resetIntro: 'Choose a new password for your account. Every device where you are signed in will be signed out.',
+  resetDoneTitle: 'Your new password is set', resetDone: 'Every device was signed out. Sign in with the new password.',
+  resetInvalidTitle: 'This link does not work', resetInvalid: 'It was used already, a newer link replaced it, or it is more than 30 minutes old.',
+  resetNewLink: 'Ask for a new link',
   errMissing: 'This field is required.', errIncorrect: 'This is not your current password.',
   errShort: 'Use at least 12 characters.', errLong: 'Use at most 128 characters.',
   errSimilar: 'Too similar to your name, your email address or your current password.',
@@ -60,6 +71,17 @@ export const accountCopy = {
     forcedTitle: 'ตั้งรหัสผ่านของคุณเอง', forcedIntro: 'คุณเข้าสู่ระบบด้วยรหัสผ่านชั่วคราว กรุณาตั้งรหัสผ่านของคุณเองเพื่อดำเนินการต่อ หน้าอื่นจะใช้งานไม่ได้จนกว่าจะตั้งเสร็จ และอุปกรณ์อื่นจะถูกออกจากระบบ',
     temporaryHint: 'รหัสผ่านชั่วคราวที่ผู้ดูแลระบบให้คุณ',
     signOut: 'ออกจากระบบ', forcedSetup: 'การแสดงผลและออกจากระบบ',
+    forgotTitle: 'ลืมรหัสผ่าน', forgotIntro: 'กรอกอีเมลของบัญชี ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปทางอีเมล',
+    forgotSend: 'ส่งลิงก์', forgotSending: 'กำลังส่ง…', errEmail: 'กรอกอีเมลให้ครบถ้วน',
+    forgotSentTitle: 'ตรวจอีเมลของคุณ',
+    forgotSent: 'ถ้า {email} มีบัญชีอยู่ ลิงก์กำลังไปถึง ใช้ได้ครั้งเดียวภายใน 30 นาที',
+    forgotSentHelp: 'ไม่ได้รับภายในไม่กี่นาที? ดูในกล่องสแปมและตรวจอีเมลด้านบน แล้วขอใหม่หรือติดต่อผู้ดูแลระบบ',
+    forgotAgain: 'ใช้อีเมลอื่นหรือขอใหม่',
+    forgotOff: 'เว็บไซต์นี้ยังส่งอีเมลไม่ได้ กรุณาให้ผู้ดูแลระบบรีเซ็ตรหัสผ่านให้', forgotChecking: 'กรุณารอสักครู่…',
+    resetTitle: 'ตั้งรหัสผ่านใหม่', resetIntro: 'ตั้งรหัสผ่านใหม่ให้บัญชีของคุณ ทุกอุปกรณ์ที่เข้าสู่ระบบอยู่จะถูกออกจากระบบ',
+    resetDoneTitle: 'ตั้งรหัสผ่านใหม่แล้ว', resetDone: 'ทุกอุปกรณ์ถูกออกจากระบบแล้ว เข้าสู่ระบบด้วยรหัสผ่านใหม่ได้เลย',
+    resetInvalidTitle: 'ลิงก์นี้ใช้ไม่ได้', resetInvalid: 'ลิงก์ถูกใช้ไปแล้ว มีลิงก์ใหม่กว่า หรือเกิน 30 นาทีแล้ว',
+    resetNewLink: 'ขอลิงก์ใหม่',
     errMissing: 'จำเป็นต้องกรอกช่องนี้', errIncorrect: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
     errShort: 'ใช้อย่างน้อย 12 ตัวอักษร', errLong: 'ใช้ไม่เกิน 128 ตัวอักษร',
     errSimilar: 'คล้ายกับชื่อ อีเมล หรือรหัสผ่านปัจจุบันของคุณมากเกินไป',
@@ -79,5 +101,5 @@ export const accountErrorKeys = {
 } as const satisfies Record<string, keyof typeof en>
 
 export function fillEmail(template: string, email: string): string {
-  return template.replace('{email}', email)
+  return template.replace('{email}', () => email)
 }

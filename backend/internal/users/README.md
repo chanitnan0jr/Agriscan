@@ -1,6 +1,6 @@
 # `internal/users` — การจัดการบัญชีผู้ใช้โดย Administrator
 
-สร้าง แก้ไข ปิดใช้งาน reset รหัสผ่าน และลบบัญชี รวมถึงสร้าง Administrator คนแรก แยก 3 Layer (`Handler → Service → Store`) ระบบเป็นแบบเชิญเท่านั้นและไม่ส่งอีเมล
+สร้าง แก้ไข ปิดใช้งาน reset รหัสผ่าน และลบบัญชี รวมถึงสร้าง Administrator คนแรก แยก 3 Layer (`Handler → Service → Store`) ระบบเป็นแบบเชิญเท่านั้นและไม่ส่งอีเมลเชิญ (ลิงก์ตั้งรหัสผ่านใหม่ทางอีเมลอยู่ใน [`auth`](../auth/README.md))
 
 > **เอกสารอ้างอิง:** [API Contract §2.3](../../../doc/APIContract/README.md#accounts) · [`internal/auth`](../auth/README.md) · [`internal/rbac`](../rbac/README.md)
 

@@ -86,7 +86,7 @@ func testHandlers(t *testing.T) appHandlers {
 		t.Fatal(err)
 	}
 	return appHandlers{
-		auth:      auth.NewHandler(auth.NewService(nil, auth.NewTokenManager(signer), nil), false),
+		auth:      auth.NewHandler(auth.NewService(nil, auth.NewTokenManager(signer), nil, auth.Config{}), false),
 		samples:   samples.NewHandler(samples.NewService(stubSamplesStore{}, samples.Config{MaxFilterValues: 20})),
 		users:     users.NewHandler(users.NewService(nil, users.Config{})),
 		audit:     audit.NewHandler(audit.NewService(nil)),
@@ -440,6 +440,12 @@ func TestRunServe(t *testing.T) {
 		t.Fatalf("expected connect db error, got %v", err)
 	}
 
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	if err := runServe(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid MAIL_FROM") {
+		t.Fatalf("expected invalid MAIL_FROM error, got %v", err)
+	}
+	t.Setenv("SMTP_HOST", "")
+
 	t.Setenv("DATABASE_URL", testSyntheticDSN)
 	t.Setenv("PORT", "")
 	t.Setenv("BACKUP_REQUEST_FILE", filepath.Join(t.TempDir(), "request"))
@@ -573,7 +579,7 @@ func TestAccountFlowThroughRealMux(t *testing.T) {
 	var logs bytes.Buffer
 	usersSvc := users.NewService(users.NewPGStore(pool), users.Config{})
 	h := newHandler(pool.Ping, "", slog.New(slog.NewJSONHandler(&logs, nil)), appHandlers{
-		auth:      auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false),
+		auth:      auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil, auth.Config{}), false),
 		samples:   samples.NewHandler(samples.NewService(samples.NewPGStore(pool), samples.Config{MaxFilterValues: 20})),
 		users:     users.NewHandler(usersSvc),
 		ingestion: ingestion.NewHandler(ingestion.NewService(nil, signer, ingestion.Config{})),
@@ -916,7 +922,7 @@ func TestStoredRolesThroughRealMux(t *testing.T) {
 	}
 	imports := ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{})
 	handlers := testHandlers(t)
-	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false)
+	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil, auth.Config{}), false)
 	handlers.samples = samples.NewHandler(samples.NewService(samples.NewPGStore(pool), samples.Config{MaxFilterValues: 20}))
 	handlers.ingestion = ingestion.NewHandler(imports)
 	handlers.export = export.NewHandler(export.NewService(export.NewPGStore(pool), export.Config{}))
@@ -1190,7 +1196,7 @@ func TestUploadDeadlineThroughMainHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	handlers := testHandlers(t)
-	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil), false)
+	handlers.auth = auth.NewHandler(auth.NewService(auth.NewPGStore(pool), auth.NewTokenManager(signer), nil, auth.Config{}), false)
 	handlers.ingestion = ingestion.NewHandler(ingestion.NewService(ingestion.NewPGStore(pool), signer, ingestion.Config{
 		UploadReadTimeout:  400 * time.Millisecond,
 		UploadWriteTimeout: 700 * time.Millisecond,

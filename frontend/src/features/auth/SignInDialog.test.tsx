@@ -25,9 +25,9 @@ const unreachableServer = {
   th: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่',
 } as const
 
-const forgotPasswordHint = {
-  en: 'Forgot your password? Ask an administrator to reset it.',
-  th: 'ลืมรหัสผ่าน? ให้ผู้ดูแลระบบรีเซ็ตให้',
+const forgotPasswordLink = {
+  en: 'Forgot your password?',
+  th: 'ลืมรหัสผ่าน?',
 } as const
 
 const temporaryExpiredText = {
@@ -522,7 +522,7 @@ describe('SignInDialog failure messages', () => {
     const logout = vi.fn().mockRejectedValue(error)
     renderDialog({ locale, session: mockSession, logout })
     await user.click(screen.getByRole('button', { name: 'open' }))
-    expect(screen.queryByText(forgotPasswordHint[locale])).not.toBeInTheDocument()
+    expect(screen.queryByText(forgotPasswordLink[locale])).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: fieldLabels[locale].signOut }))
 
     const alert = await screen.findByRole('alert')
@@ -620,7 +620,7 @@ describe('SignInDialog failure messages', () => {
 
     render(<Switchable />)
     await user.click(screen.getByRole('button', { name: 'open' }))
-    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(forgotPasswordHint.en)
+    expect(screen.getByRole('link', { name: forgotPasswordLink.en })).toBeVisible()
     await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
     await user.type(screen.getByLabelText('Password'), 'secret-pass')
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -628,40 +628,35 @@ describe('SignInDialog failure messages', () => {
 
     await user.click(screen.getByRole('button', { name: 'switch-language' }))
     expect(screen.getByRole('alert').textContent).toBe(wrongCredentials.th)
-    expect(screen.getByLabelText('รหัสผ่าน')).toHaveAccessibleDescription(forgotPasswordHint.th)
+    expect(screen.getByRole('link', { name: forgotPasswordLink.th })).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(login).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('SignInDialog forgot-password hint', () => {
+describe('SignInDialog forgot-password link', () => {
   it.each([
-    ['en', forgotPasswordHint.en, 'Password', 'Email address', 'Sign in'],
-    ['th', forgotPasswordHint.th, 'รหัสผ่าน', 'อีเมล', 'เข้าสู่ระบบ'],
-  ] as const)('stands below the password field, above Sign in, and describes it before any submit (%s)', async (locale, hintText, passwordLabel, emailLabel, signInLabel) => {
+    ['en', 'Password', 'Sign in'],
+    ['th', 'รหัสผ่าน', 'เข้าสู่ระบบ'],
+  ] as const)('stands between the password field and Sign in, closes the dialog and opens its page (%s)', async (locale, passwordLabel, signInLabel) => {
     const user = userEvent.setup()
     renderDialog({ locale })
     await user.click(screen.getByRole('button', { name: 'open' }))
 
-    const passwordInput = screen.getByLabelText(passwordLabel)
-    const emailInput = screen.getByLabelText(emailLabel)
-    const hint = screen.getByText(hintText)
-    expect(hint.id).not.toBe('')
-    expect(passwordInput).toHaveAttribute('aria-describedby', hint.id)
-    expect(passwordInput).toHaveAccessibleDescription(hintText)
-    expect(emailInput).not.toHaveAttribute('aria-describedby')
-    expect(hint).not.toHaveAttribute('role', 'alert')
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const link = screen.getByRole('link', { name: forgotPasswordLink[locale] })
+    expect(screen.getByLabelText(passwordLabel).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(link.compareDocumentPosition(screen.getByRole('button', { name: signInLabel })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
 
-    expect(passwordInput.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(hint.compareDocumentPosition(screen.getByRole('button', { name: signInLabel })) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    await user.click(link)
+    expect(screen.getByTestId('address')).toHaveTextContent('/forgot-password')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('is absent when somebody is signed in', async () => {
     const user = userEvent.setup()
     renderDialog({ session: mockSession })
     await user.click(screen.getByRole('button', { name: 'open' }))
-    expect(screen.queryByText(forgotPasswordHint.en)).not.toBeInTheDocument()
+    expect(screen.queryByText(forgotPasswordLink.en)).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 })

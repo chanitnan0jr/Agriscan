@@ -21,6 +21,15 @@ INSERT INTO user_sessions (user_id, expires_at) SELECT id, NOW() FROM users WHER
 UPDATE user_sessions SET expires_at = NOW() + INTERVAL '7 days' WHERE id = (SELECT MAX(id) FROM user_sessions) RETURNING user_id;
 WITH ended AS (DELETE FROM user_sessions WHERE user_id = (SELECT id FROM users WHERE email = 'ci-perms2@example.test'))
 INSERT INTO user_sessions (user_id, expires_at) SELECT id, NOW() FROM users WHERE email = 'ci-perms2@example.test' RETURNING id;
+-- A link for a new password: stored, replaced by a newer one, looked up, and used up with every session of the account.
+INSERT INTO password_resets AS r (user_id, token_hash, token_version, expires_at)
+SELECT id, 'ci', token_version, NOW() + INTERVAL '30 minutes' FROM users WHERE email = 'ci-perms2@example.test'
+ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, token_version = EXCLUDED.token_version, expires_at = EXCLUDED.expires_at, requested_at = NOW()
+WHERE r.requested_at <= NOW() RETURNING user_id;
+UPDATE users u SET password_hash = 'y', temporary_password_expires_at = NULL, token_version = u.token_version + 1, updated_at = NOW()
+FROM password_resets r WHERE r.token_hash = 'ci' AND r.expires_at > NOW() AND r.user_id = u.id AND r.token_version = u.token_version RETURNING u.id;
+WITH link AS (DELETE FROM password_resets WHERE user_id = (SELECT id FROM users WHERE email = 'ci-perms2@example.test'))
+DELETE FROM user_sessions WHERE user_id = (SELECT id FROM users WHERE email = 'ci-perms2@example.test');
 INSERT INTO audit_logs (actor_id, action, resource_type, resource_id) SELECT id, 'user.create', 'user', id::text FROM users WHERE email = 'ci-perms2@example.test';
 -- The activity log reads every column, and a refused sign-in is written with a relaxed commit in the same statement.
 SELECT id, created_at, actor_id, action, resource_type, resource_id, metadata FROM audit_logs ORDER BY id DESC LIMIT 1;
