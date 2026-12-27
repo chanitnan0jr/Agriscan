@@ -1,12 +1,13 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { Database, FlaskConical, Loader2, MapPin, Microscope, Percent, Wheat, type LucideIcon } from 'lucide-react'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { formatDateTime } from '../../shared/i18n/date'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { usePageTitle } from '../../shared/ui/usePageTitle'
 import { useAuth } from '../auth/auth'
 import { ApiError } from '../../shared/api/client'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { appCopy, useLocale, type Locale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
 import { DASHBOARD_ACTION, getDashboard, type DashboardScope, type DashboardSections } from './dashboardApi'
@@ -55,7 +56,7 @@ export default function DashboardPage({ onOpenSignIn, sampleExportPath }: Dashbo
 }
 
 function DashboardSession(props: WorkspaceProps) {
-  const [client] = useState(() => new QueryClient({
+  const [client] = useState(() => createQueryClient({
     defaultOptions: { queries: { staleTime: 30_000, retry: false, refetchOnWindowFocus: false } },
   }))
   return <QueryClientProvider client={client}><DashboardWorkspace {...props} /></QueryClientProvider>

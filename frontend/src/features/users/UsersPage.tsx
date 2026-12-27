@@ -1,5 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { AuthGate } from '../auth/AuthGate'
 import { useAuth, type AuthSession } from '../auth/auth'
@@ -8,7 +9,7 @@ import { UsersWorkspace } from './UsersWorkspace'
 const MANAGE_USERS_ACTION = 'user:manage'
 
 function UsersSession({ session, onSignIn }: { session: AuthSession; onSignIn: () => void }) {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }))
+  const [client] = useState(() => createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }))
   return (
     <QueryClientProvider client={client}>
       <UsersWorkspace session={session} onSignIn={onSignIn} />

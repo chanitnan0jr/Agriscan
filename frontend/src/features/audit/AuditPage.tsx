@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { AuthGate } from '../auth/AuthGate'
@@ -18,7 +19,7 @@ function AuditSession({ session, onSignIn }: { session: AuthSession; onSignIn: (
   const { locale } = useLocale()
   const t = auditCopy[locale]
   // A log is read newest first: coming back to a filter starts from the top again instead of showing a kept copy.
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false } } }))
+  const [client] = useState(() => createQueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false } } }))
   const [current, setCurrent] = useSearchParams()
   const criteria = useMemo(() => parseAuditCriteria(current), [current])
   const token = session.accessToken
