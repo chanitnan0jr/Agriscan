@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Browser } from 'leaflet'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
@@ -11,6 +12,7 @@ import snapshotFixture from './__fixtures__/publicSnapshot.json'
 import { clearSnapshotMemoryCache } from './snapshotApi'
 
 const BASE = 'https://snapshot.test/v2/'
+const svg = Browser.svg
 
 const emptySnapshot = {
   ...snapshotFixture,
@@ -63,12 +65,18 @@ const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell
 
 beforeEach(() => {
   clearSnapshotMemoryCache()
+  Reflect.set(Browser, 'svg', true)
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
   vi.stubEnv('VITE_SNAPSHOT_URL', BASE)
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-25T07:00:00Z'))
 })
 
 afterEach(() => {
+  Reflect.set(Browser, 'svg', svg)
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -121,7 +129,7 @@ it('renders every group of the snapshot in overview-then-detail order with real 
   expect(screen.getByRole('table', { name: 'Region by commodity' })).toBeVisible()
   expect(screen.getByText('Average toxins per sample')).toBeVisible()
 
-  // Groups of 1, 2 and 4 samples are shown with their numbers, never marked or withheld.
+  // The tables show groups of 1, 2 and 4 samples with their numbers.
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Nan \(North\)/ }))).toEqual(['AFB1', '1', '1', '100%'])
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Chiang Mai \(North\)/ }))).toEqual(['DON', '2', '1', '50%'])
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /Bangkok \(Central\)/ }))).toEqual(['AFB1', '4', '2', '50%'])
@@ -144,7 +152,12 @@ it('renders every group of the snapshot in overview-then-detail order with real 
   expect(screen.getByText('Most common pair').nextElementSibling).toHaveTextContent('None detected')
   expect(screen.getByText('Location: Bangkok')).toBeVisible()
   expect(screen.getByText('Soil temperature (°C)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—No data')
-  expect(screen.getAllByText('No data')).toHaveLength(4)
+  expect(screen.getAllByText('No data', { selector: '.sr-only' })).toHaveLength(4)
+  const map = screen.getByRole('region', { name: 'Thailand detection map' })
+  expect(screen.getByText('Samples reported').compareDocumentPosition(map)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(map.compareDocumentPosition(regionsTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(regionsTable.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(map.compareDocumentPosition(provincesTable)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
 })
 
@@ -179,6 +192,7 @@ it.each(['en', 'th'] as const)('shows zeros and no published data for a sample-f
   expect(screen.getByText(t.toxinsDetected, { selector: 'dt' }).nextElementSibling).toHaveTextContent('0')
   expect(screen.getByText(`${t.periodNotPublished} · ${t.generatedAt}`, { exact: false })).toHaveTextContent(`${t.periodNotPublished} · ${t.generatedAt}: 25/11/2026 13:00`)
   expect(screen.getAllByText(t.noData)).toHaveLength(5)
+  expect(screen.queryByRole('button', { name: /zoom in|ขยายแผนที่/i })).toBeNull()
   expect(screen.getByText(t.weatherUnavailable)).toBeVisible()
   expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
   expect(screen.queryByText(/expired on|หมดอายุเมื่อ/)).toBeNull()
@@ -203,7 +217,7 @@ it('renders Thai copy for the group of 1 sample, the province without region, No
   expect(within(provincesTable).getByRole('rowheader', { name: 'Phrae' })).toBeVisible()
   expect(cellsOf(within(provincesTable).getByRole('row', { name: /^Phrae/ }))).toEqual(['ไม่พบสาร', '2', '0', '0%'])
   expect(screen.getByText('คู่ที่พบบ่อยที่สุด').nextElementSibling).toHaveTextContent('ไม่พบสาร')
-  expect(screen.getAllByText('ไม่มีข้อมูล')).toHaveLength(4)
+  expect(screen.getAllByText('ไม่มีข้อมูล', { selector: '.sr-only' })).toHaveLength(4)
   expect(screen.queryByText(/withheld|suppress|hidden|ปกปิด/i)).toBeNull()
 })
 

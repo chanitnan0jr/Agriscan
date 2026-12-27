@@ -1,44 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { FeatureCollection, MultiPolygon } from 'geojson'
-import { geoJSON, latLngBounds, map as createLeafletMap, tileLayer, type GeoJSON as GeoJSONLayer, type Map as LeafletMap, type PathOptions } from 'leaflet'
-import { ChevronDown, Layers, LocateFixed, Maximize2, Minus, Plus } from 'lucide-react'
-import { chartVar, countLevel, countLevels } from './chartColors'
+import { ChevronDown, Layers, Maximize2 } from 'lucide-react'
+import { countLevels } from './chartColors'
 import { DashboardCard } from './DashboardCard'
-import { isSmallGroup, riskLevel, riskLevels } from './riskSummary'
+import ProvinceMap from './ProvinceMap'
+import { riskLevels } from './riskSummary'
 import { useNavigate } from 'react-router'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
-import shapes from './assets/thailand-provinces.json'
 import { dashboardCopy } from './copy'
 import { weatherQueryOptions, type DashboardScope, type DashboardSections } from './dashboardApi'
 import { dashboardProvinceQuery } from './dashboardCriteria'
-import 'leaflet/dist/leaflet.css'
 
 type Province = DashboardSections['regional']['provinces'][number]
 type Metric = 'temperature_c' | 'relative_humidity_pct' | 'precipitation_mm_hour' | 'soil_temperature_c'
-type ProvinceMetadata = { name: string; key: string }
 
 const metrics = ['temperature_c', 'relative_humidity_pct', 'precipitation_mm_hour', 'soil_temperature_c'] as const
-const provinceAliases = new Map(Object.entries({
-  bangkokmetropolis: 'bangkok', กรุงเทพมหานคร: 'bangkok', 'กรุงเทพฯ': 'bangkok',
-  phranakhonsiayutthaya: 'ayutthaya', พระนครศรีอยุธยา: 'ayutthaya', เชียงใหม่: 'chiangmai',
-}))
-const thailandBounds = latLngBounds([5.6, 97.3], [20.5, 105.7])
-const osmTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-const osmAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap contributors</a>'
-
-function provinceKey(name: string) {
-  const normalized = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
-  return provinceAliases.get(normalized) ?? normalized
-}
-
-const geoData: FeatureCollection<MultiPolygon, ProvinceMetadata> = {
-  type: 'FeatureCollection',
-  features: shapes.map(({ name, coordinates }) => ({
-    type: 'Feature', properties: { name, key: provinceKey(name) },
-    geometry: { type: 'MultiPolygon', coordinates },
-  })),
-}
 
 type MapProps = {
   rows: readonly Province[]
@@ -56,86 +32,19 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
   const navigate = useNavigate()
   const [weatherMode, setWeatherMode] = useState<Metric>()
   const shell = useRef<HTMLDivElement>(null)
-  const map = useRef<LeafletMap | null>(null)
-  const cleanupMap = useRef<(() => void) | null>(null)
-  const geoLayer = useRef<GeoJSONLayer<ProvinceMetadata, MultiPolygon> | null>(null)
-  const data = useMemo(() => new Map<string | undefined, Province>(rows.map((row) => [provinceKey(row.province), row])), [rows])
   const [fullscreen, setFullscreen] = useState(false)
   const [fullscreenError, setFullscreenError] = useState(false)
   const maxCount = rows.reduce((max, row) => Math.max(max, row.positive_count), 0)
 
-  const mountMap = useCallback((el: HTMLDivElement | null) => {
-    if (!el) {
-      cleanupMap.current?.()
-      cleanupMap.current = null
-      return
-    }
-    const instance = createLeafletMap(el, {
-      zoomSnap: 0.25,
-      minZoom: 3,
-      maxZoom: 10,
-      zoomControl: false,
-      scrollWheelZoom: false,
-      zoomAnimation: false,
-    })
-    tileLayer(osmTiles, {
-      attribution: osmAttribution,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-      noWrap: true,
-    }).addTo(instance)
-    instance.fitBounds(thailandBounds)
-    instance.invalidateSize({ pan: false })
-    const observer = new ResizeObserver(() => instance.invalidateSize({ pan: false }))
-    observer.observe(el)
-    map.current = instance
-    cleanupMap.current = () => {
-      observer.disconnect()
-      instance.remove()
-      map.current = null
-    }
-  }, [])
+  const selectProvince = useCallback((name: string) => {
+    void navigate(dashboardProvinceQuery(query, name))
+  }, [navigate, query])
 
   useEffect(() => {
     function syncFullscreen() { setFullscreen(document.fullscreenElement === shell.current) }
     document.addEventListener('fullscreenchange', syncFullscreen)
     return () => document.removeEventListener('fullscreenchange', syncFullscreen)
   }, [])
-
-  useEffect(() => {
-    const number = new Intl.NumberFormat(locale)
-    const layer = geoJSON<ProvinceMetadata, MultiPolygon>(geoData, {
-      onEachFeature: (feature, path) => {
-        const { name, key } = feature.properties
-        const row = data.get(key)
-        const caption = document.createElement('span')
-        caption.textContent = row ? tooltipText(row, number, t.smallGroupHint) : name
-        path.bindTooltip(caption, { sticky: true })
-        if (row) path.on('click', () => { void navigate(dashboardProvinceQuery(query, row.province)) })
-      },
-    })
-    map.current?.addLayer(layer)
-    // Tooltip focus listeners put SVG paths in Chromium's Tab order; keep every rebuilt path out of it.
-    map.current?.getContainer().querySelectorAll('.leaflet-overlay-pane path').forEach((path) => path.setAttribute('tabindex', '-1'))
-    geoLayer.current = layer
-    return () => { layer.remove() }
-  }, [data, query, locale, navigate, t.smallGroupHint])
-
-  // Query and language build the layer anew above, and a new layer needs its colours again.
-  useEffect(() => {
-    const selectedKeys = new Set(province.map(provinceKey))
-    geoLayer.current?.setStyle((feature): PathOptions => {
-      const key = feature?.properties.key
-      const row = data.get(key)
-      const selected = key !== undefined && selectedKeys.has(key)
-      return {
-        color: chartVar(selected ? 'selected' : 'outline'),
-        weight: selected ? 2.5 : 0.7,
-        fillColor: mapFill(row, byCount, maxCount),
-        fillOpacity: row ? (isSmallGroup(row.sample_count) ? 0.4 : 0.72) : 0.24,
-        dashArray: row && isSmallGroup(row.sample_count) ? '3 3' : '',
-      }
-    })
-  }, [data, byCount, province, query, maxCount, locale, navigate])
 
   function changeMode(value: string) {
     const metric = metrics.find((item) => item === value)
@@ -170,8 +79,7 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
         {fullscreenError && <p role="alert" className="mb-4 text-danger">{t.fullscreenUnavailable}</p>}
         <div className="dash-atlas-body">
           <section className="dash-map" aria-label={t.map}>
-            <div ref={mountMap} className="absolute inset-0 h-full w-full" />
-            <MapZoomButtons map={map} />
+            <ProvinceMap rows={rows} selected={province} countMax={byCount ? maxCount : undefined} onSelect={selectProvince} />
             <div className="dash-map-select">
               <div className="db-map-pill">
                 <Layers aria-hidden="true" className="size-4" />
@@ -190,27 +98,6 @@ export default function RegionalRiskMap({ rows, province, query, scope, token, b
       </DashboardCard>
     </div>
   )
-}
-
-function tooltipText(row: Province, number: Intl.NumberFormat, hint: string) {
-  const text = `${row.province} · ${number.format(row.positive_pct)}% · ${number.format(row.positive_count)}/${number.format(row.sample_count)}`
-  return isSmallGroup(row.sample_count) ? `${text} · ${hint}` : text
-}
-
-function mapFill(row: Province | undefined, byCount: boolean, maxCount: number) {
-  if (!row) return chartVar('nodata')
-  if (byCount) return row.positive_count === 0 ? chartVar('heat-0') : chartVar('count-' + countLevel(row.positive_count, maxCount))
-  return chartVar('risk-' + riskLevel(row.positive_pct))
-}
-
-function MapZoomButtons({ map }: { map: RefObject<LeafletMap | null> }) {
-  const { locale } = useLocale()
-  const t = dashboardCopy[locale]
-  return <div className="dash-map-zoom">
-    <button type="button" className="ws-control" aria-label={t.resetView} onClick={() => map.current?.fitBounds(thailandBounds)}><LocateFixed aria-hidden="true" className="size-4" /></button>
-    <button type="button" className="ws-control" aria-label={t.zoomOut} onClick={() => map.current?.zoomOut()}><Minus aria-hidden="true" className="size-4" /></button>
-    <button type="button" className="ws-control" aria-label={t.zoomIn} onClick={() => map.current?.zoomIn()}><Plus aria-hidden="true" className="size-4" /></button>
-  </div>
 }
 
 function MapWeather({ metric, query, token, scope }: { metric: Metric; query: string; token: string; scope: DashboardScope }) {
