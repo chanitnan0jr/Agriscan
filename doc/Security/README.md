@@ -76,7 +76,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น process start ไม่ขึ้น; Compose บังคับตั้งค่า (`${JWT_SECRET:?...}`) ใช้ทั้งลงนาม access/refresh/OAuth state/preview token (คีย์เดียว แยกชนิดด้วย claim `typ`/โครงสร้าง) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) · [`docker-compose.yml`](../../docker-compose.yml) |
 | `ORIGIN_VERIFY_SECRET` | ตรวจด้วย `subtle.ConstantTimeCompare` ที่ header `X-Origin-Verify`; ว่าง = ปิดการตรวจ (ใช้ในเครื่อง dev) | [`platform.go` `OriginVerify`](../../backend/internal/platform/platform.go) |
 | `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` | env ไม่ตั้ง = ปิด OIDC (503) | [`main.go`](../../backend/cmd/agriscan/main.go) |
-| `POSTGRES_PASSWORD`, `DATABASE_URL` | env; ค่าเริ่มต้น dev `agriscan` ใน Compose (ห้ามใช้ production) | `docker-compose.yml` |
+| `POSTGRES_PASSWORD`, `DATABASE_URL` | Compose ในเครื่องส่ง `POSTGRES_PASSWORD` ให้ `db` และส่งให้ `api` ผ่าน `PGPASSWORD` (ค่าเริ่มต้น `agriscan` ห้ามใช้ production) โดย pgx อ่าน `PGUSER` และ `PGDATABASE` จาก env ด้วย ส่วน `DATABASE_URL` ของ `api` ระบุเฉพาะ host, port และ `sslmode` | [`docker-compose.yml`](../../docker-compose.yml) |
 | ใน repo | [`.env.example`](../../.env.example) มีเฉพาะตัวแปร ไม่มี secret จริง (ไม่ได้สแกนประวัติ git: `NEEDS CONFIRMATION`); `.env` ไม่ถูก commit | |
 | ค่าการหมุนคีย์ | ไม่มีกลไกหมุน `JWT_SECRET` (เปลี่ยนค่า = ทุก session และ preview token ใช้ไม่ได้) | GAP |
 

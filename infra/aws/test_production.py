@@ -21,7 +21,7 @@ NOT_PASSED_ON = {
         "BACKUP_REQUEST_FILE": "the path of the mounted folder",
     },
     "docker-compose.yml": {
-        "DATABASE_URL": "built from the settings of the database",
+        "DATABASE_URL": "fixed host, port and sslmode, with PGUSER, PGPASSWORD and PGDATABASE passed separately",
         "PORT": "API_PORT chooses the port on the computer",
         "ORIGIN_VERIFY_SECRET": "no CloudFront on a local computer to add the header",
         "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
@@ -241,6 +241,16 @@ class ProductionTests(unittest.TestCase):
                     self.assertNotEqual(settable, name in left_out,
                                         f"{source} reads {name}: pass it on in {compose} or give the reason in NOT_PASSED_ON, not both")
             self.assertEqual(left_out.keys() - read.keys(), set(), f"{compose}: in NOT_PASSED_ON, but the program does not read it")
+
+    def test_local_database_settings(self):
+        services = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]
+        api = services["api"]["environment"]
+        db = services["db"]["environment"]
+        self.assertNotIn("${POSTGRES_", api["DATABASE_URL"])
+        self.assertEqual(api["DATABASE_URL"], "postgres://db:5432?sslmode=disable")
+        self.assertEqual(api["PGUSER"], db["POSTGRES_USER"])
+        self.assertEqual(api["PGPASSWORD"], db["POSTGRES_PASSWORD"])
+        self.assertEqual(api["PGDATABASE"], db["POSTGRES_DB"])
 
 
 if __name__ == "__main__":

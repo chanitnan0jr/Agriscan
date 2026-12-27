@@ -53,7 +53,11 @@ services:
     environment:
       PORT: "8080"
       GOMEMLIMIT: "400MiB"
-      DATABASE_URL: postgres://${POSTGRES_USER:-agriscan}:${POSTGRES_PASSWORD:-agriscan}@db:5432/${POSTGRES_DB:-agriscan}?sslmode=disable
+      # Pass the password separately so special characters need no URL escaping.
+      DATABASE_URL: postgres://db:5432?sslmode=disable
+      PGUSER: ${POSTGRES_USER:-agriscan}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-agriscan}
+      PGDATABASE: ${POSTGRES_DB:-agriscan}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (>=32 chars)}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       WEATHER_MAX_WINDOW_DAYS: ${WEATHER_MAX_WINDOW_DAYS:-30}
