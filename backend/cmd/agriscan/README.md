@@ -29,7 +29,7 @@
 
 | ตัวแปร | บังคับ | ค่าเริ่มต้น | รายละเอียด |
 |---|---|---|---|
-| `DATABASE_URL` | ใช่ (`serve`, `snapshot`, `create-admin`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool.New` |
+| `DATABASE_URL` | ใช่ (`serve`, `snapshot`, `create-admin`) | — | PostgreSQL 16 DSN สำหรับ `pgxpool`; พูลตั้ง `jit=off` เว้นแต่ DSN ระบุ `jit` เอง เพราะการคอมไพล์แผนใหญ่ใช้เวลานานกว่าคิวรี |
 | `JWT_SECRET` | ใช่ (`serve`) | — | secret อย่างน้อย `32` ไบต์หลังตัดช่องว่างรอบค่า ใช้ลงลายเซ็น HMAC ให้ token ของ [`auth`](../../internal/auth/README.md) และ Import Preview อายุ `15m` |
 | `PORT` | ไม่ | `8080` | พอร์ต TCP (`1..65535`) สำหรับทั้ง `serve` และ `healthcheck` |
 | `COOKIE_SECURE` | ไม่ | `false` | เมื่อเป็น `"true"` จะตั้ง flag `Secure` บน cookies (`ag_refresh`, `ag_oauth_state`) |

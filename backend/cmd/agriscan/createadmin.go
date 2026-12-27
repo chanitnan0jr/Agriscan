@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/agriscan-pro/agriscan/backend/internal/users"
 )
 
@@ -33,7 +31,7 @@ func runCreateAdmin(ctx context.Context, args []string, stdout, stderr io.Writer
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openPool(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}

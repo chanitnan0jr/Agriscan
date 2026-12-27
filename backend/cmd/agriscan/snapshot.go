@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/agriscan-pro/agriscan/backend/internal/dashboard"
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
@@ -72,7 +70,7 @@ func runSnapshot(ctx context.Context, args []string, stdout io.Writer) error {
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openPool(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}

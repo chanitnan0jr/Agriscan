@@ -499,6 +499,34 @@ func TestRunServe(t *testing.T) {
 	}
 }
 
+func TestOpenPoolTurnsJITOff(t *testing.T) {
+	_, dsn := testdb.New(t)
+	ctx := t.Context()
+
+	pool, err := openPool(ctx, dsn)
+	if err != nil {
+		t.Fatalf("openPool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	var jit string
+	if err := pool.QueryRow(ctx, "SHOW jit").Scan(&jit); err != nil || jit != "off" {
+		t.Fatalf("SHOW jit = %q, err=%v, want off", jit, err)
+	}
+
+	on, err := openPool(ctx, dsn+"&jit=on")
+	if err != nil {
+		t.Fatalf("openPool with jit=on: %v", err)
+	}
+	t.Cleanup(on.Close)
+	if err := on.QueryRow(ctx, "SHOW jit").Scan(&jit); err != nil || jit != "on" {
+		t.Fatalf("SHOW jit with jit=on in the DSN = %q, err=%v, want on", jit, err)
+	}
+
+	if _, err := openPool(ctx, "://invalid-dsn"); err == nil {
+		t.Fatal("expected a parse error for an invalid DSN")
+	}
+}
+
 func TestResolveBoundedInt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
