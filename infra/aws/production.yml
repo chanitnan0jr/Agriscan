@@ -106,6 +106,13 @@ Resources:
         ServerSideEncryptionConfiguration:
         - ServerSideEncryptionByDefault:
             SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+        - Id: abort-incomplete-multipart-uploads
+          Prefix: ''
+          Status: Enabled
+          AbortIncompleteMultipartUpload:
+            DaysAfterInitiation: 1
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
   SnapshotBucket:
@@ -162,6 +169,11 @@ Resources:
           ExpirationInDays: 84
           NoncurrentVersionExpiration:
             NoncurrentDays: 1
+        - Id: abort-incomplete-multipart-uploads
+          Prefix: ''
+          Status: Enabled
+          AbortIncompleteMultipartUpload:
+            DaysAfterInitiation: 1
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
   Registry:
@@ -215,6 +227,7 @@ Resources:
             Action:
             - s3:PutObject
             - s3:GetObject
+            - s3:AbortMultipartUpload
             Resource:
             - Fn::Sub: ${SnapshotBucket.Arn}/*
             - Fn::Sub: ${BackupBucket.Arn}/*

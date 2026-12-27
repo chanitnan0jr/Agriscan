@@ -141,11 +141,33 @@ class ProductionTests(unittest.TestCase):
     def test_backup_retention(self):
         bucket = properties("BackupBucket")
         self.assertEqual(bucket["VersioningConfiguration"]["Status"], "Enabled")
-        rules = bucket["LifecycleConfiguration"]["Rules"]
+        rules = [r for r in bucket["LifecycleConfiguration"]["Rules"] if "AbortIncompleteMultipartUpload" not in r]
         self.assertEqual({r["Prefix"]: r["ExpirationInDays"] for r in rules if r["Status"] == "Enabled"},
                          {"daily/": 30, "weekly/": 84, "on-demand/": 7, "pre-migration/": 30})
         for rule in rules:
             self.assertEqual(rule["NoncurrentVersionExpiration"]["NoncurrentDays"], 1)
+
+    def test_multipart_cleanup_covers_each_upload_bucket(self):
+        for name in ("BackupBucket", "FrontendBucket", "SnapshotBucket"):
+            with self.subTest(bucket=name):
+                rules = properties(name).get("LifecycleConfiguration", {}).get("Rules", [])
+                cleanup = [r for r in rules if "AbortIncompleteMultipartUpload" in r]
+                self.assertEqual(cleanup, [] if name == "SnapshotBucket" else [{
+                    "Id": "abort-incomplete-multipart-uploads",
+                    "Prefix": "",  # as the other rules: S3 refuses a mix of Prefix and Filter
+                    "Status": "Enabled",
+                    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+                }])
+
+    def test_host_can_abort_only_where_it_can_write(self):
+        policy, = properties("HostRole")["Policies"]
+        statements = policy["PolicyDocument"]["Statement"]
+        write, = [s for s in statements if s["Effect"] == "Allow" and "s3:PutObject" in s["Action"]]
+        self.assertEqual(write["Resource"], [
+            {"Fn::Sub": "${SnapshotBucket.Arn}/*"}, {"Fn::Sub": "${BackupBucket.Arn}/*"},
+        ])
+        self.assertEqual(write["Action"], ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"])
+        self.assertEqual([s for s in statements if s["Effect"] == "Allow" and "s3:" in str(s["Action"])], [write])
 
     def test_environments(self):
         for kind, services in (("Frontend", {"s3","cloudfront"}), ("Backend", {"ssm","ecr"}), ("Snapshot", {"ssm"})):

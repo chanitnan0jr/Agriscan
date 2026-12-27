@@ -1,10 +1,10 @@
 """Exercise backup-db with stubbed host commands and check the systemd units."""
 import configparser
+import fcntl
 import os
 from pathlib import Path
 import subprocess
 import tempfile
-import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,9 +48,11 @@ class BackupDbTest(unittest.TestCase):
             (self.root / tool).write_text(STUB)
             (self.root / tool).chmod(0o700)
         script = (AWS / "backup-db").read_text()
+        self.assertIn("lock_file=/run/agriscan-release.lock\nlock_wait=600\n", script)
         script = script.replace("/opt/agriscan", str(self.root)).replace("/run/agriscan-release.lock", "lock")
         script = script.replace("/etc/agriscan/release.conf", "./release.conf")
-        script = script.replace("/srv/agriscan-db", str(self.root)).replace("flock -w 600", "flock -w 1")
+        script = script.replace("/srv/agriscan-db", str(self.root))
+        script = script.replace("lock_wait=600", "lock_wait=1")
         (self.root / "backup-db").write_text(script)
         (self.root / "bin").mkdir()
         (self.root / "bin/backup-lib.sh").write_text((AWS / "backup-lib.sh").read_text())
@@ -126,18 +128,13 @@ class BackupDbTest(unittest.TestCase):
                 self.assertEqual(self.marker.read_text(), "new request\n")
 
     def test_lock_timeout_keeps_the_marker_for_retry(self):
-        holder = subprocess.Popen(["flock", "lock", "sleep", "5"], cwd=self.root)
-        self.addCleanup(holder.wait)
-        self.addCleanup(holder.kill)
-        for _ in range(50):
-            if (self.root / "lock").exists():
-                break
-            time.sleep(0.1)
-        time.sleep(0.3)
-        result = self.run_backup("on-demand")
+        with (self.root / "lock").open("w") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.run_backup("on-demand")
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(self.marker.exists())
         self.assertEqual(self.events(), [])
+        self.assertIn("Could not acquire lock within 1 seconds", result.stderr)
 
     def test_failure_stops_before_upload(self):
         for failure in ("mount", "dump", "verify", "upload"):

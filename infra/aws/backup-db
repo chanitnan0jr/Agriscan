@@ -4,8 +4,14 @@ set -euo pipefail
 umask 077
 cd /opt/agriscan
 case ${1:-} in on-demand|daily|weekly) kind=$1 ;; *) echo 'usage: backup-db <on-demand|daily|weekly>' >&2; exit 2 ;; esac
-exec 9>/run/agriscan-release.lock
-flock -w 600 9
+lock_file=/run/agriscan-release.lock
+lock_wait=600
+exec 9>"$lock_file"
+flock -w "$lock_wait" 9 || {
+  status=$?
+  printf 'Could not acquire %s within %s seconds\n' "$lock_file" "$lock_wait" >&2
+  exit "$status"
+}
 # Consume the API's marker only on demand and under the lock. A commit during the dump can then
 # write a new marker for the path unit, even if a timer runs while this job waits to retry.
 if [[ "$kind" == on-demand ]]; then

@@ -2,8 +2,14 @@
 set -euo pipefail
 umask 077
 cd /opt/agriscan
-exec 9>/run/agriscan-release.lock
-flock -w 120 9
+lock_file=/run/agriscan-release.lock
+lock_wait=120
+exec 9>"$lock_file"
+flock -w "$lock_wait" 9 || {
+  status=$?
+  printf 'Could not acquire %s within %s seconds\n' "$lock_file" "$lock_wait" >&2
+  exit "$status"
+}
 # shellcheck source=/dev/null
 source /etc/agriscan/release.conf
 export AWS_REGION
