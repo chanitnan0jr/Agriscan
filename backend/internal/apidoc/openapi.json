@@ -4279,8 +4279,8 @@
           "ignored_columns": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Column titles whose values are not imported, as written in the file: unknown or misspelled names, columns of the other mode, another column for the same field, toxin or sample ID.",
-            "x-description-th": "หัวคอลัมน์ตามที่เขียนในไฟล์ซึ่งมีค่าที่ไม่ถูกนำเข้า ได้แก่ ชื่อที่ไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด และคอลัมน์ที่ซ้ำกันของรายละเอียด สารพิษ หรือรหัสตัวอย่าง"
+            "description": "The list starts with ignored titles as written in file order, covering unknown or misspelled names, columns of the other mode, and duplicate field, toxin or sample ID columns. Standalone unnamed columns with a nonblank value in any data row, including failed rows, follow in column order, once per column. They use the same col_N key as raw_row (N starts at 1, with a suffix if needed to avoid a collision). Blank continuations of two-row header groups are excluded.",
+            "x-description-th": "หัวคอลัมน์ตามที่เขียนและเรียงตามไฟล์ ได้แก่ ชื่อที่ไม่รู้จักหรือสะกดผิด คอลัมน์ของอีกโหมด และคอลัมน์ที่ซ้ำกันของรายละเอียด สารพิษ หรือรหัสตัวอย่าง ต่อท้ายด้วยคอลัมน์ไร้หัวที่มีค่าหลังตัดช่องว่างในแถวข้อมูลอย่างน้อยหนึ่งแถว รวมถึงแถวที่ไม่ผ่าน เรียงตามตำแหน่งและแสดงครั้งเดียวต่อคอลัมน์ โดยใช้ชื่อ col_N เดียวกับ raw_row (นับ N จาก 1 และเติมตัวต่อท้ายเมื่อชื่อชนกัน) ไม่รวมช่องหัวว่างที่เป็นส่วนต่อของกลุ่มในไฟล์หัวสองแถว"
           },
           "failed_rows": {"type": "array", "items": {"$ref": "#/components/schemas/FailedRow"}},
           "preview_token": {

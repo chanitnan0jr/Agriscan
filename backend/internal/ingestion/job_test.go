@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -374,6 +376,31 @@ func TestServiceStartChecksConfirmedDuplicateSamples(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestImportConfirmationRejectsNULBeforeLookup(t *testing.T) {
+	t.Parallel()
+	signer := testSigner(t)
+	const file = "sample_id,sub_type,region,province,AFB1\nLAB-1,Rice,Central,Bangkok,1\n"
+	lookups := 0
+	store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+		lookups++
+		return nil, errors.New("database rejects NUL")
+	}}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, signer, Config{})).Register(mux, nil)
+	proof := createRequest(signer, researcher10.UserID, file, PolicySkip, "LAB-1")
+	req := buildMultipartReq(t, "/api/v1/imports", proof.Filename, file, map[string]string{
+		"mode": "create", "preview_token": proof.PreviewToken, "duplicate_policy": "skip",
+		"confirmed_duplicate_ids": `["LAB\u00001"]`,
+	})
+	req = req.WithContext(rbac.WithIdentity(req.Context(), researcher10))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if lookups != 0 || len(store.jobs) != 0 {
+		t.Errorf("store lookups = %d, jobs = %d, want 0 for both", lookups, len(store.jobs))
+	}
+	assertIngestionProblem(t, rec, http.StatusUnprocessableEntity, "PREVIEW_INVALID")
 }
 
 func TestServiceStartWithoutDuplicatesDoesNotQuery(t *testing.T) {

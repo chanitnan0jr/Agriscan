@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +20,26 @@ import (
 	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
+
+func TestPrefilledTemplateRejectsNULBeforeLookup(t *testing.T) {
+	t.Parallel()
+	lookups := 0
+	store := &stubStore{findFn: func(context.Context, []string) (map[string]ExistingSample, error) {
+		lookups++
+		return nil, errors.New("database rejects NUL")
+	}}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, nil, Config{})).Register(mux, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-templates",
+		strings.NewReader(`{"sample_ids":["LAB\u00001"],"columns":["AFB1"]}`))
+	req = req.WithContext(rbac.WithIdentity(req.Context(), rbac.Identity{UserID: 10, Role: rbac.RoleResearcher}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if lookups != 0 {
+		t.Errorf("store lookups = %d, want 0", lookups)
+	}
+	assertIngestionProblem(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+}
 
 func TestServicePreviewQueriesBatches(t *testing.T) {
 	t.Parallel()

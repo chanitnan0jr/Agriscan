@@ -606,7 +606,7 @@ it('lists ignored columns with spelling help only when the preview reports them'
   const { user } = renderImport()
   await review(user)
   expect(screen.queryByRole('list', { name: 'Columns with values that will not be imported' })).toBeNull()
-  expect(screen.queryByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column.')).toBeNull()
+  expect(screen.queryByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column. A name like col_3 means that the third column has no name.')).toBeNull()
 
   await user.click(anotherFile())
   await user.upload(picker(), file)
@@ -614,7 +614,7 @@ it('lists ignored columns with spelling help only when the preview reports them'
   const list = await screen.findByRole('list', { name: 'Columns with values that will not be imported' })
   expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(['AFB2x', 'comment'])
   expect(screen.getByText('Columns with values that will not be imported (2)')).toBeVisible()
-  expect(screen.getByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column.')).toBeVisible()
+  expect(screen.getByText('If a toxin you tested is listed here, check how its column name is spelled and that it has only one column. A name like col_3 means that the third column has no name.')).toBeVisible()
   expect(screen.queryByRole('checkbox')).toBeNull()
 })
 
@@ -712,7 +712,7 @@ it('shows the blank-cells confirmation and ignored columns in Thai', async () =>
   await screen.findByRole('heading', { name: 'ตรวจสอบก่อนนำเข้า' })
 
   expect(screen.getByRole('list', { name: 'คอลัมน์ที่มีค่าไม่ถูกนำเข้า' })).toHaveTextContent('AFB2x')
-  expect(screen.getByText('หากมีสารพิษที่ตรวจอยู่ในรายการนี้ ให้ตรวจตัวสะกดของชื่อคอลัมน์ และดูว่าสารนั้นมีเพียงคอลัมน์เดียว')).toBeVisible()
+  expect(screen.getByText('หากมีสารพิษที่ตรวจอยู่ในรายการนี้ ให้ตรวจตัวสะกดของชื่อคอลัมน์ และดูว่าสารนั้นมีเพียงคอลัมน์เดียว ชื่ออย่าง col_3 หมายถึงคอลัมน์ที่สามซึ่งไม่มีชื่อ')).toBeVisible()
   const checkbox = screen.getByRole('checkbox', {
     name: 'รับทราบว่าช่องสารพิษที่ว่างจะบันทึกเป็น <LOD (ตรวจไม่พบ) แถวที่ผ่านการตรวจมี 2,500 ช่อง',
     description: 'หากไม่ได้ตรวจสารใด ให้ลบคอลัมน์ของสารนั้นออกจากไฟล์ แล้วตรวจไฟล์อีกครั้ง',
