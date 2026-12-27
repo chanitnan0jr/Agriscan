@@ -2582,6 +2582,12 @@
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
           },
+          "408": {
+            "description": "The file did not arrive in time.",
+            "x-description-th": "ไฟล์มาไม่ทันเวลา",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["UPLOAD_TIMEOUT"]
+          },
           "413": {
             "description": "Too large.",
             "x-description-th": "ใหญ่เกินไป",
@@ -2790,6 +2796,12 @@
             "x-description-th": "ไม่อนุญาต",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["ORIGIN_VERIFY_FAILED", "PASSWORD_CHANGE_REQUIRED", "INSUFFICIENT_PERMISSION"]
+          },
+          "408": {
+            "description": "The file did not arrive in time.",
+            "x-description-th": "ไฟล์มาไม่ทันเวลา",
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            "x-error-codes": ["UPLOAD_TIMEOUT"]
           },
           "409": {
             "description": "Conflict.",
@@ -4958,6 +4970,11 @@
       "status": [409],
       "description": "The account has been used, so it can only be switched off.",
       "x-description-th": "บัญชีเคยใช้งานแล้ว ปิดการใช้งานได้อย่างเดียว"
+    },
+    "UPLOAD_TIMEOUT": {
+      "status": [408],
+      "description": "The import file did not arrive in time. Send it again.",
+      "x-description-th": "ไฟล์นำเข้ามาไม่ทันเวลา ให้ส่งใหม่"
     },
     "FILE_TOO_LARGE": {
       "status": [413],

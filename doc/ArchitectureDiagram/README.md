@@ -110,7 +110,7 @@ flowchart TB
 | `SAMPLES_MAX_DELETE` | ค่าเริ่มต้น 100, ช่วง 1..250, จำนวน Sample สูงสุดต่อคำขอลบหนึ่งครั้ง | `main.go` `runServe` |
 | `GOOGLE_*`, `NASA_POWER_BASE_URL` | ไม่ตั้ง = `/google/start` ตอบ `302 /?signin_error=SERVICE_UNAVAILABLE` (NASA ใช้ endpoint เริ่มต้น) | `main.go` `runServe` |
 | `BACKUP_REQUEST_FILE`, `BACKUP_DEBOUNCE`, `BACKUP_MAX_WAIT` | ไฟล์ marker ว่าง = ปิด backup request; ระยะเวลาว่าง = 5 และ 15 นาที | [`backup.go`](../../backend/cmd/agriscan/backup.go) |
-| HTTP server | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB`, graceful shutdown 25s | `main.go` `runServe` |
+| HTTP server | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB`, graceful shutdown 25s · รับไฟล์นำเข้าหลังมีบัญชีและได้ที่อัปโหลด: body 75s, คำตอบ 90s นับจากเริ่มอัปโหลด | `main.go` `runServe` · `ingestion.Config` |
 
 ---
 

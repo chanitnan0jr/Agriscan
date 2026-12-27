@@ -423,6 +423,22 @@ func TestServicePreview(t *testing.T) {
 
 }
 
+func TestServiceUploadTimeoutsDefaultAndOverride(t *testing.T) {
+	t.Parallel()
+	svc := NewService(nil, nil, Config{})
+	if svc.uploadReadTimeout != 75*time.Second || svc.uploadWriteTimeout != 90*time.Second {
+		t.Fatalf("defaults = %s / %s, want 75s / 90s", svc.uploadReadTimeout, svc.uploadWriteTimeout)
+	}
+	svc = NewService(nil, nil, Config{UploadReadTimeout: -time.Second, UploadWriteTimeout: -time.Second})
+	if svc.uploadReadTimeout != 75*time.Second || svc.uploadWriteTimeout != 90*time.Second {
+		t.Fatalf("non-positive = %s / %s, want defaults", svc.uploadReadTimeout, svc.uploadWriteTimeout)
+	}
+	svc = NewService(nil, nil, Config{UploadReadTimeout: 200 * time.Millisecond, UploadWriteTimeout: 400 * time.Millisecond})
+	if svc.uploadReadTimeout != 200*time.Millisecond || svc.uploadWriteTimeout != 400*time.Millisecond {
+		t.Fatalf("override = %s / %s", svc.uploadReadTimeout, svc.uploadWriteTimeout)
+	}
+}
+
 func TestUpdateTemplatesRejectAccountsWithoutImportPermission(t *testing.T) {
 	t.Parallel()
 	svc := NewService(nil, nil, Config{})

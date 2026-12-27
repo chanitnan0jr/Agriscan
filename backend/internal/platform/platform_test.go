@@ -377,6 +377,28 @@ func TestMiddlewareAndProblem(t *testing.T) {
 	})
 }
 
+func TestLoggerUnwrapsResponseWriter(t *testing.T) {
+	t.Parallel()
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	rec := httptest.NewRecorder()
+	var reached bool
+	h := platform.Logger(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			t.Fatal("Logger ResponseWriter has no Unwrap")
+		}
+		if unwrapper.Unwrap() != rec {
+			t.Fatalf("Unwrap = %T, want the recorder underneath", unwrapper.Unwrap())
+		}
+		reached = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unwrap", nil))
+	if !reached || rec.Code != http.StatusNoContent {
+		t.Fatalf("handler reached=%v status=%d", reached, rec.Code)
+	}
+}
+
 func TestWriteFieldProblem(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()

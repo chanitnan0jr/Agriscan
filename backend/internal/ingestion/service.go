@@ -19,16 +19,18 @@ import (
 
 const (
 	// DefaultMaxFileBytes is the 20 MiB upload limit enforced for CSV/XLSX imports.
-	DefaultMaxFileBytes     int64 = 20 << 20
-	defaultMaxReportCost    int64 = 208 << 20
-	previewBatchSize              = 512
-	defaultMaxUploads             = 2 // of DefaultMaxFileBytes each, beside what a workbook unpacks into the same /tmp
-	defaultReadWait               = 10 * time.Second
-	defaultPollEvery              = 10 * time.Second
-	defaultProgressEvery          = time.Second
-	defaultChunkRows              = 50
-	maxTemplateIDs                = 100
-	xlsxTemplateContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	DefaultMaxFileBytes       int64 = 20 << 20
+	defaultMaxReportCost      int64 = 208 << 20
+	previewBatchSize                = 512
+	defaultMaxUploads               = 2 // of DefaultMaxFileBytes each, beside what a workbook unpacks into the same /tmp
+	defaultReadWait                 = 10 * time.Second
+	defaultUploadReadTimeout        = 75 * time.Second
+	defaultUploadWriteTimeout       = 90 * time.Second
+	defaultPollEvery                = 10 * time.Second
+	defaultProgressEvery            = time.Second
+	defaultChunkRows                = 50
+	maxTemplateIDs                  = 100
+	xlsxTemplateContentType         = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
 var (
@@ -49,6 +51,10 @@ type Config struct {
 	MaxConcurrentUploads int
 	// ReadWait is how long a file that has arrived waits for its turn to be read (default 10s).
 	ReadWait time.Duration
+	// UploadReadTimeout is how long an import file may take to arrive, from the start of the upload (default 75s).
+	UploadReadTimeout time.Duration
+	// UploadWriteTimeout is how long the upload and its answer may take, from the start of the upload (default 90s).
+	UploadWriteTimeout time.Duration
 	// PreviewTTL sets how long preview_token confirmations remain valid (default 15m).
 	PreviewTTL time.Duration
 	// Backup, when set, is told about every import that wrote rows. Nil disables it.
@@ -91,40 +97,44 @@ type CommitRequest struct {
 
 // Service implements import templates, previews, and the jobs that save the rows of a file.
 type Service struct {
-	store         Store
-	signer        *platform.HMACSigner
-	previewTTL    time.Duration
-	maxFileBytes  int64
-	maxReportCost int64
-	maxUploads    int
-	uploadsMu     sync.Mutex
-	uploads       map[int64]struct{} // accounts whose file is on its way or being answered
-	reading       chan struct{}      // held while a file and its report are in memory
-	readWait      time.Duration
-	backup        BackupRequester
-	pollEvery     time.Duration
-	progressEvery time.Duration
-	chunkRows     int
-	wake          chan struct{} // tells the worker that a job was queued
+	store              Store
+	signer             *platform.HMACSigner
+	previewTTL         time.Duration
+	maxFileBytes       int64
+	maxReportCost      int64
+	maxUploads         int
+	uploadsMu          sync.Mutex
+	uploads            map[int64]struct{} // accounts whose file is on its way or being answered
+	reading            chan struct{}      // held while a file and its report are in memory
+	readWait           time.Duration
+	uploadReadTimeout  time.Duration
+	uploadWriteTimeout time.Duration
+	backup             BackupRequester
+	pollEvery          time.Duration
+	progressEvery      time.Duration
+	chunkRows          int
+	wake               chan struct{} // tells the worker that a job was queued
 }
 
 // NewService constructs an ingestion Service.
 func NewService(store Store, signer *platform.HMACSigner, cfg Config) *Service {
 	return &Service{
-		store:         store,
-		signer:        signer,
-		previewTTL:    cmp.Or(max(0, cfg.PreviewTTL), defaultPreviewTTL),
-		maxFileBytes:  cmp.Or(max(0, cfg.MaxFileBytes), DefaultMaxFileBytes),
-		maxReportCost: cmp.Or(max(0, cfg.MaxReportCost), defaultMaxReportCost),
-		maxUploads:    cmp.Or(max(0, cfg.MaxConcurrentUploads), defaultMaxUploads),
-		uploads:       make(map[int64]struct{}),
-		reading:       make(chan struct{}, 1),
-		readWait:      cmp.Or(max(0, cfg.ReadWait), defaultReadWait),
-		backup:        cfg.Backup,
-		pollEvery:     cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
-		progressEvery: cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
-		chunkRows:     cmp.Or(max(0, cfg.ChunkRows), defaultChunkRows),
-		wake:          make(chan struct{}, 1),
+		store:              store,
+		signer:             signer,
+		previewTTL:         cmp.Or(max(0, cfg.PreviewTTL), defaultPreviewTTL),
+		maxFileBytes:       cmp.Or(max(0, cfg.MaxFileBytes), DefaultMaxFileBytes),
+		maxReportCost:      cmp.Or(max(0, cfg.MaxReportCost), defaultMaxReportCost),
+		maxUploads:         cmp.Or(max(0, cfg.MaxConcurrentUploads), defaultMaxUploads),
+		uploads:            make(map[int64]struct{}),
+		reading:            make(chan struct{}, 1),
+		readWait:           cmp.Or(max(0, cfg.ReadWait), defaultReadWait),
+		uploadReadTimeout:  cmp.Or(max(0, cfg.UploadReadTimeout), defaultUploadReadTimeout),
+		uploadWriteTimeout: cmp.Or(max(0, cfg.UploadWriteTimeout), defaultUploadWriteTimeout),
+		backup:             cfg.Backup,
+		pollEvery:          cmp.Or(max(0, cfg.PollEvery), defaultPollEvery),
+		progressEvery:      cmp.Or(max(0, cfg.ProgressEvery), defaultProgressEvery),
+		chunkRows:          cmp.Or(max(0, cfg.ChunkRows), defaultChunkRows),
+		wake:               make(chan struct{}, 1),
 	}
 }
 

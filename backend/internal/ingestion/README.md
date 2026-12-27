@@ -133,6 +133,7 @@ flowchart TD
   - `MaxReportCost` เริ่มต้น `208 MiB` เป็นเพดานประมาณการต้นทุนรายงานรายแถว หากเกินเพดาน Preview และ `Start` ของโหมด `update` คืน `413 FILE_TOO_LARGE` ก่อนเริ่มเขียนฐานข้อมูล ไฟล์ขนาดต่ำกว่า `20 MiB` ก็อาจถึงเพดานนี้ได้
   - `MaxConcurrentUploads` เริ่มต้น `2` คือจำนวนไฟล์ที่รับจากเครือข่ายพร้อมกันได้ต่อ instance บัญชีละหนึ่งไฟล์ รวม Preview และ `POST /imports` คนที่เน็ตช้าจึงไม่ขวางคนอื่น หากเต็ม handler คืน `429` พร้อม `Retry-After` ก่อนอ่าน multipart และคืนที่หลังส่งผลตอบกลับ ไฟล์ที่รอพักใน `/tmp` ซึ่งนับรวมในหน่วยความจำของ container จึงไม่ควรเพิ่มค่านี้โดยไม่ดู `mem_limit`
   - `ReadWait` เริ่มต้น `10s` ไฟล์ที่รับครบแล้วอ่านเข้าหน่วยความจำทีละไฟล์ เพราะไฟล์กับรายงานของไฟล์เดียวใช้ได้เกือบเต็ม ไฟล์ถัดไปรอคิวได้ไม่เกินเวลานี้ แล้วจึงได้ `429` พร้อม `Retry-After`
+  - `UploadReadTimeout` เริ่มต้น `75s` และ `UploadWriteTimeout` เริ่มต้น `90s` นับจากตอนที่บัญชีได้ที่อัปโหลดแล้ว ไฟล์ที่มาช้ากว่า `ReadTimeout 30s` ของเซิร์ฟเวอร์ยังรับได้ ผู้ที่ยังไม่เข้าสู่ระบบ ไม่มีสิทธิ์นำเข้า หรือไม่ได้ที่อัปโหลดยังติดเพดานของเซิร์ฟเวอร์ ถ้าไฟล์มาไม่ทันได้ `408 UPLOAD_TIMEOUT` และคืนที่ทันที
   - CSV อ่านทีละ record และจำกัด `16,384` คอลัมน์ต่อ record ส่วน XLSX อ่านค่าดิบจากชีตแรก โดยจำกัดขนาดรวมหลังคลาย ZIP ที่ `50 MiB` และใช้ไฟล์ชั่วคราวเมื่อ XML ของ worksheet หรือ shared strings เกินเกณฑ์ `32 MiB`
 - **หัวตารางแถวเดียวและสองแถวของ LC-MS/MS**
   - ตรวจแถวที่ 2 จากตำแหน่งหัวกลุ่ม Sample และสารพิษ และรองรับหัวกลุ่มที่ Merge ใน XLSX
@@ -158,6 +159,7 @@ flowchart TD
 | เงื่อนไขระดับคำขอ | HTTP / Problem Code |
 |---|---|
 | Invalid mode/format, invalid multipart, bad JSON array | `400 VALIDATION_ERROR` |
+| ไฟล์อัปโหลดมาไม่ทัน `UploadReadTimeout` | `408 UPLOAD_TIMEOUT` |
 | ขาดฟิลด์ `file` | `400 VALIDATION_ERROR` |
 | ขาด Bearer token หรือ token ใช้ไม่ได้ | `401 MISSING_TOKEN` / `401 INVALID_TOKEN` |
 | Missing permission (`ErrInsufficientPermission`) | `403 INSUFFICIENT_PERMISSION` |
