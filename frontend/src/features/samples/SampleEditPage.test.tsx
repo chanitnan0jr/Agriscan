@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleEditPage from './SampleEditPage'
 import { SampleNotice } from './SampleNotice'
@@ -36,7 +37,7 @@ function Jump() {
 function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi.fn(), locale = 'en' }: {
   scope?: string; userId?: number; signInAgain?: () => void; locale?: Locale
 } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <MemoryRouter initialEntries={[url]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
@@ -73,7 +74,10 @@ function mockApi({ get = () => Response.json(detail), patch = () => Response.jso
 
 // jsdom has no scrollIntoView.
 beforeEach(() => { Element.prototype.scrollIntoView = () => undefined })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  onlineManager.setOnline(true)
+  vi.restoreAllMocks()
+})
 
 it('asks for a sample id when none is given', () => {
   const request = mockApi()
@@ -321,7 +325,7 @@ it('clears a failed reload message when a later reload succeeds', async () => {
 
 it('marks a previously loaded sample list stale after a save so it is fetched again', async () => {
   const user = userEvent.setup()
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   let listLoads = 0
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
@@ -461,6 +465,35 @@ it.each(['/samples/edit?sample_id=A%2FB', '/samples/edit?sample_id=A%2FB#collect
   const results = await screen.findByRole('region', { name: 'Mycotoxin results' })
   expect(results).toHaveAttribute('id', 'results')
   expect(results).not.toHaveFocus()
+})
+
+it('says the sample could not be saved when the network is down, keeps what was typed, and does not save again by itself', async () => {
+  const user = userEvent.setup()
+  let offline = false
+  let patches = 0
+  mockApi({
+    patch: () => {
+      patches += 1
+      return offline ? Promise.reject(new TypeError('Failed to fetch')) : Response.json(detail)
+    },
+  })
+  open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  offline = true
+  onlineManager.setOnline(false)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Could not save the sample. Try again.', {}, { timeout: 2000 })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Saving…' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+  expect(patches).toBe(1)
+
+  offline = false
+  onlineManager.setOnline(true)
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50) }) })
+  expect(patches).toBe(1)
+  expect(screen.getByText('Could not save the sample. Try again.')).toBeVisible()
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
 })
 
 it('never shows what was typed for one sample in the form of another, also when both were saved at the same moment', async () => {

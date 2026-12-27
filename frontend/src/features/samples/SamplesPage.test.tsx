@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SamplesPage from './SamplesPage'
 
@@ -37,7 +38,7 @@ function Browser() {
 }
 
 function open(path: string | { pathname: string; state: unknown }, scope: 'own_samples' | 'lab_all_samples' = 'own_samples', canExport = false, canUpdate = false, locale: Locale = 'en', canAddSample = false, editScope: 'own_samples' | 'lab_all_samples' | null = null, canDelete = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <MemoryRouter initialEntries={[path]}><LocaleContext value={{ locale, setLocale: () => undefined }}><QueryClientProvider client={client}>
       <Routes>
@@ -69,6 +70,7 @@ function mockList() {
 }
 
 afterEach(() => {
+  onlineManager.setOnline(true)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -1170,6 +1172,33 @@ it('offers an assistant edit for their own row and import from the list without 
   expect(screen.queryByRole('region', { name: 'Import pop-up' })).not.toBeInTheDocument()
   expect(screen.getByTestId('address')).toHaveTextContent('/samples?province=Bangkok&sort=sample_id_desc')
   expect(within(table).queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+it('says the samples could not be loaded when a filter runs with the network down, then loads the new filter when the network returns', async () => {
+  const user = userEvent.setup()
+  const { list } = mockList()
+  let offline = false
+  list.mockImplementation(async (input) => {
+    if (offline) throw new TypeError('Failed to fetch')
+    const url = new URL(String(input), 'http://localhost')
+    const id = url.searchParams.get('food_feed_type') === 'feed' ? 'Feed-1' : 'A+B'
+    return Response.json({ data: [{ ...sample, sample_id: id }], total: 1, page: 1, page_size: 25, status_counts })
+  })
+  open('/samples')
+  await screen.findByRole('link', { name: 'A+B' })
+  offline = true
+  onlineManager.setOnline(false)
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'feed')
+  const alert = await screen.findByRole('alert', {}, { timeout: 2000 })
+  expect(alert).toHaveTextContent('Could not load the samples.')
+  expect(within(alert).getByRole('button', { name: 'Retry' })).toBeVisible()
+  expect(screen.queryByText('Updating samples…')).not.toBeInTheDocument()
+  expect(screen.queryByRole('rowheader', { name: 'A+B' })).not.toBeInTheDocument()
+
+  offline = false
+  onlineManager.setOnline(true)
+  expect(await screen.findByRole('link', { name: 'Feed-1' })).toBeVisible()
+  expect(screen.queryByRole('rowheader', { name: 'A+B' })).not.toBeInTheDocument()
 })
 
 it('normalizes the list address when closing a directly opened import', async () => {

@@ -1,6 +1,7 @@
 import { Suspense, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Outlet } from 'react-router'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { appCopy, useLocale, type AppMessages } from '../../shared/i18n/locale'
 import { GateLoading, GateMessage } from '../../shared/ui/GateState'
 import { useAuth } from '../auth/auth'
@@ -57,7 +58,7 @@ function findSampleScope(
 
 function SamplesSession(context: SamplesOutletContext) {
   const [client] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }),
+    () => createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }),
   )
   return (
     <QueryClientProvider client={client}>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
@@ -102,7 +103,7 @@ function SpecLoader({ token, onSignIn }: { token: string; onSignIn: () => void }
 function ApiSession({ session, onSignIn }: { session: AuthSession; onSignIn: () => void }) {
   const { locale } = useLocale()
   const t = apiCopy[locale]
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }))
+  const [client] = useState(() => createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } }))
   return (
     <QueryClientProvider client={client}>
       <section className="ws-page">

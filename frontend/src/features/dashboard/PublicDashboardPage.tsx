@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { formatDateTime } from '../../shared/i18n/date'
 import { appCopy, fillTemplate, useLocale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
@@ -190,6 +191,6 @@ function PublicDashboard({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undef
 
 /** onOpenSignIn is passed only for anonymous visitors; signed-in accounts without internal access get no prompt. */
 export default function PublicDashboardPage({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undefined }) {
-  const [client] = useState(() => new QueryClient())
+  const [client] = useState(() => createQueryClient())
   return <QueryClientProvider client={client}><PublicDashboard onOpenSignIn={onOpenSignIn} /></QueryClientProvider>
 }
