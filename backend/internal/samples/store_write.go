@@ -303,6 +303,7 @@ func (s *PGStore) inTx(ctx context.Context, op string, write func(pgx.Tx) (strin
 const pgerrUniqueViolation = "23505"
 
 // nextSampleID allocates the next "<prefix>NNN" under a per-prefix advisory transaction lock.
+// The number starts at the highest existing sequence plus one and rises while that number belongs to a deleted sample.
 func nextSampleID(ctx context.Context, tx pgx.Tx, prefix string) (string, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, prefix); err != nil {
 		return "", fmt.Errorf("lock sample id prefix: %w", err)
@@ -316,7 +317,37 @@ func nextSampleID(ctx context.Context, tx pgx.Tx, prefix string) (string, error)
 	if err := tx.QueryRow(ctx, maxQ, prefix).Scan(&maxSeq); err != nil {
 		return "", fmt.Errorf("read max sample sequence: %w", err)
 	}
-	return fmt.Sprintf("%s%03d", prefix, maxSeq+1), nil
+	deleted, err := deletedSampleSeqs(ctx, tx, prefix)
+	if err != nil {
+		return "", err
+	}
+	seq := maxSeq + 1
+	for deleted[seq] {
+		seq++
+	}
+	return fmt.Sprintf("%s%03d", prefix, seq), nil
+}
+
+// deletedSampleSeqs reads the numeric suffixes of sample IDs that audit_logs records as deleted under prefix.
+// Suffixes are compared as numbers, so a deleted "3" or "0003" is the same sequence as "003". Ten or more digits, or other text, are ignored.
+func deletedSampleSeqs(ctx context.Context, tx pgx.Tx, prefix string) (map[int]bool, error) {
+	const q = `
+		SELECT DISTINCT (SUBSTRING(resource_id FROM LENGTH($1::text) + 1))::int
+		FROM audit_logs
+		WHERE action = $2
+		  AND resource_type = $3
+		  AND resource_id ~ ('^' || $1::text || '[0-9]{1,9}$')
+	`
+	rows, _ := tx.Query(ctx, q, prefix, string(auditDelete), audit.ResourceSample)
+	seqs, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		return nil, fmt.Errorf("read deleted sample sequence: %w", err)
+	}
+	deleted := make(map[int]bool, len(seqs))
+	for _, n := range seqs {
+		deleted[n] = true
+	}
+	return deleted, nil
 }
 
 // LockSamples locks every existing sample among sampleIDs FOR UPDATE, in order of id, and returns their sample_ids.
