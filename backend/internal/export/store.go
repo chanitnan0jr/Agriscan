@@ -30,6 +30,8 @@ var (
 type Filter struct {
 	samples.QueryFilter
 	SampleIDs []string
+	// MaxRows refuses an export of more samples before the first one is read; 0 means no limit.
+	MaxRows int
 }
 
 // AuditFilters records the user-supplied filter parameters captured in audit_logs.
@@ -86,6 +88,9 @@ func (s *PGStore) StreamSamples(ctx context.Context, f Filter, onToxins func([]s
 	if err := checkOwnSampleScope(ctx, tx, f); err != nil {
 		return err
 	}
+	if err := checkMaxRows(ctx, tx, where, args, f.MaxRows); err != nil {
+		return err
+	}
 	toxinCodes, err := preflightExport(ctx, tx, where, args)
 	if err != nil {
 		return err
@@ -113,6 +118,22 @@ func checkOwnSampleScope(ctx context.Context, tx pgx.Tx, f Filter) error {
 	default:
 		return fmt.Errorf("check export sample scope: %w", err)
 	}
+}
+
+func checkMaxRows(ctx context.Context, tx pgx.Tx, where string, args []any, maxRows int) error {
+	if maxRows == 0 {
+		return nil
+	}
+	// #nosec G201 -- WHERE clauses use static SQL fragments with parameterized $N arguments.
+	query := fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM samples s WHERE %s OFFSET %d)`, where, maxRows)
+	var tooMany bool
+	if err := tx.QueryRow(ctx, query, args...).Scan(&tooMany); err != nil {
+		return fmt.Errorf("check export size: %w", err)
+	}
+	if tooMany {
+		return fmt.Errorf("%w: xlsx export exceeds maximum of %d rows; use csv format or narrow filters", ErrValidation, maxRows)
+	}
+	return nil
 }
 
 func preflightExport(ctx context.Context, tx pgx.Tx, where string, args []any) ([]string, error) {

@@ -112,11 +112,34 @@ func loadSamples(ctx context.Context, tx pgx.Tx, whereSQL string, args []any) ([
 	`
 
 	rows, _ := tx.Query(ctx, query, args...) // CollectRows returns its error
+	lists := make(toxinLists)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SampleRow, error) {
 		var r SampleRow
-		err := row.Scan(&r.Region, &r.Province, &r.SubType, &r.CollectionDate, &r.TestedToxins, &r.PositiveToxins)
-		// Normalised here: 100,000 sorts of trimmed codes in SQL take longer than the rest of the query. The order there is the one of the index.
-		r.TestedToxins, r.PositiveToxins = uniqueSorted(r.TestedToxins), uniqueSorted(r.PositiveToxins)
+		tested, positive := row.RawValues()[4], row.RawValues()[5]
+		err := row.Scan(&r.Region, &r.Province, &r.SubType, &r.CollectionDate, lists.target(tested, &r.TestedToxins), lists.target(positive, &r.PositiveToxins))
+		r.TestedToxins, r.PositiveToxins = lists.keep(tested, r.TestedToxins), lists.keep(positive, r.PositiveToxins)
 		return r, err
 	})
+}
+
+// toxinLists keeps every different list of toxins once, by the bytes it arrives in: most samples of a laboratory are tested
+// for the same 40 toxins, and a list for each sample would fill the memory. Rows share them, so nobody may change one.
+type toxinLists map[string][]string
+
+// target returns where to scan a list that arrives as raw: nowhere if it is known.
+func (l toxinLists) target(raw []byte, dst *[]string) any {
+	if _, known := l[string(raw)]; known {
+		return nil
+	}
+	return dst
+}
+
+func (l toxinLists) keep(raw []byte, scanned []string) []string {
+	list, known := l[string(raw)]
+	if !known {
+		// Normalised here: 100,000 sorts of trimmed codes in SQL take longer than the rest of the query. The order there is the one of the index.
+		list = uniqueSorted(scanned)
+		l[string(raw)] = list
+	}
+	return list
 }

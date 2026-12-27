@@ -71,6 +71,9 @@ func (s *Service) Export(ctx context.Context, format Format, filter Filter, open
 		return ErrTooManyExports
 	}
 
+	if format == FormatXLSX {
+		filter.MaxRows = s.maxXLSXRows
+	}
 	filename := fmt.Sprintf("samples_export_%s.%s", s.now().UTC().Format("20060102T150405Z"), format)
 
 	var (
@@ -100,9 +103,6 @@ func (s *Service) Export(ctx context.Context, format Format, filter Filter, open
 		},
 		func(row Row) error {
 			rowCount++
-			if format == FormatXLSX && rowCount > s.maxXLSXRows {
-				return fmt.Errorf("%w: xlsx export exceeds maximum of %d rows; use csv format or narrow filters", ErrValidation, s.maxXLSXRows)
-			}
 			return writer.WriteRow(row)
 		},
 	)

@@ -292,6 +292,26 @@ func TestPGStoreIntegration(t *testing.T) {
 		t.Fatalf("expected emit err propagation, got %v", err)
 	}
 
+	// MaxRows: one sample too many is refused before a callback could start a workbook; as many as allowed are streamed.
+	everything := Filter{QueryFilter: samples.QueryFilter{Scope: rbac.ScopeFilter{ActorID: adminID, Scope: rbac.ScopeLabAllSamples}}, MaxRows: 2}
+	if err := store.StreamSamples(ctx, everything, nil, nil); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "maximum of 2 rows; use csv") {
+		t.Fatalf("3 samples with MaxRows 2 = %v, want ErrValidation", err)
+	}
+	everything.MaxRows = 3
+	streamed := 0
+	if err := store.StreamSamples(ctx, everything, func([]string) error { return nil }, func(Row) error { streamed++; return nil }); err != nil || streamed != 3 {
+		t.Fatalf("3 samples with MaxRows 3 = %d rows, %v", streamed, err)
+	}
+	one := everything
+	one.SampleIDs, one.MaxRows = []string{sidA}, 1
+	if err := store.StreamSamples(ctx, one, func([]string) error { return nil }, func(Row) error { return nil }); err != nil {
+		t.Fatalf("1 of 3 samples with MaxRows 1: %v, want only the chosen ones to count", err)
+	}
+	everything.Search = "bad\x00search"
+	if err := store.StreamSamples(ctx, everything, nil, nil); err == nil || !strings.Contains(err.Error(), "check export size") {
+		t.Fatalf("expected size query error on NUL byte, got %v", err)
+	}
+
 	// 7. WriteAuditLog inserts complete JSONB metadata record (including embedded QueryFilter + explicit From/To).
 	if err := store.WriteAuditLog(ctx, userAID, AuditMetadata{
 		Format:       FormatCSV,

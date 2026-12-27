@@ -211,6 +211,56 @@ func TestLoadReadsOneMoment(t *testing.T) {
 	}
 }
 
+// 100,000 samples of a laboratory have a handful of different lists: a list for each sample would not fit in the memory.
+func TestLoadSharesEqualToxinLists(t *testing.T) {
+	pool := openDashboardTestPool(t)
+	for _, q := range []string{
+		`INSERT INTO samples (sample_id, food_feed_type, sub_type, region, province, status) SELECT 'SHARE-' || n, 'food', 'Corn', 'North', 'Nan', 'completed' FROM generate_series(1, 6) n`,
+		// Two panels in turn, one of them with codes that have to be normalised; the last sample has no result.
+		`INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod)
+			SELECT s.id, code, CASE WHEN code = 'AFB1' AND s.sample_id IN ('SHARE-1', 'SHARE-3') THEN 2 ELSE 0 END, FALSE
+			FROM samples s, unnest(CASE WHEN s.id % 2 = (SELECT MIN(id) % 2 FROM samples) THEN ARRAY['AFB1', 'DON', 'OTA'] ELSE ARRAY[' zea ', 'ZEA', 'afb2'] END) code
+			WHERE s.sample_id <> 'SHARE-6'`,
+	} {
+		if _, err := pool.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, _, err := NewPGStore(pool).Load(t.Context(), samples.QueryFilter{Scope: rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}})
+	if err != nil || len(rows) != 6 {
+		t.Fatalf("Load = (%+v, %v), want 6 rows", rows, err)
+	}
+	first, second, none := []string{"AFB1", "DON", "OTA"}, []string{"AFB2", "ZEA"}, []string{}
+	wantTested := [][]string{first, second, first, second, first, none}
+	wantPositive := [][]string{{"AFB1"}, none, {"AFB1"}, none, none, none}
+	for i, row := range rows {
+		if !slices.Equal(row.TestedToxins, wantTested[i]) || !slices.Equal(row.PositiveToxins, wantPositive[i]) {
+			t.Errorf("row %d: tested %v, positive %v; want %v and %v", i, row.TestedToxins, row.PositiveToxins, wantTested[i], wantPositive[i])
+		}
+	}
+	for _, pair := range [][2][]string{
+		{rows[0].TestedToxins, rows[2].TestedToxins}, {rows[0].TestedToxins, rows[4].TestedToxins},
+		{rows[1].TestedToxins, rows[3].TestedToxins}, {rows[0].PositiveToxins, rows[2].PositiveToxins},
+	} {
+		if &pair[0][0] != &pair[1][0] {
+			t.Errorf("%v is in memory twice", pair[0])
+		}
+	}
+}
+
+func TestToxinListsScanEachListOnce(t *testing.T) {
+	t.Parallel()
+	lists := make(toxinLists)
+	var dst []string
+	if got := lists.target([]byte("raw"), &dst); got != &dst {
+		t.Fatalf("target of a new list = %v, want the slice to scan it into", got)
+	}
+	lists.keep([]byte("raw"), []string{"AFB1"})
+	if got := lists.target([]byte("raw"), &dst); got != nil {
+		t.Fatalf("target of a known list = %v, want nil", got)
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	pool := openDashboardTestPool(t)
 	scope := rbac.ScopeFilter{Scope: rbac.ScopeLabAllSamples}

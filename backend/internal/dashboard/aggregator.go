@@ -19,7 +19,7 @@ const (
 	noneLabel        = "None"
 )
 
-// SampleRow holds the sample metadata and distinct tested/positive toxin codes.
+// SampleRow holds the sample metadata and distinct tested/positive toxin codes. Rows share equal lists of codes: read them only.
 type SampleRow struct {
 	Region         string
 	Province       string
