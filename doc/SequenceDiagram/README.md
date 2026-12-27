@@ -75,7 +75,7 @@ sequenceDiagram
   alt refused by limiter or guard before upload read
     H-->>U: 429 RATE_LIMIT_EXCEEDED (limiter), 401 MISSING_TOKEN (guest), or 403 INSUFFICIENT_PERMISSION (role may import nothing)
   else guard passed, parseMultipartUpload in H (authenticated, tryStartUpload, MaxBytesReader 20 MiB plus 2 MiB, waitToRead)
-    alt no place for the upload or no turn within 10 s, body over cap, bad multipart, missing file or bad confirmed_duplicate_ids JSON
+    alt no place for the upload or no turn within 10 s, body over cap, bad multipart or missing file
       H-->>U: 429 RATE_LIMIT_EXCEEDED (Retry-After 1), 413 FILE_TOO_LARGE or 400 VALIDATION_ERROR
     else upload parsed in H
       H->>S: Start
@@ -85,10 +85,13 @@ sequenceDiagram
         H-->>U: 400 VALIDATION_ERROR, 403 INSUFFICIENT_PERMISSION, 422 INVALID_FILE_FORMAT or 413 FILE_TOO_LARGE
       else common checks pass
         alt create mode: check preview token and confirmed duplicates
-          S->>S: verifyPreviewToken (uid, mode, file sha256, ext, exp), check confirmed count, set TotalRows from claims.Rows
+          S->>S: verifyPreviewToken (uid, mode, file sha256, ext, exp), read confirmed_duplicate_ids up to claims.Rows, set TotalRows from claims.Rows
           alt token invalid or expired, file changed, or confirmed count over rows
             S-->>H: ErrPreviewInvalid
             H-->>U: 422 PREVIEW_INVALID
+          else confirmed_duplicate_ids is not a JSON array of strings
+            S-->>H: ErrValidation
+            H-->>U: 400 VALIDATION_ERROR
           end
           opt confirmed IDs present
             S->>DB: FindExistingBySampleIDs for confirmed IDs

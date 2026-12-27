@@ -130,20 +130,12 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	}
 	defer upload.close()
 
-	var confirmedIDs []string
-	if rawIDs := strings.TrimSpace(r.FormValue("confirmed_duplicate_ids")); rawIDs != "" {
-		if err := json.Unmarshal([]byte(rawIDs), &confirmedIDs); err != nil {
-			platform.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "confirmed_duplicate_ids must be a JSON string array")
-			return
-		}
-	}
-
 	job, err := h.svc.Start(r.Context(), upload.actor, true, CommitRequest{
 		Mode:                  upload.mode,
 		Filename:              upload.filename,
 		File:                  upload.file,
 		PreviewToken:          strings.TrimSpace(r.FormValue("preview_token")),
-		ConfirmedDuplicateIDs: confirmedIDs,
+		ConfirmedDuplicateIDs: r.FormValue("confirmed_duplicate_ids"),
 		DuplicatePolicy:       DuplicatePolicy(strings.TrimSpace(r.FormValue("duplicate_policy"))),
 	})
 	if err != nil {
