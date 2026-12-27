@@ -90,7 +90,7 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
       </section>
     )
   }
-  if (result.isPending) {
+  if (result.isPending || (result.isPlaceholderData && result.data.total === 0)) {
     return (
       <div className="ws-state ws-state-inline">
         <svg viewBox="0 0 24 24" className="ws-spinner size-5 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
