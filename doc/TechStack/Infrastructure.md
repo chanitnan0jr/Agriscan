@@ -150,13 +150,13 @@ AWS Data Lifecycle Manager (DLM) ── Daily EBS Volume Snapshot
 
 ## 7. ผลการทดสอบขีดจำกัดทรัพยากรจำลอง One-Box EC2 `t3.medium`
 
-จำลองสภาพแวดล้อมบนโฮสต์ `AMD Ryzen 5 5600H` (`12` threads, `27 GiB` RAM, Docker `29.4.2`) ด้วย [`docker-compose.bench.yml`](../../docker-compose.bench.yml) โดยจำกัดทรัพยากรต่อ container ให้เทียบเท่างบ `t3.medium` (`1.0` vCPU, `mem_limit: 512m`, `memswap_limit: 512m` ปิด swap) พร้อม hardening (`read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:rw,noexec,nosuid,size=64m`, `GOMEMLIMIT=400MiB`) บนพอร์ต loopback `5439` (`db`), `8089` (`api`), `8090` (`django-backend` `--profile django`):
+จำลองสภาพแวดล้อมบนโฮสต์ `AMD Ryzen 5 5600H` (`12` threads, `27 GiB` RAM, Docker `29.4.2`) ด้วย [`docker-compose.bench.yml`](../../docker-compose.bench.yml) โดยจำกัดทรัพยากรต่อ container ให้เทียบเท่างบ `t3.medium` (`1.0` vCPU, `mem_limit: 512m`, `memswap_limit: 512m` ปิด swap) พร้อม hardening (`read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:rw,noexec,nosuid,size=128m` (ตอนวัดเป็น `64m`), `GOMEMLIMIT=400MiB`) บนพอร์ต loopback `5439` (`db`), `8089` (`api`), `8090` (`django-backend` `--profile django`):
 
 | ชุดทดสอบ (`k6` + `monitor-stats.sh`) | ผลลัพธ์หลักที่วัดได้ | ขีดจำกัดและคอขวดแรก |
 |---|---|---|
 | **Go Read/Filter Ramp** (`3,000` samples, `18,000` toxin results) | **567.1 RPS** (`p50 1.5 ms` / `p95 3.9 ms` / `p99 4.6 ms`, error `0.00%`, API CPU `45.3%`) | ที่ target `600 RPS`: **PostgreSQL `101.0%` CPU** + **`pgxpool` เต็ม `13/13` connections** |
 | **Django V2 Read/Filter A/B** (`WEB_WORKERS=2`, dataset เดียวกัน) | **12.0 RPS** fresh-window (`p95 496.3 ms`) / **4.1 RPS** continuous IP (`RateLimitMiddleware`) | App-bound ที่ **Python CPU `100.4%`** (Go เร็วกว่า **47.3×** ใน compute ceiling) |
-| **Concurrent CSV/XLSX Storm** (`5` VUs, CSV `11.65 MiB` / `18.37 MiB`, XLSX `15.52 MiB` XML) | Peak API RAM **`81.7–111.2 MiB`** (`133.0 MiB` ตอน commit `2,000` rows), `/tmp <= 18.37 MiB` | `OOMKilled=false`, `RestartCount=0`; `MaxConcurrentUploads=1` คุม `/tmp` คงที่ `1.0×` และ `MaxReportCost` ปฏิเสธ cell bomb ด้วย `413` |
+| **Concurrent CSV/XLSX Storm** (`5` VUs, CSV `11.65 MiB` / `18.37 MiB`, XLSX `15.52 MiB` XML) | Peak API RAM **`81.7–111.2 MiB`** (`133.0 MiB` ตอน commit `2,000` rows), `/tmp <= 18.37 MiB` | `OOMKilled=false`, `RestartCount=0`; ตอนวัดรับอัปโหลดทีละไฟล์ (`MaxConcurrentUploads=1`) `/tmp` จึงคงที่ `1.0×` ปัจจุบันรับพร้อมกันได้ 2 บัญชีและ `/tmp` เป็น `128 MiB` (ยังไม่ได้วัดซ้ำ) และ `MaxReportCost` ปฏิเสธ cell bomb ด้วย `413` |
 | **ขนาด Docker Image (`docker images`)** | Go API: **`53.7 MB` content / `231 MB` disk** · Frontend Caddy: **`34.9 MB` content / `132 MB` disk** | เล็กลงเทียบกับ Django V2 Backend (`253 MB` / `1.05 GB`) และ Frontend เดิม (`398 MB` / `1.48 GB`) |
 
 รายละเอียดตารางทุก tier, caveats และคำสั่งทำซ้ำอยู่ใน [`BENCHMARK.md`](../../BENCHMARK.md) และสคริปต์ใน [`scripts/bench/`](../../scripts/bench/)

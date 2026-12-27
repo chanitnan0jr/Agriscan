@@ -47,7 +47,7 @@ flowchart LR
 - **Filter Options Isolation:** `Load` ดึงตัวเลือกทั้งหมดภายใน `DataScope` ของผู้ใช้แยกจากแถวที่ถูกกรอง เพื่อให้แถบตัวกรองบน UI ยังใช้งานได้แม้ผลกรองเป็น `0` แถว
 - **Zero-Alloc Struct Keys & Lightweight Accumulators ([`aggregator.go`](./aggregator.go)):**
   - ใช้ value struct `countPair` (`add(bool)`) และ `provinceAccumulator` แทนโครงสร้างที่มี map ว่างไม่ได้ใช้งาน
-  - `sections.heatmap.cells[]` คืน `{ region, commodity, sample_count, positive_count, positive_pct }` โดย `positive_count` เป็นจำนวนเต็มแม่นยำจาก `countPair` เดียวกับ `positive_pct` (เฉพาะ Internal Dashboard)
+  - `sections.heatmap.cells[]` คืน `{ region, commodity, sample_count, positive_count, positive_pct }` โดย `positive_count` เป็นจำนวนเต็มแม่นยำจาก `countPair` เดียวกับ `positive_pct` ใช้ทั้งใน Internal Dashboard และ Public Snapshot v2 (`scripts/ci/snapshot.py` บังคับให้มี)
   - ใช้ comparable struct keys (`heatmapKey`, `toxinPair`) แทนการต่อ string + `strings.Cut`
   - แยก `buildCoContamination()` เป็น `buildIntersections()` (เก็บ precomputed key คู่ไว้ใน item เพื่อตัด `O(N log N)` `strings.Join` ใน sort comparator), `buildCoOccurrenceNetwork()`, `sortedKeys()` และ hoist `coContamBucketKeys` เป็น package-level
 
