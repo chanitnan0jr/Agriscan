@@ -16,7 +16,7 @@
 |---|---|---|---|
 | Transport | [`handler.go`](./handler.go) | [`handler_test.go`](./handler_test.go) | Route registration (`NoStore` + `IPRateLimiter` + `rbac.Require(ActionDashboardInternal)`), parse filter ผ่าน `samples.ParseQueryFilter` และตอบ JSON / RFC 9457 |
 | Business Logic | [`service.go`](./service.go) | [`service_test.go`](./service_test.go) | ตรวจสอบ `samples.QueryFilter.NormalizeAndValidate`, โหลด `filter_options` ตาม `DataScope` แยกจากแถวที่กรอง และประกอบ payload `schema_version: 2` |
-| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`Load` อ่านแถวและตัวเลือกใน transaction เดียวแบบ `REPEATABLE READ READ ONLY` แถวใช้ `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample) บน PostgreSQL 16 จริง |
+| Persistence | [`store.go`](./store.go) | [`store_test.go`](./store_test.go) | `Store` interface และ `PGStore` (`Load` อ่านแถวและตัวเลือกใน transaction เดียวแบบ `REPEATABLE READ READ ONLY` แถวใช้ `LEFT JOIN LATERAL` สแกน `mycotoxin_results` รอบเดียวต่อ Sample และแถวที่มีรายการสารพิษเหมือนกันใช้ slice เดียวกัน จึงห้ามแก้ค่าใน slice) บน PostgreSQL 16 จริง |
 | Aggregation | [`aggregator.go`](./aggregator.go) | [`aggregator_test.go`](./aggregator_test.go) | คำนวณ `kpis`, `regional`, `commodities`, `toxins`, `heatmap` และ `co_contamination` (`buildIntersections`, `buildCoOccurrenceNetwork`) |
 
 ---

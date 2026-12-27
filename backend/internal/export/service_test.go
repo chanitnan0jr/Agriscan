@@ -152,26 +152,27 @@ func TestServiceValidationAndErrors(t *testing.T) {
 		t.Fatalf("mid-stream abort mismatch: err=%v cnt=%d meta=%+v", err, gotAbortedCnt, gotAbortedMeta)
 	}
 
-	// MaxXLSXRows cap triggers ErrValidation cleanly without opening sink or writing audit_logs.
+	// The store gets the limit of a workbook, and none for CSV; what it refuses opens no sink and writes no audit_logs.
 	xlsxCapAudit := 0
 	xlsxCapOpen := 0
+	var gotMaxRows []int
 	xlsxCapSvc := NewService(&stubStore{
-		streamFn: func(_ context.Context, _ Filter, onToxins func([]string) error, emit func(Row) error) error {
-			if err := onToxins([]string{"AFB1"}); err != nil {
-				return err
-			}
-			if err := emit(Row{Meta: [16]string{"S1"}}); err != nil {
-				return err
-			}
-			return emit(Row{Meta: [16]string{"S2"}})
+		streamFn: func(_ context.Context, f Filter, _ func([]string) error, _ func(Row) error) error {
+			gotMaxRows = append(gotMaxRows, f.MaxRows)
+			return ErrValidation
 		},
 		auditFn: func(context.Context, int64, AuditMetadata) error { xlsxCapAudit++; return nil },
-	}, Config{MaxXLSXRows: 1})
-	if err := xlsxCapSvc.Export(t.Context(), FormatXLSX, Filter{QueryFilter: samples.QueryFilter{Scope: validScope}}, func(string, string) io.Writer {
-		xlsxCapOpen++
-		return &bytes.Buffer{}
-	}); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "use csv") || xlsxCapOpen != 0 || xlsxCapAudit != 0 {
-		t.Fatalf("MaxXLSXRows cap mismatch: err=%v open=%d audit=%d", err, xlsxCapOpen, xlsxCapAudit)
+	}, Config{MaxXLSXRows: 7})
+	for _, format := range []Format{FormatXLSX, FormatCSV} {
+		if err := xlsxCapSvc.Export(t.Context(), format, Filter{QueryFilter: samples.QueryFilter{Scope: validScope}}, func(string, string) io.Writer {
+			xlsxCapOpen++
+			return &bytes.Buffer{}
+		}); !errors.Is(err, ErrValidation) {
+			t.Fatalf("%s refused by the store: %v", format, err)
+		}
+	}
+	if !slices.Equal(gotMaxRows, []int{7, 0}) || xlsxCapOpen != 0 || xlsxCapAudit != 0 {
+		t.Fatalf("MaxXLSXRows cap mismatch: limits=%v open=%d audit=%d", gotMaxRows, xlsxCapOpen, xlsxCapAudit)
 	}
 
 	// XLSX Close write failure.
