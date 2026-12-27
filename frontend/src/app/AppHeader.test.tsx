@@ -38,6 +38,8 @@ function renderHeader(options: {
           value={{
             session: options.session ?? null,
             initializing: options.initializing ?? false,
+            restoreFailed: false,
+            restoreSession: () => undefined,
             login: async () => undefined,
             forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined,
             logout: async () => undefined,
@@ -227,7 +229,7 @@ describe('AppHeader (workspace)', () => {
     render(
       <MemoryRouter initialEntries={['/dashboard']}>
         <LocaleProvider>
-          <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can: () => false }}>
+          <AuthContext value={{ session: null, initializing: false, restoreFailed: false, restoreSession: () => undefined, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can: () => false }}>
             <AppHeader variant="workspace" items={[topLevel]} active={topLevel} dark={false} onToggleDark={vi.fn()} onOpenSignIn={vi.fn()} homeSectionPrefix="/" />
           </AuthContext>
         </LocaleProvider>

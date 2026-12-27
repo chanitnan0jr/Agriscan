@@ -63,6 +63,8 @@ function renderDialog(options: {
           value={{
             session: options.session ?? null,
             initializing: false,
+            restoreFailed: false,
+            restoreSession: () => undefined,
             login,
             forgetSession: () => undefined,
             replaceSession: () => undefined, renameUser: () => undefined,
@@ -597,6 +599,8 @@ describe('SignInDialog failure messages', () => {
               value={{
                 session: null,
                 initializing: false,
+                restoreFailed: false,
+                restoreSession: () => undefined,
                 login,
                 forgetSession: () => undefined,
                 replaceSession: () => undefined,

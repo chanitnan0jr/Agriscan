@@ -16,7 +16,7 @@ function open() {
   const client = new QueryClient()
   const spies = { onSignIn: vi.fn(), renameUser: vi.fn(), invalidate: vi.spyOn(client, 'invalidateQueries') }
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <AuthContext value={{ session, initializing: false, login: vi.fn(), logout: vi.fn(), can: () => true, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: spies.renameUser }}>
+    <AuthContext value={{ session, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn(), can: () => true, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: spies.renameUser }}>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </AuthContext>
   )

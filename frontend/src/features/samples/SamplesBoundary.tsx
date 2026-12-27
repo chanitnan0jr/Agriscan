@@ -4,6 +4,7 @@ import { Outlet } from 'react-router'
 import { appCopy, useLocale, type AppMessages } from '../../shared/i18n/locale'
 import { GateLoading, GateMessage } from '../../shared/ui/GateState'
 import { useAuth } from '../auth/auth'
+import { MissingSession } from '../auth/AuthGate'
 import './Samples.css'
 
 export const VIEW_SAMPLES_ACTION = 'sample:view_list_detail'
@@ -72,28 +73,12 @@ export function SamplesBoundary({
   action = VIEW_SAMPLES_ACTION,
 }: { onOpenSignIn: () => void; action?: GuardedAction }) {
   const { locale } = useLocale()
-  const { session, initializing, forgetSession } = useAuth()
+  const { session, forgetSession } = useAuth()
   const t = appCopy[locale]
   const signInTitle = t[guardCopy[action].signIn]
   const accessDenied = t[guardCopy[action].denied]
 
-  if (initializing) return <GateLoading />
-  if (!session) {
-    return (
-      <GateMessage
-        title={signInTitle}
-        action={(
-          <button
-            type="button"
-            className="ws-control ws-primary"
-            onClick={onOpenSignIn}
-          >
-            {t.signIn}
-          </button>
-        )}
-      />
-    )
-  }
+  if (!session) return <MissingSession signInTitle={signInTitle} onOpenSignIn={onOpenSignIn} />
 
   const createScope = findSampleScope(session.permissions, CREATE_SAMPLES_ACTION)
   const updateScope = findSampleScope(session.permissions, UPDATE_SAMPLES_ACTION)

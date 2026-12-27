@@ -11,7 +11,7 @@ function open(logout: (everywhere?: boolean) => Promise<void>, locale: Locale = 
   render(
     <LocaleContext value={{ locale, setLocale: () => undefined }}>
       <AuthContext value={{
-        session: null, initializing: false, login: vi.fn(), logout, can: () => false, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: vi.fn(),
+        session: null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(), logout, can: () => false, forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: vi.fn(),
       }}>
         <SignOutEverywhere onSignIn={onSignIn} />
       </AuthContext>

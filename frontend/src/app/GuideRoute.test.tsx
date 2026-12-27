@@ -6,7 +6,7 @@ import { LocaleContext, type Locale } from '../shared/i18n/locale'
 import GuideRoute from './GuideRoute'
 
 const guest: AuthContextValue = {
-  session: null, initializing: false, login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
+  session: null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
   forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: vi.fn(), can: () => false,
 }
 

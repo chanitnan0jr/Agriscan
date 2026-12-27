@@ -9,7 +9,7 @@ const session = { accessToken: 't', expiresIn: 60, user: { id: 1, email: 'a@exam
 
 function draw(blocks: readonly GuideBlock[], signedIn = false, actions: readonly string[] = []) {
   const auth: AuthContextValue = {
-    session: signedIn ? session : null, initializing: false, login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
+    session: signedIn ? session : null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
     forgetSession: vi.fn(), replaceSession: vi.fn(), renameUser: vi.fn(), can: (action) => actions.includes(action),
   }
   return render(<MemoryRouter><AuthContext value={auth}><GuideBlocks blocks={blocks} /></AuthContext></MemoryRouter>)

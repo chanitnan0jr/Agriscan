@@ -17,7 +17,7 @@ afterEach(() => { vi.restoreAllMocks(); onOpenSignIn.mockReset(); forgetSession.
 
 function open(path = '/guide/api', signedIn = true) {
   const auth: AuthContextValue = {
-    session: signedIn ? session : null, initializing: false, login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
+    session: signedIn ? session : null, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined),
     forgetSession, replaceSession: vi.fn(), renameUser: vi.fn(), can: () => false,
   }
   return render(<MemoryRouter initialEntries={[path]}><LocaleProvider><AuthContext value={auth}><Link to="#getHealth">address</Link><ApiDocsPage onOpenSignIn={onOpenSignIn} /></AuthContext></LocaleProvider></MemoryRouter>)
@@ -164,7 +164,7 @@ it('searches summaries in both languages so switching language does not empty th
   const tree = (locale: Locale) => (
     <MemoryRouter initialEntries={['/guide/api']}>
       <LocaleContext value={{ locale, setLocale: vi.fn() }}>
-        <AuthContext value={{ session, initializing: false, login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined), forgetSession, replaceSession: vi.fn(), renameUser: vi.fn(), can: () => false }}>
+        <AuthContext value={{ session, initializing: false, restoreFailed: false, restoreSession: vi.fn(), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined), forgetSession, replaceSession: vi.fn(), renameUser: vi.fn(), can: () => false }}>
           <ApiDocsPage onOpenSignIn={onOpenSignIn} />
         </AuthContext>
       </LocaleContext>

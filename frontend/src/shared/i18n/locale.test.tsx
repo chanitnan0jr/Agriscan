@@ -40,6 +40,13 @@ it('names each role in the reader\'s language and shows an unknown one as sent',
   expect(['administrator', 'researcher', 'guest'].map((role) => roleLabel(role, 'th'))).toEqual(['ผู้ดูแลระบบ', 'นักวิจัย', 'ผู้เยี่ยมชม'])
 })
 
+it('names a restore that could not ask the server, in both languages', () => {
+  expect(appCopy.en.serverUnreachable).toBe('The server cannot be reached for the moment.')
+  expect(appCopy.th.serverUnreachable).toBe('ขณะนี้ยังเชื่อมต่อเซิร์ฟเวอร์ไม่ได้')
+  expect(appCopy.en.retry).toBe('Try again')
+  expect(appCopy.th.retry).toBe('ลองอีกครั้ง')
+})
+
 it('has one general sentence for each kind of failed request', () => {
   const kinds = ['expired', 'denied', 'rate', 'failed', 'missing', 'invalid'] as const
   expect(kinds.map((kind) => failureText(kind, 'en'))).toEqual([

@@ -16,7 +16,7 @@ function renderLayout({ variant, path = '/', can = () => false, locked = false }
   return render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleProvider>
-        <AuthContext value={{ session: null, initializing: false, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can }}>
+        <AuthContext value={{ session: null, initializing: false, restoreFailed: false, restoreSession: () => undefined, login: async () => undefined, forgetSession: () => undefined, replaceSession: () => undefined, renameUser: () => undefined, logout: async () => undefined, can }}>
           <AppLayout locked={locked} {...(variant ? { variant } : {})}>
             <div>page body</div>
           </AppLayout>
