@@ -6,9 +6,26 @@
 .public-notice[data-tone="info"] { --tone: var(--color-info); }
 .public-notice[data-tone="danger"] { --tone: var(--color-danger); }
 .public-no-value { color: var(--color-muted); cursor: help; }
-.public-rate { display: inline-flex; align-items: center; gap: 0.6rem; min-width: 8rem; }
-.public-bar { display: block; flex: 1; min-width: 3rem; height: 0.375rem; border-radius: 999px; background: var(--color-canvas); overflow: hidden; }
-.public-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--color-brand); }
+.public-dashboard .public-rate-toggle { max-inline-size: 100%; margin-block-end: 0.75rem; white-space: normal; }
+.public-dashboard .public-rate-table :is(th, td) { padding-inline: clamp(0.375rem, 0.75vw, 0.75rem); overflow-wrap: anywhere; }
+.public-dashboard .public-rate-table tr > th:first-of-type { position: static; min-width: 0; max-width: none; border-inline-end: 0; }
+.public-dashboard .public-rate-table thead th { white-space: normal; overflow-wrap: normal; }
+.public-dashboard .public-rate-table tbody th { padding-block: 0.375rem; }
+.public-dashboard .public-rate-table tbody td:nth-last-child(-n + 3) { width: 1%; white-space: nowrap; }
+.public-dashboard .public-rate-detail-inline { display: none; }
+.public-dashboard .public-bar { display: block; min-inline-size: clamp(3.5rem, 5.5vw, 6rem); margin-block-start: 0.2rem; height: 0.375rem; border-radius: 999px; background: var(--color-canvas); overflow: hidden; }
+.public-dashboard .public-bar > i { display: block; height: 100%; border-radius: inherit; }
+.public-dashboard .public-bar[data-small] > i { opacity: 0.4; }
+.public-dashboard .public-weather-charts { --plot-height: 12rem; display: grid; gap: 0.75rem; min-block-size: calc(3 * var(--plot-height) + 1.5rem); }
+.public-dashboard .public-weather-panel { display: flex; flex-direction: column; height: var(--plot-height); min-width: 0; padding: 0.6rem; border: 1px solid var(--ws-border); border-radius: 8px; }
+.public-dashboard .public-weather-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; font-size: 0.8125rem; font-weight: 500; }
+.public-dashboard .public-weather-legend span { display: inline-flex; align-items: center; gap: 0.375rem; }
+.public-dashboard .public-weather-legend i { flex: 0 0 1rem; border-top-width: 2px; }
+.public-dashboard .public-weather-plot { flex: 1; min-height: 0; }
+.public-dashboard .public-weather-readings summary { list-style: none; }
+.public-dashboard .public-weather-readings summary::-webkit-details-marker { display: none; }
+.public-dashboard .public-weather-readings[open] .ws-chevron { rotate: 225deg; translate: 0 1px; }
+.public-dashboard .public-weather-readings .ws-table-scroll { margin-top: 0.75rem; }
 .public-heatmap td { text-align: center; }
 .public-heatmap td[data-level] { font-weight: 600; color: var(--color-body); }
 .public-heatmap td[data-level="0"] { background: var(--dashboard-chart-heat-0); }
@@ -23,6 +40,20 @@
 .public-dashboard .ws-surface .ws-stats dl > div:first-child { padding-inline-start: 0; }
 @media (width < 640px) {
   .public-dashboard .ws-surface .ws-stats dl > div:nth-child(odd) { padding-inline-start: 0; }
+  .public-dashboard .ws-surface-body:has(> .public-rate-table) { padding-inline: 0.5rem; }
+  .public-dashboard .public-rate-table { table-layout: fixed; }
+  .public-dashboard .public-rate-table :is(th, td) { padding-inline: 0.25rem; }
+  .public-dashboard .public-rate-table thead th { font-size: 0.75rem; overflow-wrap: anywhere; }
+  .public-dashboard .public-rate-detail-column { display: none; }
+  .public-dashboard .public-rate-detail-inline { display: block; color: var(--color-muted); font-size: 0.75rem; font-weight: 400; }
+  .public-dashboard .public-rate-table thead th:nth-last-child(-n + 3) { width: 3.375rem; }
+  .public-dashboard .public-rate-table thead th:nth-last-child(3) { width: 3.75rem; }
+  .public-dashboard .public-rate-table thead .public-rate-detail-column ~ th { width: 3.25rem; }
+  .public-dashboard .public-rate-table thead .public-rate-detail-column ~ th:nth-last-child(3) { width: 3.375rem; }
+  .public-dashboard .public-rate-table thead .public-rate-detail-column ~ th:last-child { width: 3.125rem; }
+  .public-dashboard .public-rate-table :is(th, td):nth-last-child(-n + 3) { padding-inline: 0.125rem; }
+  .public-dashboard .public-rate-table tbody td:nth-last-child(-n + 3) { font-size: 0.8125rem; white-space: normal; }
+  .public-dashboard .public-bar { min-inline-size: 0; }
 }
 .public-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem; margin-top: 0.5rem; }
 .public-buckets dt { color: var(--color-muted); font-size: 0.8125rem; }
@@ -36,15 +67,11 @@
   .public-regional-overview.ws-surface-body { padding: 0; }
 }
 @media (width >= 1024px) {
+  .public-dashboard .public-weather-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); min-block-size: var(--plot-height); }
   .public-regional-overview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr); gap: 0.75rem 1.5rem; }
   .public-regional-overview > .ws-surface-body { padding: 0; border: 0; }
   .public-province-map { grid-row: 1 / span 3; display: grid; grid-template-rows: subgrid; }
   .public-regions { grid-column: 2; grid-row: 2 / span 2; align-self: start; }
-  .public-regions .ws-table :is(th, td) { padding-inline: 0.375rem; }
-  .public-regions .ws-table thead th { white-space: normal; }
-  .public-regions .ws-table tbody th { overflow-wrap: break-word; }
-  .public-regions .public-rate { display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; min-width: 0; }
-  .public-regions .public-bar { flex: none; min-width: 0; }
   .public-province-map .public-map-frame { height: 30rem; margin-top: 0; }
   .public-province-map .public-map-legend { margin-top: 0; }
 }

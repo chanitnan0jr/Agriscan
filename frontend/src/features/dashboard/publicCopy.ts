@@ -21,6 +21,7 @@ const en = {
   coContamination: 'Co-contamination', weather: 'Environmental conditions',
   region: 'Region', province: 'Province', commodity: 'Commodity', toxin: 'Toxin',
   samples: 'Samples', tested: 'Tested', positive: 'Positive', rate: 'Positive share',
+  showAll: 'Show all {count} · {section}', showTop: 'Show {limit} of {count} · {section}',
   dominantToxin: 'Dominant toxin',
   noData: 'No published data in this section.',
   avgToxins: 'Average toxins per sample', twoPlus: 'Two or more toxins', threePlus: 'Three or more toxins',
@@ -30,6 +31,8 @@ const en = {
   location: 'Location', temperature: 'Air temperature (°C)', humidity: 'Humidity (%)',
   rain: 'Precipitation (mm/h)', soil: 'Soil temperature (°C)', rainTotal: 'Total precipitation (mm)',
   daily: 'Daily readings', date: 'Date', weatherCached: 'Cached weather',
+  weatherLoading: 'Loading weather charts…',
+  weatherChartUnavailable: 'Weather charts couldn’t load, but you can still view the daily readings below.',
   weatherUnavailable: 'Weather data is not included in this snapshot.',
 }
 
@@ -56,6 +59,7 @@ export const publicCopy = {
     coContamination: 'การปนเปื้อนร่วม', weather: 'สภาพแวดล้อม',
     region: 'ภูมิภาค', province: 'จังหวัด', commodity: 'สินค้า', toxin: 'สารพิษ',
     samples: 'ตัวอย่าง', tested: 'ตรวจ', positive: 'ตรวจพบ', rate: 'สัดส่วนที่ตรวจพบ',
+    showAll: 'แสดงทั้งหมด {count} · {section}', showTop: 'แสดง {limit} จาก {count} · {section}',
     dominantToxin: 'สารพิษเด่น',
     noData: 'ไม่มีข้อมูลที่เผยแพร่ในส่วนนี้',
     avgToxins: 'จำนวนสารพิษเฉลี่ยต่อตัวอย่าง', twoPlus: 'ตั้งแต่สองสารขึ้นไป', threePlus: 'ตั้งแต่สามสารขึ้นไป',
@@ -65,6 +69,8 @@ export const publicCopy = {
     location: 'สถานที่', temperature: 'อุณหภูมิอากาศ (°C)', humidity: 'ความชื้น (%)',
     rain: 'ปริมาณฝน (มม./ชม.)', soil: 'อุณหภูมิพื้นผิว (°C)', rainTotal: 'ปริมาณฝนรวม (มม.)',
     daily: 'ค่ารายวัน', date: 'วันที่', weatherCached: 'สภาพอากาศจากแคช',
+    weatherLoading: 'กำลังโหลดกราฟสภาพอากาศ…',
+    weatherChartUnavailable: 'โหลดกราฟสภาพอากาศไม่ได้ ดูค่ารายวันด้านล่าง',
     weatherUnavailable: 'ข้อมูลชุดนี้ไม่มีข้อมูลสภาพอากาศ',
   },
 } satisfies Record<Locale, Record<keyof typeof en, string>>

@@ -15,6 +15,8 @@ The internal `/dashboard` route uses the layout and components from AgriScan Pro
 - A heatmap cell shows its share and, as `n=`, its number of samples.
 - `—` (`PublicValue`) stands only for a value that does not exist: an empty heatmap cell or a missing weather reading. Screen readers hear "No data".
 - The province map and internal atlas share their boundaries and rate colours. The public map fades and dashes groups with fewer than five samples and shows their full counts and rates in tooltips. A dotted border marks provinces without data. The tables list every published group and its figures. A file without samples shows zeros in the summary and `noData` in the sections.
+- The rate tables sort by share, with groups below five samples last and their bars faded. Tables with more than ten rows have a control to show all rows. The province table uses the same figures as the map.
+- Weather plots load when daily readings are present. Air and soil temperature share a scale, while humidity and precipitation each have their own. Null readings and missing days break the lines. If the file of the plots does not load, a sentence points to the daily table and the rest of the page stays. The collapsed daily table contains the published readings.
 - One notice, also in the guide, says that a rate from only a few samples says little.
 - `__fixtures__/publicSnapshot.json` is a file as the command writes it, checked with `check_sections` of `scripts/ci/snapshot.py`.
 
