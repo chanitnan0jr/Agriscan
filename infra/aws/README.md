@@ -268,6 +268,7 @@ finish_cutover
 
 - [ ] ตรวจว่า PostgreSQL ใช้ EBS ที่ตรงกับ output หลัง reboot และ DLM สร้าง snapshot สำเร็จ
 - [ ] ตรวจว่า SSM อ่านได้เฉพาะ parameter ของ stack และ API ปฏิเสธ origin secret ผิด
+- [ ] สร้าง Administrator คนแรกตามข้อ 7 ของ [เตรียม EC2 ก่อน deploy ครั้งแรก](../../doc/TechStack/CICD.md#เตรียม-ec2-ก่อน-deploy-ครั้งแรก) และเข้าสู่ระบบได้
 - [ ] ตรวจหน้า SPA, OAuth, Guest snapshot v2, API scope และ `/health` ผ่าน CloudFront
 - [ ] ตรวจ CPU, memory, disk มีข้อมูลจริงใน CloudWatch และทดสอบรับ SNS
 - [ ] ซ้อมกู้ S3 และ EBS เทียบยอดและบันทึกเวลากู้คืนจริง

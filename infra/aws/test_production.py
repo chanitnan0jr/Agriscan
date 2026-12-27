@@ -19,6 +19,7 @@ NOT_PASSED_ON = {
         "PORT": "the container listens on the default 8080",
         "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
         "BACKUP_REQUEST_FILE": "the path of the mounted folder",
+        "LEGACY_DATABASE_URL": "only for one run of import-legacy, given with docker compose run -e",
     },
     "docker-compose.yml": {
         "DATABASE_URL": "fixed host, port and sslmode, with PGUSER, PGPASSWORD and PGDATABASE passed separately",
@@ -27,6 +28,7 @@ NOT_PASSED_ON = {
         "SNAPSHOT_PREFIX": "publish-snapshot writes the manifest to the fixed folder v2",
         "BACKUP_REQUEST_FILE": "no backups on a local computer",
         "BACKUP_DEBOUNCE": "no backups on a local computer",
+        "LEGACY_DATABASE_URL": "only for one run of import-legacy, given with docker compose run -e",
         "BACKUP_MAX_WAIT": "no backups on a local computer",
     },
 }
