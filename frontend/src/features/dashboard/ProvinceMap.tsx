@@ -39,6 +39,7 @@ const geoData: FeatureCollection<MultiPolygon, ProvinceMetadata> = {
   })),
 }
 
+const provinceKeys = new Set(geoData.features.map((feature) => feature.properties.key))
 const noSelection: readonly string[] = []
 
 type Props = {
@@ -56,7 +57,11 @@ export default function ProvinceMap({ rows, selected = noSelection, countMax, on
   const map = useRef<LeafletMap | null>(null)
   const cleanupMap = useRef<(() => void) | null>(null)
   const geoLayer = useRef<GeoJSONLayer<ProvinceMetadata, MultiPolygon> | null>(null)
+  const fittedChoice = useRef('')
   const data = useMemo(() => new Map<string | undefined, MapProvince>(rows.map((row) => [provinceKey(row.province), row])), [rows])
+  const selectedKeys = useMemo(() => new Set(selected.map(provinceKey)), [selected])
+  const knownChoice = [...selectedKeys].filter((key) => provinceKeys.has(key)).sort().join(',')
+  const choice = selected.length > 0 && !knownChoice ? null : knownChoice
 
   const mountMap = useCallback((el: HTMLDivElement | null) => {
     if (!el) {
@@ -89,6 +94,7 @@ export default function ProvinceMap({ rows, selected = noSelection, countMax, on
     const observer = new ResizeObserver(() => instance.invalidateSize({ pan: false }))
     observer.observe(el)
     map.current = instance
+    fittedChoice.current = ''
     cleanupMap.current = () => {
       el.removeEventListener('pointerdown', syncDragging, true)
       observer.disconnect()
@@ -116,7 +122,6 @@ export default function ProvinceMap({ rows, selected = noSelection, countMax, on
 
   // Every rebuilt layer needs its colours, even if only the tooltip language or click handler changed.
   useEffect(() => {
-    const selectedKeys = new Set(selected.map(provinceKey))
     geoLayer.current?.setStyle((feature): PathOptions => {
       const key = feature?.properties.key
       const row = data.get(key)
@@ -129,11 +134,32 @@ export default function ProvinceMap({ rows, selected = noSelection, countMax, on
         dashArray: dashArray(row, noDataLabel),
       }
     })
-  }, [data, selected, countMax, locale, onSelect, smallGroupHint, noDataLabel, scrollOnTouch])
+  }, [data, selectedKeys, countMax, locale, onSelect, smallGroupHint, noDataLabel, scrollOnTouch])
+
+  useEffect(() => {
+    if (choice === null || choice === fittedChoice.current) return
+    fittedChoice.current = choice
+    geoLayer.current?.invoke('closeTooltip')
+    if (!choice) {
+      map.current?.fitBounds(thailandBounds, { animate: false })
+      return
+    }
+    const keys = new Set(choice.split(','))
+    const bounds = geoJSON<ProvinceMetadata, MultiPolygon>(geoData, {
+      filter: (feature) => keys.has(feature.properties.key),
+    }).getBounds()
+    // Leave room for the layer picker above and the zoom buttons below.
+    map.current?.fitBounds(bounds, { paddingTopLeft: [24, 64], paddingBottomRight: [24, 72], maxZoom: 8, animate: false })
+  }, [choice, scrollOnTouch])
+
+  const resetView = () => {
+    geoLayer.current?.invoke('closeTooltip')
+    map.current?.fitBounds(thailandBounds, { animate: false })
+  }
 
   return <>
     <div ref={mountMap} className="absolute inset-0 h-full w-full" />
-    <MapZoomButtons map={map} />
+    <MapZoomButtons map={map} onReset={resetView} />
   </>
 }
 
@@ -160,11 +186,11 @@ function mapFill(row: MapProvince | undefined, countMax: number | undefined) {
   return chartVar('risk-' + riskLevel(row.positive_pct))
 }
 
-function MapZoomButtons({ map }: { map: RefObject<LeafletMap | null> }) {
+function MapZoomButtons({ map, onReset }: { map: RefObject<LeafletMap | null>; onReset: () => void }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   return <div className="dash-map-zoom">
-    <button type="button" className="ws-control" aria-label={t.resetView} onClick={() => map.current?.fitBounds(thailandBounds)}><LocateFixed aria-hidden="true" className="size-4" /></button>
+    <button type="button" className="ws-control" aria-label={t.resetView} onClick={onReset}><LocateFixed aria-hidden="true" className="size-4" /></button>
     <button type="button" className="ws-control" aria-label={t.zoomOut} onClick={() => map.current?.zoomOut()}><Minus aria-hidden="true" className="size-4" /></button>
     <button type="button" className="ws-control" aria-label={t.zoomIn} onClick={() => map.current?.zoomIn()}><Plus aria-hidden="true" className="size-4" /></button>
   </div>

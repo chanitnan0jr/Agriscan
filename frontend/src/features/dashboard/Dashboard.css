@@ -182,6 +182,8 @@
 .dash-rank:empty { display: none; }
 
 /* Light theme keeps the normal OSM colours (legacy); dark theme uses a muted inverted basemap. */
+/* One line at 375 px, so that the zoom buttons do not cover the credit. */
+.dash-map .leaflet-control-attribution { font-size: 0.75rem; }
 .app-dark .dash-map .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.75) contrast(0.9); }
 
 /* Environmental Analysis, Regional Risk Atlas and Ranking (legacy parity). */

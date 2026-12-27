@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Browser, Map as LeafletMap } from 'leaflet'
-import { MemoryRouter, useLocation } from 'react-router'
+import { Browser, latLngBounds, Map as LeafletMap } from 'leaflet'
+import { MemoryRouter, useLocation, useSearchParams } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useLocale } from '../../shared/i18n/locale'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
+import { DashboardFilters } from './DashboardFilters'
+import { parseDashboardCriteria } from './dashboardCriteria'
 import RegionalRiskMap from './RegionalRiskMap'
+import RegionalRiskRanking from './RegionalRiskRanking'
 
 const example = { region: 'Central', sample_count: 10, dominant_toxin: 'AFB1', dominant_commodity: 'Rice' }
 const rows = [
@@ -55,6 +58,65 @@ function open(options: Options = {}) {
 
 afterEach(() => vi.restoreAllMocks())
 
+const regional = {
+  provinces: [makeRow('Songkhla', 10, 100), makeRow('Chiang Mai', 3, 30), makeRow('Bangkok', 5, 50)],
+  regions: [],
+}
+const country = latLngBounds([5.6, 97.3], [20.5, 105.7])
+const songkhla = latLngBounds([6.2979, 100.0306], [7.9388, 101.1056])
+const chiangMai = latLngBounds([17.2494, 98.0835], [20.1528, 99.5902])
+
+function RoutedAtlas() {
+  const [search, setSearch] = useSearchParams()
+  const { criteria, query, valid } = parseDashboardCriteria(search)
+  return <>
+    <DashboardFilters criteria={criteria} valid={valid} onApply={setSearch} />
+    <RegionalRiskMap rows={regional.provinces} province={criteria.province} query={query} scope="own_samples"
+      token="lab-token" byCount={false} onModeChange={() => {}} />
+    <RegionalRiskRanking regional={regional} province={criteria.province} query={query} byCount={false} />
+    <RouteState />
+  </>
+}
+
+it.each(['map', 'ranking', 'chip', 'clear filters'] as const)('fits the province choice from the URL after using the %s', async (control) => {
+  const css = Browser.svg
+  Reflect.set(Browser, 'svg', true)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(480)
+  const fit = vi.spyOn(LeafletMap.prototype, 'fitBounds')
+  const view = render(<LocaleProvider><MemoryRouter initialEntries={['/dashboard?province=Songkhla']}>
+    <RoutedAtlas />
+  </MemoryRouter></LocaleProvider>)
+  try {
+    const map = fit.mock.contexts[0]
+    if (!(map instanceof LeafletMap)) throw new Error('expected a Leaflet map')
+    expect(map.getBounds().contains(songkhla)).toBe(true)
+    expect(map.getBounds().contains(chiangMai)).toBe(false)
+    const user = userEvent.setup()
+    if (control === 'map') {
+      const province = view.container.querySelector('path[fill="var(--dashboard-chart-risk-medium)"]')
+      if (!province) throw new Error('expected Chiang Mai boundary')
+      fireEvent.click(province)
+    }
+    if (control === 'ranking') await user.click(screen.getByRole('link', { name: /Chiang Mai/ }))
+    if (control === 'chip') await user.click(screen.getByRole('button', { name: 'Remove Songkhla' }))
+    if (control === 'clear filters') await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+
+    if (control === 'map' || control === 'ranking') {
+      expect(screen.getByTestId('search')).toHaveTextContent('?province=Chiang+Mai&province=Songkhla')
+      expect(map.getBounds().contains(songkhla)).toBe(true)
+      expect(map.getBounds().contains(chiangMai)).toBe(true)
+    } else {
+      expect(screen.getByTestId('search')).toBeEmptyDOMElement()
+      expect(screen.queryByRole('button', { name: 'Remove Songkhla' })).not.toBeInTheDocument()
+      expect(map.getBounds().contains(country)).toBe(true)
+    }
+  } finally {
+    view.unmount()
+    Reflect.set(Browser, 'svg', css)
+  }
+})
+
 it('renders local province geometry, styled from current detection rates, and navigates by province', () => {
   const view = open()
   const overlay = view.container.querySelector('.leaflet-overlay-pane')
@@ -89,7 +151,12 @@ it('uses count intensity and keeps it, its legend and the ranking when a weather
   const data = { location: { label: 'Ayutthaya' }, summary: { temperature_c: 29.36, relative_humidity_pct: null,
     precipitation_mm_hour: 0, precipitation_total_mm: 0, soil_temperature_c: 27.5 }, points: [] }
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'fresh', data }))
+  const fit = vi.spyOn(LeafletMap.prototype, 'fitBounds')
   const view = open({ byCount: true, province: ['Ayutthaya'], query: 'province=Ayutthaya' })
+  const map = fit.mock.contexts[0]
+  if (!(map instanceof LeafletMap)) throw new Error('expected a Leaflet map')
+  map.setView([18, 101], 8, { animate: false })
+  const bounds = map.getBounds()
   expect(view.container.querySelector('path[stroke-width="2.5"]')).toHaveAttribute('fill', 'var(--dashboard-chart-heat-0)')
   expect(view.container.querySelector('path[fill="var(--dashboard-chart-count-5)"]')).toBeInTheDocument()
   expect(view.container.querySelector('path[fill="var(--dashboard-chart-count-3)"]')).toBeInTheDocument()
@@ -104,6 +171,7 @@ it('uses count intensity and keeps it, its legend and the ranking when a weather
   expect(selector).toHaveValue('temperature_c')
   expect(view.onModeChange).not.toHaveBeenCalled()
   expect(colors()).toEqual(before)
+  expect(map.getBounds()).toEqual(bounds)
   expect(screen.getByText('Color mapped to positive sample count per province')).toHaveClass('db-sub-strong')
   expect(view.container.querySelectorAll('.db-legend i[data-count]')).toHaveLength(5)
   expect(await screen.findByText('29.36')).toBeVisible()
@@ -142,7 +210,12 @@ it('keeps map fullscreen and zoom controls functional in supported browsers', as
     observe = observe
     disconnect = disconnect
   })
+  const fit = vi.spyOn(LeafletMap.prototype, 'fitBounds')
   const view = open()
+  const map = fit.mock.contexts[0]
+  if (!(map instanceof LeafletMap)) throw new Error('expected a Leaflet map')
+  map.setView([18, 101], 8, { animate: false })
+  const bounds = map.getBounds()
   const section = screen.getByRole('region', { name: 'Regional Risk Atlas' }).closest<HTMLElement>('[data-map-shell]') as HTMLElement
   let current: HTMLElement | null = null
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => current })
@@ -156,6 +229,7 @@ it('keeps map fullscreen and zoom controls functional in supported browsers', as
   await user.click(screen.getByRole('button', { name: 'Fullscreen map' }))
   expect(screen.getByRole('button', { name: 'Close' })).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(map.getBounds()).toEqual(bounds)
   await user.click(screen.getByRole('button', { name: 'Close' }))
   expect(screen.getByRole('button', { name: 'Fullscreen map' })).toBeVisible()
   Object.defineProperty(section, 'requestFullscreen', { configurable: true, value: () => Promise.reject(new Error('not available')) })
@@ -163,7 +237,7 @@ it('keeps map fullscreen and zoom controls functional in supported browsers', as
   expect(screen.getByRole('alert')).toHaveTextContent('Fullscreen is unavailable.')
   const zoomIn = vi.spyOn(LeafletMap.prototype, 'zoomIn')
   const zoomOut = vi.spyOn(LeafletMap.prototype, 'zoomOut')
-  const fit = vi.spyOn(LeafletMap.prototype, 'fitBounds')
+  fit.mockClear()
   await user.click(screen.getByRole('button', { name: 'Reset map view' }))
   expect(fit).toHaveBeenCalled()
   expect(fit.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ _southWest: expect.objectContaining({ lat: 5.6, lng: 97.3 }) }))
@@ -201,7 +275,7 @@ it('sizes the map on mount, listens to resizes, and hardens the leaflet options'
     observe() {}
     disconnect() {}
   })
-  const view = open()
+  const view = open({ province: [] })
   const map = fit.mock.instances[0] as unknown as LeafletMap & { options: { scrollWheelZoom: boolean; zoomAnimation: boolean; zoomControl: boolean } }
   expect(map.options.scrollWheelZoom).toBe(false)
   expect(map.options.zoomAnimation).toBe(false)
