@@ -21,8 +21,10 @@ const mockList = vi.mocked(listImportJobs)
 const onOpen = vi.fn()
 const signInAgain = vi.fn()
 
+let client: QueryClient
+
 function renderHistory({ showPerson = true } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   render(
     <QueryClientProvider client={client}><LocaleProvider>
       <ImportHistory token="test-token" showPerson={showPerson} onOpen={onOpen} signInAgain={signInAgain} />
@@ -222,8 +224,9 @@ it('says when nothing was imported yet', async () => {
   mockList.mockResolvedValue({ items: [], next_before: null })
   renderHistory()
   await pass(0)
-  expect(screen.getByText('No files have been imported yet.')).toBeVisible()
-  expect(screen.queryByRole('table')).toBeNull()
+  const note = screen.getByText('No files have been imported yet.')
+  expect(note).toBeVisible()
+  expect(note.nextElementSibling).toBeNull() // no empty frame
 })
 
 it('offers another try, or sign-in when the session ended', async () => {
@@ -234,4 +237,73 @@ it('offers another try, or sign-in when the session ended', async () => {
   await pass(0)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
   expect(signInAgain).toHaveBeenCalledOnce()
+})
+
+const unavailable = () => new ApiError(503, 'SERVICE_UNAVAILABLE', '')
+const reloadHistory = async () => {
+  await act(async () => { void client.refetchQueries() })
+  await pass(0)
+}
+
+it('keeps the list when loading it again fails, and retries', async () => {
+  mockList.mockResolvedValue({ items: [job], next_before: null })
+  const user = renderHistory()
+  await pass(0)
+  mockList.mockRejectedValueOnce(unavailable())
+  await reloadHistory()
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(screen.getByText('new.csv')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  await pass(0)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('new.csv')).toBeVisible()
+})
+
+it.each([401, 403])('takes the list away when loading it again answers %i', async (status) => {
+  mockList.mockResolvedValue({ items: [job], next_before: 12 })
+  renderHistory()
+  await pass(0)
+  mockList.mockRejectedValueOnce(new ApiError(status, 'X', ''))
+  await reloadHistory()
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+})
+
+it('leads back to the newest page when the older one fails to load', async () => {
+  mockList.mockImplementation(async (before) => {
+    if (before === null) return { items: [job], next_before: 12 }
+    throw unavailable()
+  })
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  await pass(0)
+  expect(screen.getByText('new.csv')).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it.each([401, 403])('takes the paging away with the rows when an older page answers %i on reload', async (status) => {
+  let rejected = false
+  mockList.mockImplementation(async (before) => {
+    if (before === null) return { items: [job], next_before: 12 }
+    if (rejected) throw new ApiError(status, 'X', '')
+    return { items: [update], next_before: null }
+  })
+  const user = renderHistory()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  await pass(0)
+  expect(screen.getByText('results.xlsx')).toBeVisible()
+  rejected = true
+  await reloadHistory()
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
 })

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
+import { classifyFailure, isAccessRejected } from '../../shared/api/client'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { choiceCopy } from '../../shared/i18n/sampleLabels'
@@ -210,8 +211,8 @@ function DetailStats({ detail, tones }: { detail: SampleDetail; tones: ToneCount
   )
 }
 
-function DetailContent({ query, criteria, onApproved }: {
-  query: UseQueryResult<SampleDetail>; criteria: URLSearchParams; onApproved: (saved: SampleDetail) => void
+function DetailContent({ query, detail, criteria, onApproved }: {
+  query: UseQueryResult<SampleDetail>; detail: SampleDetail | undefined; criteria: URLSearchParams; onApproved: (saved: SampleDetail) => void
 }) {
   const { locale } = useLocale()
   const t = sampleCopy[locale]
@@ -227,26 +228,28 @@ function DetailContent({ query, criteria, onApproved }: {
       </div>
     )
   }
-  if (query.isError) return <SampleError error={query.error} onRetry={() => { void query.refetch() }} onSignIn={signInAgain} />
+  const failure = query.error && <SampleError error={query.error} onRetry={() => { void query.refetch() }} onSignIn={signInAgain} />
+  if (!detail) return failure
 
-  const tones = countResultTones(query.data.mycotoxin_results)
+  const tones = countResultTones(detail.mycotoxin_results)
 
   return (
     <div className="ws-stack">
-      <DetailStats detail={query.data} tones={tones} />
+      {failure}
+      <DetailStats detail={detail} tones={tones} />
       <div className="sample-detail-grid">
         <div className="sample-detail-main">
-          <KeyInfo detail={query.data} />
+          <KeyInfo detail={detail} />
           <ResultsTable
-            detail={query.data}
+            detail={detail}
             tones={tones}
             criteria={criteria}
-            editable={canEditSample(editScope, userId, query.data.recorded_by_id)}
+            editable={canEditSample(editScope, userId, detail.recorded_by_id)}
           />
         </div>
         <aside className="sample-detail-aside">
-          {(canAdvanceProcess || canReverseProcess) && <ProcessApproval detail={query.data} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
-          <ProcessTimeline logs={query.data.process_logs} flagged={query.data.status === 'flagged'} />
+          {(canAdvanceProcess || canReverseProcess) && <ProcessApproval detail={detail} onSaved={onApproved} onReload={() => { void query.refetch() }} />}
+          <ProcessTimeline logs={detail.process_logs} flagged={detail.status === 'flagged'} />
         </aside>
       </div>
     </div>
@@ -287,7 +290,9 @@ function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams 
   const client = useQueryClient()
   const queryKey = ['sample-detail', scope, id]
   const query = useQuery({ queryKey, queryFn: ({ signal }) => getSample(id, token, signal) })
-  const detail = query.data
+  // A failed reload keeps the sample on screen, unless the access is gone or the sample itself is.
+  const gone = isAccessRejected(query.error) || classifyFailure(query.error).kind === 'missing'
+  const detail = gone ? undefined : query.data
   const meta = detail ? (
     <>
       <span className="ws-status" data-tone={detail.status}>
@@ -316,7 +321,7 @@ function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams 
         actions={<DetailActions id={id} criteria={criteria} detail={detail} />}
       />
       <SampleNotice />
-      <DetailContent query={query} criteria={criteria} onApproved={approved} />
+      <DetailContent query={query} detail={detail} criteria={criteria} onApproved={approved} />
     </>
   )
 }

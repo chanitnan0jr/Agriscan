@@ -2,6 +2,7 @@ import { AlertTriangle, Check, CheckCircle2, CircleMinus, Clock, Download, Eye, 
 import { lazy, Suspense, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, useSearchParams } from 'react-router'
+import { isAccessRejected } from '../../shared/api/client'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { stateLabel } from '../../shared/i18n/sampleLabels'
@@ -520,10 +521,12 @@ export default function SamplesPage() {
   } else if (filterOptions.isError) {
     optionsState = { status: 'error', retry: () => { void filterOptions.refetch() } }
   }
+  // A failed reload keeps what was loaded, unless it says the access is gone.
+  const loaded = isAccessRejected(result.error) ? undefined : result.data
   // The counts cover every status, unlike `total`, which follows the status filter for the table.
-  const counts = criteria && result.isSuccess && !result.isPlaceholderData ? result.data.status_counts : null
+  const counts = criteria && loaded && !result.isPlaceholderData ? loaded.status_counts : null
   const stats = counts && { total: counts.pending + counts.in_progress + counts.completed + counts.flagged, counts }
-  const count = criteria && result.isSuccess ? { shown: result.data.data.length, total: result.data.total } : null
+  const count = criteria && loaded ? { shown: loaded.data.length, total: loaded.total } : null
   const filtered = criteria !== null && sampleFilterFields.some((field) => criteria.has(field))
 
   let body: ReactNode
@@ -541,21 +544,26 @@ export default function SamplesPage() {
         <output className="text-sm font-semibold text-muted">{t.loading}</output>
       </div>
     )
-  } else if (result.isError) {
-    body = <div className="mt-3"><SampleError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={signInAgain} /></div>
   } else {
-    const { data, total, page, page_size } = result.data
-    const pages = Math.max(1, Math.ceil(total / page_size))
-    if (total === 0) {
-      body = <EmptyState filtered={filtered} criteria={criteria} />
-    } else if (page > pages && !result.isPlaceholderData) {
-      // In the body, not instead of the page: an open pop-up has to stay mounted.
-      body = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
-    } else {
-      body = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
-        updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} editScope={editScope} userId={userId}
-        canExport={canExport} canSelect={canDelete} onSize={changePageSize} />
+    const failure = result.error && (
+      <div className="mt-3"><SampleError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={signInAgain} /></div>
+    )
+    let list: ReactNode = null
+    if (loaded) {
+      const { data, total, page, page_size } = loaded
+      const pages = Math.max(1, Math.ceil(total / page_size))
+      if (total === 0) {
+        list = <EmptyState filtered={filtered} criteria={criteria} />
+      } else if (page > pages && !result.isPlaceholderData) {
+        // In the body, not instead of the page: an open pop-up has to stay mounted.
+        list = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
+      } else {
+        list = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
+          updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} editScope={editScope} userId={userId}
+          canExport={canExport} canSelect={canDelete} onSize={changePageSize} />
+      }
     }
+    body = <>{failure}{list}</>
   }
 
   const tools = (
@@ -566,7 +574,7 @@ export default function SamplesPage() {
   )
 
   return (
-    <BulkDeleteProvider token={token} updating={result.isPlaceholderData} rowIds={result.data?.data.map((row) => row.sample_id) ?? []} onSignIn={signInAgain}>
+    <BulkDeleteProvider token={token} updating={result.isPlaceholderData} rowIds={loaded?.data.map((row) => row.sample_id) ?? []} onSignIn={signInAgain}>
     <section className="ws-page">
       <PageHeading
         title={t.title}

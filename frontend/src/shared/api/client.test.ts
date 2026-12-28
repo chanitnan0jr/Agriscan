@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiDownload, apiRequest, isCount, isNullableString, isPositiveInt, isStringList, onTokenUse } from './client'
+import { ApiError, apiDownload, apiRequest, isAccessRejected, isCount, isNullableString, isPositiveInt, isStringList, onTokenUse } from './client'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -281,5 +281,15 @@ describe('onTokenUse', () => {
     await apiRequest('/api/v1/samples', { accessToken: 'old' })
     expect(sentTokens(request)).toEqual(['Bearer second'])
     second()
+  })
+})
+
+describe('isAccessRejected', () => {
+  it.each([401, 403])('says HTTP %i takes the access away', (status) => {
+    expect(isAccessRejected(new ApiError(status, 'X', ''))).toBe(true)
+  })
+
+  it.each([new ApiError(404, 'X', ''), new ApiError(429, 'X', ''), new ApiError(503, 'X', ''), new Error('offline'), null])('leaves the access for %s', (error) => {
+    expect(isAccessRejected(error)).toBe(false)
   })
 })
