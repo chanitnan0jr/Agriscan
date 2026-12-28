@@ -649,6 +649,29 @@ func TestConcentrationHeadingShapeWithSingleRowTitles(t *testing.T) {
 		{"two texts in one group", "AFB1,", "LAB-0,RT,Amount", "", true},
 		{"text on both sides of a blank", "AFB1,,", "LAB-0,RT,,Amount", "", true},
 		{"no sample label and a number elsewhere", "AFB1,DON", ",abc,5", "", false},
+		{"blank ID with a dash", "AFB1", ",-", "", false},
+		{"blank ID with text under two toxins", "AFB1,DON", ",N/A,N/A", "", false},
+		{"Thai ID with text", "AFB1", "ข้าว,N/A", "", false},
+		{"the titles again", "AFB1", "sample_id,AFB1", "", false},
+		{"the titles again in small letters and with spaces", "AFB1", "sample_id, afb1 ", "", false},
+		{"blank ID with a mark between spaces", "AFB1", ", n/a ", "", false},
+		{"two marks for no value in one group", "AFB1,", ",N/A,-", "", false},
+		{"a mark and a label in one group", "AFB1,", "LAB-0,N/A,RT", "", true},
+		{"the title and a label in one group", "AFB1,", "LAB-0,AFB1,RT", "", true},
+		{"a label and a mark in one group", "AFB1,", "LAB-0,RT,-", "", true},
+		{"a label and the title in one group", "AFB1,", "LAB-0,RT,AFB1", "", true},
+		{"a label and a mark in two groups", "AFB1,DON,", "LAB-0,abc,N/A,-", "", false},
+		{"blank ID with a question mark", "AFB1", ",?", "", false},
+		{"Name with a mark for no value", "AFB1", "Name,N/A", "", false},
+		{"the titles again under two toxins", "AFB1,DON", "sample_id,AFB1,DON", "", false},
+		{"the same title three times in one group", "AFB1,AFB1", "LAB-0,AFB1,AFB1", "", false},
+		{"blank ID with a unit that is not read", "AFB1", ",Final Conc. (ppm)", "", true},
+		{"Thai label with an unknown concentration", "AFB1", "รหัส,Conc.", "", true},
+		{"blank ID with only a retention time", "AFB1,DON", ",RT,RT", "", true},
+		{"blank ID with a dash and a label", "AFB1,DON", ",-,RT", "", true},
+		{"blank ID with a Thai label", "AFB1", ",ความเข้มข้น", "", true},
+		{"blank ID with an error of the spreadsheet", "AFB1", ",#VALUE!", "", false},
+		{"blank ID with marks for no value", "AFB1,AFB2,DON,NIV,PAT,CIT", ",na,N.A.,NaN,Null,none,undefined", "", false},
 		{"text and number in one group", "AFB1,", "LAB-0,abc,1e-5", "B1:C1", false},
 		{"text and LOD in one group", "AFB1,", "LAB-0,abc,<0.01", "B1:C1", false},
 	}
@@ -2117,5 +2140,15 @@ func TestMissingColumnsNameOnlyThoseThatLack(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFirstRowWithoutAValueLeavesTheOthers(t *testing.T) {
+	for _, first := range []string{",-", "ข้าว,N/A", "sample_id,AFB1"} {
+		parsed, err := parseFile("a.csv", strings.NewReader("sample_id,AFB1\n"+first+"\nLAB-2,7\n"), ModeUpdate, 1<<20)
+		if err != nil || len(parsed.FailedRows) != 1 || parsed.FailedRows[0].RowNumber != 2 ||
+			len(parsed.ValidRows) != 1 || parsed.ValidRows[0].SampleID != "LAB-2" || parsed.ValidRows[0].Results[0].Value != "7" {
+			t.Errorf("%q: err %v, result %+v", first, err, parsed)
+		}
 	}
 }

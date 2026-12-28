@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/xuri/excelize/v2"
@@ -699,11 +700,11 @@ func isSampleHeaderGroup(title string) bool {
 // titles, never a number under a toxin. A label it cannot place still marks the row,
 // so that a retention time is refused instead of stored as a concentration.
 func isTwoRowSubHeader(top, bottom []string) bool {
-	var sampleLabel, verticalSampleLabel, instrumentLabel, toxinText, twoTexts bool
+	var sampleLabel, verticalSampleLabel, instrumentLabel, toxinLabel, twoTexts bool
 	var title string
-	var toxinGroup, startsWithText bool
-	for i, cell := range bottom {
-		label := cellAt(top, i)
+	var toxinGroup, startsWithText, groupLabel bool
+	for i := range bottom {
+		label, cell := cellAt(top, i), cellAt(bottom, i)
 		sub := samples.NormalizeHeaderToken(cell)
 		newGroup := label != "" && label != title
 		if newGroup {
@@ -715,11 +716,14 @@ func isTwoRowSubHeader(top, bottom []string) bool {
 			if err == nil && !toxin.IsBelowLOD {
 				return false
 			}
+			// A mark for a missing value or the title once more is a row to report, not a label.
+			isLabel := err != nil && !isNoValue(cell) && !strings.EqualFold(cell, title)
 			if newGroup {
-				startsWithText = err != nil
+				startsWithText, groupLabel = err != nil, false
 			}
-			toxinText = toxinText || err != nil
-			twoTexts = twoTexts || err != nil && startsWithText && !newGroup
+			groupLabel = groupLabel || isLabel
+			toxinLabel = toxinLabel || isLabel
+			twoTexts = twoTexts || err != nil && groupLabel && startsWithText && !newGroup
 			continue
 		}
 		if isSampleHeaderGroup(title) && (sub == "name" || metadataAliases[sub] == colSampleID) {
@@ -734,7 +738,19 @@ func isTwoRowSubHeader(top, bottom []string) bool {
 			instrumentLabel = true
 		}
 	}
-	return twoTexts || (sampleLabel || verticalSampleLabel) && toxinText || sampleLabel && instrumentLabel
+	return twoTexts || (sampleLabel || verticalSampleLabel) && toxinLabel || sampleLabel && instrumentLabel
+}
+
+// isNoValue tells a mark that people and spreadsheets write for a missing value from a label.
+func isNoValue(cell string) bool {
+	if strings.HasPrefix(cell, "#") || !strings.ContainsFunc(cell, unicode.IsLetter) {
+		return true
+	}
+	switch strings.ToLower(cell) {
+	case "n/a", "na", "n.a.", "nan", "null", "none", "undefined":
+		return true
+	}
+	return false
 }
 
 func validCellText(val string) bool {
