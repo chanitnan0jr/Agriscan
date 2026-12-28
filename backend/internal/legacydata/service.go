@@ -17,6 +17,7 @@ import (
 const movedNote = "Added while the data was moved"
 
 var (
+	// In order of precedence. A flag takes priority over every process step.
 	validStatus = []string{"pending", "in_progress", "completed", "flagged"}
 	validUnit   = []string{"ug_kg", "ng_g", "ppb"}
 )
@@ -125,9 +126,14 @@ type Plan struct {
 	HeldSamples     []HeldSample
 	HeldResults     []HeldResult
 	AddedSteps      int
+	statusChanges   map[statusChange]int
 	NoRecorder      int
 	Unmatched       map[string]int
 	NoFoodFeed      []string
+}
+
+type statusChange struct {
+	from, to string
 }
 
 // OutSample is one destination samples row.
@@ -242,6 +248,7 @@ func Decide(snap Snapshot, existing map[string]bool, accounts map[string]int64) 
 	plan := Plan{Unmatched: map[string]int{}, Legacy: Counts{
 		Samples: len(snap.Samples), Results: len(snap.Results), Steps: len(snap.Steps), Found: len(idx.legacyFound),
 	}}
+	plan.statusChanges = make(map[statusChange]int)
 	for _, src := range snap.Samples {
 		decideSample(&plan, src, idx, existing, accounts)
 	}
@@ -299,6 +306,10 @@ func decideSample(plan *Plan, src LegacySample, idx indexed, existing map[string
 	}
 	kept, found := takeResults(plan, src, idx.resultsBy[src.ID])
 	steps, added := convertSteps(src, idx.stepsBy[src.ID], out.ScreeningResult != nil || kept > 0)
+	out.Status = movedStatus(src.Status, steps[len(steps)-1].State)
+	if out.Status != src.Status {
+		plan.statusChanges[statusChange{from: src.Status, to: out.Status}]++
+	}
 	plan.Steps = append(plan.Steps, steps...)
 	plan.AddedSteps += added
 	plan.Samples = append(plan.Samples, out)
@@ -386,7 +397,7 @@ func convertSample(src LegacySample, emails map[int64]string, accounts map[strin
 	}
 	out := OutSample{
 		SampleID: src.SampleID, SubType: sub, Region: region, Province: prov.Name, District: src.District,
-		CollectionDate: src.CollectionDate, Status: src.Status, CollectedBy: collected, AdditionalInfo: info,
+		CollectionDate: src.CollectionDate, CollectedBy: collected, AdditionalInfo: info,
 		RecordedByID: matchAccount(src.RecordedByID, emails, accounts), UpdatedByID: matchAccount(src.UpdatedByID, emails, accounts),
 		ReceivedAt: src.ReceivedAt, CreatedAt: src.CreatedAt, UpdatedAt: src.UpdatedAt,
 	}
@@ -525,6 +536,14 @@ func convertSteps(src LegacySample, steps []LegacyStep, hasOutcome bool) ([]OutS
 		out = append(out, OutStep{SampleID: src.SampleID, State: "completed", Notes: movedNote, CreatedAt: latestTime(src.UpdatedAt, src.ReceivedAt, last.CreatedAt)})
 	}
 	return out, len(out) - len(steps)
+}
+
+func movedStatus(old, lastState string) string {
+	next := samples.StatusForState(lastState)
+	if slices.Index(validStatus, next) > slices.Index(validStatus, old) {
+		return next
+	}
+	return old
 }
 
 func latestTime(a, b, c time.Time) time.Time {

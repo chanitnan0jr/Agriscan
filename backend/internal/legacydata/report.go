@@ -9,6 +9,13 @@ import (
 
 // Format writes the plain-text report. write only changes the first line.
 func Format(plan Plan, before, after Counts, write bool) string {
+	var lines []string
+	changed := 0
+	for change, n := range plan.statusChanges {
+		changed += n
+		lines = append(lines, fmt.Sprintf("Status change %s -> %s: %d", change.from, change.to, n))
+	}
+
 	var b strings.Builder
 	if write {
 		b.WriteString("Write run: data was written.\n")
@@ -28,10 +35,10 @@ func Format(plan Plan, before, after Counts, write bool) string {
 	fmt.Fprintf(&b, "Held back samples: %d\n", len(plan.HeldSamples))
 	fmt.Fprintf(&b, "Held back results: %d\n", len(plan.HeldResults))
 	fmt.Fprintf(&b, "Added process steps: %d\n", plan.AddedSteps)
+	fmt.Fprintf(&b, "Changed sample statuses: %d\n", changed)
 	fmt.Fprintf(&b, "Samples without a recorder: %d\n", plan.NoRecorder)
 	fmt.Fprintf(&b, "Samples without food or feed: %d\n", len(plan.NoFoodFeed))
 
-	var lines []string
 	for _, id := range plan.ExistingIDs {
 		lines = append(lines, "Already present: "+strconv.Quote(id))
 	}

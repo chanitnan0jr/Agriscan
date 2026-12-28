@@ -1,6 +1,7 @@
 package legacydata
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,35 @@ func TestFormatReportIsStableAndQuoted(t *testing.T) {
 	b := strings.Index(trial, `No account for "gone@old.th"`)
 	if a < 0 || b < 0 || a > b {
 		t.Fatalf("unmatched emails must be sorted:\n%s", trial)
+	}
+}
+
+func TestFormatGroupsStatusChanges(t *testing.T) {
+	t.Parallel()
+	var snap Snapshot
+	for i, status := range []string{"pending", "in_progress", "pending", "pending", "flagged", "completed"} {
+		src := baseSample()
+		src.ID, src.SampleID, src.Status = int64(i+1), "S-"+strconv.Itoa(i+1), status
+		if i == 3 {
+			src.ScreeningResult = nil
+			snap.Steps = []LegacyStep{{SampleDBID: src.ID, State: "analyzing"}}
+		}
+		snap.Samples = append(snap.Samples, src)
+	}
+	plan := Decide(snap, nil, nil)
+	trial := Format(plan, Counts{}, plan.Moved, false)
+	if !strings.Contains(trial, "Added process steps: 10\nChanged sample statuses: 4\n") {
+		t.Fatalf("status change total missing:\n%s", trial)
+	}
+	want := "Status change in_progress -> completed: 1\n" +
+		"Status change pending -> completed: 2\n" +
+		"Status change pending -> in_progress: 1\n"
+	if !strings.HasSuffix(trial, want) || strings.Count(trial, "Status change ") != 3 {
+		t.Fatalf("expected sorted status changes:\n%s", trial)
+	}
+	if trial != Format(Decide(snap, nil, nil), Counts{}, plan.Moved, false) ||
+		trimHeader(trial) != trimHeader(Format(plan, Counts{}, plan.Moved, true)) {
+		t.Fatal("status changes differ between runs")
 	}
 }
 

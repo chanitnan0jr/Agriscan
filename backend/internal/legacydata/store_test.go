@@ -43,6 +43,17 @@ func TestStoreMovesASampleAndKeepsEveryField(t *testing.T) {
 	if trimHeader(trial) != trimHeader(written) {
 		t.Fatalf("trial and write reports differ:\n%s\n%s", trial, written)
 	}
+	if n := count(t, ours, `SELECT count(*) FROM samples s
+		WHERE s.status <> 'flagged' AND (s.status = 'completed') IS DISTINCT FROM
+			(SELECT state = 'completed' FROM sample_process_logs WHERE sample_id = s.id ORDER BY id DESC LIMIT 1)`); n != 0 {
+		t.Errorf("%d moved samples disagree with their last step", n)
+	}
+	if n := count(t, ours, `SELECT count(*) FROM samples WHERE sample_id = 'S-TH' AND status = 'completed'`); n != 1 {
+		t.Errorf("expected one completed S-TH, got %d", n)
+	}
+	if !strings.Contains(written, "Changed sample statuses: 1\n") || !strings.Contains(written, "Status change pending -> completed: 1\n") {
+		t.Errorf("expected one status change for S-TH:\n%s", written)
+	}
 
 	detail, err := samples.NewPGStore(ours).GetBySampleID(ctx, "S-OK")
 	if err != nil {
@@ -123,6 +134,9 @@ func TestStoreMovesASampleAndKeepsEveryField(t *testing.T) {
 	}
 	if !strings.Contains(second, "Skipped samples already in the destination:") {
 		t.Fatalf("second report:\n%s", second)
+	}
+	if !strings.Contains(second, "Changed sample statuses: 0\n") || strings.Contains(second, "Status change ") {
+		t.Fatalf("skipped samples must not count as status changes:\n%s", second)
 	}
 
 	_ = ourDSN

@@ -67,6 +67,51 @@ func baseSample() LegacySample {
 	}
 }
 
+func TestDecideMovedStatus(t *testing.T) {
+	t.Parallel()
+	analyzing := []LegacyStep{
+		{ID: 1, SampleDBID: 1, State: "registered"},
+		{ID: 2, SampleDBID: 1, State: "preparing"},
+		{ID: 3, SampleDBID: 1, State: "prepared"},
+		{ID: 4, SampleDBID: 1, State: "analyzing"},
+	}
+	completed := []LegacyStep{{ID: 1, SampleDBID: 1, State: "completed"}}
+	results := []LegacyResult{{SampleDBID: 1, Toxin: "AFB1", Unit: "ug_kg", Value: ptr("0")}}
+	for _, tc := range []struct {
+		old, noSteps, analyzing, completed, results string
+	}{
+		{"pending", "pending", "in_progress", "completed", "completed"},
+		{"in_progress", "in_progress", "in_progress", "completed", "completed"},
+		{"completed", "completed", "completed", "completed", "completed"},
+		{"flagged", "flagged", "flagged", "flagged", "flagged"},
+	} {
+		src := baseSample()
+		src.Status, src.ScreeningResult = tc.old, nil
+		for _, input := range []struct {
+			name    string
+			steps   []LegacyStep
+			results []LegacyResult
+			want    string
+		}{
+			{"no_steps", nil, nil, tc.noSteps},
+			{"analyzing", analyzing, nil, tc.analyzing},
+			{"completed", completed, nil, tc.completed},
+			{"results", nil, results, tc.results},
+		} {
+			t.Run(tc.old+"/"+input.name, func(t *testing.T) {
+				plan := Decide(Snapshot{Samples: []LegacySample{src}, Steps: input.steps, Results: input.results}, nil, nil)
+				if len(plan.Samples) != 1 || plan.Samples[0].Status != input.want {
+					t.Fatalf("moved samples = %+v, want status %s", plan.Samples, input.want)
+				}
+				last := plan.Steps[len(plan.Steps)-1].State
+				if tc.old != "flagged" && (last == "completed") != (input.want == "completed") {
+					t.Fatalf("last step %s disagrees with status %s", last, input.want)
+				}
+			})
+		}
+	}
+}
+
 func TestDecideKeepsExactDecimalsAndRules(t *testing.T) {
 	t.Parallel()
 	ok := baseSample()
@@ -644,6 +689,7 @@ func TestDecideReportCountsAddUp(t *testing.T) {
 
 	exists := baseSample()
 	exists.ID, exists.SampleID = 5, "S-OLD"
+	held.Status, skip.Status, exists.Status = "pending", "pending", "pending"
 
 	when := ts("2024-02-01T00:00:00Z")
 	snap := Snapshot{
@@ -667,6 +713,10 @@ func TestDecideReportCountsAddUp(t *testing.T) {
 	}
 	plan := Decide(snap, map[string]bool{"S-OLD": true}, nil)
 
+	report := Format(plan, Counts{}, Counts{}, false)
+	if !strings.Contains(report, "Changed sample statuses: 1\n") || !strings.Contains(report, "Status change pending -> completed: 1\n") {
+		t.Fatalf("only S-MOVE should change status:\n%s", report)
+	}
 	movedSteps := 0
 	for _, st := range plan.Steps {
 		if st.Notes != movedNote {
