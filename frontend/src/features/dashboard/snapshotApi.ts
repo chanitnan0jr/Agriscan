@@ -1,9 +1,11 @@
-import { queryOptions } from '@tanstack/react-query'
+import { focusManager, queryOptions, type QueryState } from '@tanstack/react-query'
 import { z } from '../../shared/api/zod'
 import { weatherSchema } from './dashboardApi'
 
 const SNAPSHOT_CACHE_NAME = 'agriscan-public-snapshot-v2'
 const SNAPSHOT_TIMEOUT_MS = 15_000
+const SNAPSHOT_RETRY_MS = 5 * 60_000
+const MAX_TIMER_DELAY_MS = 2_147_483_646 // Query adds 1 ms to its stale timeout.
 
 const count = z.int().nonnegative()
 const percent = z.number().min(0).max(100)
@@ -312,10 +314,36 @@ export async function loadPublicSnapshot(
   }
 }
 
+function snapshotStaleAt(snapshot: PublicSnapshot): number {
+  return Date.parse(snapshot.expires_at) + 1
+}
+
+function nextSnapshotRefresh({ data, dataUpdatedAt, errorUpdatedAt }: QueryState<PublicSnapshotResult>): number | null {
+  if (!data) return null
+  const staleAt = snapshotStaleAt(data.snapshot)
+  const lastAttemptAt = Math.max(dataUpdatedAt, errorUpdatedAt)
+  return staleAt > lastAttemptAt ? Math.min(staleAt, lastAttemptAt + MAX_TIMER_DELAY_MS) : lastAttemptAt + SNAPSHOT_RETRY_MS
+}
+
+function isRefreshDue({ state }: { state: QueryState<PublicSnapshotResult> }): boolean {
+  return (nextSnapshotRefresh(state) ?? 0) <= Date.now()
+}
+
 export function publicSnapshotQueryOptions(snapshotUrl: string) {
   return queryOptions({
     queryKey: ['public-dashboard-snapshot', snapshotUrl],
     queryFn: ({ signal }) => loadPublicSnapshot(snapshotUrl, { signal }),
     retry: false,
+    // A file that lasts longer than a browser timer is asked for again before it expires.
+    staleTime: ({ state: { data, dataUpdatedAt } }) =>
+      data ? Math.min(MAX_TIMER_DELAY_MS, snapshotStaleAt(data.snapshot) - dataUpdatedAt) : 0,
+    refetchInterval: ({ state }) => {
+      const nextRefresh = nextSnapshotRefresh(state)
+      if (nextRefresh === null) return false
+      // A skipped poll keeps its interval while the tab is hidden.
+      return Math.min(MAX_TIMER_DELAY_MS, Math.max(1_000, nextRefresh - Date.now()))
+    },
+    refetchOnWindowFocus: isRefreshDue,
+    refetchOnReconnect: (query) => focusManager.isFocused() && isRefreshDue(query),
   })
 }
