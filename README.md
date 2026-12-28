@@ -30,6 +30,8 @@
   - Internal Dashboard Analytics ([`internal/dashboard`](./backend/internal/dashboard/README.md))
   - NASA POWER Hourly Weather Client & DB Cache ([`internal/weather`](./backend/internal/weather/README.md))
   - Canonical 77-Province Catalog ([`internal/locations`](./backend/internal/locations/README.md))
+  - ส่งอีเมลผ่าน SMTP สำหรับลิงก์ตั้งรหัสผ่านใหม่ ([`internal/mail`](./backend/internal/mail/README.md))
+  - ย้ายข้อมูลจากสำเนาฐานเดิมด้วย `agriscan import-legacy` ([`internal/legacydata`](./backend/internal/legacydata/))
 - **Frontend (Implemented & Verified):** Single App Shell & Router ([`src/app`](./frontend/src/app/README.md)), Memory-Only Auth & Sign-In Modal ([`src/features/auth`](./frontend/src/features/auth/README.md)), Bilingual TH/EN Homepage ([`src/features/homepage`](./frontend/src/features/homepage/README.md)), Scoped Samples List/Detail/Filters ([`src/features/samples`](./frontend/src/features/samples/README.md)) และ Shared API/i18n/UI ([`src/shared`](./frontend/src/shared/README.md)) Internal Dashboard (`/dashboard`, [`src/features/dashboard`](./frontend/src/features/dashboard/README.md)), Export (`/samples/export`) และ Import (`/samples/import`) เป็น pop-up บนหน้า Samples, ตัวสลับบัญชี dev ([`src/features/dev-accounts`](./frontend/src/features/dev-accounts/README.md)) พร้อม Hardened Caddyfile ผู้ที่ไม่ได้เข้าสู่ระบบเห็น Public Dashboard ที่ `/dashboard` ซึ่งอ่านชุดข้อมูลจาก `VITE_SNAPSHOT_URL`
 - **Backup (Implemented):** `internal/backup` ตั้ง On-Demand Backup หลัง Import และสคริปต์ host `infra/aws/backup-db` กับ systemd timer รายวัน/รายสัปดาห์ ([README](./backend/internal/backup/README.md))
 - **Public Snapshot v2 (โค้ดพร้อม ยังไม่ยืนยันการ deploy):** `agriscan snapshot publish` สร้างชุดข้อมูลด้วย [`internal/snapshot`](./backend/internal/snapshot/README.md) (ยอดสรุปทุกขนาดกลุ่ม ไม่ปกปิดกลุ่มเล็ก ตามมติ 27 ธันวาคม 2026) และสคริปต์ host [`publish-snapshot`](./infra/aws/publish-snapshot) อัปโหลดขึ้น S3
@@ -152,11 +154,12 @@ git apply /path/to/fixes.patch
 
 | แพ็กเกจ | ขอบเขตหน้าที่ |
 |---|---|
-| [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck` / `snapshot` / `create-admin`), wiring routes, timeouts, rate limiters, Docker runtime |
+| [`cmd/agriscan`](./backend/cmd/agriscan/README.md) | CLI entrypoint (`serve` / `healthcheck` / `snapshot` / `create-admin` / `import-legacy`), wiring routes, timeouts, rate limiters, Docker runtime |
 | [`internal/platform`](./backend/internal/platform/README.md) | RFC 9457 `WriteProblem`, `SecurityHeaders`, `OriginVerify`, `IPRateLimiter`, `HMACSigner` |
 | [`internal/rbac`](./backend/internal/rbac/README.md) | Policy Table 5 บทบาทบัญชี + `guest` × 14 Actions, `ScopeFilter`, Middleware `Require(action)` |
 | [`internal/auth`](./backend/internal/auth/README.md) | Argon2id login, `ag_refresh`, session ต่ออุปกรณ์ (`user_sessions`), Bearer middleware, Google OIDC |
 | [`internal/mail`](./backend/internal/mail/README.md) | ส่งอีเมลผ่าน SMTP สำหรับลิงก์ตั้งรหัสผ่านใหม่ |
+| [`internal/legacydata`](./backend/internal/legacydata/) | ย้ายตัวอย่าง ผลตรวจ และขั้นตอนจากสำเนาฐานเดิม (`agriscan import-legacy`) |
 | [`internal/users`](./backend/internal/users/README.md) | จัดการบัญชีโดย Administrator (`user:manage`), รหัสผ่านชั่วคราว, Administrator คนแรก, `audit_logs` |
 | [`internal/audit`](./backend/internal/audit/README.md) | Activity log: catalog ของ action, ตัวเขียน `audit_logs` ตัวเดียว, `GET /api/v1/audit-logs` (`audit:view`) |
 | [`internal/apidoc`](./backend/internal/apidoc/README.md) | `GET /api/v1/openapi.json` (OpenAPI 3.1) สำหรับผู้ใช้ที่เข้าสู่ระบบ |

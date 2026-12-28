@@ -41,6 +41,7 @@ flowchart LR
 | `format` *(บังคับ)* | `csv` \| `xlsx` | รูปแบบไฟล์ส่งออก (ถ้าเว้นว่างหรือผิดรูปคืน `400 VALIDATION_ERROR`; โหมด `xlsx` จำกัด `10,000` แถวเพื่อคุม RAM ใน container) |
 | `sample_ids` *(ตัวเลือก)* | repeated หรือ comma-separated (สูงสุด `1000`) | ส่งออกเฉพาะรหัสที่ระบุ บทบาทที่ส่งออกได้ทั้งหมดใช้ขอบเขต `lab_all_samples` |
 | `search`, `region`, `province`, `sub_type`, `sample_type`, `food_feed_type`, `status`, `from`, `to`, `sort` | ชุดเดียวกับ `GET /api/v1/samples` | `region`/`province`/`sub_type` และ `sample_type` (`field\|market\|storage\|export`) ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับขอบเขตของคำขอ ทั้ง 4 บทบาทแล็บได้ `lab_all_samples`; เฉพาะสามฟิลด์แรกสูงสุด `SAMPLES_MAX_FILTER_VALUES` ค่า, default `20`) และบันทึกใน `audit_logs.metadata.filters` เป็น array; Escape `\`, `%`, `_` ใน `ILIKE`; `from <= to`; ค่า `sort` ตามรายการใน [API Contract](../../../doc/APIContract/README.md#rate-limits) |
+| `recorded_by` | `me` | เฉพาะตัวอย่างที่ผู้เรียกบันทึก (รหัสบัญชีมาจาก session) ค่าอื่นหรือส่งซ้ำคืน `400 VALIDATION_ERROR` |
 
 ---
 

@@ -102,14 +102,14 @@ Backend (`backend/`) ทุกไฟล์ `<file>.go` มี `<file>_test.go` �
 
 | Module | PG | เรื่องที่ทดสอบ |
 |---|---|---|
-| `cmd/agriscan` | ใช่ | wiring, env validation, healthcheck, snapshot, `create-admin` |
+| `cmd/agriscan` | ใช่ | wiring, env validation, healthcheck, snapshot, `create-admin`, `import-legacy`, ค่า SMTP |
 | `internal/platform` | | middleware, rate limiter, HMAC |
 | `internal/rbac` | | policy table, `Require` |
 | `internal/apidoc` | | OpenAPI ตรงกับ route และ DTO |
 | `internal/auth` | ใช่ | login, refresh, OIDC, รหัสผ่าน |
 | `internal/users` | ใช่ | บัญชีผู้ใช้, Administrator คนแรก |
 | `internal/audit` | ใช่ | รายการ action, บันทึกและค้นกิจกรรม |
-| `internal/mail` | ใช่ | ส่งอีเมลผ่าน SMTP: TLS, การเข้าสู่ระบบ, หมดเวลา |
+| `internal/mail` | | ส่งอีเมลผ่าน SMTP: TLS, การเข้าสู่ระบบ, หมดเวลา |
 | `internal/locations` | | จังหวัด อำเภอ ภูมิภาค |
 | `internal/samples` | ใช่ | filter, scope, catalog สารพิษ, `<LOD`, บันทึกการแปรรูป |
 | `internal/ingestion` | ใช่ | parser, preview/commit, งานนำเข้า |
@@ -117,17 +117,18 @@ Backend (`backend/`) ทุกไฟล์ `<file>.go` มี `<file>_test.go` �
 | `internal/dashboard` | ใช่ | KPI, heatmap, co-contamination |
 | `internal/weather` | ใช่ | NASA POWER, cache, window |
 | `internal/snapshot` | ใช่ | Public Snapshot v2 ที่แสดงทุกกลุ่มและไม่มีข้อมูลรายตัวอย่างหรือบัญชี, publisher |
+| `internal/legacydata` | ใช่ | ย้ายข้อมูลจากฐานเดิม, รายงาน, โหมดลองที่ไม่เขียน |
 | `internal/backup` | | On-Demand Backup debounce +5m / สูงสุด 15m, marker file (`testing/synctest`) |
 | `internal/testdb` | ใช่ | schema แยกของแต่ละเทส |
 
-Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ วันที่รัน (รวม `152`)
+Frontend (`frontend/src/`) จำนวนไฟล์เทสตามโฟลเดอร์ ณ 28 ธันวาคม 2026 (รวม `167`)
 
 | โฟลเดอร์ | ไฟล์เทส | โฟลเดอร์ | ไฟล์เทส |
 |---|---|---|---|
-| `app` | 8 | `features/homepage` | 8 |
-| `shared` | 19 | `features/samples` (รวม Import/Export) | 32 |
-| `features/account` | 11 | `features/dashboard` (รวม Public components) | 29 |
-| `features/audit` | 8 | `features/users` | 15 |
+| `app` | 9 | `features/homepage` | 8 |
+| `shared` | 23 | `features/samples` (รวม Import/Export) | 34 |
+| `features/account` | 14 | `features/dashboard` (รวม Public components) | 33 |
+| `features/audit` | 9 | `features/users` | 15 |
 | `features/auth` | 4 | `features/guide` | 15 |
 | `features/dev-accounts` | 2 | ราก `src/` | 1 |
 

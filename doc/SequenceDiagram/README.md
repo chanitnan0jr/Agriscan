@@ -178,7 +178,7 @@ sequenceDiagram
   else authenticated user without action (user role)
     H-->>U: 403 INSUFFICIENT_PERMISSION
   end
-  H->>H: parse filters with lab_all_samples scope from context, repeated region province sub_type
+  H->>H: parse filters with lab_all_samples scope from context, repeated region province sub_type, recorded_by=me
   H->>S: Export
   alt invalid filter or too many values
     S-->>H: ErrValidation

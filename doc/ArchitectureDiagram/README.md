@@ -7,10 +7,10 @@
 
 | ส่วนประกอบ | สถานะ | หลักฐาน |
 |---|---|---|
-| `auth` · `rbac` · `samples` · `ingestion` · `export` · `dashboard` · `weather` · `users` · `audit` · `apidoc` · `platform` · `locations` | IMPLEMENTED | [`main.go` `runServe` และ `newMux`](../../backend/cmd/agriscan/main.go) ต่อ handler และ route (`platform` และ `locations` เป็นแพ็กเกจที่โมดูลอื่นใช้) |
+| `auth` · `rbac` · `samples` · `ingestion` · `export` · `dashboard` · `weather` · `users` · `audit` · `apidoc` · `platform` · `locations` · `mail` · `legacydata` | IMPLEMENTED | [`main.go` `runServe` และ `newMux`](../../backend/cmd/agriscan/main.go) ต่อ handler และ route (`platform` และ `locations` เป็นแพ็กเกจที่โมดูลอื่นใช้ `main` ส่ง `mail` ให้ `auth` ผ่าน interface `Mailer` ส่วน `legacydata` ใช้โดยคำสั่ง `import-legacy`) |
 | `internal/snapshot` (Public Snapshot v2, ยอดสรุปทุกขนาดกลุ่ม ไม่ปกปิดกลุ่มเล็ก) | IMPLEMENTED: คำสั่ง `agriscan snapshot publish (--stdout \| --out-dir DIR)` | [`cmd/agriscan/snapshot.go`](../../backend/cmd/agriscan/snapshot.go) `runSnapshot` · [`internal/snapshot`](../../backend/internal/snapshot/README.md) |
 | `internal/backup` (debounce 5 นาที สูงสุด 15 นาที แล้วเขียน marker) | IMPLEMENTED: เปิดเมื่อตั้ง `BACKUP_REQUEST_FILE` ส่วน `pg_dump` → S3 เป็นสคริปต์บน host | [`cmd/agriscan/backup.go`](../../backend/cmd/agriscan/backup.go) `backupFromEnv` · [`backup-db`](../../infra/aws/backup-db) · [`backup-lib.sh`](../../infra/aws/backup-lib.sh) · [`systemd`](../../infra/aws/systemd) |
-| CLI | `serve` · `healthcheck` · `snapshot publish` · `create-admin` (ไม่มีคำสั่ง `backup`) | [`main.go` `run`](../../backend/cmd/agriscan/main.go) |
+| CLI | `serve` · `healthcheck` · `snapshot publish` · `create-admin` · `import-legacy` (ไม่มีคำสั่ง `backup`) | [`main.go` `run`](../../backend/cmd/agriscan/main.go) |
 | AWS (CloudFront ×2, S3 ×3, EC2, ECR, SSM, DLM) | ยังไม่มีหลักฐานการ deploy ใน repo (`NEEDS CONFIRMATION`): มีเทมเพลต สคริปต์ release และ workflow; README ของ infra ระบุว่าต้องเพิ่ม TLS ที่ API origin ก่อนเปิด traffic | [`infra/aws/README.md`](../../infra/aws/README.md) · [`production.yml`](../../infra/aws/production.yml) · [`dashboard-snapshot.yml`](../../.github/workflows/dashboard-snapshot.yml) |
 | Local stack (Compose `db` + `api` + `frontend`/Caddy) | IMPLEMENTED | [`docker-compose.yml`](../../docker-compose.yml) |
 
@@ -119,7 +119,7 @@ flowchart TB
 
 ![โครงสร้างภายในของ Go Single Binary แบบ Stdlib-first](./backend-architecture.svg)
 
-> `backend-architecture.svg` จัดกลุ่มแพ็กเกจเพื่อให้อ่านง่าย (ไม่แสดง `platform`) การอัปโหลดขึ้น S3 ทำโดยสคริปต์บน host ไม่ใช่ Go (ไม่มี AWS SDK ใน [`go.mod`](../../backend/go.mod)) เส้นพึ่งพาจริงอยู่ใน Mermaid 3.1
+> `backend-architecture.svg` จัดกลุ่มแพ็กเกจเพื่อให้อ่านง่าย (ไม่แสดง `platform`, `mail`, `legacydata` และ `testdb`) การอัปโหลดขึ้น S3 ทำโดยสคริปต์บน host ไม่ใช่ Go (ไม่มี AWS SDK ใน [`go.mod`](../../backend/go.mod)) เส้นพึ่งพาจริงอยู่ใน Mermaid 3.1
 
 ### 3.1 Module dependency (จาก `import` จริงในไฟล์ non-test)
 
@@ -133,7 +133,9 @@ flowchart TD
   dashboard["dashboard"]
   export["export"]
   ingestion["ingestion"]
+  legacydata["legacydata"]
   locations["locations"]
+  mail["mail"]
   platform["platform"]
   rbac["rbac"]
   samples["samples"]
@@ -147,6 +149,8 @@ flowchart TD
   main --> dashboard
   main --> export
   main --> ingestion
+  main --> legacydata
+  main --> mail
   main --> platform
   main --> rbac
   main --> samples
@@ -172,6 +176,8 @@ flowchart TD
   ingestion --> platform
   ingestion --> rbac
   ingestion --> samples
+  legacydata --> locations
+  legacydata --> samples
   rbac --> platform
   samples --> audit
   samples --> locations
@@ -191,7 +197,7 @@ flowchart TD
   weather --> samples
 ```
 
-- ทิศทาง dependency เป็น DAG: `platform` และ `locations` เป็นใบล่างสุด, `rbac` พึ่ง `platform`, `audit` เป็นจุดเดียวที่เขียน `audit_logs`, `samples` เป็นแกนของ `ingestion`/`export`/`dashboard`/`weather`/`snapshot` และ `backup` ไม่พึ่งแพ็กเกจภายใน (`ingestion` เรียกผ่าน interface `BackupRequester`)
+- ทิศทาง dependency เป็น DAG: `platform`, `locations` และ `mail` เป็นใบล่างสุด, `rbac` พึ่ง `platform`, `audit` เป็นจุดเดียวที่เขียน `audit_logs`, `samples` เป็นแกนของ `ingestion`/`export`/`dashboard`/`weather`/`snapshot`/`legacydata` และ `backup` ไม่พึ่งแพ็กเกจภายใน (`ingestion` เรียกผ่าน interface `BackupRequester`)
 - `cmd/agriscan` เป็นจุดเดียวที่ประกอบ `Store` (`NewPGStore(pool)`) → `Service` → `Handler`; handler ไม่ถือ pool ตามกติกา [`AGENTS.md`](../../AGENTS.md) §1
 
 ### 3.2 HTTP edge (ลำดับ middleware จริง)
@@ -222,7 +228,7 @@ flowchart TD
 
 ### 3.3 สถานะโมดูลและ Data adapters
 
-- *IMPLEMENTED:* [`platform`](../../backend/internal/platform/README.md), [`rbac`](../../backend/internal/rbac/README.md), [`auth`](../../backend/internal/auth/README.md), [`users`](../../backend/internal/users/README.md), [`audit`](../../backend/internal/audit/README.md), [`apidoc`](../../backend/internal/apidoc/README.md), [`locations`](../../backend/internal/locations/README.md), [`samples`](../../backend/internal/samples/README.md) (41 toxins ใน `toxins.go`), [`ingestion`](../../backend/internal/ingestion/README.md), [`export`](../../backend/internal/export/README.md) (stream CSV/XLSX `"<LOD"` + `audit_logs`), [`dashboard`](../../backend/internal/dashboard/README.md), [`weather`](../../backend/internal/weather/README.md) (NASA POWER + `external_weather_cache`, fresh/stale/unavailable), [`snapshot`](../../backend/internal/snapshot/README.md) (ยอดสรุปทุกขนาดกลุ่ม ไม่ปกปิดกลุ่มเล็ก), [`backup`](../../backend/internal/backup/README.md) (debounce + marker)
+- *IMPLEMENTED:* [`platform`](../../backend/internal/platform/README.md), [`rbac`](../../backend/internal/rbac/README.md), [`auth`](../../backend/internal/auth/README.md), [`users`](../../backend/internal/users/README.md), [`audit`](../../backend/internal/audit/README.md), [`apidoc`](../../backend/internal/apidoc/README.md), [`locations`](../../backend/internal/locations/README.md), [`samples`](../../backend/internal/samples/README.md) (41 toxins ใน `toxins.go`), [`ingestion`](../../backend/internal/ingestion/README.md), [`export`](../../backend/internal/export/README.md) (stream CSV/XLSX `"<LOD"` + `audit_logs`), [`dashboard`](../../backend/internal/dashboard/README.md), [`weather`](../../backend/internal/weather/README.md) (NASA POWER + `external_weather_cache`, fresh/stale/unavailable), [`snapshot`](../../backend/internal/snapshot/README.md) (ยอดสรุปทุกขนาดกลุ่ม ไม่ปกปิดกลุ่มเล็ก), [`backup`](../../backend/internal/backup/README.md) (debounce + marker), [`mail`](../../backend/internal/mail/README.md) (SMTP), [`legacydata`](../../backend/internal/legacydata/) (`import-legacy`)
 - *Data:* `pgx/v5` `pgxpool` ต่อ PostgreSQL 16 (10 ตาราง: `users`, `user_auth_providers`, `user_sessions`, `password_resets`, `samples`, `mycotoxin_results`, `sample_process_logs`, `external_weather_cache`, `audit_logs`, `import_jobs` สร้างจาก [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql) [`00003`](../../backend/db/migrations/00003_sample_process_logs.sql) [`00007`](../../backend/db/migrations/00007_import_jobs.sql) [`00008`](../../backend/db/migrations/00008_user_sessions.sql) และ [`00010`](../../backend/db/migrations/00010_password_resets.sql) พร้อม migration รวม `00001`–`00010` โดย [`00009_legacy_roles.sql`](../../backend/db/migrations/00009_legacy_roles.sql) ขยาย `users.role` CHECK); migration ด้วย `goose` CLI ภายนอก
 - *Frontend (`app → features → shared`):* `src/app` (shell, routes) → `src/features/{auth,account,users,audit,guide,homepage,dashboard,samples,dev-accounts}` → `src/shared/{api,i18n,ui,assets}` ตาม [`frontend/AGENTS.md`](../../frontend/AGENTS.md) §1; access token อยู่ใน React state ของ `AuthProvider` ส่วน refresh ผ่าน cookie ([`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx), [`client.ts`](../../frontend/src/shared/api/client.ts) `credentials: same-origin`) ไม่เจอการเก็บ token ใน `localStorage` (พบเฉพาะ column preferences ใน `SamplesPage.tsx`)
 

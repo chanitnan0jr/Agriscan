@@ -38,6 +38,7 @@ flowchart LR
 | พารามิเตอร์ | รูปแบบ / ค่าที่รับ | รายละเอียด |
 |---|---|---|
 | `search`, `region`, `province`, `sub_type`, `sample_type`, `food_feed_type`, `status`, `from`, `to` | ชุดเดียวกับ [`internal/samples`](../samples/README.md) | ตรวจผ่าน `samples.ParseQueryFilter` และ `NormalizeAndValidate` (`from <= to`, whitelist enum); `region`/`province`/`sub_type`/`sample_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, กรองตามเจ้าของเพิ่มเมื่อขอบเขตเป็น `own_samples`) โดย `region`/`province`/`sub_type` จำกัดด้วย `SAMPLES_MAX_FILTER_VALUES` (default `20`, เกินได้ `400`) ส่วน `sample_type` (`field\|market\|storage\|export`) ไม่มีเพดานจำนวนค่า |
+| `recorded_by` | `me` | เฉพาะตัวอย่างที่ผู้เรียกบันทึก (รหัสบัญชีมาจาก session) ค่าอื่นหรือส่งซ้ำได้ `400` |
 
 ---
 
