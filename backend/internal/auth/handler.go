@@ -53,8 +53,14 @@ func (h *Handler) Register(mux *http.ServeMux, loginLimiter, authLimiter *platfo
 	mux.Handle("GET /api/v1/auth/password-reset", platform.NoStore(http.HandlerFunc(h.PasswordResetStatus)))
 	mux.Handle("POST /api/v1/auth/password-reset", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.RequestPasswordReset))))
 	mux.Handle("POST /api/v1/auth/password-reset/confirm", platform.NoStore(loginLimiter.Wrap(http.HandlerFunc(h.ConfirmPasswordReset))))
-	mux.Handle("GET /api/v1/auth/google/start", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleStart))))
-	mux.Handle("GET /api/v1/auth/google/callback", platform.NoStore(authLimiter.Wrap(http.HandlerFunc(h.GoogleCallback))))
+	overLimit := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { signInFailed(w, r, "RATE_LIMIT_EXCEEDED") })
+	mux.Handle("GET /api/v1/auth/google/start", platform.NoStore(authLimiter.WrapWith(http.HandlerFunc(h.GoogleStart), overLimit)))
+	// A callback ends its sign-in even over the limit; a start over the limit leaves one in another tab alone.
+	callbackOverLimit := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.clearOAuthState(w)
+		overLimit.ServeHTTP(w, r)
+	})
+	mux.Handle("GET /api/v1/auth/google/callback", platform.NoStore(authLimiter.WrapWith(http.HandlerFunc(h.GoogleCallback), callbackOverLimit)))
 }
 
 // Middleware authenticates incoming Bearer tokens via Service and attaches rbac.Identity to context.
@@ -329,7 +335,7 @@ func (h *Handler) GoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(OAuthStateCookieName); err == nil {
 		stateCookieVal = c.Value
 	}
-	h.setCookie(w, OAuthStateCookieName, "", "/api/v1/auth/google", -1)
+	h.clearOAuthState(w)
 
 	q := r.URL.Query()
 	refreshTok, redirectTo, err := h.svc.FinishGoogleOAuth(r.Context(), stateCookieVal, q.Get("state"), q.Get("code"))
@@ -354,6 +360,10 @@ func (h *Handler) GoogleCallback(w http.ResponseWriter, r *http.Request) {
 	h.setCookie(w, RefreshCookieName, refreshTok, "/api/v1/auth", refreshCookieMaxAge)
 	// #nosec G710 -- redirectTo is sanitized to a local relative path by Service.FinishGoogleOAuth.
 	http.Redirect(w, r, redirectTo, http.StatusFound)
+}
+
+func (h *Handler) clearOAuthState(w http.ResponseWriter) {
+	h.setCookie(w, OAuthStateCookieName, "", "/api/v1/auth/google", -1)
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, name, value, path string, maxAge int) {

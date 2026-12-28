@@ -333,21 +333,30 @@ func NewIPRateLimiter(rps float64, burst, trustedProxyHops int) *IPRateLimiter {
 // Wrap rejects requests exceeding the per-IP rate limit with 429 RATE_LIMIT_EXCEEDED.
 // If rl is nil, Wrap returns next unchanged.
 func (rl *IPRateLimiter) Wrap(next http.Handler) http.Handler {
+	return rl.WrapWith(next, http.HandlerFunc(rl.reject))
+}
+
+// WrapWith is Wrap for a route that answers a request over the limit in its own way.
+func (rl *IPRateLimiter) WrapWith(next, limited http.Handler) http.Handler {
 	if rl == nil {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !rl.allow(clientIP(r, rl.trustedProxyHops)) {
-			retryAfter := 1
-			if rl.limit > 0 {
-				retryAfter = max(1, int(math.Ceil(1/float64(rl.limit))))
-			}
-			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-			WriteProblem(w, r, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "too many requests; please retry shortly")
+			limited.ServeHTTP(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (rl *IPRateLimiter) reject(w http.ResponseWriter, r *http.Request) {
+	retryAfter := 1
+	if rl.limit > 0 {
+		retryAfter = max(1, int(math.Ceil(1/float64(rl.limit))))
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	WriteProblem(w, r, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED", "too many requests; please retry shortly")
 }
 
 func (rl *IPRateLimiter) allow(ip string) bool {

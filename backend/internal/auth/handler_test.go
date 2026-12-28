@@ -726,3 +726,50 @@ func TestSignOutOneOrAllDevices(t *testing.T) {
 	}
 	assertProblem(t, do(http.MethodPost, all, "", nil), http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
 }
+
+// The Google endpoints are opened by navigation, so at the request limit they send the visitor back to the site.
+// Only the callback ends a sign-in, so only it clears the state cookie there.
+func TestGoogleSignInAtTheRequestLimit(t *testing.T) {
+	const limitedAt = "/?signin_error=RATE_LIMIT_EXCEEDED"
+	svc := NewService(nil, nil, nil, Config{})
+	for _, tc := range []struct {
+		target string
+		clears bool
+	}{
+		{"/api/v1/auth/google/start?redirect_to=/samples", false},
+		{"/api/v1/auth/google/callback?state=s&code=c", true},
+	} {
+		mux := http.NewServeMux()
+		NewHandler(svc, false).Register(mux, nil, platform.NewIPRateLimiter(0.001, 1, 0))
+		serve := func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.target, nil))
+			return rec
+		}
+		if got := serve().Header().Get("Location"); got == limitedAt {
+			t.Errorf("%s: the first request is within the limit, loc=%q", tc.target, got)
+		}
+		rec := serve()
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != limitedAt {
+			t.Errorf("%s: status=%d loc=%q", tc.target, rec.Code, rec.Header().Get("Location"))
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control = %q", tc.target, got)
+		}
+		cookies := rec.Result().Cookies()
+		cleared := len(cookies) == 1 && cookies[0].Name == OAuthStateCookieName && cookies[0].MaxAge < 0 &&
+			cookies[0].Path == "/api/v1/auth/google"
+		if cleared != tc.clears || (!tc.clears && len(cookies) != 0) {
+			t.Errorf("%s: cookies = %v, want the state cleared: %t", tc.target, cookies, tc.clears)
+		}
+	}
+
+	mux := http.NewServeMux()
+	NewHandler(svc, false).Register(mux, nil, platform.NewIPRateLimiter(0.001, 0, 0))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil))
+	assertProblem(t, rec, http.StatusTooManyRequests, "RATE_LIMIT_EXCEEDED")
+	if got := rec.Header().Get("Retry-After"); got != "1000" {
+		t.Errorf("Retry-After = %q, want 1000", got)
+	}
+}

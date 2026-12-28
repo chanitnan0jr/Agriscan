@@ -452,8 +452,8 @@
         "operationId": "startGoogleSignIn",
         "summary": "Start Google sign-in",
         "x-summary-th": "เริ่มเข้าสู่ระบบด้วย Google",
-        "description": "Redirects to Google. Open it in the browser, not with fetch. When the server has no Google client configured it redirects to /?signin_error=SERVICE_UNAVAILABLE.",
-        "x-description-th": "พาไปยังหน้าของ Google ให้เปิดในเบราว์เซอร์โดยตรง ไม่ใช่เรียกด้วย fetch ถ้าเซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Google จะกลับไป /?signin_error=SERVICE_UNAVAILABLE",
+        "description": "Redirects to Google. Open it in the browser, not with fetch. When the server has no Google client configured it redirects to /?signin_error=SERVICE_UNAVAILABLE. Over the request limit it redirects to /?signin_error=RATE_LIMIT_EXCEEDED.",
+        "x-description-th": "พาไปยังหน้าของ Google ให้เปิดในเบราว์เซอร์โดยตรง ไม่ใช่เรียกด้วย fetch ถ้าเซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Google จะกลับไป /?signin_error=SERVICE_UNAVAILABLE เมื่อส่งคำขอเกินขีดจำกัดจะกลับไป /?signin_error=RATE_LIMIT_EXCEEDED",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [],
@@ -472,7 +472,7 @@
             "description": "Redirect to Google, or back to the site with signin_error.",
             "x-description-th": "ไปหน้า Google หรือกลับหน้าเว็บพร้อม signin_error",
             "headers": {
-              "Location": {"schema": {"type": "string"}, "description": "Google sign-in page, or /?signin_error=SERVICE_UNAVAILABLE.", "x-description-th": "หน้าเข้าสู่ระบบของ Google หรือ /?signin_error=SERVICE_UNAVAILABLE"},
+              "Location": {"schema": {"type": "string"}, "description": "Google sign-in page, /?signin_error=SERVICE_UNAVAILABLE or /?signin_error=RATE_LIMIT_EXCEEDED.", "x-description-th": "หน้าเข้าสู่ระบบของ Google, /?signin_error=SERVICE_UNAVAILABLE หรือ /?signin_error=RATE_LIMIT_EXCEEDED"},
               "Set-Cookie": {
                 "schema": {"type": "string"},
                 "description": "Sets the httpOnly ag_oauth_state cookie (path /api/v1/auth/google, 10 minutes) that the callback checks.",
@@ -498,13 +498,6 @@
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
           },
-          "429": {
-            "description": "Too many requests.",
-            "x-description-th": "ส่งคำขอมากเกินไป",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
-            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
-          },
           "500": {
             "description": "Server error.",
             "x-description-th": "เซิร์ฟเวอร์ผิดพลาด",
@@ -520,8 +513,8 @@
         "operationId": "finishGoogleSignIn",
         "summary": "Google sign-in callback",
         "x-summary-th": "รับผลจาก Google",
-        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Redirects clear the ag_oauth_state cookie. A failed sign-in redirects to /?signin_error=CODE, where CODE is ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (the state is wrong or expired), SERVICE_UNAVAILABLE or INTERNAL_ERROR.",
-        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว คำตอบแบบ redirect จะล้างคุกกี้ ag_oauth_state ถ้าไม่สำเร็จจะไป /?signin_error=CODE โดย CODE คือ ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (state ผิดหรือหมดอายุ), SERVICE_UNAVAILABLE หรือ INTERNAL_ERROR",
+        "description": "Google sends the browser here. Only an invited account can sign in; the first time, a verified Gmail or Google Workspace address is linked. Redirects clear the ag_oauth_state cookie. A failed sign-in redirects to /?signin_error=CODE, where CODE is ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (the state is wrong or expired), SERVICE_UNAVAILABLE, RATE_LIMIT_EXCEEDED (over the request limit) or INTERNAL_ERROR.",
+        "x-description-th": "Google ส่งเบราว์เซอร์กลับมาที่นี่ เข้าได้เฉพาะบัญชีที่ได้รับเชิญ ครั้งแรกจะเชื่อมบัญชีด้วยอีเมล Gmail หรือ Google Workspace ที่ยืนยันแล้ว คำตอบแบบ redirect จะล้างคุกกี้ ag_oauth_state ถ้าไม่สำเร็จจะไป /?signin_error=CODE โดย CODE คือ ACCOUNT_NOT_INVITED, INVALID_CREDENTIALS, VALIDATION_ERROR (state ผิดหรือหมดอายุ), SERVICE_UNAVAILABLE, RATE_LIMIT_EXCEEDED (ส่งคำขอเกินขีดจำกัด) หรือ INTERNAL_ERROR",
         "x-access": "public",
         "x-rate-limit": {"requests_per_second": 10, "burst": 20, "bucket": "auth"},
         "security": [],
@@ -572,13 +565,6 @@
             "x-description-th": "ไม่อนุญาต",
             "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             "x-error-codes": ["ORIGIN_VERIFY_FAILED"]
-          },
-          "429": {
-            "description": "Too many requests.",
-            "x-description-th": "ส่งคำขอมากเกินไป",
-            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
-            "x-error-codes": ["RATE_LIMIT_EXCEEDED"],
-            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait.", "x-description-th": "จำนวนวินาทีที่ควรรอ"}}
           },
           "500": {
             "description": "Server error.",

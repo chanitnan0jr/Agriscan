@@ -825,6 +825,7 @@ func TestOpenAPIAccessRules(t *testing.T) {
 }
 
 // Each route answers 429 exactly after the burst the document gives it; a fresh mux has full buckets.
+// The Google sign-in routes are opened by navigation and redirect with the code instead.
 func TestOpenAPIRateLimits(t *testing.T) {
 	t.Parallel()
 	handlers := testHandlers(t)
@@ -838,7 +839,11 @@ func TestOpenAPIRateLimits(t *testing.T) {
 		for range tries {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, routeRequest(key))
-			if rec.Code == http.StatusTooManyRequests {
+			limited := rec.Code == http.StatusTooManyRequests
+			if strings.HasPrefix(key, "GET /api/v1/auth/google/") {
+				limited = rec.Header().Get("Location") == "/?signin_error=RATE_LIMIT_EXCEEDED"
+			}
+			if limited {
 				break
 			}
 			allowed++

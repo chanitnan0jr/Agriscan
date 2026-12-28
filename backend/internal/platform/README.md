@@ -61,6 +61,7 @@ flowchart LR
 - เมื่อ `trustedProxyHops > 0` ระบบใช้ `forwardedIP` เลือกค่า `X-Forwarded-For` ที่ตำแหน่ง `len(parts) - trustedProxyHops` หลังตัดช่องว่าง หากตำแหน่งนั้นใช้ไม่ได้หรือกำหนดเป็น `0` จะใช้ IP จาก `r.RemoteAddr`
 - `(*IPRateLimiter)(nil).Wrap(next)` ใช้ handler `next` โดยตรง
 - เมื่อ bucket มีมากกว่า `4096` รายการ ระบบจะล้างทั้งหมดก่อนตรวจคำขอถัดไป เมื่อ token หมดจะคืน `429 RATE_LIMIT_EXCEEDED` พร้อม `Retry-After` อย่างน้อย `1` วินาที
+- `WrapWith(next, limited)` ใช้ขีดจำกัดเดียวกันแต่ให้ `limited` ตอบคำขอที่เกินเอง (route เข้าสู่ระบบด้วย Google ใช้ redirect กลับหน้าเว็บ)
 
 ---
 
