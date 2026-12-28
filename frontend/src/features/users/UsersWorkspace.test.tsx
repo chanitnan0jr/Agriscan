@@ -465,3 +465,57 @@ it('has nothing to reload when creating a user fails as out of date', async () =
   expect(dialog().getByRole('textbox', { name: /^Name/ })).toHaveValue('Cee')
   expect(sent(request).filter(([, init]) => init?.method === 'GET')).toHaveLength(1)
 })
+
+const reloadUsers = (client: QueryClient) => act(async () => { await client.refetchQueries({ queryKey: ['users'] }) })
+
+it('keeps the loaded accounts when loading them again fails, and retries', async () => {
+  let status = 200
+  server(() => [bee], () => (status === 200 ? undefined : Response.json({ code: 'X' }, { status })))
+  const { client } = open('/users?role=researcher')
+  const table = await screen.findByRole('table', { name: 'Users list' })
+  status = 503
+  await reloadUsers(client)
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Something went wrong. Try again.')
+  expect(alert.compareDocumentPosition(table)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByRole('table', { name: 'Users list' })).toBe(table)
+  status = 200
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(screen.getByRole('table', { name: 'Users list' })).toBe(table)
+})
+
+it.each([401, 403])('takes the loaded accounts away when loading them again answers %i', async (status) => {
+  let fail = false
+  server(() => [bee], () => (fail ? Response.json({ code: 'X' }, { status }) : undefined))
+  const { client } = open('/users?role=researcher')
+  await screen.findByRole('table')
+  fail = true
+  await reloadUsers(client)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+it('keeps the empty answer and its filter reset when loading again fails', async () => {
+  let fail = false
+  server(() => [], () => (fail ? Response.json({ code: 'X' }, { status: 503 }) : undefined))
+  const { client } = open('/users?status=inactive')
+  await screen.findByText('No users match these filters.')
+  fail = true
+  await reloadUsers(client)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.getByText('No users match these filters.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument()
+})
+
+it('shows no rows of the old filter when the new one fails to load', async () => {
+  let fail = false
+  server(() => [bee], () => (fail ? Response.json({ code: 'X' }, { status: 503 }) : undefined))
+  open()
+  await screen.findByRole('table', { name: 'Users list' })
+  fail = true
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.')
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+})

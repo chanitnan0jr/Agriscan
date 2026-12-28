@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { isAccessRejected } from '../../shared/api/client'
 import { formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
@@ -55,12 +56,16 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
   // The ids that the older pages start below; empty on the newest page.
   const [starts, setStarts] = useState<number[]>([])
   const before = starts.at(-1) ?? null
-  const { data, error, isPending, isPlaceholderData, refetch } = useQuery({
+  const { data: cached, error, isPending, isPlaceholderData, refetch } = useQuery({
     queryKey: [...importListKey, before],
     queryFn: ({ signal }) => listImportJobs(before, token, signal),
     placeholderData: keepPreviousData,
     refetchInterval: ({ state }) => (state.data?.items.some(isRunning) ? jobPollMs : false),
   })
+  // A failed reload keeps the list, unless it says the access is gone: then the paging goes too, as cached pages would bring rows back.
+  const rejected = isAccessRejected(error)
+  const data = rejected ? undefined : cached
+  const jobs = data?.items ?? []
   const next = data?.next_before ?? null
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
@@ -70,9 +75,10 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
       {isPending && <output className="ws-section-note">{t.recentLoading}</output>}
       {error && <RequestAlert error={error} onRetry={() => { void refetch() }} onSignIn={signInAgain} />}
       {data?.items.length === 0 && <p className="ws-section-note">{t.recentEmpty}</p>}
-      {data && data.items.length > 0 && (
+      {/* An older page that failed has no rows, but still the way back. */}
+      {!rejected && (jobs.length > 0 || before !== null) && (
         <div className="ws-table-frame">
-          <JobTable jobs={data.items} busy={isPlaceholderData} {...row} />
+          {jobs.length > 0 && <JobTable jobs={jobs} busy={isPlaceholderData} {...row} />}
           {(before !== null || next !== null || isPlaceholderData) && (
             <div className="ws-pagination">
               <button type="button" className="ws-control" disabled={before === null} onClick={() => setStarts(prev => prev.slice(0, -1))}>{t.prev}</button>

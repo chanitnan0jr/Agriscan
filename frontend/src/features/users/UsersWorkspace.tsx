@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
+import { isAccessRejected } from '../../shared/api/client'
 import { failureText, fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
@@ -73,7 +74,9 @@ function useUserList(token: string) {
     else next.set('page_size', size)
     setCurrent(next)
   }
-  return { criteria, result, setCurrent, changePageSize }
+  // A failed reload keeps what was loaded, unless it says the access is gone.
+  const loaded = isAccessRejected(result.error) ? undefined : result.data
+  return { criteria, result, loaded, setCurrent, changePageSize }
 }
 
 function ListBody({ list, selfId, onAction, onSignIn }: {
@@ -81,7 +84,7 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
 }) {
   const { locale } = useLocale()
   const t = usersCopy[locale]
-  const { criteria, result, changePageSize } = list
+  const { criteria, result, loaded, changePageSize } = list
   if (!criteria) {
     return (
       <section role="alert" className="ws-alert ws-alert-split">
@@ -100,15 +103,18 @@ function ListBody({ list, selfId, onAction, onSignIn }: {
       </div>
     )
   }
-  if (result.isError) return <RequestAlert error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />
-  const { data, total, page, page_size } = result.data
+  const failure = result.error && (
+    <div className="mb-3"><RequestAlert error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} /></div>
+  )
+  if (!loaded) return failure
+  const { data, total, page, page_size } = loaded
   const pages = Math.max(1, Math.ceil(total / page_size))
   if (!result.isPlaceholderData && total !== 0 && page > pages) return <Navigate to={userPageUrl(criteria, pages)} replace />
-  if (total === 0) return <EmptyState criteria={criteria} />
-  return (
+  const content = total === 0 ? <EmptyState criteria={criteria} /> : (
     <UsersTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size} updating={result.isPlaceholderData}
       selfId={selfId} onAction={onAction} onSize={changePageSize} />
   )
+  return <>{failure}{content}</>
 }
 
 export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; onSignIn: () => void }) {
@@ -118,7 +124,7 @@ export function UsersWorkspace({ session, onSignIn }: { session: AuthSession; on
   const list = useUserList(token)
   const { form, confirm, choose, notice, noticeRef, secret, dropSecret } = useUserActions(session, onSignIn)
   const editing = form.form?.user ?? null
-  const found = list.criteria && !list.result.isError ? list.result.data : undefined
+  const found = list.criteria ? list.loaded : undefined
   const clearTo = list.criteria && found?.total !== 0 && isFiltered(list.criteria)
     ? usersUrl(clearedUserFilters(list.criteria))
     : null

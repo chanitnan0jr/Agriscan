@@ -22,7 +22,7 @@ type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editS
 
 function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false, canReverseProcess = false }: Access = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
@@ -35,6 +35,7 @@ function open(path: string, { canExport = false, locale = 'en', canDelete = fals
       </LocaleContext>
     </MemoryRouter>,
   )
+  return { ...view, client }
 }
 
 function terms() {
@@ -561,4 +562,46 @@ it('starts afresh on history jumps between cached samples, forgetting typed text
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   const twoPills = within(screen.getByRole('region', { name: 'Mycotoxin results' }))
   expect(twoPills.getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+const loadedDetail = { ...detail, mycotoxin_results: [{ ...shared, label: 'Aflatoxin B1', toxin_code: 'AFB1', value: '0.00001', is_below_lod: false }] }
+const unavailable = () => Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+
+async function openLoaded() {
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(loadedDetail))
+  const { client } = open('/samples/detail?sample_id=A%2BB', { canAdvanceProcess: true, editScope: 'own_samples' })
+  await screen.findByText('0.00001')
+  const reload = () => act(async () => { await client.refetchQueries({ queryKey: ['sample-detail'] }) })
+  return { request, reload }
+}
+
+it('keeps the sample and what was typed when loading it again fails, and retries', async () => {
+  const user = userEvent.setup()
+  const { request, reload } = await openLoaded()
+  const notes = screen.getByRole('textbox', { name: 'Notes (optional)' })
+  await user.type(notes, 'checked twice')
+  request.mockResolvedValueOnce(unavailable())
+  await reload()
+  const alert = await screen.findByRole('alert')
+  expect(alert.compareDocumentPosition(screen.getByText('0.00001'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByRole('textbox', { name: 'Notes (optional)' })).toBe(notes)
+  expect(notes).toHaveValue('checked twice')
+  expect(screen.getByText('Rice · Bangkok, Central')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Edit' })).toBeVisible()
+  request.mockResolvedValueOnce(Response.json(loadedDetail))
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(notes).toHaveValue('checked twice')
+})
+
+it.each([401, 403, 404])('takes the sample away when loading it again answers %i', async (status) => {
+  const { request, reload } = await openLoaded()
+  request.mockResolvedValueOnce(Response.json({ code: 'X' }, { status }))
+  await reload()
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByText('0.00001')).not.toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByText('Rice · Bangkok, Central')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Notes (optional)' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
 })

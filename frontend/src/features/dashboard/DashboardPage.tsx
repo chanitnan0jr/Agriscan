@@ -6,7 +6,7 @@ import { formatDateTime } from '../../shared/i18n/date'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { usePageTitle } from '../../shared/ui/usePageTitle'
 import { useAuth } from '../auth/auth'
-import { ApiError } from '../../shared/api/client'
+import { ApiError, isAccessRejected } from '../../shared/api/client'
 import { createQueryClient } from '../../shared/api/queryClient'
 import { appCopy, useLocale, type Locale } from '../../shared/i18n/locale'
 import { dashboardCopy } from './copy'
@@ -76,7 +76,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
     placeholderData: (previous) => previous,
   })
   usePageTitle(t.title)
-  const accessRejected = result.error instanceof ApiError && (result.error.status === 401 || result.error.status === 403)
+  const accessRejected = isAccessRejected(result.error)
   const placeholder = valid && result.isPlaceholderData
   const data = accessRejected || !valid ? undefined : result.data
   const exportLink = data && sampleExportPath && (

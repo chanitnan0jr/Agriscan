@@ -177,3 +177,9 @@ export function classifyFailure(error: unknown): RequestFailure {
     default: return { kind: 'failed' }
   }
 }
+
+/** The session ended or the right was taken back: what was loaded before must leave the screen. */
+export function isAccessRejected(error: unknown): boolean {
+  const { kind } = classifyFailure(error)
+  return kind === 'expired' || kind === 'denied'
+}
