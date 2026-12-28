@@ -14,17 +14,16 @@ import { PublicValue } from './PublicValue'
 import { PublicWeather } from './PublicWeather'
 import { dashboardCopy } from './copy'
 import { formatCount, formatPercent, publicCopy } from './publicCopy'
-import { getConfiguredSnapshotUrl, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
+import { getConfiguredSnapshotUrl, getSnapshotFreshness, publicSnapshotQueryOptions, type PublicSnapshotResult } from './snapshotApi'
 import './chartTokens.css'
 import './PublicDashboard.css'
 
 type Sections = PublicSnapshotResult['snapshot']['sections']
 
-function DataTime({ result }: { result: PublicSnapshotResult }) {
+function DataTime({ result, stale }: { result: PublicSnapshotResult; stale: boolean }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
-  const { snapshot, freshness } = result
-  const stale = freshness === 'stale'
+  const { snapshot } = result
   const through = snapshot.data_through
   const iso = through ?? snapshot.generated_at
   return (
@@ -35,12 +34,12 @@ function DataTime({ result }: { result: PublicSnapshotResult }) {
   )
 }
 
-function Notices({ result }: { result: PublicSnapshotResult }) {
+function Notices({ result, stale }: { result: PublicSnapshotResult; stale: boolean }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
   return (
     <output className="public-notices">
-      {result.freshness === 'stale' && <p className="public-notice" data-tone="warning">{fillTemplate(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
+      {stale && <p className="public-notice" data-tone="warning">{fillTemplate(t.staleNote, { time: formatDateTime(result.snapshot.expires_at) })}</p>}
       {result.source === 'cache' && <p className="public-notice" data-tone="info">{t.cachedNote}</p>}
       <p className="public-notice">{t.groupNote}</p>
     </output>
@@ -137,13 +136,13 @@ function Breakdowns({ sections }: { sections: Sections }) {
   )
 }
 
-function Content({ result }: { result: PublicSnapshotResult }) {
+function Content({ result, stale }: { result: PublicSnapshotResult; stale: boolean }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
   const { sections, weather } = result.snapshot
   return (
     <>
-      <Notices result={result} />
+      <Notices result={result} stale={stale} />
       <Summary kpis={sections.kpis} />
       <Regional sections={sections} />
       <Breakdowns sections={sections} />
@@ -154,10 +153,11 @@ function Content({ result }: { result: PublicSnapshotResult }) {
   )
 }
 
-function Body({ url, query }: { url: string; query: UseQueryResult<PublicSnapshotResult> }) {
+function Body({ url, query, stale }: { url: string; query: UseQueryResult<PublicSnapshotResult>; stale: boolean }) {
   const { locale } = useLocale()
   const t = publicCopy[locale]
   if (url === '') return <p className="public-notice" role="alert" data-tone="warning">{t.notConfigured}</p>
+  if (query.data) return <Content result={query.data} stale={stale} />
   if (query.isError) {
     return (
       <div className="public-notice" role="alert" data-tone="danger">
@@ -166,8 +166,7 @@ function Body({ url, query }: { url: string; query: UseQueryResult<PublicSnapsho
       </div>
     )
   }
-  if (!query.data) return <p className="public-notice"><Loader2 aria-hidden="true" className="ws-spinner size-5 text-brand" /><output>{t.loading}</output></p>
-  return <Content result={query.data} />
+  return <p className="public-notice"><Loader2 aria-hidden="true" className="ws-spinner size-5 text-brand" /><output>{t.loading}</output></p>
 }
 
 function PublicDashboard({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undefined }) {
@@ -175,10 +174,13 @@ function PublicDashboard({ onOpenSignIn }: { onOpenSignIn?: (() => void) | undef
   const t = publicCopy[locale]
   const url = getConfiguredSnapshotUrl()
   const query = useQuery({ ...publicSnapshotQueryOptions(url), enabled: url !== '' })
+  // `isStale` renders the page again when the file expires; it is also true after a failed early refresh.
+  const { data, isStale } = query
+  const stale = data !== undefined && isStale && getSnapshotFreshness(data.snapshot) === 'stale'
   return (
     <section className="ws-page public-dashboard">
-      <PageHeading title={appCopy[locale].dashboard} meta={query.data && <DataTime result={query.data} />} description={t.description} />
-      <Body url={url} query={query} />
+      <PageHeading title={appCopy[locale].dashboard} meta={data && <DataTime result={data} stale={stale} />} description={t.description} />
+      <Body url={url} query={query} stale={stale} />
       {onOpenSignIn && (
         <p className="ws-section-note flex flex-wrap items-center gap-3">
           {t.signInHint}

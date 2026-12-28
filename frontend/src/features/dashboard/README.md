@@ -10,6 +10,7 @@ The internal `/dashboard` route uses the layout and components from AgriScan Pro
 ## Public snapshot file and page (`snapshotApi.ts`, `PublicDashboardPage.tsx`)
 
 `agriscan snapshot publish` writes the seven sections of the internal dashboard for the whole laboratory, whatever the size of a group (decided by the owner on 2026-12-27). The file holds no `data_scope`, sample ID, account or single result, and Zod refuses unknown fields.
+- The page loads the manifest and snapshot on entry. When the displayed snapshot expires, the open dashboard marks it stale and checks for a newer file in the background. It keeps showing the last verified data and checks again every five minutes while that file remains expired. Refreshes wait while the tab is hidden, and a due check runs when the tab comes back into view.
 - Counts and shares are never `null`, and `suppressed_count` is always `0`. `null` is left for `date_range`, `data_through`, `weather` and single weather readings.
 - `dominant_toxin`, `dominant_commodity` and `most_common_pair` are `"None"` when there is none; the page shows the toxin and the pair, and then `dashboardCopy.noneDetected`. A province may have an empty `region`: then its name stands alone. A combination without samples is missing from `heatmap.cells`.
 - A heatmap cell shows its share and, as `n=`, its number of samples.

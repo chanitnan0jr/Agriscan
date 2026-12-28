@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Browser } from 'leaflet'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
 import PublicDashboardPage from './PublicDashboardPage'
@@ -299,4 +299,217 @@ it('reports a missing snapshot URL without calling the network', () => {
   render(page())
   expect(screen.getByRole('alert')).toHaveTextContent('not configured')
   expect(fetchMock).not.toHaveBeenCalled()
+})
+
+describe('snapshot expiry while the page is open', () => {
+  const snapshot = { ...emptySnapshot, expires_at: '2026-11-25T07:00:05Z' }
+  const expiresAt = Date.parse(snapshot.expires_at)
+
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const visibilityChanged = () => act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+
+  async function afterUpdate(assertion: () => void) {
+    await vi.waitFor(async () => {
+      await advance(1)
+      assertion()
+    }, { interval: 10, timeout: 700 })
+  }
+
+  async function open(initial = snapshot) {
+    const fetchMock = vi.fn(serve(initial))
+    vi.stubGlobal('fetch', fetchMock)
+    render(page())
+    await afterUpdate(() => expect(screen.getByText('Current')).toBeVisible())
+    return fetchMock
+  }
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-11-25T07:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('replaces an expired file with a newer one while keeping the dashboard mounted', async () => {
+    const fetchMock = await open()
+    const summary = screen.getByText('Samples reported')
+    const serveNew = serve({
+      ...snapshot,
+      snapshot_id: '20261125-070005Z-next001',
+      generated_at: '2026-11-25T07:00:05Z',
+      expires_at: '2026-11-25T08:00:05Z',
+    })
+    let sendManifest: ((response: Response) => void) | undefined
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { sendManifest = resolve }))
+      .mockImplementation(serveNew)
+
+    await advance(expiresAt - Date.now())
+    expect(screen.getByText('Current')).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await advance(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('Stale')).toBeVisible()
+    expect(screen.getByText('Samples reported')).toBe(summary)
+    expect(screen.queryByText(publicCopy.en.loading)).toBeNull()
+
+    sendManifest?.(await serveNew(`${BASE}manifest.json`))
+    await afterUpdate(() => expect(screen.getByText('Current')).toBeVisible())
+    expect(screen.getByText(/Data period not published/)).toHaveTextContent('25/11/2026 14:00')
+    expect(screen.getByText('Samples reported')).toBe(summary)
+    expect(screen.queryByText(/expired on/)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it.each(['same file', 'offline', 'HTTP error'] as const)('keeps the expired data visible after refresh (%s)', async (outcome) => {
+    const fetchMock = await open()
+    const summary = screen.getByText('Samples reported')
+    if (outcome === 'offline') fetchMock.mockRejectedValue(new TypeError('offline'))
+    if (outcome === 'HTTP error') fetchMock.mockResolvedValue(new Response(null, { status: 404 }))
+
+    await advance(expiresAt - Date.now() + 2)
+    await afterUpdate(() => {
+      if (outcome === 'offline') expect(screen.getByText(publicCopy.en.cachedNote)).toBeVisible()
+      expect(screen.getByText('Stale')).toHaveAttribute('data-tone', 'in_progress')
+    })
+    expect(screen.getByText(/expired on 25\/11\/2026 14:00/)).toBeVisible()
+    expect(screen.getByText('Samples reported')).toBe(summary)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(publicCopy.en.loading)).toBeNull()
+    const calls = outcome === 'same file' ? 4 : 3
+    expect(fetchMock).toHaveBeenCalledTimes(calls)
+    await advance(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(calls)
+    await advance(4 * 60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(calls + (outcome === 'same file' ? 2 : 1))
+  })
+
+  it.each(['elapsed time', 'clock jump'])('catches up on return from a hidden tab (%s)', async (timeChange) => {
+    const fetchMock = await open()
+    await visibilityChanged()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await visibilityChanged()
+    const interval = vi.spyOn(globalThis, 'setInterval')
+    if (timeChange === 'elapsed time') await advance(12_000)
+    else vi.setSystemTime(expiresAt + 1)
+    await act(() => {
+      window.dispatchEvent(new Event('offline'))
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(interval.mock.calls.every(([, delay]) => delay !== undefined && delay >= 1_000)).toBe(true)
+
+    let sendManifest: ((response: Response) => void) | undefined
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { sendManifest = resolve }))
+    visibility.mockReturnValue('visible')
+    await visibilityChanged()
+    await advance(0)
+    expect(screen.getByText('Stale')).toBeVisible()
+    expect(screen.getByText(/expired on/)).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    sendManifest?.(await serve(snapshot)(`${BASE}manifest.json`))
+    await afterUpdate(() => expect(fetchMock).toHaveBeenCalledTimes(4))
+    await visibilityChanged()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('catches up in a tab that was hidden past the browser timer limit', async () => {
+    const far = { ...snapshot, expires_at: '2026-12-26T07:00:00Z' }
+    const fetchMock = await open(far)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await visibilityChanged()
+    vi.setSystemTime(Date.parse(far.expires_at) + 1)
+    visibility.mockReturnValue('visible')
+    await visibilityChanged()
+    await afterUpdate(() => expect(screen.getByText('Stale')).toBeVisible())
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it.each(['hidden tab', 'HTTP error'] as const)('says that a long-lived file ran out after its early refresh was missed (%s)', async (cause) => {
+    const far = { ...snapshot, expires_at: '2026-12-26T07:00:00Z' }
+    const fetchMock = await open(far)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    if (cause === 'hidden tab') {
+      visibility.mockReturnValue('hidden')
+      await visibilityChanged()
+    } else fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    await advance(2_147_483_646)
+    await advance(1_000)
+    if (cause === 'hidden tab') expect(fetchMock).toHaveBeenCalledTimes(2)
+    visibility.mockReturnValue('visible')
+    await visibilityChanged()
+    await advance(1_000)
+    expect(screen.getByText('Current')).toBeVisible()
+    expect(screen.queryByText(/expired on/)).toBeNull()
+
+    await advance(Date.parse(far.expires_at) - Date.now() + 2)
+    await afterUpdate(() => expect(screen.getByText('Stale')).toBeVisible())
+  })
+
+  it('retries an initial load failure when the tab returns to view', async () => {
+    const fetchMock = vi.fn<(input: URL | string) => Promise<Response>>(down)
+    vi.stubGlobal('fetch', fetchMock)
+    render(page())
+    await afterUpdate(() => expect(screen.getByRole('alert')).toHaveTextContent(publicCopy.en.error))
+    await advance(2_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockImplementation(serve(snapshot))
+    await visibilityChanged()
+    await afterUpdate(() => expect(screen.getByText('Current')).toBeVisible())
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('retries an initial load failure when the connection returns', async () => {
+    const fetchMock = vi.fn<(input: URL | string) => Promise<Response>>(down)
+    vi.stubGlobal('fetch', fetchMock)
+    render(page())
+    await afterUpdate(() => expect(screen.getByRole('alert')).toHaveTextContent(publicCopy.en.error))
+
+    fetchMock.mockImplementation(serve(snapshot))
+    await act(() => {
+      window.dispatchEvent(new Event('offline'))
+      window.dispatchEvent(new Event('online'))
+    })
+    await afterUpdate(() => expect(screen.getByText('Current')).toBeVisible())
+  })
+
+  it('keeps the retry interval when the connection flickers with an expired file', async () => {
+    const fetchMock = vi.fn(serve(snapshot))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.setSystemTime(expiresAt + 60_000)
+    render(page())
+    await afterUpdate(() => expect(screen.getByText('Stale')).toBeVisible())
+
+    await act(() => {
+      window.dispatchEvent(new Event('offline'))
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('handles expiry beyond the browser timer limit without rapid requests', async () => {
+    const far = { ...snapshot, expires_at: '2026-12-26T07:00:00Z' }
+    const interval = vi.spyOn(globalThis, 'setInterval')
+    const timeout = vi.spyOn(globalThis, 'setTimeout')
+    const fetchMock = await open(far)
+    await advance(2_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Current')).toBeVisible()
+    expect([...interval.mock.calls, ...timeout.mock.calls].every(([, delay]) =>
+      delay === undefined || delay <= 2_147_483_647)).toBe(true)
+
+    await advance(Date.parse(far.expires_at) - Date.now())
+    expect(screen.getByText('Current')).toBeVisible()
+    const calls = fetchMock.mock.calls.length
+    await advance(2)
+    await afterUpdate(() => expect(screen.getByText('Stale')).toBeVisible())
+    await advance(1_000)
+    expect(fetchMock).toHaveBeenCalledTimes(calls + 2)
+  })
 })
