@@ -132,7 +132,8 @@
   .samples-results-tools .ws-popover { inset-inline: 0 auto; }
   .ws-page .samples-filter-field .ws-field, .ws-page .ws-field-search { font-size: 1rem; }
   .samples-filter-bar .samples-filter-field { flex: 1 1 calc(50% - 0.5rem); }
-  .samples-filter-bar .samples-filter-field select, .samples-filter-bar .samples-filter-field .ws-field { width: 100%; max-width: none; }
+  .samples-filter-bar .samples-filter-field:has(select) { flex: 1 1 100%; }
+  .samples-filter-bar .samples-filter-field :is(select, .ws-field, summary.ws-field) { width: 100%; max-width: none; }
   .samples-search { flex-basis: 100%; }
 }
 /* Sample detail shares the Samples workspace: 2-column desktop sticky approval workbench. */
