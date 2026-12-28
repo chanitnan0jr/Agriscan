@@ -852,3 +852,152 @@ func TestPGStoreDeleteSamples(t *testing.T) {
 		}
 	})
 }
+
+func TestPGStoreUpsertResultsLeavesUnchangedRows(t *testing.T) {
+	pool, _ := testdb.New(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	var owner, dbID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, name, role) VALUES ('upsert-unchanged@lab.th', 'Upsert', 'researcher') RETURNING id`).Scan(&owner); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO samples (sample_id, sub_type, region, province, recorded_by_id, updated_by_id) VALUES ('IT-UNCHANGED-1', 'Rice', 'Central', 'Bangkok', $1, $1) RETURNING id`, owner).Scan(&dbID); err != nil {
+		t.Fatalf("seed sample: %v", err)
+	}
+
+	type rowStamp struct {
+		UpdatedAt time.Time
+		Xmin      string
+		Text      string
+	}
+	readRows := func() map[string]rowStamp {
+		t.Helper()
+		rows, err := pool.Query(ctx, `
+			SELECT toxin_code, updated_at, xmin::text,
+			       CASE WHEN is_below_lod THEN '<LOD' ELSE value::text END
+			FROM mycotoxin_results WHERE sample_id = $1`, dbID)
+		if err != nil {
+			t.Fatalf("read results: %v", err)
+		}
+		defer rows.Close()
+		out := map[string]rowStamp{}
+		for rows.Next() {
+			var code string
+			var stamp rowStamp
+			if err := rows.Scan(&code, &stamp.UpdatedAt, &stamp.Xmin, &stamp.Text); err != nil {
+				t.Fatalf("scan result: %v", err)
+			}
+			out[code] = stamp
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("result rows: %v", err)
+		}
+		return out
+	}
+	var writtenAt time.Time
+	upsert := func(results []ToxinResultInput) map[string]ResultChange {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin: %v", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := tx.QueryRow(ctx, `SELECT NOW()`).Scan(&writtenAt); err != nil {
+			t.Fatalf("read time of the transaction: %v", err)
+		}
+		changed, err := UpsertResults(ctx, tx, dbID, results)
+		if err != nil {
+			t.Fatalf("UpsertResults: %v", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+		return changed
+	}
+
+	stored := []ToxinResultInput{
+		{Code: "AFB1", Value: "1.5"},
+		{Code: "DON", Value: "0.00001"},
+		{Code: "OTA", Value: "0"},
+		{Code: "FB1", Value: "2.25"},
+		{Code: "ZEA", Value: "0", IsBelowLOD: true},
+	}
+	if first := upsert(stored); len(first) != 5 {
+		t.Fatalf("first write map = %s, want every new result", mustJSON(first))
+	}
+	before := readRows()
+	time.Sleep(2 * time.Millisecond)
+
+	changed := upsert([]ToxinResultInput{
+		{Code: "AFB1", Value: "1.50"},
+		{Code: "DON", Value: "0.00001"},
+		{Code: "OTA", Value: "0", IsBelowLOD: true},
+		{Code: "FB1", Value: "2.25"},
+		{Code: "ZEA", Value: "0", IsBelowLOD: true},
+		{Code: "FB2", Value: "3"},
+	})
+	want := map[string]ResultChange{
+		"AFB1": {From: strp("1.5"), To: strp("1.50")},
+		"OTA":  {From: strp("0"), To: strp("<LOD")},
+		"FB2":  {To: strp("3")},
+	}
+	if !reflect.DeepEqual(changed, want) {
+		t.Fatalf("returned map = %s, want exactly the changed, new and 0-to-<LOD results", mustJSON(changed))
+	}
+
+	after := readRows()
+	for _, code := range []string{"DON", "FB1", "ZEA"} {
+		if !after[code].UpdatedAt.Equal(before[code].UpdatedAt) || after[code].Xmin != before[code].Xmin || after[code].Text != before[code].Text {
+			t.Errorf("unchanged %s moved: before=%+v after=%+v", code, before[code], after[code])
+		}
+	}
+	for _, code := range []string{"AFB1", "OTA"} {
+		if !after[code].UpdatedAt.Equal(writtenAt) || after[code].Xmin == before[code].Xmin {
+			t.Errorf("changed %s: before=%+v after=%+v, want updated_at %s", code, before[code], after[code], writtenAt)
+		}
+	}
+	if after["AFB1"].Text != "1.50" || after["OTA"].Text != "<LOD" || after["FB2"].Text != "3" || !after["FB2"].UpdatedAt.Equal(writtenAt) {
+		t.Fatalf("stored after upsert = %+v", after)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	same := upsert([]ToxinResultInput{
+		{Code: "AFB1", Value: "1.50"},
+		{Code: "DON", Value: "0.00001"},
+		{Code: "OTA", Value: "0", IsBelowLOD: true},
+		{Code: "FB1", Value: "2.25"},
+		{Code: "ZEA", Value: "0", IsBelowLOD: true},
+		{Code: "FB2", Value: "3"},
+	})
+	if len(same) != 0 {
+		t.Fatalf("identical rewrite map = %s, want empty", mustJSON(same))
+	}
+	again := readRows()
+	for code, stamp := range after {
+		if !again[code].UpdatedAt.Equal(stamp.UpdatedAt) || again[code].Xmin != stamp.Xmin {
+			t.Errorf("identical rewrite moved %s: before=%+v after=%+v", code, stamp, again[code])
+		}
+	}
+
+	store := NewPGStore(pool)
+	scope := rbac.ScopeFilter{ActorID: owner, Scope: rbac.ScopeOwnSamples}
+	detail, err := store.GetBySampleID(ctx, "IT-UNCHANGED-1")
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	got, err := store.UpdateSample(ctx, "IT-UNCHANGED-1", scope, SamplePatch{
+		ExpectedUpdatedAt: detail.UpdatedAt,
+		Results:           []ToxinResultInput{{Code: "DON", Value: "0.00001"}},
+	})
+	if err != nil || !got.UpdatedAt.After(detail.UpdatedAt) {
+		t.Fatalf("sample updated_at after an unchanged result: %+v err=%v", got.SampleSummary, err)
+	}
+	kept := readRows()
+	if !kept["DON"].UpdatedAt.Equal(again["DON"].UpdatedAt) || kept["DON"].Xmin != again["DON"].Xmin {
+		t.Errorf("unchanged DON moved on sample update: before=%+v after=%+v", again["DON"], kept["DON"])
+	}
+	if _, err := store.UpdateSample(ctx, "IT-UNCHANGED-1", scope, SamplePatch{ExpectedUpdatedAt: detail.UpdatedAt, Results: []ToxinResultInput{{Code: "DON", Value: "0.00001"}}}); !errors.Is(err, ErrVersionConflict) {
+		t.Errorf("stale update err = %v, want ErrVersionConflict", err)
+	}
+}
