@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate, useSearchParams } from 'react-router'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
 import { SampleFilters } from './SampleFilters'
@@ -36,6 +36,7 @@ function slowPage() {
 }
 
 beforeEach(() => { slow = undefined })
+afterEach(() => { vi.restoreAllMocks() })
 
 function open(initial: string, options: Parameters<typeof SampleFilters>[0]['options'] = ready) {
   const change = vi.fn()
@@ -667,7 +668,10 @@ it.each([
   { removed: 'End date', edited: 'Start date', text: '01062026', applied: '01/05/2026', left: 'from=2026-05-01' },
   { removed: 'Start date', edited: 'End date', text: '30042026', applied: '31/05/2026', left: 'to=2026-05-31' },
 ])('puts the applied date back when the $removed chip goes while the $edited box holds a refused one', async ({ removed, edited, text, applied, left }) => {
-  const user = userEvent.setup({ delay: null }) // faster than the search text is sent by itself
+  const user = userEvent.setup({ delay: null })
+  const start = globalThis.setTimeout
+  // The typed search never sends itself here, however slow the machine is.
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation((run, ms) => start(ms === 350 ? () => {} : run, ms))
   const { change } = open('/samples?from=2026-05-01&to=2026-05-31')
   await user.type(screen.getByRole('textbox', { name: /Search by sample ID/ }), 'LAB')
   await user.click(screen.getByLabelText('01/05/2026 – 31/05/2026'))
