@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 805 714" width="805" height="714" role="img" aria-labelledby="title desc" font-family="Noto Sans Thai, Leelawadee UI, Tahoma, sans-serif" xml:lang="th">
   <title id="title">AgriScan Pro  /  ทะเบียน Sample</title>
-  <desc id="desc">ผู้ใช้แล็บดู ลงทะเบียน และแก้ไข Sample ตามขอบเขตสิทธิ์ ส่วน Administrator เท่านั้นที่ลบ Sample และอนุมัติขั้นตอนถัดไป</desc>
+  <desc id="desc">ผู้ใช้แล็บดู ลงทะเบียน และแก้ไข Sample ตามขอบเขตสิทธิ์ ส่วน Administrator เท่านั้นที่ลบ Sample และอนุมัติหรือถอยขั้นตอน</desc>
   <rect width="805" height="714" fill="#ffffff" />
   <rect x="238" y="15" width="551" height="682" rx="3" fill="#f9fcfd" stroke="#71909b" stroke-width="1.5" />
   <text x="258" y="48" font-size="19" fill="#17343d" font-weight="650" text-anchor="start">AgriScan Pro  /  ทะเบียน Sample</text>
@@ -65,7 +65,7 @@
   <g id="UC-SMP-05">
     <ellipse cx="547.5" cy="637" rx="182.5" ry="54" fill="#eaf5f6" stroke="#267180" stroke-width="1.7" />
     <text x="547.5" y="617" font-size="13" fill="#267180" font-weight="600" text-anchor="middle">UC-SMP-05</text>
-    <text x="547.5" y="643" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อนุมัติขั้นตอนถัดไปของ Sample</text>
-    <text x="547.5" y="666" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:advance_process · แล็บ</text>
+    <text x="547.5" y="643" font-size="17" fill="#17343d" font-weight="650" text-anchor="middle">อนุมัติหรือถอยขั้นตอนของ Sample</text>
+    <text x="547.5" y="666" font-size="13" fill="#48616b" font-weight="400" text-anchor="middle">sample:advance_process · reverse_process · แล็บ</text>
   </g>
 </svg>

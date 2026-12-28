@@ -12,7 +12,7 @@
 
 | กรณีใช้งาน | Story ต้นทาง | เงื่อนไขและผลที่ผู้ใช้เห็น | สถานะ |
 |---|---|---|---|
-| `UC-IMP-01` นำเข้า Sample ใหม่ | [US-IMP-01](../UserStory/Import.md#us-imp-01) | ทั้ง 4 บทบาทงานแล็บนำเข้า Sample ใหม่ในชื่อตนได้ ผู้กรอกระบุภูมิภาคและจังหวัด ช่องสารพิษที่เว้นว่างบันทึกเป็น `<LOD` ผู้ใช้ตัดสินใจเขียนทับหรือข้ามเฉพาะรหัสที่เห็นใน Preview หากพบการชนใหม่ขณะบันทึกให้รายงานแถวนั้นเพื่อยืนยันอีกครั้ง การเขียนทับตรวจขอบเขต `sample:import_results` | `IMPLEMENTED` |
+| `UC-IMP-01` นำเข้า Sample ใหม่ | [US-IMP-01](../UserStory/Import.md#us-imp-01) | ทั้ง 4 บทบาทงานแล็บนำเข้า Sample ใหม่ในชื่อตนได้ ผู้กรอกระบุจังหวัด ส่วนภูมิภาคเว้นว่างได้ (ใช้ภูมิภาคของจังหวัด) ช่องสารพิษที่เว้นว่างบันทึกเป็น `<LOD` ผู้ใช้ตัดสินใจเขียนทับหรือข้ามเฉพาะรหัสที่เห็นใน Preview หากพบการชนใหม่ขณะบันทึกให้รายงานแถวนั้นเพื่อยืนยันอีกครั้ง การเขียนทับตรวจขอบเขต `sample:import_results` | `IMPLEMENTED` |
 | `UC-IMP-02` อัปเดตผลตรวจ | [US-IMP-02](../UserStory/Import.md#us-imp-02) | จับคู่ด้วย Sample ID ภายในขอบเขตที่แก้ไขได้ (`Administrator`/`Head researcher`/`Researcher` ได้ `lab_all_samples`, `Research assistant` ได้เฉพาะของตน `own_samples` ซึ่งแถวอื่นรายงาน `SCOPE_FORBIDDEN`) รายงานแถวที่หารหัสไม่พบ เขียนทับเฉพาะสารพิษที่มีคอลัมน์ในไฟล์ (Q2) ช่องว่างและ `LOD` บันทึกเป็น `<LOD` (Q4) | `IMPLEMENTED` |
 | `UC-IMP-03` รับรายงานแถวที่ผิด | [US-IMP-03](../UserStory/Import.md#us-imp-03) | เมื่อมีแถวที่ผิดหรือถูกข้ามในรอบนำเข้าของผู้ใช้และผู้ใช้ขอรายงาน จึงขยายจากการนำเข้าทั้งสองแบบ แถวผิดแยกรายแถวโดยไม่ปฏิเสธทั้งไฟล์ (Q2) การอ่านประวัติและรายงานของงานใช้ `sample:import_results` ทำให้ `Administrator`/`Head researcher`/`Researcher` เห็นรายงานของทุกงานในแล็บ ส่วน `Research assistant` เห็นเฉพาะงานที่ตนส่ง เงื่อนไขการดาวน์โหลดยังติดป้ายข้อเสนอรอยืนยัน แม้ปุ่มดาวน์โหลดจะมีในโค้ดแล้ว | `IMPLEMENTED` |
 | `UC-EXP-01` ส่งออกชุด Sample ที่เลือก | [US-EXP-01](../UserStory/Export.md#us-exp-01) | ส่งออกข้อมูลที่ระบบบันทึกไว้ (ค่าล่าสุด) ทั้งหมดในขอบเขต (Bulk) หรือเฉพาะตามตัวกรอง เป็น CSV/XLSX (Q1) ขอบเขตส่งออกของทั้ง 4 บทบาทงานแล็บคือ `lab_all_samples` (มติ 26 ธันวาคม 2026) ค่าที่ต่ำกว่า LOD แสดง `<LOD` (Q4) ผู้ใช้เทียบรหัสและผลตรวจกับตัวอย่างเดียวกับที่นำเข้าได้ | `IMPLEMENTED` |
@@ -20,7 +20,7 @@
 
 ## ทะเบียน Sample
 
-![กรณีใช้งานดู ลงทะเบียน แก้ไข ลบ Sample และอนุมัติขั้นตอนถัดไป](./records.svg)
+![กรณีใช้งานดู ลงทะเบียน แก้ไข ลบ Sample และอนุมัติหรือถอยขั้นตอน](./records.svg)
 
 | กรณีใช้งาน | เงื่อนไขและผลที่ผู้ใช้เห็น | สถานะ |
 |---|---|---|
@@ -28,7 +28,7 @@
 | `UC-SMP-02` ลงทะเบียนทีละตัว | `/samples/new` บันทึกในชื่อผู้ลงทะเบียน (`sample:create` ของทั้ง 4 บทบาทงานแล็บ) | `IMPLEMENTED` |
 | `UC-SMP-03` แก้ไข Sample และผลตรวจ | `/samples/edit` ตามขอบเขต `sample:edit`: `Administrator`, `Head researcher` และ `Researcher` แก้ได้ `lab_all_samples` ส่วน `Research assistant` แก้ได้เฉพาะ Sample ที่ตนบันทึก (`own_samples`, นอกขอบเขต `403 SCOPE_FORBIDDEN`) | `IMPLEMENTED` |
 | `UC-SMP-04` ลบ Sample | `Administrator` เท่านั้น (`sample:delete` ขอบเขต `lab_all_samples`) | `IMPLEMENTED` |
-| `UC-SMP-05` อนุมัติขั้นตอนถัดไป | `Administrator` เท่านั้น (`sample:advance_process` ขอบเขต `lab_all_samples`) ระบุผู้ทำงานจริง (`performed_by`) ได้เมื่อไม่ใช่บัญชีที่บันทึก | `IMPLEMENTED` |
+| `UC-SMP-05` อนุมัติหรือถอยขั้นตอน | `Administrator` เท่านั้น (`sample:advance_process` ขอบเขต `lab_all_samples`) ระบุผู้ทำงานจริง (`performed_by`) ได้เมื่อไม่ใช่บัญชีที่บันทึก · ถอยขั้นล่าสุดได้พร้อมเหตุผล (`sample:reverse_process`) ยกเว้นขั้น `registered` | `IMPLEMENTED` |
 
 ## บัญชี activity log และความช่วยเหลือ
 

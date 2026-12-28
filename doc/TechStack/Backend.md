@@ -33,17 +33,18 @@
 
 ## 3. สถาปัตยกรรม Backend: Lean Modular Monolith (Single Binary)
 
-แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 4 คำสั่ง (IMPLEMENTED):
+แยกชั้นชัด (`HTTP Handler` → `Auth/RBAC Middleware` → `Service` → `Repository/pgx`) ใน binary เดียว (`cmd/agriscan`) ปัจจุบันมี 5 คำสั่ง (IMPLEMENTED):
 - `agriscan serve` — HTTP API server (มี debounce timer ของ On-Demand Backup ใน process)
 - `agriscan healthcheck` — GET `/health` บน loopback
 - `agriscan snapshot publish (--stdout | --out-dir DIR)` — สร้าง Public Snapshot v2 (ยอดสรุปของทุกกลุ่มทั้งแล็บ) เป็น `versions/<id>.json` (+ `manifest.json` ในโหมด `--out-dir`); การอัปโหลด S3 ทำโดย `infra/aws/publish-snapshot`
 - `agriscan create-admin -email EMAIL -name NAME`: สร้าง Administrator คนแรกของระบบ
+- `agriscan import-legacy [-write]`: ย้ายตัวอย่าง ผลตรวจ และขั้นตอนจากสำเนาฐานเดิม ([คู่มือ](../DatabaseERD/README.md))
 
 ส่วน `pg_dump -Fc` + `pg_restore --list` + S3 ทำโดยสคริปต์ host `infra/aws/backup-db` ไม่มี CLI `backup` ใน binary เพราะ container ไม่เข้าถึง instance metadata
 
 ```text
 backend/
-├── cmd/agriscan/            # Single entrypoint: serve | healthcheck | snapshot publish | create-admin (IMPLEMENTED)
+├── cmd/agriscan/            # Single entrypoint: serve | healthcheck | snapshot publish | create-admin | import-legacy (IMPLEMENTED)
 ├── internal/
 │   ├── platform/            # [IMPLEMENTED] RFC 9457, slog, SecurityHeaders, OriginVerify, IPRateLimiter, HMACSigner
 │   ├── auth/                # [IMPLEMENTED] Login (Argon2id), Google OIDC, HMAC tokens + refresh cookie, session ต่ออุปกรณ์ (user_sessions), ลืมรหัสผ่าน (password_resets), /me
@@ -51,6 +52,8 @@ backend/
 │   ├── apidoc/              # [IMPLEMENTED] GET /api/v1/openapi.json: OpenAPI 3.1 เขียนมือ embed ใน binary, ETag, เทสเทียบ route/DTO
 │   ├── audit/               # [IMPLEMENTED] Activity log: action catalog, audit_logs writer, GET /api/v1/audit-logs
 │   ├── users/               # [IMPLEMENTED] บัญชีผู้ใช้: รายการ สร้าง แก้ไข ลบ, รหัสผ่านชั่วคราว, Administrator คนแรก
+│   ├── mail/                # [IMPLEMENTED] ส่งอีเมลผ่าน SMTP สำหรับลิงก์ตั้งรหัสผ่านใหม่
+│   ├── legacydata/          # [IMPLEMENTED] ย้ายข้อมูลจากสำเนาฐานเดิม (import-legacy)
 │   ├── locations/           # [IMPLEMENTED] จังหวัด อำเภอ ภูมิภาค และชื่อที่ไฟล์นำเข้ารับ
 │   ├── samples/             # [IMPLEMENTED] List/Detail (own/lab scope), embedded 41-toxin catalog (toxins.go)
 │   ├── ingestion/           # [IMPLEMENTED] Templates CSV/XLSX + Stateless preview + Streaming commit (Overwrite/Skip + <LOD)

@@ -40,6 +40,7 @@ flowchart TD
 
 - ใช้ตัวกรองชุดเดียวกับ [`GET /api/v1/dashboard`](../dashboard/README.md) ผ่าน `samples.ParseQueryFilter`
 - `region`/`province`/`sub_type`/`sample_type` ซ้ำได้ (OR ในฟิลด์, AND ข้ามฟิลด์, AND กับขอบเขตของคำขอ; `region`/`province`/`sub_type` สูงสุด `SAMPLES_MAX_FILTER_VALUES` ค่า ส่วน `sample_type` เป็น `field\|market\|storage\|export` และไม่มีเพดานจำนวนค่า) และ `ResolveScopeStats` ใช้ `= ANY($n::text[])`
+- `recorded_by=me` กรองเฉพาะตัวอย่างที่ผู้เรียกบันทึก ค่าอื่นหรือส่งซ้ำได้ `400 VALIDATION_ERROR`
 - หากระบุ `province` เดียวที่อยู่ในตาราง 77 จังหวัดไทยจะใช้พิกัดจังหวัดนั้น หากระบุหลายจังหวัดหรือไม่ได้ระบุจะใช้จังหวัดที่มีจำนวนตัวอย่างสูงสุดในขอบเขตที่กรอง (`topProvince`) และ fallback เป็น `Thailand` centroid
 
 ### Window (`data.window`)

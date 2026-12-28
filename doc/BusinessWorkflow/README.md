@@ -110,7 +110,7 @@ flowchart TD
     Z -->|"ไม่"| D1["pop-up แจ้งว่าไม่มีสิทธิ์ส่งออก"]
     Z -->|"ใช่"| B{"เงื่อนไขที่ส่งไป"}
     B -->|"ไม่มี filter หรือเลือกทั้งหมดในขอบเขต"| BULK["Bulk ทั้งหมดตามขอบเขตสิทธิ์"]
-    B -->|"มี filter region province sub_type วันที่ หรือ sample_id"| FIL["Filter เฉพาะที่ตรง"]
+    B -->|"มี filter region province sub_type วันที่ recorded_by หรือ sample_id"| FIL["Filter เฉพาะที่ตรง"]
     BULK --> Q["GET /api/v1/samples/export พร้อม format csv หรือ xlsx"]
     FIL --> Q
     Q --> SC["rbac.Require และ ScopeFilter lab_all_samples ของบทบาทแล็บทั้งสี่"]
