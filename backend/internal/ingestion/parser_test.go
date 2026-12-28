@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/agriscan-pro/agriscan/backend/internal/rbac"
 	"github.com/agriscan-pro/agriscan/backend/internal/samples"
 )
 
@@ -416,6 +418,320 @@ func TestTwoRowLCMSHeaderAndFailureBranches(t *testing.T) {
 	}
 }
 
+func TestTwoRowConcentrationHeadings(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		sample, first, heading string
+		accept                 bool
+	}{
+		{"Name", "RT", "Final Conc.", true},
+		{"Name", "RT", "Final Conc. (ppb)", true},
+		{"Name", "RT", "Final Conc. ppb", true},
+		{"Name", "RT", "Final Conc. (ug/kg)", true},
+		{"Name", "RT", "Final Conc. ug/kg", true},
+		{"Name", "RT", "Final Conc. (µg/kg)", true},
+		{"Name", "RT", "Final Conc. µg/kg", true},
+		{"Name", "RT", "Final Conc. (μg/kg)", true},
+		{"Name", "RT", "Final Conc. μg/kg", true},
+		{"Name", "RT", "Final Conc. (ng/g)", true},
+		{"Name", "RT", "Final Conc. ng/g", true},
+		{"Name", "RT", "Final Concentration", true},
+		{"Name", "RT", "Final Concentration [µg/kg]", true},
+		{"Name", "RT", "Conc.", false},
+		{"Name", "RT", "Concentration (ppb)", false},
+		{"Name", "RT", "Calc. Conc.", false},
+		{"Name", "RT", "Concentration (ppm)", false},
+		{"Name", "RT", "Final Conc. (ppm)", false},
+		{"Name", "RT", "Final Conc. (mg/kg)", false},
+		{"Name", "RT", "Final Conc. (ng/mL)", false},
+		{"Name", "RT", "Final Conc. (g/kg)", false},
+		{"Name", "RT", "Final Concentration (g/kg)", false},
+		{"Name", "RT", "Final Conc. (ug/kg ppb)", false},
+		{"Name", "RT", "Unknown heading", false},
+		{"Name", "RT", "", false},
+		{"Name", "", "RT", false}, // a column without a label is not taken for the concentration
+		{"Name", "RT (min)", "Conc. (ug/L)", false},
+		{"Name", "RT (min)", "Amount", false},
+		{"Name", "Resp.", "Exp. Conc.", false},
+		{"Name", "S/N", "Accuracy", false},
+		{"Sample Name", "RT", "Conc.", false},
+		{"Data File", "RT", "Final Conc. (ppb)", true},
+		{"Data File", "RT", "Conc.", false},
+		{"No.", "RT", "Final Conc.", true},
+	}
+	layouts := []struct{ name, ext, sample, title, merge string }{
+		{"csv merged", ".csv", "Sample", "", ""},
+		{"csv repeated", ".csv", "Sample", "AFB1 Results", ""},
+		{"csv sample_id", ".csv", "sample_id", "", ""},
+		{"xlsx merged", ".xlsx", "Sample", "", "B1:C1"},
+		{"xlsx repeated", ".xlsx", "Sample", "AFB1 Results", ""},
+		{"xlsx sample_id", ".xlsx", "sample_id", "", "B1:C1"},
+	}
+	pool := openIngestionTestPool(t)
+	store := NewPGStore(pool)
+	sampleStore := samples.NewPGStore(pool)
+	actor := rbac.Identity{UserID: addUser(t, pool, "MachineHeading", rbac.RoleResearcher), Role: rbac.RoleResearcher}
+	svc := NewService(store, testSigner(t), Config{})
+	n := 0
+	for _, tc := range cases {
+		for _, layout := range layouts {
+			for _, mode := range []Mode{ModeCreate, ModeUpdate} {
+				t.Run(string(mode)+"/"+layout.name+"/"+tc.sample+"/"+tc.first+"/"+tc.heading, func(t *testing.T) {
+					n++
+					id := fmt.Sprintf("LAB-%d", n)
+					if mode == ModeUpdate {
+						row := ParsedRow{SampleID: id, SubType: "Rice", Region: "Central", Province: "Bangkok"}
+						if err := createRow(t.Context(), store, row, actor.UserID); err != nil {
+							t.Fatalf("seed update sample: %v", err)
+						}
+					}
+					sampleTitle := layout.sample
+					if tc.sample == "No." {
+						sampleTitle = "Sample ID"
+					}
+					content := sampleTitle + ",AFB1 Results," + layout.title + ",sub_type,province,screening_result\n" +
+						tc.sample + "," + tc.first + "," + tc.heading + ",,,\n" +
+						id + ",3.42,0.00001,Rice,Bangkok,positive\n"
+					data := io.ReadSeeker(strings.NewReader(content))
+					if layout.ext == ".xlsx" {
+						data = bytes.NewReader(unnamedColumnsWorkbook(t, content, layout.merge).Bytes())
+					}
+					req := CommitRequest{Filename: "machine" + layout.ext, File: data, Mode: mode, DuplicatePolicy: PolicySkip}
+					if !tc.accept {
+						assertMachineImportRefused(t, svc, actor, req, data)
+						return
+					}
+					assertMachineImportStored(t, svc, sampleStore, actor, req, data, id)
+				})
+			}
+		}
+	}
+}
+
+func assertMachineImportRefused(t *testing.T, svc *Service, actor rbac.Identity, req CommitRequest, data io.Seeker) {
+	t.Helper()
+	preview, err := svc.Preview(t.Context(), actor, true, req.Mode, req.Filename, req.File)
+	var missing MissingColumnsError
+	if !errors.As(err, &missing) || !slices.Equal(missing.Columns, []string{"Final Conc."}) ||
+		preview.TotalRows != 0 || preview.ValidRows != 0 || len(preview.FailedRows) != 0 || preview.PreviewToken != "" {
+		t.Fatalf("Preview = %+v, %v; want file refusal for missing Final Conc.", preview, err)
+	}
+	if _, err := data.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	job, err := svc.Start(t.Context(), actor, true, req)
+	if req.Mode == ModeCreate {
+		if !errors.Is(err, ErrPreviewInvalid) || job.ID != 0 {
+			t.Fatalf("Start create = %+v, %v; want refusal for missing preview token", job, err)
+		}
+		return
+	}
+	if !errors.As(err, &missing) || !slices.Equal(missing.Columns, []string{"Final Conc."}) || job.ID != 0 {
+		t.Fatalf("Start update = %+v, %v; want refusal for missing Final Conc.", job, err)
+	}
+}
+
+func assertMachineImportStored(t *testing.T, svc *Service, store *samples.PGStore, actor rbac.Identity, req CommitRequest, data io.Seeker, id string) {
+	t.Helper()
+	ctx := t.Context()
+	preview, err := svc.Preview(ctx, actor, true, req.Mode, req.Filename, req.File)
+	if err != nil || preview.TotalRows != 1 || preview.ValidRows != 1 || len(preview.FailedRows) != 0 ||
+		slices.Contains(preview.IgnoredColumns, "AFB1 Results") {
+		t.Fatalf("Preview = %+v, %v; want one valid data row and AFB1 group used", preview, err)
+	}
+	if _, err := data.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	req.PreviewToken = preview.PreviewToken
+	job, err := svc.Start(ctx, actor, true, req)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := svc.runPending(ctx); err != nil {
+		t.Fatalf("runPending: %v", err)
+	}
+	job, _, err = svc.Job(ctx, actor, true, job.ID)
+	counts := JobCounts{ProcessedRows: 1, CreatedCount: 1}
+	if req.Mode == ModeUpdate {
+		counts = JobCounts{ProcessedRows: 1, UpdatedCount: 1}
+	}
+	if err != nil || job.Status != JobCompleted || job.TotalRows != 1 || job.JobCounts != counts {
+		t.Fatalf("Job = %+v, %v; want a completed job with counts %+v", job, err, counts)
+	}
+	detail, err := store.GetBySampleID(ctx, id)
+	if err != nil || len(detail.MycotoxinResults) != 1 {
+		t.Fatalf("GetBySampleID(%s) results = %+v, %v; want one result", id, detail.MycotoxinResults, err)
+	}
+	if got := detail.MycotoxinResults[0]; got.ToxinCode != "AFB1" || got.Value != "0.00001" || got.IsBelowLOD {
+		t.Fatalf("stored result = %+v; want AFB1 concentration 0.00001", got)
+	}
+}
+
+func TestMachineConcentrationReportsSkippedToxin(t *testing.T) {
+	t.Parallel()
+	const content = "Sample,AFB1 Results,,DON Results,DON Results,Operator,หมายเหตุ\n" +
+		"Name,RT,Final Conc. ppb,RT,Final Conc. (ppm),,\n" +
+		"LAB-1,3.42,0.00001,5.8,50,Alice,ข้อความ\n"
+	file, err := loadImportFile("machine.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, ignored, err := file.scanWithHeader(ModeUpdate, func(row ParsedRow, failure *FailedRow) error {
+		if failure != nil || !slices.Equal(row.Results, []ParsedToxin{{"AFB1", "0.00001", false}}) {
+			t.Fatalf("row = %+v, failure = %+v; want only AFB1 concentration", row, failure)
+		}
+		return nil
+	})
+	if err != nil || total != 1 || !slices.Equal(ignored, []string{"DON Results", "Operator", "หมายเหตุ"}) {
+		t.Fatalf("scan = total %d, ignored %v, error %v; want one row and all three unused titles", total, ignored, err)
+	}
+}
+
+func TestSingleRowConcentrationHeadingsKeepFirstDataRow(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		value string
+		fail  bool
+	}{
+		{"0.00001", false},
+		{"ND", false},
+		{"<LOD", false},
+		{"", false},
+		{"not a number", true},
+	}
+	for _, header := range []string{"AFB1 (µg/kg)", "AFB1 (μg/kg)"} {
+		for _, tc := range cases {
+			t.Run(header+"/"+tc.value, func(t *testing.T) {
+				t.Parallel()
+				firstID := "Name"
+				if tc.fail {
+					firstID = "LAB-0"
+				}
+				content := "sample_id," + header + ",screening_result\n" + firstID + "," + tc.value + ",positive\nLAB-2,7,positive\n"
+				res, err := parseFile("one.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes)
+				if err != nil || res.TotalRows != 2 || len(res.ValidRows) == 0 || len(res.ValidRows)+len(res.FailedRows) != res.TotalRows {
+					t.Fatalf("parseFile = %+v, %v; want both data rows accounted for", res, err)
+				}
+				last := res.ValidRows[len(res.ValidRows)-1]
+				if last.RowNumber != 3 || last.SampleID != "LAB-2" || !slices.Equal(last.Results, []ParsedToxin{{"AFB1", "7", false}}) {
+					t.Fatalf("row 3 = %+v, want LAB-2 with AFB1=7", last)
+				}
+				if tc.fail {
+					if len(res.FailedRows) != 1 || res.FailedRows[0].RowNumber != 2 || res.FailedRows[0].Code != "INVALID_TOXIN_VALUE" {
+						t.Fatalf("failed rows = %+v, want invalid toxin value at row 2", res.FailedRows)
+					}
+					return
+				}
+				want := ParsedToxin{"AFB1", "0.00001", false}
+				if tc.value != "0.00001" {
+					want = ParsedToxin{"AFB1", "0", true}
+				}
+				if row := res.ValidRows[0]; len(res.FailedRows) != 0 || row.RowNumber != 2 || row.SampleID != "Name" || !slices.Equal(row.Results, []ParsedToxin{want}) {
+					t.Fatalf("row 2 = %+v, failures = %+v; want Name with %+v", row, res.FailedRows, want)
+				}
+			})
+		}
+	}
+}
+
+func TestConcentrationHeadingShapeWithSingleRowTitles(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, toxins, row, merge string
+		refused                  bool
+	}{
+		{"text and number in different groups", "AFB1,DON", "LAB-0,abc,5", "", false},
+		{"text in different groups", "AFB1,DON", "LAB-0,abc,xyz", "", false},
+		{"Name with ND", "AFB1", "Name,ND", "", false},
+		{"Name with text", "AFB1", "Name,abc", "", true},
+		{"Name with Thai text", "AFB1", "Name,ข้อความ", "", true},
+		{"Name with text and number in one group", "AFB1,", "Name,Amount,1e-5", "B1:C1", false},
+		{"two texts in one group", "AFB1,", "LAB-0,RT,Amount", "", true},
+		{"text on both sides of a blank", "AFB1,,", "LAB-0,RT,,Amount", "", true},
+		{"no sample label and a number elsewhere", "AFB1,DON", ",abc,5", "", false},
+		{"text and number in one group", "AFB1,", "LAB-0,abc,1e-5", "B1:C1", false},
+		{"text and LOD in one group", "AFB1,", "LAB-0,abc,<0.01", "B1:C1", false},
+	}
+	for _, tc := range cases {
+		for _, mode := range []Mode{ModeCreate, ModeUpdate} {
+			for _, ext := range []string{".csv", ".xlsx"} {
+				t.Run(string(mode)+ext+"/"+tc.name, func(t *testing.T) {
+					content := "sample_id," + tc.toxins + "\n" + tc.row + "\n"
+					if mode == ModeCreate {
+						content = "sample_id," + tc.toxins + ",sub_type,province\n" + tc.row + ",Rice,Bangkok\n"
+					}
+					var data io.Reader = strings.NewReader(content)
+					if ext == ".xlsx" {
+						data = unnamedColumnsWorkbook(t, content, tc.merge)
+					}
+					res, err := parseFile("shape"+ext, data, mode, DefaultMaxFileBytes)
+					assertConcentrationHeadingShape(t, res, err, tc.refused, tc.row)
+				})
+			}
+		}
+	}
+}
+
+func TestNotesBesideAToxinStayInADataRow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ value, want string }{{"5", "5"}, {"0", "0"}, {"ND", "0"}, {"<0.01", "0"}, {"", "0"}} {
+		content := "sample_id,AFB1,,\nLAB-0," + tc.value + ",first note,second note\nLAB-1,7,,\n"
+		res, err := parseFile("notes.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes)
+		if err != nil || res.TotalRows != 2 || len(res.FailedRows) != 0 || len(res.ValidRows) != 2 {
+			t.Errorf("AFB1 %q: parseFile = %+v, %v; want two data rows", tc.value, res, err)
+			continue
+		}
+		below := tc.value != "5" && tc.value != "0"
+		if row := res.ValidRows[0]; row.SampleID != "LAB-0" || !slices.Equal(row.Results, []ParsedToxin{{"AFB1", tc.want, below}}) {
+			t.Errorf("AFB1 %q: first row = %+v, want AFB1 %s below LOD %t", tc.value, row, tc.want, below)
+		}
+	}
+}
+
+func assertConcentrationHeadingShape(t *testing.T, res parseResult, err error, refused bool, row string) {
+	t.Helper()
+	if refused {
+		var missing MissingColumnsError
+		if !errors.As(err, &missing) || !slices.Equal(missing.Columns, []string{"Final Conc."}) || res.TotalRows != 0 {
+			t.Fatalf("parseFile = %+v, %v; want file refusal for missing Final Conc.", res, err)
+		}
+		return
+	}
+	if err != nil || res.TotalRows != 1 {
+		t.Fatalf("parseFile = %+v, %v; want one data row", res, err)
+	}
+	if row == "Name,ND" {
+		if len(res.FailedRows) != 0 || len(res.ValidRows) != 1 || res.ValidRows[0].SampleID != "Name" ||
+			!slices.Equal(res.ValidRows[0].Results, []ParsedToxin{{"AFB1", "0", true}}) {
+			t.Fatalf("parseFile = %+v; want Name with AFB1 below LOD", res)
+		}
+		return
+	}
+	id, _, _ := strings.Cut(row, ",")
+	if len(res.ValidRows) != 0 || len(res.FailedRows) != 1 || res.FailedRows[0].SampleID != id ||
+		res.FailedRows[0].RowNumber != 2 || res.FailedRows[0].Code != "INVALID_TOXIN_VALUE" {
+		t.Fatalf("parseFile = %+v; want row 2 of %q to fail for an invalid concentration", res, id)
+	}
+}
+
+func TestRunDetailsMarkAMachineFileWithoutToxinText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		top, bottom string
+		want        bool
+	}{
+		{"Sample,AFB1", "Name,ND", false},
+		{"Sample,,AFB1", "Name,,ND", false},
+		{"Sample,Sample,sub_type", "Name,Acq. Date-Time,", true},
+		{"Sample,Sample,sub_type", "Name,Final Conc.,", true},
+		{"Sample,Sample,sub_type", "Type,Acq. Date-Time,", false},
+	} {
+		if got := isTwoRowSubHeader(strings.Split(tc.top, ","), strings.Split(tc.bottom, ",")); got != tc.want {
+			t.Errorf("%q above %q: sub heading = %t, want %t", tc.top, tc.bottom, got, tc.want)
+		}
+	}
+}
+
 func TestTwoRowHeaderThaiTitles(t *testing.T) {
 	t.Parallel()
 	if isTwoRowSubHeader([]string{"Sample", "AFB1 Results"}, []string{"Type", "Final Conc."}) {
@@ -765,7 +1081,7 @@ func TestIgnoredUnnamedColumns(t *testing.T) {
 	}
 }
 
-func unnamedColumnsWorkbook(t *testing.T, content string) *bytes.Buffer {
+func unnamedColumnsWorkbook(t *testing.T, content string, merges ...string) *bytes.Buffer {
 	t.Helper()
 	reader := csv.NewReader(strings.NewReader(content))
 	reader.FieldsPerRecord = -1
@@ -782,6 +1098,14 @@ func unnamedColumnsWorkbook(t *testing.T, content string) *bytes.Buffer {
 		}
 		if err := book.SetSheetRow("Sheet1", cell, &row); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, merge := range merges {
+		if merge != "" {
+			first, last, _ := strings.Cut(merge, ":")
+			if err := book.MergeCell("Sheet1", first, last); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	buf, err := book.WriteToBuffer()
@@ -1776,6 +2100,8 @@ func TestMissingColumnsNameOnlyThoseThatLack(t *testing.T) {
 		{"repeated extra columns do not fill a missing one", "repeat.csv", "sample_id,sample_id,notes\nLAB-1,LAB-1,x\n", ModeCreate, []string{"sub_type", "province"}},
 		{"unknown columns do not fill a missing one", "unknown.csv", "sample_id,commodityx,จังหวัดx\nLAB-1,Rice,Bangkok\n", ModeCreate, []string{"sub_type", "province"}},
 		{"two header rows still name the missing column", "two.csv", "Sample,AFB1,AFB1\nName,Final Conc.,RT\nLAB-1,1,2\n", ModeCreate, []string{"sub_type", "province"}},
+		{"machine heading with unsupported unit", "two.csv", "Sample,AFB1 Results,\nName,RT,Final Conc. (g/kg)\nLAB-1,3.42,0.00001\n", ModeCreate, []string{"Final Conc."}},
+		{"machine heading with vertical sample ID", "two.csv", "sample_id,AFB1 Results\n,Final Concentration (ppm)\nLAB-1,3.42\n", ModeUpdate, []string{"Final Conc."}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

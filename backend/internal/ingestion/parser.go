@@ -476,6 +476,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 	sampleIDFallback := -1
 	groupCode := ""
 	coveredByGroup := false
+	hasToxinGroup, hasFinalConcentration := false, false
 
 	for i := range width {
 		label, subLabel := cellAt(row1, i), cellAt(row2, i)
@@ -485,6 +486,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		if label != "" {
 			groupCode, _ = samples.ResolveToxinCode(label)
 			coveredByGroup = twoRow
+			hasToxinGroup = hasToxinGroup || groupCode != ""
 		}
 		def := resolveColumnDef(label, subLabel, groupCode, twoRow, &sampleIDFallback, i)
 		if label == "" && subLabel == "" && !coveredByGroup {
@@ -496,6 +498,7 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		case colToxin:
 			_, def.repeated = seenToxins[def.toxinCode]
 			seenToxins[def.toxinCode] = struct{}{}
+			hasFinalConcentration = hasFinalConcentration || subLabel != ""
 		default:
 			def.repeated = seen[def.kind]
 		}
@@ -512,6 +515,9 @@ func buildHeaderSpec(row1, row2 []string, mode Mode) (headerSpec, bool, error) {
 		seen[colSampleID] = true
 	}
 
+	if twoRow && hasToxinGroup && !hasFinalConcentration {
+		return headerSpec{}, false, MissingColumnsError{Columns: []string{"Final Conc."}}
+	}
 	if missing := missingRequiredColumns(seen, mode); len(missing) > 0 {
 		return headerSpec{}, false, MissingColumnsError{Columns: missing}
 	}
@@ -667,11 +673,12 @@ func resolveTwoRowColumnDef(r1, r2, n2, displayName, groupCode string) (columnDe
 	}
 	// The first cell of a merged instrument heading holds the compound
 	// name. Its blank continuation can still hold the concentration below.
-	if r1 == "" && n2 == "finalconc" && groupCode != "" {
+	finalConcentration := samples.IsFinalConcentrationHeader(n2)
+	if r1 == "" && finalConcentration && groupCode != "" {
 		return columnDef{name: groupCode + " " + displayName, kind: colToxin, toxinCode: groupCode}, true
 	}
 	if code, ok := samples.ResolveToxinCode(r1); ok {
-		if r2 == "" || n2 == "finalconc" {
+		if r2 == "" || finalConcentration {
 			return columnDef{name: displayName, kind: colToxin, toxinCode: code}, true
 		}
 		return columnDef{name: displayName, kind: colIgnore}, true
@@ -688,29 +695,46 @@ func isSampleHeaderGroup(title string) bool {
 	return token == "sample" || metadataAliases[token] == colSampleID
 }
 
+// isTwoRowSubHeader recognizes the second heading row by its shape: labels under the
+// titles, never a number under a toxin. A label it cannot place still marks the row,
+// so that a retention time is refused instead of stored as a concentration.
 func isTwoRowSubHeader(top, bottom []string) bool {
-	var sampleLabel, verticalSampleLabel, instrumentLabel, finalConcentration, toxinGroup bool
+	var sampleLabel, verticalSampleLabel, instrumentLabel, toxinText, twoTexts bool
+	var title string
+	var toxinGroup, startsWithText bool
 	for i, cell := range bottom {
 		label := cellAt(top, i)
-		group := samples.NormalizeHeaderToken(label)
 		sub := samples.NormalizeHeaderToken(cell)
-		if label != "" {
-			_, toxinGroup = samples.ResolveToxinCode(label)
+		newGroup := label != "" && label != title
+		if newGroup {
+			title = label
+			_, toxinGroup = samples.ResolveToxinCode(title)
 		}
-		if isSampleHeaderGroup(label) && (sub == "name" || metadataAliases[sub] == colSampleID) {
+		if toxinGroup {
+			toxin, err := samples.ParseToxinCell(cell)
+			if err == nil && !toxin.IsBelowLOD {
+				return false
+			}
+			if newGroup {
+				startsWithText = err != nil
+			}
+			toxinText = toxinText || err != nil
+			twoTexts = twoTexts || err != nil && startsWithText && !newGroup
+			continue
+		}
+		if isSampleHeaderGroup(title) && (sub == "name" || metadataAliases[sub] == colSampleID) {
 			sampleLabel = true
 		}
+		group := samples.NormalizeHeaderToken(label)
 		if metadataAliases[group] == colSampleID && sub == "" {
 			verticalSampleLabel = true
 		}
-		if sub == "finalconc" && toxinGroup {
-			finalConcentration = true
-		}
-		if sub == "finalconc" && (toxinGroup || group == "sample") || sub == "acqdatetime" && group == "sample" {
+		// A machine file without toxin results is known by its run details.
+		if group == "sample" && (sub == "finalconc" || sub == "acqdatetime") {
 			instrumentLabel = true
 		}
 	}
-	return sampleLabel && instrumentLabel || verticalSampleLabel && finalConcentration
+	return twoTexts || (sampleLabel || verticalSampleLabel) && toxinText || sampleLabel && instrumentLabel
 }
 
 func validCellText(val string) bool {

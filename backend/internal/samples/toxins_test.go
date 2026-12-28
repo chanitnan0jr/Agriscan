@@ -66,6 +66,12 @@ func TestResolveToxinCode(t *testing.T) {
 		{"Alternariol monomethyl ether", "AME", true},
 		{"Sterigmatocystin - Results", "STC", true},
 		{"Trimethoprim (ppb)", "TMP", true},
+		{"AFB1 (µg/kg)", "AFB1", true},
+		{"AFB1 (μg/kg)", "AFB1", true},
+		{"AFB1 (ppm)", "", false},
+		{"AFB1 (mg/kg)", "", false},
+		{"AFB1 (ng/mL)", "", false},
+		{"AFB1 (g/kg)", "", false},
 		{"Unknown toxin", "UNKNOWN", true},
 		{"", "", false},
 		{"   ", "", false},
@@ -83,6 +89,20 @@ func TestResolveToxinCode(t *testing.T) {
 
 	if got := NormalizeHeaderToken("Az09-Za!/@"); got != "az09za" {
 		t.Fatalf("NormalizeHeaderToken boundary mismatch: got %q, want %q", got, "az09za")
+	}
+}
+
+func TestIsFinalConcentrationHeader(t *testing.T) {
+	t.Parallel()
+	for _, heading := range []string{"Final Conc.", "Final Concentration", "Final Conc. (µg/kg)", "Final Conc. μg/kg", "Final Conc. ng/g", "Final Concentration [ppb]"} {
+		if !IsFinalConcentrationHeader(NormalizeHeaderToken(heading)) {
+			t.Errorf("expected concentration heading %q to be accepted", heading)
+		}
+	}
+	for _, heading := range []string{"RT", "Conc.", "Final Conc. (g/kg)", "Final Concentration (ng/mL)", "Final Conc. ppb ug/kg"} {
+		if IsFinalConcentrationHeader(NormalizeHeaderToken(heading)) {
+			t.Errorf("expected concentration heading %q to be rejected", heading)
+		}
 	}
 }
 

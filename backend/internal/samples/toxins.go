@@ -74,7 +74,8 @@ var (
 		"3acetyldon":    "3ADON",
 		"don3glucoside": "D3G",
 	}
-	normalizedSuffixes = []string{"finalconc", "results", "result", "ugkg", "ngg", "ppb"}
+	concentrationUnitSuffixes = []string{"ugkg", "ngg", "ppb"}
+	normalizedSuffixes        = slices.Concat([]string{"finalconc", "results", "result"}, concentrationUnitSuffixes)
 )
 
 func init() {
@@ -156,9 +157,25 @@ func ResolveToxinCode(header string) (string, bool) {
 	return "", false
 }
 
-// NormalizeHeaderToken strips non-alphanumeric ASCII characters and lowercases ASCII letters.
+// IsFinalConcentrationHeader checks a normalized subheading for a final
+// concentration label with at most one supported unit suffix.
+func IsFinalConcentrationHeader(token string) bool {
+	for _, unit := range concentrationUnitSuffixes {
+		if label, ok := strings.CutSuffix(token, unit); ok {
+			token = label
+			break
+		}
+	}
+	return token == "finalconc" || token == "finalconcentration"
+}
+
+// NormalizeHeaderToken keeps ASCII letters and digits, lowercases letters,
+// and maps both spellings of the micro symbol to u.
 func NormalizeHeaderToken(s string) string {
 	return strings.Map(func(r rune) rune {
+		if r == 'µ' || r == 'μ' {
+			return 'u'
+		}
 		if r >= 'A' && r <= 'Z' {
 			return r + ('a' - 'A')
 		}
