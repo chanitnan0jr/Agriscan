@@ -530,3 +530,25 @@ func TestDecodeJSONBody_Detail(t *testing.T) {
 		}
 	}
 }
+
+func TestIPRateLimiterWrapWith(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	limited := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
+	var none *platform.IPRateLimiter
+	rl := platform.NewIPRateLimiter(0.001, 1, 0)
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		want    int
+	}{
+		{"within the limit", rl.WrapWith(next, limited), http.StatusOK},
+		{"over the limit", rl.WrapWith(next, limited), http.StatusFound},
+		{"no limiter", none.WrapWith(next, limited), http.StatusOK},
+	} {
+		rec := httptest.NewRecorder()
+		tc.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code != tc.want || rec.Header().Get("Retry-After") != "" {
+			t.Errorf("%s: status = %d, Retry-After = %q, want %d and none", tc.name, rec.Code, rec.Header().Get("Retry-After"), tc.want)
+		}
+	}
+}

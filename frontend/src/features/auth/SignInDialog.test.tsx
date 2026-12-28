@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router'
@@ -256,6 +256,59 @@ describe('SignInDialog', () => {
 
 describe('SignInDialog accounts', () => {
   it.each([
+    ['the close button', (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Escape', async () => screen.getByRole<HTMLDialogElement>('dialog').close()], // jsdom does not close on the key
+    ['the forgot password link', (user: UserEvent) => user.click(screen.getByRole('link', { name: forgotPasswordLink.en }))],
+  ])('opens with empty fields after it was closed with %s', async (_, close) => {
+    const user = userEvent.setup()
+    renderDialog()
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'secret-pass')
+
+    await close(user)
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.getByLabelText('Email address')).toHaveValue('')
+    expect(screen.getByLabelText('Password')).toHaveValue('')
+  })
+
+  it('empties the fields of a dialog closed while a sign-in is under way, which still ends as before', async () => {
+    const user = userEvent.setup()
+    let resolveLogin: () => void = () => undefined
+    const login = vi.fn(() => new Promise<void>((resolve) => {
+      resolveLogin = resolve
+    }))
+    renderDialog({ login })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'secret-pass')
+    await user.click(within(screen.getByRole('form')).getByRole('button', { name: 'Sign in' }))
+
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    expect(screen.getByLabelText('Email address')).toHaveValue('')
+    expect(screen.getByLabelText('Password')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Please wait…' })).toBeDisabled()
+
+    resolveLogin()
+    await waitFor(() => expect(dialog).not.toHaveAttribute('open'))
+    expect(login).toHaveBeenCalledExactlyOnceWith('a@example.invalid', 'secret-pass')
+  })
+
+  it('keeps what was typed after a wrong password while the dialog stays open', async () => {
+    const user = userEvent.setup()
+    renderDialog({ login: vi.fn().mockRejectedValue(new ApiError(401, 'INVALID_CREDENTIALS', 'invalid')) })
+    await user.click(screen.getByRole('button', { name: 'open' }))
+    await user.type(screen.getByLabelText('Email address'), 'a@example.invalid')
+    await user.type(screen.getByLabelText('Password'), 'wrong-pass')
+    await user.click(within(screen.getByRole('form')).getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(wrongCredentials.en)
+    expect(screen.getByLabelText('Email address')).toHaveValue('a@example.invalid')
+    expect(screen.getByLabelText('Password')).toHaveValue('wrong-pass')
+  })
+
+  it.each([
     ['en', 'Your temporary password has expired. Ask an administrator for a new one.', 'Sign in', 'Email address', 'Password'],
     ['th', 'รหัสผ่านชั่วคราวหมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ', 'เข้าสู่ระบบ', 'อีเมล', 'รหัสผ่าน'],
   ] as const)('tells an expired temporary password apart from wrong credentials (%s)', async (locale, message, signIn, email, password) => {
@@ -341,6 +394,10 @@ describe('SignInDialog after a failed Google sign-in', () => {
     ['en', 'INTERNAL_ERROR', 'Google sign-in did not work. Please try again.'],
     ['th', 'ACCOUNT_NOT_INVITED', 'บัญชี Google นี้ยังไม่ได้รับเชิญหรือถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ'],
     ['th', 'VALIDATION_ERROR', 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่'],
+    ['en', 'RATE_LIMIT_EXCEEDED', failureText('rate', 'en')],
+    ['th', 'RATE_LIMIT_EXCEEDED', failureText('rate', 'th')],
+    ['en', 'SERVICE_UNAVAILABLE', 'Google sign-in is not available now. Use your email and password.'],
+    ['th', 'SERVICE_UNAVAILABLE', 'ขณะนี้เข้าสู่ระบบด้วย Google ไม่ได้ กรุณาใช้อีเมลและรหัสผ่าน'],
   ] as const)('opens by itself in %s and explains %s', async (locale, code, message) => {
     renderDialog({ locale, path: '/?signin_error=' + code })
     expect(await screen.findByRole('dialog')).toHaveAttribute('open')

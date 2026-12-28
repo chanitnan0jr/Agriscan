@@ -35,8 +35,8 @@
 | `GET /api/v1/auth/password-reset` | — | `{ enabled }` เป็น `true` เมื่อเซิร์ฟเวอร์ตั้งค่าอีเมลไว้ |
 | `POST /api/v1/auth/password-reset` | `loginLimiter` (bucket เดียวกับ login) | รับ `{ email }` ใส่คิวแล้วตอบ `202` ทันทีโดยไม่ค้นบัญชี |
 | `POST /api/v1/auth/password-reset/confirm` | `loginLimiter` (bucket เดียวกับ login) | รับ `{ token, new_password }` ตั้งรหัสและจบทุก session แล้วตอบ `204` ไม่เปิด session |
-| `GET /api/v1/auth/google/start` | `authLimiter` (`10 req/s, burst 20`) | สร้าง OAuth `state` + sanitize `redirect_to` ลง cookie `ag_oauth_state` (`Path=/api/v1/auth/google`) → `302` |
-| `GET /api/v1/auth/google/callback` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ OAuth `state` แลก token แล้วค้นบัญชีด้วย Google subject การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันอีเมลแล้ว เมื่อสำเร็จจะตั้ง `ag_refresh` และคืน `302 redirect_to` |
+| `GET /api/v1/auth/google/start` | `authLimiter` (`10 req/s, burst 20`) | สร้าง OAuth `state` + sanitize `redirect_to` ลง cookie `ag_oauth_state` (`Path=/api/v1/auth/google`) → `302` · เกิน rate limit จะ `302 /?signin_error=RATE_LIMIT_EXCEEDED` |
+| `GET /api/v1/auth/google/callback` | `authLimiter` (`10 req/s, burst 20`) | ตรวจ OAuth `state` แลก token แล้วค้นบัญชีด้วย Google subject การผูกครั้งแรกด้วยอีเมลรับเฉพาะ Gmail หรือ Google Workspace ที่ยืนยันอีเมลแล้ว เมื่อสำเร็จจะตั้ง `ag_refresh` และคืน `302 redirect_to` · เกิน rate limit จะ `302 /?signin_error=RATE_LIMIT_EXCEEDED` |
 | `Handler.Middleware(next)` | ทุก route | หากมี `Authorization` จะตรวจ Bearer กับแถวใน `user_sessions`, `is_active` และ `token_version` ล่าสุดด้วยคำสั่งเดียว แล้วแนบ identity และเลข session ลง context คำขอที่ไม่มี header ส่งต่อได้ตามนโยบายของแต่ละ route · ตรวจฐานข้อมูลไม่ได้ `503 SERVICE_UNAVAILABLE` โดยไม่ส่งต่อ route |
 
 Session ที่ยังใช้รหัสผ่านชั่วคราว (`user.must_change_password`) ถูก `Middleware` ปฏิเสธ `403 PASSWORD_CHANGE_REQUIRED` ทุก route นอก `/api/v1/auth/` โดยตรวจทั้ง escaped path (แบบที่ `ServeMux` เลือก route) และ path ที่ resolve `..` แล้ว (`underAuthPath`) การสร้าง/reset บัญชีอยู่ใน [`users`](../users/README.md)
@@ -135,10 +135,10 @@ sequenceDiagram
 | `ErrResetLinkInvalid` | `400` | `RESET_LINK_INVALID` |
 | `ErrResetUnavailable` (ไม่ได้ตั้งค่าอีเมล หรือคิวเต็ม) | `503` | `SERVICE_UNAVAILABLE` |
 | `ErrPasswordChangeConflict` | `401` | `INVALID_TOKEN` |
-| Rate limiter exceeded | `429` | `RATE_LIMIT_EXCEEDED` |
+| Rate limiter exceeded (ยกเว้น `/google/*` ซึ่งตอบ `302`) | `429` | `RATE_LIMIT_EXCEEDED` |
 | ความล้มเหลวอื่นของ route บัญชี | `503` | `SERVICE_UNAVAILABLE` |
 
-`GET /google/start` และ `/google/callback` เปิดด้วยการนำทางของเบราว์เซอร์ จึงไม่ตอบ problem+json: ตอบ `302 /?signin_error=CODE` แทน โดย `ErrOAuthUnconfigured` → `SERVICE_UNAVAILABLE`, `ErrInvalidOAuthState` → `VALIDATION_ERROR`, `ErrInvalidCredentials` / `ErrProviderMismatch` → `INVALID_CREDENTIALS`, `ErrAccountNotInvited` / `ErrAccountInactive` → `ACCOUNT_NOT_INVITED`, อื่นๆ → `INTERNAL_ERROR` (บันทึกลง log)
+`GET /google/start` และ `/google/callback` เปิดด้วยการนำทางของเบราว์เซอร์ จึงไม่ตอบ problem+json: ตอบ `302 /?signin_error=CODE` แทน โดย `ErrOAuthUnconfigured` → `SERVICE_UNAVAILABLE`, `ErrInvalidOAuthState` → `VALIDATION_ERROR`, `ErrInvalidCredentials` / `ErrProviderMismatch` → `INVALID_CREDENTIALS`, `ErrAccountNotInvited` / `ErrAccountInactive` → `ACCOUNT_NOT_INVITED`, อื่นๆ → `INTERNAL_ERROR` (บันทึกลง log) และเมื่อเกิน rate limit → `RATE_LIMIT_EXCEEDED`
 | Logout write failure | `503` | `SERVICE_UNAVAILABLE` |
 
 ---

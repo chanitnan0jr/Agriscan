@@ -25,6 +25,7 @@ const en = {
   google: 'Continue with Google',
   googleNotInvited: 'This Google account has not been invited, or it is switched off. Ask an administrator.',
   googleFailed: 'Google sign-in did not work. Please try again.',
+  googleUnavailable: 'Google sign-in is not available now. Use your email and password.',
 } as const
 
 type DialogText = { readonly [K in keyof typeof en]: string }
@@ -50,6 +51,7 @@ const text = {
     google: 'เข้าสู่ระบบด้วย Google',
     googleNotInvited: 'บัญชี Google นี้ยังไม่ได้รับเชิญหรือถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
     googleFailed: 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่',
+    googleUnavailable: 'ขณะนี้เข้าสู่ระบบด้วย Google ไม่ได้ กรุณาใช้อีเมลและรหัสผ่าน',
   },
 } as const satisfies Record<Locale, DialogText>
 
@@ -74,6 +76,8 @@ function alertMessage(state: SubmitState, googleError: string | null, locale: Lo
   if (state === 'rate' || state === 'failed') return failureText(state, locale)
   if (state !== 'idle') return labels[state]
   if (!googleError) return null
+  if (googleError === 'RATE_LIMIT_EXCEEDED') return failureText('rate', locale)
+  if (googleError === 'SERVICE_UNAVAILABLE') return labels.googleUnavailable
   return googleError === 'ACCOUNT_NOT_INVITED' ? labels.googleNotInvited : labels.googleFailed
 }
 
@@ -144,22 +148,18 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
     event.preventDefault()
     if (submitState === 'pending') return
 
-    const form = event.currentTarget
     if (session) {
       await runAction(logout)
       return
     }
 
-    const credentials = readCredentials(form)
+    const credentials = readCredentials(event.currentTarget)
     if (!credentials) {
       setSubmitState('invalidCredentials')
       return
     }
 
-    await runAction(async () => {
-      await login(credentials.email, credentials.password)
-      form.reset()
-    })
+    await runAction(() => login(credentials.email, credentials.password))
   }
 
   const pending = submitState === 'pending'
@@ -171,7 +171,9 @@ export function SignInDialog({ dialog }: { dialog: RefObject<HTMLDialogElement |
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      onClose={() => {
+      onClose={(event) => {
+        // However it closed, the next opening starts with empty fields.
+        event.currentTarget.querySelector('form')?.reset()
         forgetGoogleError()
         setShowPassword(false)
         setSubmitState((prev) => (prev === 'pending' ? prev : 'idle'))
