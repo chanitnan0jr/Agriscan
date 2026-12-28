@@ -401,7 +401,7 @@ type ResultChange struct {
 	To   *string `json:"to"`
 }
 
-// UpsertResults writes results and returns, by toxin code, those whose text differs from what was stored.
+// UpsertResults writes results whose text differs from what was stored, inserts new ones, and returns those changes by toxin code.
 // Every part of the statement reads the table as it was before it, so the old values need no query of their own.
 func UpsertResults(ctx context.Context, tx pgx.Tx, dbID int64, results []ToxinResultInput) (map[string]ResultChange, error) {
 	changed := map[string]ResultChange{}
@@ -417,19 +417,21 @@ func UpsertResults(ctx context.Context, tx pgx.Tx, dbID int64, results []ToxinRe
 	const q = `
 		WITH incoming AS (
 			SELECT * FROM unnest($2::varchar[], $3::numeric[], $4::boolean[]) AS t(code, val, below)
-		), written AS (
-			INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod, unit)
-			SELECT $1, code, val, below, 'ug_kg' FROM incoming
-			ON CONFLICT (sample_id, toxin_code)
-			DO UPDATE SET value = EXCLUDED.value, is_below_lod = EXCLUDED.is_below_lod, updated_at = NOW()
 		), compared AS (
-			SELECT i.code,
+			SELECT i.code, i.val, i.below,
 			       CASE WHEN old.is_below_lod THEN '<LOD' ELSE old.value::text END AS was,
 			       CASE WHEN i.below THEN '<LOD' ELSE i.val::text END AS now
 			FROM incoming i LEFT JOIN mycotoxin_results old ON old.sample_id = $1 AND old.toxin_code = i.code
+		), changed AS (
+			SELECT * FROM compared WHERE was IS DISTINCT FROM now
+		), written AS (
+			INSERT INTO mycotoxin_results (sample_id, toxin_code, value, is_below_lod, unit)
+			SELECT $1, code, val, below, 'ug_kg' FROM changed
+			ON CONFLICT (sample_id, toxin_code)
+			DO UPDATE SET value = EXCLUDED.value, is_below_lod = EXCLUDED.is_below_lod, updated_at = NOW()
 		)
 		SELECT COALESCE(jsonb_object_agg(code, jsonb_build_object('from', was, 'to', now)), '{}'::jsonb)
-		FROM compared WHERE was IS DISTINCT FROM now
+		FROM changed
 	`
 	if err := tx.QueryRow(ctx, q, dbID, codes, vals, lods).Scan(&changed); err != nil {
 		return nil, fmt.Errorf("upsert mycotoxin results: %w", err)
