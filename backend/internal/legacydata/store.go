@@ -11,7 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const importLockKey int64 = 0x4c454741 // LEGA
+// importLockKey names the lock by the table that is filled, so it is one per database schema.
+const importLockKey = `'samples'::regclass::oid::bigint`
 
 // PGStore reads a copy of the old database and writes the destination.
 type PGStore struct {
@@ -185,7 +186,7 @@ func (s *PGStore) Write(ctx context.Context, plan Plan) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var locked bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, importLockKey).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(`+importLockKey+`)`).Scan(&locked); err != nil {
 		return fmt.Errorf("lock write: %w", err)
 	}
 	if !locked {

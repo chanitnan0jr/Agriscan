@@ -460,11 +460,16 @@ func TestStoreErrorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, importLockKey); err != nil {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+importLockKey+`)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewPGStore(legacy8, ours8).Write(ctx, Plan{}); err == nil || !strings.Contains(err.Error(), "lock") {
+	if err := NewPGStore(legacy8, ours8).Write(ctx, Plan{}); err == nil || !strings.Contains(err.Error(), "holds the lock") {
 		t.Fatalf("held lock must end the run: %v", err)
+	}
+	other, _ := testdb.New(t)
+	if err := NewPGStore(legacy8, other).Write(ctx, Plan{}); err != nil {
+		t.Fatalf("the lock of another schema must not end the run: %v", err)
 	}
 	_ = tx.Rollback(ctx)
 
