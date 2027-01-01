@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM oven/bun:1.4-slim AS builder
+FROM oven/bun:1.5-slim AS builder
 
 WORKDIR /app
 
