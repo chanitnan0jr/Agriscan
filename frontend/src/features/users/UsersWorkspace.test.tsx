@@ -64,6 +64,10 @@ function open(path = '/users') {
 }
 
 const location = () => screen.getByRole('status', { name: 'location' })
+async function chooseStatus(option: string, current = 'All statuses') {
+  await userEvent.click(screen.getByLabelText(`Status: ${current}`))
+  await userEvent.click(screen.getByRole('radio', { name: option }))
+}
 const rowButton = (label: string, name = 'Bee') => screen.findByRole('button', { name: `${label} · ${name}` })
 const rowSwitch = (name = 'Bee') => screen.findByRole('switch', { name: `Account status of ${name}` })
 const dialog = () => within(screen.getByRole('dialog'))
@@ -157,7 +161,7 @@ it('keeps the page size in the URL', async () => {
 it('writes filter changes to the URL', async () => {
   server(() => [bee])
   open()
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
+  await chooseStatus('Active')
   expect(location()).toHaveTextContent('/users?status=active')
 })
 
@@ -274,7 +278,7 @@ it('says it is updating while the next filters load', async () => {
   server(() => [bee], (_, path) => (path.includes('status=') ? new Promise<Response>(() => undefined) : undefined))
   open()
   await screen.findByText('Showing 1–1 of 1 users')
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
+  await chooseStatus('Active')
   expect(screen.getByText('Updating…')).toBeVisible()
 })
 
@@ -514,7 +518,7 @@ it('shows no rows of the old filter when the new one fails to load', async () =>
   open()
   await screen.findByRole('table', { name: 'Users list' })
   fail = true
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active')
+  await chooseStatus('Active')
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.')
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()

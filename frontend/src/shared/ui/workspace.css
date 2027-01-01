@@ -7,6 +7,7 @@
   --ws-primary-bg: #7a1f28;
   --ws-primary-hover: #5e151d;
   --ws-primary-ink: #ffffff;
+  --ws-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236e6763' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .app-dark {
   --ws-border: rgb(244 236 230 / 11%);
@@ -14,6 +15,7 @@
   --ws-surface-subtle: #262123;
   --ws-primary-bg: #c43c4a;
   --ws-primary-hover: #cd4452;
+  --ws-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239e938c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 [data-tone="brand"] { --tone: var(--color-brand); }
 [data-tone="completed"], [data-tone="negative"], [data-tone="success"] { --tone: var(--color-success); }
@@ -337,3 +339,18 @@
 .ws-modal-close:hover { background: var(--color-canvas); color: var(--color-body); }
 .ws-modal-close svg { width: 1.25rem; height: 1.25rem; }
 .ws-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem; }
+
+/* Native lists: one chevron. The background shorthands of .ws-field and .ws-control take it away on hover and focus, hence the states. */
+select:is(.ws-field, .ws-control),
+select:is(.ws-field, .ws-control):is(:hover, :focus),
+.ws-page select:is(.ws-field, .ws-control),
+.ws-page select:is(.ws-field, .ws-control):is(:hover, :focus) {
+  appearance: none;
+  padding-inline-end: 1.75rem;
+  background-image: var(--ws-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+select:is(.ws-field, .ws-control):disabled { cursor: default; opacity: 0.6; }

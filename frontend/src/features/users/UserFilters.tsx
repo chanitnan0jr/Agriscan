@@ -2,6 +2,7 @@ import { Search } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router'
 import { roleLabel, useLocale } from '../../shared/i18n/locale'
+import { SingleChoice } from '../../shared/ui/SingleChoice'
 import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { usersCopy } from './usersCopy'
 import { userFilterFields } from './usersCriteria'
@@ -48,17 +49,15 @@ function useUserFilters(criteria: URLSearchParams, onChange: (next: URLSearchPar
   return { shown, draft, setDraft, commit, enter }
 }
 
-function FilterSelect({ name, label, value, all, options, onChange }: {
-  name: string; label: string; value: string; all: string; options: readonly (readonly [string, string])[]; onChange: (value: string) => void
+function FilterSelect({ name, label, value, all, options, labels, onChange }: {
+  name: string; label: string; value: string; all: string; options: readonly string[]
+  labels: Readonly<Record<string, string>>; onChange: (value: string) => void
 }) {
   return (
-    <label className="users-filter-select">
-      <span className="users-filter-label">{label}</span>
-      <select name={name} className="ws-field" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-        <option value="">{all}</option>
-        {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
-      </select>
-    </label>
+    <div className="users-filter-select">
+      <SingleChoice name={name} label={label} triggerLabel={label} placeholder={all} allLabel={all} value={value} options={options}
+        labels={labels} triggerClassName="ws-field" onChange={onChange} />
+    </div>
   )
 }
 
@@ -70,6 +69,7 @@ export function UserFilters({ criteria, clearTo = null, onChange }: {
   const t = usersCopy[locale]
   const headingId = useId()
   const { shown, draft, setDraft, commit, enter } = useUserFilters(criteria, onChange)
+  const roleLabels = Object.fromEntries(userRoles.map((role) => [role, roleLabel(role, locale)]))
   return (
     <section aria-labelledby={headingId} className="users-filters">
       <h2 id={headingId} className="sr-only">{t.filtersHeading}</h2>
@@ -83,9 +83,9 @@ export function UserFilters({ criteria, clearTo = null, onChange }: {
       </label>
       <div className="users-filter-controls">
         <FilterSelect name="role" label={t.role} value={shown.get('role') ?? ''} all={t.allRoles}
-          options={userRoles.map((role) => [role, roleLabel(role, locale)] as const)} onChange={(role) => commit({ search: draft, role }, false)} />
+          options={userRoles} labels={roleLabels} onChange={(role) => commit({ search: draft, role }, false)} />
         <FilterSelect name="status" label={t.status} value={shown.get('status') ?? ''} all={t.allStatuses}
-          options={userStatuses.map((status) => [status, t.statusLabels[status]] as const)} onChange={(status) => commit({ search: draft, status }, false)} />
+          options={userStatuses} labels={t.statusLabels} onChange={(status) => commit({ search: draft, status }, false)} />
         {clearTo && <Link to={clearTo} className="users-clear">{t.clear}</Link>}
       </div>
     </section>

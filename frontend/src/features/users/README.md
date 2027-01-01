@@ -15,7 +15,7 @@
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
 | [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
 | [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง, สวิตช์สถานะ, ปุ่มต่อแถว และแบ่งหน้า |
-| [`UserFilters.tsx`](./UserFilters.tsx) | ค้นหา (debounce), บทบาท, สถานะ เก็บใน URL |
+| [`UserFilters.tsx`](./UserFilters.tsx) | ค้นหา (debounce), บทบาทและสถานะด้วย `SingleChoice` เก็บใน URL |
 | [`UserFormDialog.tsx`](./UserFormDialog.tsx) | pop-up (`shared/ui/ModalDialog`) สร้าง/แก้ไข เลือกได้ห้าบทบาทพร้อมคำอธิบายสิทธิ์ ค่าเริ่มต้นคือ Researcher แก้ไขส่ง `updated_at` กับช่องที่เปลี่ยนเท่านั้น |
 | [`UserConfirmDialog.tsx`](./UserConfirmDialog.tsx) | ยืนยันรีเซ็ต ปิด/เปิดใช้งาน ลบ |
 | [`TemporaryPasswordDialog.tsx`](./TemporaryPasswordDialog.tsx) | แสดงรหัสผ่านชั่วคราวครั้งเดียว คัดลอกได้ |

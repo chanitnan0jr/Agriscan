@@ -170,7 +170,7 @@ function UsersPagination({ criteria, shown, total, page, pages, pageSize, updati
       <div className="users-pagination-controls">
         <label className="users-page-size-label">
           <span>{t.rowsPerPage}</span>
-          <select className="users-page-size" value={pageSize} onChange={(event) => onSize(event.currentTarget.value)}>
+          <select className="ws-control users-page-size" value={pageSize} onChange={(event) => onSize(event.currentTarget.value)}>
             {userPageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
           </select>
         </label>

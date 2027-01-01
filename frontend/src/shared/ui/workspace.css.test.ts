@@ -35,3 +35,33 @@ it('gives fields and buttons the same corners, on a page and in the sign-in dial
   const corners = rules.flatMap(([, selector, body = '']) => [...body.matchAll(/border-radius: ([^;]+);/g)].map(([, radius]) => [selector, radius]))
   expect(corners).toEqual([['.ws-field', '6px'], ['.ws-control', '6px']])
 })
+
+const usersCss = readFileSync(resolve(import.meta.dirname, '../../features/users/Users.css'), 'utf8')
+const homepage = readFileSync(resolve(src, 'features/homepage/PartnerNetwork.tsx'), 'utf8')
+const mapSelect = readFileSync(resolve(src, 'features/dashboard/RegionalRiskMap.tsx'), 'utf8')
+
+it('draws one chevron on every workspace select, including hover and focus, in light and dark', () => {
+  const rule = /^(select:is\(\.ws-field, \.ws-control\),[^{]*)\{([^}]*)\}/m.exec(workspaceCss)
+  const selectors = rule?.[1]?.split(',\n').map((selector) => selector.trim())
+  // On a page `.ws-page .ws-field:focus` sets the whole background, and `.ws-control:hover` does everywhere.
+  const fields = 'select:is(.ws-field, .ws-control)'
+  expect(selectors).toEqual([fields, `${fields}:is(:hover, :focus)`, `.ws-page ${fields}`, `.ws-page ${fields}:is(:hover, :focus)`])
+  expect(rule?.[2]).toContain('appearance: none;')
+  expect(rule?.[2]).toContain('background-image: var(--ws-select-chevron);')
+  const strokes = [...workspaceCss.matchAll(/--ws-select-chevron: url\("data:image\/svg\+xml,[^"]*stroke='%23(\w+)'/g)].map(([, stroke]) => stroke)
+  expect(strokes).toEqual(['6e6763', '9e938c'])
+})
+
+it('leaves the homepage country list and the dashboard map list their own look', () => {
+  expect(homepage).toMatch(/<select/)
+  expect(homepage).not.toMatch(/<select[\s\S]*?className="[^"]*ws-field/)
+  expect(mapSelect).toMatch(/<select/)
+  expect(mapSelect).not.toMatch(/ws-field/)
+  expect(mapSelect).toMatch(/db-map-pill/)
+})
+
+it('drops the Users chevrons and the role-select layout hook that nothing uses', () => {
+  expect(usersCss).not.toMatch(/data:image\/svg\+xml/)
+  expect(usersCss).not.toMatch(/:has\(select\[name="role"\]\)/)
+  expect(usersCss).not.toMatch(/users-filter-label/)
+})
