@@ -571,8 +571,8 @@ it('localizes the headings, labels and empty options in Thai', async () => {
   expect(trigger('ภูมิภาค: ทุกภูมิภาค')).toHaveAccessibleName('ภูมิภาค: ทุกภูมิภาค')
   expect(trigger('จังหวัด: ทุกจังหวัด')).toHaveTextContent('ทุกจังหวัด')
   expect(trigger('พันธุ์/ชนิดย่อย: ทุกพันธุ์')).toHaveTextContent('ทุกพันธุ์')
-  expect(trigger('อาหารหรืออาหารสัตว์: อาหารและอาหารสัตว์ทั้งหมด')).toHaveTextContent('อาหารและอาหารสัตว์ทั้งหมด')
-  expect(radio('อาหารหรืออาหารสัตว์', 'อาหารและอาหารสัตว์ทั้งหมด')).toBeChecked()
+  expect(trigger('อาหารหรืออาหารสัตว์: อาหาร/อาหารสัตว์ทั้งหมด')).toHaveTextContent('อาหาร/อาหารสัตว์ทั้งหมด')
+  expect(radio('อาหารหรืออาหารสัตว์', 'อาหาร/อาหารสัตว์ทั้งหมด')).toBeChecked()
 })
 
 it('orders varieties case-insensitively', () => {

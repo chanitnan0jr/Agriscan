@@ -93,7 +93,7 @@ export const sampleCopy = {
     importView: 'ดูการนำเข้า', importCheckFailed: 'ตรวจสอบสถานะการนำเข้าไม่สำเร็จ',
     search: 'ค้นหาด้วยรหัสตัวอย่าง ชนิดสินค้า หรือจังหวัด', searchChip: 'คำค้น', region: 'ภูมิภาค', province: 'จังหวัด',
     commodity: 'ชนิดสินค้า', food: 'อาหารหรืออาหารสัตว์', status: 'สถานะ', from: 'วันที่เริ่ม', openCalendar: 'เปิดปฏิทิน', to: 'วันที่สิ้นสุด', variety: 'พันธุ์/ชนิดย่อย',
-    allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหารและอาหารสัตว์ทั้งหมด',
+    allRegions: 'ทุกภูมิภาค', allProvinces: 'ทุกจังหวัด', allVarieties: 'ทุกพันธุ์', allFood: 'อาหาร/อาหารสัตว์ทั้งหมด',
     sampleType: 'ประเภทตัวอย่าง', allSampleTypes: 'ทุกประเภทตัวอย่าง',
     sort: 'เรียงตาม',
     updating: 'กำลังอัปเดตรายการตัวอย่าง…', loadingLocations: 'กำลังโหลดพื้นที่…', locationsFailed: 'โหลดข้อมูลพื้นที่ไม่สำเร็จ',
