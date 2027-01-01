@@ -83,8 +83,9 @@
   --ws-border-strong: #d3cac0;
 }
 .ws-page {
+  --page-inline: clamp(1rem, 2.1vw, 2rem);
   min-height: 100vh;
-  padding: 4.75rem clamp(1rem, 2.1vw, 2rem) 2rem;
+  padding: 4.75rem var(--page-inline) 2rem;
   background: var(--color-canvas);
   color: var(--color-body);
   font: 400 0.875rem/1.45 Inter, Sarabun, "Noto Sans Thai", system-ui, sans-serif;

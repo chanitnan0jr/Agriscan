@@ -6,6 +6,7 @@ import { formatDate } from '../../shared/i18n/date'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { MultiChoice } from '../../shared/ui/MultiChoice'
+import { SingleChoice } from '../../shared/ui/SingleChoice'
 import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { dashboardCopy } from './copy'
 import type { DashboardSections } from './dashboardApi'
@@ -62,7 +63,7 @@ export function DashboardFilters({ criteria, valid, options, onApply }: {
   }
 
   return (
-    <form aria-label={t.filterTitle} onSubmit={(event) => event.preventDefault()} className="db-card db-filters">
+    <form aria-label={t.filterTitle} onSubmit={(event) => event.preventDefault()} className="db-filters">
       <div className="db-filters-title">
         <span className="db-chip"><Filter aria-hidden="true" className="size-4" /></span>
         <span>{t.filterTitle}</span>
@@ -116,57 +117,14 @@ function DateFilter({ resets, draft, applied, onChange, onBadDate }: {
   )
 }
 
-function closeChoicePopover(from: HTMLElement) {
-  const details = from.closest('details') as HTMLDetailsElement
-  details.querySelector('summary')?.focus()
-  details.removeAttribute('open')
-}
-
-/** A single radio choice: arrow keys apply with the popover open; a pointer pick, Enter or Escape closes it and focuses the trigger. */
-function ChoiceFilter({ name, label, value, options, onChange }: {
-  name: string
-  label: string
-  value: string
-  options: readonly string[]
-  onChange: (value: string) => void
-}) {
-  const { locale } = useLocale()
-  const t = dashboardCopy[locale]
-  const triggerLabel = `${t.filterBy} ${label}`
-  // Arrow keys and Space send a click too, but no pointerdown before it: only a pick with the pointer closes the popover.
-  const pointer = useRef(false)
-  return (
-    <Disclosure label={value ? `${triggerLabel}: ${value}` : triggerLabel} triggerClassName={pill}
-      icon={<>{value || label}<span aria-hidden="true" className="ws-chevron" /></>}>
-      <fieldset className="ws-choice-list">
-        <legend className="sr-only">{label}</legend>
-        {[['', t.all], ...options.map((item) => [item, item])].map(([item, text]) => (
-          <label key={item} onPointerDown={() => { pointer.current = true }}>
-            <input type="radio" name={name} value={item} checked={value === item} onChange={() => onChange(item as string)}
-              onKeyDown={(event) => {
-                pointer.current = false
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                closeChoicePopover(event.currentTarget)
-              }}
-              onClick={(event) => {
-                if (pointer.current) closeChoicePopover(event.currentTarget)
-                pointer.current = false
-              }} />
-            {text}
-          </label>
-        ))}
-      </fieldset>
-    </Disclosure>
-  )
-}
-
 function QuarterFilter({ range, draft, onChange }: { range: FilterOptions['date_range'] | undefined; draft: Dates; onChange: Change }) {
   const { locale } = useLocale()
+  const t = dashboardCopy[locale]
   const quarters = useMemo(() => availableQuarters(range), [range])
   if (quarters.length === 0) return null
   const selected = quarters.find(({ from, to }) => draft.from === from && draft.to === to)
-  return <ChoiceFilter name="quarter" label={dashboardCopy[locale].quarter} value={selected?.label ?? ''} options={quarters.map(({ label }) => label)}
+  return <SingleChoice name="quarter" label={t.quarter} triggerLabel={`${t.filterBy} ${t.quarter}`} allLabel={t.all} triggerClassName={pill}
+    value={selected?.label ?? ''} options={quarters.map(({ label }) => label)}
     onChange={(label) => {
       const quarter = quarters.find((item) => item.label === label)
       onChange({ from: quarter?.from ?? '', to: quarter?.to ?? '' })

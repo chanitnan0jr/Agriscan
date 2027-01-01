@@ -10,11 +10,9 @@
 @keyframes samples-date-error { from { max-height: 0; margin-top: 0; } to { max-height: 3rem; } }
 @media (prefers-reduced-motion: reduce) { .samples-filter-bar + .samples-date-error { animation-duration: 1ms; } }
 .samples-filter-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.25rem; min-width: 0; color: var(--color-muted); font-size: 0.75rem; font-weight: 600; }
-.samples-filter-field input, .samples-filter-field select { color: var(--color-body); font-size: 0.8125rem; font-weight: 400; }
-.samples-filter-bar .samples-filter-field select { width: auto; min-height: 2.25rem; }
+.samples-filter-field input { color: var(--color-body); font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-bar .ws-field-search { min-height: 2.25rem; }
 .samples-filter-bar .ws-control { min-height: 2.25rem; }
-.samples-filter-field select { cursor: pointer; }
 .samples-filter-bar .samples-filter-field .ws-field { min-height: 2.25rem; }
 .samples-filter-bar .samples-filter-field summary.ws-field, .samples-filter-bar .samples-filter-field button.ws-field { justify-content: flex-start; max-width: min(14rem, 100%); font-size: 0.8125rem; font-weight: 400; }
 .samples-filter-field .ws-field:disabled { opacity: 0.65; cursor: default; }
@@ -111,12 +109,14 @@
 .samples-menu-item:hover, .samples-menu-item:focus-visible { background: var(--ws-surface-subtle); color: var(--color-brand); }
 .samples-results-frame { margin-top: 0.75rem; border: 1px solid var(--ws-border); border-radius: 10px; overflow: hidden; }
 .samples-results-frame .ws-pagination { border-top: 1px solid var(--ws-border); padding: 0.875rem 1rem; }
-/* One row, whatever is chosen: the search box and the food select give way first (a smaller factor takes a fraction of a pixel from the triggers, enough for an ellipsis), then the triggers cut their text. Variety and sample type stand nearest the right edge, so their pop-ups open leftwards. */
+/* One row, whatever is chosen: the search box and the last filter give way first (a smaller factor takes a fraction of a pixel from the triggers, enough for an ellipsis), then the triggers cut their text. From variety on, the filters stand near the right edge, so their pop-ups open leftwards. */
 @media (width >= 1280px) {
   .samples-filter-bar { flex-wrap: nowrap; }
   .samples-filter-bar > .samples-search { flex-shrink: 99999; min-width: 9rem; }
   .samples-filter-bar > :last-child { flex-shrink: 99999; min-width: 7rem; }
-  .samples-filter-bar > :nth-child(5) .ws-popover, .samples-filter-bar > :nth-child(6) .ws-popover { inset-inline: auto 0; }
+  .samples-filter-bar > :nth-child(n+5) .ws-popover { inset-inline: auto 0; }
+  /* A short list is as wide as its words; one with a search box keeps its width while the search shortens it. */
+  .samples-filter-field .ws-popover:not(:has(.ws-choice-search)) { width: max-content; min-width: max(100%, 12rem); max-width: 19rem; }
 }
 /* How the bar breaks into rows depends on what is chosen: every pop-up takes its width and opens below it. */
 @media (width < 1280px) {
@@ -132,8 +132,7 @@
   .samples-results-tools .ws-popover { inset-inline: 0 auto; }
   .ws-page .samples-filter-field .ws-field, .ws-page .ws-field-search { font-size: 1rem; }
   .samples-filter-bar .samples-filter-field { flex: 1 1 calc(50% - 0.5rem); }
-  .samples-filter-bar .samples-filter-field:has(select) { flex: 1 1 100%; }
-  .samples-filter-bar .samples-filter-field :is(select, .ws-field, summary.ws-field) { width: 100%; max-width: none; }
+  .samples-filter-bar .samples-filter-field :is(.ws-field, summary.ws-field) { width: 100%; max-width: none; }
   .samples-search { flex-basis: 100%; }
 }
 /* Sample detail shares the Samples workspace: 2-column desktop sticky approval workbench. */

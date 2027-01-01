@@ -261,13 +261,12 @@ it('keeps prior rows inert while fetching, cancels stale results, and reuses sco
     .mockResolvedValueOnce(Response.json({ ...page, data: [{ ...sample, sample_id: 'Current' }], total: 1 }))
   open('/samples')
   await screen.findByRole('link', { name: 'A+B' })
-  const status = screen.getByRole('combobox', { name: 'Food or feed' })
-  await userEvent.selectOptions(status, 'feed')
+  await userEvent.click(screen.getByRole('radio', { name: 'Animal feed', hidden: true }))
   expect(await screen.findByText('Updating samples…')).toBeVisible()
   expect(screen.getByRole('rowheader', { name: 'A+B' })).toBeVisible()
   expect(screen.queryByRole('link', { name: 'A+B' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Next page' })).not.toBeInTheDocument()
-  await userEvent.selectOptions(status, 'food')
+  await userEvent.click(screen.getByRole('radio', { name: 'Food', hidden: true }))
   expect(staleSignal?.aborted).toBe(true)
   await screen.findByRole('link', { name: 'Current' })
   finishStale?.(Response.json(page))
@@ -298,7 +297,7 @@ it('replaces an empty result with a loading status while the new filter and geog
   await screen.findByText('There are no samples in your scope yet.')
   expect(screen.getByText('Loading locations…')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Region: All regions' })).toBeDisabled()
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'food')
+  await userEvent.click(screen.getByRole('radio', { name: 'Food', hidden: true }))
   expect(await screen.findByText('Loading samples…')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Reset all filters' })).not.toBeInTheDocument()
   expect(locations).toHaveBeenCalledOnce()
@@ -988,7 +987,7 @@ it.each<[string, string, (user: Person) => Promise<void>]>([
   ['another page size', '?page_size=50', (user) => user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '50')],
   ['a status tab', '?status=completed', (user) => user.click(within(screen.getByRole('navigation', { name: 'Status' })).getByRole('link', { name: /Completed/ }))],
   ['another order', '?sort=sample_id_asc', (user) => user.click(screen.getByRole('link', { name: /Sample ID · Sort by/ }))],
-  ['a filter', '?food_feed_type=food', (user) => user.selectOptions(screen.getByLabelText('Food or feed'), 'food')],
+  ['a filter', '?food_feed_type=food', (user) => user.click(screen.getByRole('radio', { name: 'Food', hidden: true }))],
 ])('clears the selection on %s and does not bring it back with Back', async (_, query, change) => {
   const user = userEvent.setup()
   mockList().list.mockImplementation(async (input) => {
@@ -1188,7 +1187,7 @@ it('says the samples could not be loaded when a filter runs with the network dow
   await screen.findByRole('link', { name: 'A+B' })
   offline = true
   onlineManager.setOnline(false)
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Food or feed' }), 'feed')
+  await user.click(screen.getByRole('radio', { name: 'Animal feed', hidden: true }))
   const alert = await screen.findByRole('alert', {}, { timeout: 2000 })
   expect(alert).toHaveTextContent('Could not load the samples.')
   expect(within(alert).getByRole('button', { name: 'Retry' })).toBeVisible()
@@ -1211,7 +1210,7 @@ it('asks the list for recorded_by=me and can show the recorder name from Customi
   open('/samples?recorded_by=me')
   await screen.findByRole('row', { name: /A\+B/ })
   expect(request).toHaveBeenCalledWith('/api/v1/samples?recorded_by=me', expect.any(Object))
-  expect(screen.getByRole('combobox', { name: 'Recorded by' })).toHaveValue('me')
+  expect(screen.getByLabelText('Recorded by: Recorded by me')).toBeVisible()
   expect(screen.getByText('Recorded by: Me')).toBeVisible()
   const table = within(screen.getByRole('table'))
   expect(table.queryByRole('columnheader', { name: 'Recorded by' })).not.toBeInTheDocument()

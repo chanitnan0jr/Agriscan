@@ -1,7 +1,7 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Database, FlaskConical, Loader2, MapPin, Microscope, Percent, Wheat, type LucideIcon } from 'lucide-react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { formatDateTime } from '../../shared/i18n/date'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { usePageTitle } from '../../shared/ui/usePageTitle'
@@ -24,15 +24,13 @@ const DashboardAnalytics = lazy(() => import('./DashboardAnalytics').then((modul
 const WeatherPanel = lazy(() => import('./EnvironmentalKinetics').then((module) => ({ default: module.WeatherPanel })))
 
 type IconType = LucideIcon
-type DashboardProps = { onOpenSignIn: () => void; sampleExportPath: string | undefined }
 type WorkspaceProps = {
   token: string
   scope: DashboardScope
   onSignIn: () => void
-  sampleExportPath: string | undefined
 }
 
-export default function DashboardPage({ onOpenSignIn, sampleExportPath }: DashboardProps) {
+export default function DashboardPage({ onOpenSignIn }: { onOpenSignIn: () => void }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const { session, initializing, forgetSession } = useAuth()
@@ -51,8 +49,7 @@ export default function DashboardPage({ onOpenSignIn, sampleExportPath }: Dashbo
     onOpenSignIn()
   }
 
-  return <DashboardSession key={session.user.id + ':' + granted} token={session.accessToken} scope={granted}
-    onSignIn={signInAgain} sampleExportPath={sampleExportPath} />
+  return <DashboardSession key={session.user.id + ':' + granted} token={session.accessToken} scope={granted} onSignIn={signInAgain} />
 }
 
 function DashboardSession(props: WorkspaceProps) {
@@ -64,7 +61,7 @@ function DashboardSession(props: WorkspaceProps) {
 
 type DashboardData = { sections: DashboardSections; query: string; province: string[] }
 
-function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: WorkspaceProps) {
+function DashboardWorkspace({ token, scope, onSignIn }: WorkspaceProps) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const [search, setSearch] = useSearchParams()
@@ -79,9 +76,6 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
   const accessRejected = isAccessRejected(result.error)
   const placeholder = valid && result.isPlaceholderData
   const data = accessRejected || !valid ? undefined : result.data
-  const exportLink = data && sampleExportPath && (
-    <Link to={{ pathname: sampleExportPath, search: data.query }} className="ws-control db-pill">{t.exportSamples}</Link>
-  )
 
   return (
     <section className="ws-page db-page">
@@ -93,8 +87,7 @@ function DashboardWorkspace({ token, scope, onSignIn, sampleExportPath }: Worksp
       {valid && result.isError && <DashboardError error={result.error} onRetry={() => { void result.refetch() }} onSignIn={onSignIn} />}
       {data && (
         <div className="db-content" inert={placeholder} aria-busy={placeholder}>
-          <DashboardContent sections={data.sections} province={data.province} query={data.query} scope={scope} token={token}
-            exportLink={exportLink || undefined} />
+          <DashboardContent sections={data.sections} province={data.province} query={data.query} scope={scope} token={token} />
         </div>
       )}
       <footer className="db-footer">
@@ -111,9 +104,8 @@ function footerTotal(valid: boolean, data: DashboardData | undefined, placeholde
   return new Intl.NumberFormat(locale).format(data.sections.kpis.total_samples)
 }
 
-function DashboardContent({ sections, province, query, scope, token, exportLink }: {
+function DashboardContent({ sections, province, query, scope, token }: {
   sections: DashboardSections
-  exportLink: ReactNode
   province: readonly string[]
   query: string
   scope: DashboardScope
@@ -125,7 +117,7 @@ function DashboardContent({ sections, province, query, scope, token, exportLink 
   if (sections.kpis.total_samples === 0) return (
     <>
       <output className="ws-surface ws-surface-body block text-center text-muted">{t.empty}</output>
-      <DashboardKpis sections={sections} scope={scope} exportLink={exportLink} />
+      <DashboardKpis sections={sections} scope={scope} />
       {weather}
     </>
   )
@@ -133,7 +125,7 @@ function DashboardContent({ sections, province, query, scope, token, exportLink 
   return (
     <>
       <PublicHealthSummary sections={sections} />
-      <DashboardKpis sections={sections} scope={scope} exportLink={exportLink} />
+      <DashboardKpis sections={sections} scope={scope} />
       {weather}
       <DashboardGeography regional={sections.regional} province={province} query={query} scope={scope} token={token} />
       <Suspense fallback={<DashboardLoading />}><DashboardAnalytics sections={sections} /></Suspense>
@@ -141,7 +133,7 @@ function DashboardContent({ sections, province, query, scope, token, exportLink 
   )
 }
 
-function DashboardKpis({ sections, scope, exportLink }: { sections: DashboardSections; scope: DashboardScope; exportLink: ReactNode }) {
+function DashboardKpis({ sections, scope }: { sections: DashboardSections; scope: DashboardScope }) {
   const { locale } = useLocale()
   const t = dashboardCopy[locale]
   const number = new Intl.NumberFormat(locale)
@@ -158,13 +150,12 @@ function DashboardKpis({ sections, scope, exportLink }: { sections: DashboardSec
     [Microscope, t.active_toxins_detected, number.format(kpis.active_toxins_detected), t.kpiCaption_toxins],
   ]
   return (
-    <DashboardCard title={t.kpiSummary} subtitle={t.kpiSubtitle} flush actions={<>
+    <DashboardCard title={t.kpiSummary} subtitle={t.kpiSubtitle} flush actions={
       <dl className="db-meta">
         <div><dt>{t.dataRefresh}</dt><dd>{t.live}</dd></div>
         <div><dt>{t.reportingScope}</dt><dd data-brand>{scope === 'lab_all_samples' ? t.scopeValue : t.own}</dd></div>
       </dl>
-      {exportLink}
-    </>}>
+    }>
       <div className="db-kpis">
         {tiles.map(([Icon, label, value, caption]) => (
           <div key={label} className="db-kpi">

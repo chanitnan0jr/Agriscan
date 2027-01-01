@@ -27,8 +27,7 @@
 .ws-page.db-page { background: var(--db-canvas); }
 .db-page { display: flex; flex-direction: column; gap: 2rem; }
 .db-page > *, .db-page .ws-surface-body > * { min-width: 0; }
-.db-card { min-width: 0; overflow: visible; border: 1px solid var(--db-card-border); border-radius: 14px; background: var(--color-surface); box-shadow: var(--db-card-shadow); }
-.db-card:not(.db-filters) { overflow: hidden; }
+.db-card { min-width: 0; overflow: hidden; border: 1px solid var(--db-card-border); border-radius: 14px; background: var(--color-surface); box-shadow: var(--db-card-shadow); }
 .db-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--db-divider); }
 .db-card-titles { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .db-accent { display: block; width: 4px; height: 1.5rem; flex-shrink: 0; border-radius: 999px; background: var(--db-gold); }
@@ -43,7 +42,8 @@
 .ws-control.db-pill:hover { border-color: color-mix(in srgb, var(--color-brand) 50%, transparent); background: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface)); }
 .db-footer { padding: 1.5rem 0 0.5rem; border-top: 1px solid var(--db-card-border); color: var(--color-muted); font-size: 0.75rem; font-weight: 500; text-align: center; }
 
-.db-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; padding: 1rem 1.5rem; }
+/* A bar from edge to edge of the page, right under the 3.5rem header: the margins take back the padding of .ws-page. */
+.db-filters { position: relative; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin: -1.25rem calc(-1 * var(--page-inline)) 0; padding: 0.75rem var(--page-inline); border-bottom: 1px solid var(--db-card-border); background: var(--color-surface); }
 .db-filters-title { display: flex; align-items: center; gap: 0.75rem; color: var(--color-brand); font: 700 1rem/1.2 var(--font-display); }
 .db-filters-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .db-chips { display: flex; width: 100%; flex-wrap: wrap; gap: 0.5rem; list-style: none; }
@@ -57,8 +57,12 @@
 .db-date-field { display: grid; gap: 0.25rem; font-size: 0.8125rem; color: var(--color-muted); }
 .db-date-popover .ws-field { color: var(--color-body); }
 @media (width < 1024px) {
-  .db-filters-pills { width: 100%; }
-  .db-filters { position: relative; }
+  /* One row that scrolls sideways, so that the bar stays low; the lists open from the bar itself and are not cut. */
+  .db-filters { gap: 0; padding: 0.375rem 0; }
+  .db-filters-title { display: none; }
+  .db-filters-pills, .db-filters .db-chips { width: 100%; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; padding: 0.375rem var(--page-inline); scrollbar-width: none; }
+  .db-filters-pills > *, .db-filters .db-tag { flex: none; }
+  .db-filters-alert { padding-inline: var(--page-inline); }
   .db-filters .ws-disclosure { position: static; }
   .db-filters .ws-popover { inset-inline: 0.75rem; width: auto; }
 }
@@ -69,9 +73,13 @@
 .db-loading-float { position: fixed; z-index: 9; bottom: 1.5rem; inset-inline: 0; display: flex; justify-content: center; width: fit-content; max-width: calc(100vw - 2rem); margin-inline: auto; pointer-events: none; }
 .db-loading-float > .dash-loading { min-height: 0; padding: 0.75rem 1.25rem; border-color: var(--db-card-border); box-shadow: var(--db-card-shadow); font-weight: 600; }
 
-/* Sticky only where a wide, tall-enough window has room: below the 3.5rem header and below its z-20 menus. */
-@media (width >= 1024px) and (height >= 44rem) {
-  .db-filters { position: sticky; top: 4.75rem; z-index: 10; gap: 0.75rem 1rem; }
+/* Sticky below the header and below its z-20 menus, but not in a window so low that the bar would cover the page (a phone on its side). */
+@media (height >= 30rem) {
+  .db-filters { position: sticky; top: 3.5rem; }
+  html:has(.db-filters:not(:focus-within)) { scroll-padding-block-start: 11rem; }
+  html:has(.db-filters:not(:focus-within) .db-chips) { scroll-padding-block-start: 14rem; }
+}
+@media (width >= 1024px) and (height >= 30rem) {
   /* Two rows of chips; the padding leaves room for their focus ring. */
   .db-filters .db-chips { max-height: 4.5rem; padding: 0.375rem; overflow-y: auto; }
   /* Not while the focus is in the bar itself: it never leaves the padding, so every focus there would push the page up. */

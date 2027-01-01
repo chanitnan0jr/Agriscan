@@ -7,6 +7,7 @@ import { choiceCopy } from '../../shared/i18n/sampleLabels'
 import { DateField } from '../../shared/ui/DateField'
 import { Disclosure } from '../../shared/ui/Disclosure'
 import { MultiChoice } from '../../shared/ui/MultiChoice'
+import { SingleChoice } from '../../shared/ui/SingleChoice'
 import { useSentFilters } from '../../shared/ui/useSentFilters'
 import { foodCopy, sampleCopy, sampleFilterChips, type SampleFilterField } from './copy'
 import { clearedSampleFilters, parseSampleCriteria, sampleFoodTypes, sampleFilterFields, sampleTypes, samplesUrl } from './sampleCriteria'
@@ -47,15 +48,10 @@ function FilterSelect({ name, label, value, options, labels, all, onChange }: {
   all: string; onChange: (value: string) => void
 }) {
   return (
-    <label className="samples-filter-field">
-      <span className="sr-only">{label}</span>
-      <select className="ws-field" name={name} value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}>
-        <option value="">{all}</option>
-        {value && !options.includes(value) && <option value={value}>{value}</option>}
-        {options.map((option) => <option key={option} value={option}>{labels[option]}</option>)}
-      </select>
-    </label>
+    <div className="samples-filter-field">
+      <SingleChoice name={name} label={label} triggerLabel={label} placeholder={all} allLabel={all} value={value} options={options}
+        labels={labels} triggerClassName="ws-field" onChange={onChange} />
+    </div>
   )
 }
 

@@ -4,7 +4,7 @@ import { accountCopy } from '../features/account/accountCopy'
 import type { ThemeControl } from '../features/account/Preferences'
 import { useAuth } from '../features/auth/auth'
 import { HomePage } from '../features/homepage/HomePage'
-import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, EXPORT_SAMPLES_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
+import { ADD_SAMPLE_ACTION, EDIT_SAMPLE_ACTION, SamplesBoundary } from '../features/samples/SamplesBoundary'
 import { appCopy, useLocale } from '../shared/i18n/locale'
 import { usePageTitle } from '../shared/ui/usePageTitle'
 import { AppLayout } from './AppLayout'
@@ -51,13 +51,13 @@ function Lazy({ children }: { children: ReactNode }) {
 }
 
 /** Internal analytics for accounts with dashboard:view_internal; everyone else gets the public Snapshot v2 page. */
-function DashboardRoute({ onOpenSignIn, sampleExportPath }: { onOpenSignIn: () => void; sampleExportPath: string | undefined }) {
+function DashboardRoute({ onOpenSignIn }: { onOpenSignIn: () => void }) {
   const { can, initializing, session } = useAuth()
   if (initializing) return <RouteLoading />
   return (
     <Suspense fallback={<RouteLoading />}>
       {can(INTERNAL_DASHBOARD_ACTION)
-        ? <DashboardPage onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />
+        ? <DashboardPage onOpenSignIn={onOpenSignIn} />
         : <PublicDashboardPage onOpenSignIn={session ? undefined : onOpenSignIn} />}
     </Suspense>
   )
@@ -65,12 +65,11 @@ function DashboardRoute({ onOpenSignIn, sampleExportPath }: { onOpenSignIn: () =
 
 function AppPages({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: ThemeControl }) {
   const { can, session } = useAuth()
-  const sampleExportPath = can(EXPORT_SAMPLES_ACTION) ? '/samples/export' : undefined
   const samplesPath = can('sample:view_list_detail') ? '/samples' : undefined
   return (
     <Routes>
       <Route index element={<HomePage dashboardPath="/dashboard" samplesPath={samplesPath} onOpenSignIn={session ? undefined : onOpenSignIn} />} />
-      <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} sampleExportPath={sampleExportPath} />} />
+      <Route path="dashboard" element={<DashboardRoute onOpenSignIn={onOpenSignIn} />} />
       <Route path="samples" element={<SamplesBoundary onOpenSignIn={onOpenSignIn} />}>
         {/* One page under three addresses: it stays mounted while a pop-up opens and closes over it. */}
         <Route element={<SamplesPage />}>

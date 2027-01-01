@@ -27,18 +27,18 @@ function RouteState() {
   return <span data-testid="route">{search}</span>
 }
 
-function tree(path: string, context: AuthContextValue, signIn: () => void, exportPath?: string) {
+function tree(path: string, context: AuthContextValue, signIn: () => void) {
   return <MemoryRouter initialEntries={[path]}>
     <LocaleProvider><AuthContext value={context}>
-      <DashboardPage onOpenSignIn={signIn} sampleExportPath={exportPath} />
+      <DashboardPage onOpenSignIn={signIn} />
       <RouteState />
     </AuthContext></LocaleProvider>
   </MemoryRouter>
 }
 
-function open(path = '/dashboard', context = auth, exportPath?: string) {
+function open(path = '/dashboard', context = auth) {
   const signIn = vi.fn()
-  return { signIn, ...render(tree(path, context, signIn, exportPath)) }
+  return { signIn, ...render(tree(path, context, signIn)) }
 }
 
 function sessionWith(permissions: { action: string; data_scope: string }[], changes = {}) {
@@ -67,7 +67,7 @@ it('waits for auth and keeps analytics private from guests and sessions without 
   expect(request).not.toHaveBeenCalled()
 })
 
-it('applies filter changes once, retains choices on an empty result, and exports the applied URL only', async () => {
+it('applies filter changes once, and retains choices on an empty result', async () => {
   const changed = {
     ...fixture, data_scope: 'lab_all_samples',
     sections: { ...fixture.sections, kpis: { total_samples: 0, positive_samples: 0, positive_pct: 0, provinces_covered: 0, active_toxins_detected: 0 } },
@@ -81,7 +81,7 @@ it('applies filter changes once, retains choices on an empty result, and exports
   })
   const lab = { ...auth, session: sessionWith([{ ...viewPermission, data_scope: 'lab_all_samples' }]) }
   const user = userEvent.setup()
-  open('/dashboard', lab, '/samples/export')
+  open('/dashboard', lab)
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
   await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
@@ -95,7 +95,7 @@ it('applies filter changes once, retains choices on an empty result, and exports
   }
   await screen.findByRole('heading', { name: 'Analytics & Trends' }, { timeout: 4500 })
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export')
+  expect(screen.queryByRole('link', { name: /export/i })).not.toBeInTheDocument()
   expect(screen.getByTestId('route')).toBeEmptyDOMElement()
   await user.click(screen.getByLabelText('Filter by Region'))
   await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
@@ -108,16 +108,12 @@ it('applies filter changes once, retains choices on an empty result, and exports
   expect(kept.closest('.db-content')).toHaveAttribute('inert')
   expect(kept.closest('.db-content')).toHaveAttribute('aria-busy', 'true')
   expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
-  const oldExport = screen.getByRole('link', { name: 'Export sample records' })
-  expect(kept.closest('.db-content')).toContainElement(oldExport)
-  expect(oldExport).not.toHaveAttribute('href', expect.stringContaining('region'))
   expect(screen.getByRole('contentinfo')).not.toHaveTextContent('4 samples in view')
   await vi.waitFor(() => expect(finish).toBeDefined())
   await act(async () => finish?.(Response.json(changed)))
   expect(await screen.findByText('No samples match these filters.')).toBeVisible()
   expect(screen.getByRole('checkbox', { name: 'Northern', hidden: true })).toBeChecked()
   expect(screen.getByRole('checkbox', { name: 'Central', hidden: true })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Export sample records' })).toHaveAttribute('href', '/samples/export?region=Northern')
   expect(screen.getByRole('region', { name: 'KPI Summary' })).toBeVisible()
   await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
   expect(request.mock.calls.filter(([path]) => String(path).includes('?')).map(([path]) => path)).toEqual([
@@ -130,11 +126,10 @@ it('applies filter changes once, retains choices on an empty result, and exports
 
 it('keeps filters available for an invalid URL without requesting private data', () => {
   const request = vi.spyOn(globalThis, 'fetch')
-  open('/dashboard?from=broken', auth, '/samples/export')
+  open('/dashboard?from=broken')
   expect(screen.getByRole('alert')).toHaveTextContent('Check the dashboard filters and collection dates.')
   expect(screen.getByRole('form', { name: 'Dashboard Filters' })).toBeVisible()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   expect(screen.getAllByText(/samples in view/)).toHaveLength(1)
   expect(screen.getByText(/samples in view/)).toHaveTextContent(/· 0 samples in view$/)
   expect(request).not.toHaveBeenCalled()
@@ -149,7 +144,6 @@ it('shows separable HTTP errors and retries a failing aggregate without losing n
   const message = await screen.findByRole('alert')
   expect(message).toHaveTextContent('Could not load the dashboard.')
   expect(request).toHaveBeenCalledOnce()
-  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   await userEvent.click(within(message).getByRole('button', { name: 'Retry' }))
   expect(await screen.findByRole('heading', { name: 'Regional Risk Ranking' })).toBeVisible()
   expect(request).toHaveBeenNthCalledWith(2, '/api/v1/dashboard?sub_type=Rice', expect.any(Object))
@@ -227,7 +221,7 @@ it('ticks several regions into repeated URL params and requests them as repeated
     return Response.json(fixture)
   })
   const user = userEvent.setup()
-  open('/dashboard?region=Central&province=Nan', auth, '/samples/export')
+  open('/dashboard?region=Central&province=Nan')
   await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
   await user.click(screen.getByLabelText('Filter by Region: Central'))
   await user.click(screen.getByRole('checkbox', { name: 'Northern' }))
@@ -282,7 +276,7 @@ it.each([
 it('renders the page in legacy order with no heading strip, one footer line, own-scope wording and Thai copy', async () => {
   serve([{ commodity: 'Rice', sample_count: 25, positive_count: 7, positive_pct: 28 }])
   render(<MemoryRouter><LocaleContext value={{ locale: 'th', setLocale: () => undefined }}><AuthContext value={auth}>
-    <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+    <DashboardPage onOpenSignIn={vi.fn()} />
   </AuthContext></LocaleContext></MemoryRouter>)
   const summary = await screen.findByRole('region', { name: 'สรุปความเสี่ยงด้านสาธารณสุข' })
   const kpis = screen.getByRole('region', { name: 'สรุปตัวชี้วัด' })
@@ -319,7 +313,7 @@ it('keeps the same old content DOM in place, inert and busy, with one loading me
     onQuery: () => new Promise<Response>((resolve) => { finish = resolve }),
   })
   const user = userEvent.setup()
-  open('/dashboard', auth, '/samples/export')
+  open('/dashboard')
   const firstStatus = screen.getByRole('status')
   expect(firstStatus).toHaveTextContent('Loading…')
   expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 0 samples in view$/)
@@ -390,7 +384,7 @@ it('shows kept content unchanged while the router navigation is still on its way
         <AuthContext value={auth}>
           <Suspense fallback={<output>Route pending</output>}>
             <SlowRoute />
-            <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+            <DashboardPage onOpenSignIn={vi.fn()} />
           </Suspense>
         </AuthContext>
       </LocaleContext>
@@ -442,7 +436,7 @@ it.each([
     }),
   })
   const user = userEvent.setup()
-  open('/dashboard', auth, '/samples/export')
+  open('/dashboard')
   await screen.findByRole('heading', { name: 'Regional Risk Ranking' })
   await screen.findByText('Weather data is unavailable.', undefined, { timeout: 4500 })
 
@@ -457,7 +451,6 @@ it.each([
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
   expect(screen.queryByRole('heading', { name: 'Regional Risk Ranking' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Export sample records' })).not.toBeInTheDocument()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   expect(screen.getByRole('contentinfo')).toHaveTextContent(/· 0 samples in view$/)
   expect(screen.getByRole('contentinfo')).not.toHaveTextContent('4 samples in view')
@@ -472,7 +465,7 @@ it('updates only the single loading message language during a placeholder load a
   function Host({ locale }: { locale: 'en' | 'th' }) {
     return <MemoryRouter initialEntries={['/dashboard']}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}><AuthContext value={auth}>
-        <DashboardPage onOpenSignIn={vi.fn()} sampleExportPath={undefined} />
+        <DashboardPage onOpenSignIn={vi.fn()} />
       </AuthContext></LocaleContext>
     </MemoryRouter>
   }
