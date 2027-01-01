@@ -27,10 +27,15 @@ const repeat = () => screen.getByLabelText(/^Confirm new password/)
 
 async function fill(values: { current?: string; next: string; repeat?: string }) {
   const user = userEvent.setup()
-  if (values.current) await user.type(current(), values.current)
-  if (values.next) await user.type(next(), values.next)
+  // Pasted, not typed: 129 characters one by one take most of a second, and run out of time on a busy computer.
+  async function put(field: HTMLElement, text: string) {
+    await user.click(field)
+    await user.paste(text)
+  }
+  if (values.current) await put(current(), values.current)
+  if (values.next) await put(next(), values.next)
   const again = values.repeat ?? values.next
-  if (again) await user.type(repeat(), again)
+  if (again) await put(repeat(), again)
   return user
 }
 
