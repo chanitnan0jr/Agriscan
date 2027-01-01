@@ -22,9 +22,8 @@ export default function SampleNewPage() {
   })
   const create = useMutation({
     mutationFn: (body: SampleWriteBody) => createSample(body, token),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       invalidateSampleQueries(client)
-      void navigate(sampleDetailUrl(saved.sample_id, new URLSearchParams()), { state: noticeState('created', saved.sample_id) })
     },
   })
 
@@ -39,7 +38,11 @@ export default function SampleNewPage() {
         pending={create.isPending}
         failure={create.isError ? classifyWriteError(create.error) : null}
         cancelTo="/samples"
-        onSubmit={(body) => create.mutate(body)}
+        onSubmit={(body) => create.mutate(body, {
+          onSuccess: (saved) => {
+            void navigate(sampleDetailUrl(saved.sample_id, new URLSearchParams()), { state: noticeState('created', saved.sample_id) })
+          },
+        })}
         onReload={create.reset}
         onRetryOptions={() => { void options.refetch() }}
         onSignIn={signInAgain}

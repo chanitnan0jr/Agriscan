@@ -44,9 +44,10 @@ function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi
         <QueryClientProvider client={client}>
           <Routes>
             <Route element={<Outlet context={{ token: 'access', scope, signInAgain, userId }} />}>
-              <Route path="/samples/edit" element={<><EditHash /><Jump /><SampleEditPage /></>} />
+              <Route path="/samples/edit" element={<><EditHash /><Jump /><Link to="/guide">Guide</Link><SampleEditPage /></>} />
             </Route>
             <Route path="/samples/detail" element={<Landing />} />
+            <Route path="/guide" element={<p>guide</p>} />
           </Routes>
         </QueryClientProvider>
       </LocaleContext>
@@ -511,6 +512,23 @@ it('says the sample could not be saved when the network is down, keeps what was 
   expect(patches).toBe(1)
   expect(screen.getByText('Could not save the sample. Try again.')).toBeVisible()
   expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
+})
+
+it('does not open the sample when save finishes after the person has left the page', async () => {
+  const user = userEvent.setup()
+  let release: (response: Response) => void = () => undefined
+  mockApi({ patch: () => new Promise<Response>((resolve) => { release = resolve }) })
+  const { client } = open('/samples/edit?sample_id=A%2FB')
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+  await user.click(screen.getByRole('link', { name: 'Guide' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  release(Response.json({ ...detail, collected_by: 'Somchai', updated_at: '2026-05-03T00:00:00Z' }))
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sample-list'], refetchType: 'none' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  expect(screen.queryByText('/samples/detail?sample_id=A%2FB')).not.toBeInTheDocument()
 })
 
 it('never shows what was typed for one sample in the form of another, also when both were saved at the same moment', async () => {

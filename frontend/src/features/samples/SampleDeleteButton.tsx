@@ -28,7 +28,6 @@ export function SampleDeleteButton({ id, token, criteria, onSignIn }: {
     mutationFn: () => deleteSample(id, token),
     onSuccess: () => {
       invalidateSampleQueries(client)
-      void navigate(samplesUrl(criteria), { state: noticeState('deleted', id) })
     },
     onError: (error) => {
       if (classifyWriteError(error).kind !== 'expired') return
@@ -48,7 +47,11 @@ export function SampleDeleteButton({ id, token, criteria, onSignIn }: {
         cancelLabel={t.cancel}
         pending={remove.isPending}
         error={remove.isError ? deleteFailureText(remove.error, t) : undefined}
-        onConfirm={() => remove.mutate()}
+        onConfirm={() => remove.mutate(undefined, {
+          onSuccess: () => {
+            void navigate(samplesUrl(criteria), { state: noticeState('deleted', id) })
+          },
+        })}
         onCancel={() => setOpen(false)}
       />
     </>

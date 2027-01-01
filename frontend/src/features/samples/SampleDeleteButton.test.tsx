@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { SampleDeleteButton } from './SampleDeleteButton'
@@ -15,8 +15,9 @@ function open({ locale = 'en', onSignIn = vi.fn() }: { locale?: Locale; onSignIn
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
         <QueryClientProvider client={client}>
           <Routes>
-            <Route path="/samples/detail" element={<SampleDeleteButton id="A/B+1" token="access" criteria={new URLSearchParams('province=Bangkok')} onSignIn={onSignIn} />} />
+            <Route path="/samples/detail" element={<><Link to="/guide">Guide</Link><SampleDeleteButton id="A/B+1" token="access" criteria={new URLSearchParams('province=Bangkok')} onSignIn={onSignIn} /></>} />
             <Route path="/samples" element={<><p>sample list</p><SampleNotice /></>} />
+            <Route path="/guide" element={<p>guide</p>} />
           </Routes>
         </QueryClientProvider>
       </LocaleContext>
@@ -97,6 +98,22 @@ it('closes the dialog and reopens sign-in when the session has expired', async (
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete sample' }))
   await vi.waitFor(() => expect(onSignIn).toHaveBeenCalledOnce())
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('does not open the list when delete finishes after the person has left the page', async () => {
+  const user = userEvent.setup()
+  let release: (response: Response) => void = () => undefined
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>((resolve) => { release = resolve }))
+  const { invalidate } = open()
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete sample' }))
+  expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeDisabled()
+  await user.click(screen.getByRole('link', { name: 'Guide' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  release(new Response(null, { status: 204 }))
+  await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sample-list'], refetchType: 'none' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  expect(screen.queryByText('sample list')).not.toBeInTheDocument()
 })
 
 it('is available in Thai', async () => {

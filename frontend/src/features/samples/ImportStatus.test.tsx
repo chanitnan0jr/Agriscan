@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
@@ -79,6 +80,17 @@ it('hides on dismissal while the job runs but goes on watching it', async () => 
   expect(mockJob.mock.calls.length).toBeGreaterThan(calls)
 })
 
+it('stays hidden when a later check of the running job fails', async () => {
+  mockJob.mockResolvedValueOnce(running).mockRejectedValue(new ApiError(503, 'SERVICE_UNAVAILABLE', ''))
+  const { user, container } = renderStatus()
+  await pass(0)
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  const calls = mockJob.mock.calls.length
+  await pass(600)
+  expect(mockJob.mock.calls.length).toBeGreaterThan(calls)
+  expect(container).toBeEmptyDOMElement()
+})
+
 it('offers sign-in when the session ended, and stops asking', async () => {
   mockJob.mockResolvedValueOnce(running).mockRejectedValue(new ApiError(401, 'INVALID_TOKEN', ''))
   const { user } = renderStatus()
@@ -107,4 +119,57 @@ it('says when the job cannot be read at all, and can be dismissed for good', asy
   expect(screen.getAllByText('Could not check the import.')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Dismiss' }))
   expect(onDismiss).toHaveBeenCalledOnce()
+})
+
+it('shows a dismissed load again when the first answer fails, then lets Dismiss end it', async () => {
+  let rejectFirst: (reason: unknown) => void = () => undefined
+  mockJob.mockImplementationOnce(() => new Promise<ImportJobDetail>((_resolve, reject) => { rejectFirst = reject }))
+  const { user, container } = renderStatus()
+  expect(screen.getByText('Loading import…')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(container).toBeEmptyDOMElement()
+  expect(onDismiss).not.toHaveBeenCalled()
+  await act(async () => { rejectFirst(new ApiError(503, 'SERVICE_UNAVAILABLE', '')) })
+  expect(await screen.findByText('Could not check the import.')).toBeVisible()
+  expect(onDismiss).not.toHaveBeenCalled()
+  const calls = mockJob.mock.calls.length
+  await pass(10_000)
+  expect(mockJob).toHaveBeenCalledTimes(calls)
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(onDismiss).toHaveBeenCalledOnce()
+})
+
+it('keeps watching when dismissed before the first answer, without aborting, and refreshes the list once', async () => {
+  let release: (job: ImportJobDetail) => void = () => undefined
+  mockJob.mockImplementation((_id, _token, signal) => new Promise<ImportJobDetail>((resolve, reject) => {
+    release = resolve
+    signal.addEventListener('abort', () => { reject(signal.reason) })
+  }))
+  function Host() {
+    const [jobId, setJobId] = useState<number | null>(12)
+    if (jobId === null) return null
+    return <ImportStatus id={jobId} token="token" signInAgain={signInAgain} search="?province=Bangkok" onDismiss={() => { onDismiss(); setJobId(null) }} />
+  }
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <LocaleProvider><Host /></LocaleProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  expect(screen.getByText('Loading import…')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(view.container).toBeEmptyDOMElement()
+  expect(onDismiss).not.toHaveBeenCalled()
+  const signal = mockJob.mock.calls[0]?.[2]
+  expect(signal?.aborted).toBe(false)
+  mockJob.mockResolvedValue({ ...running, status: 'completed', processed_rows: 40, created_count: 3 })
+  await act(async () => { release(running) })
+  await pass(600)
+  expect(signal?.aborted).toBe(false)
+  expect(invalidate.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'sample-list')).toHaveLength(1)
+  expect(onDismiss).not.toHaveBeenCalled()
 })

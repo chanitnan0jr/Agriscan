@@ -27,7 +27,7 @@ function StatusText({ job, failed }: { job: ImportJobDetail | undefined; failed:
 
 /**
  * The line the Samples page keeps about the import last sent from its pop-up. Stays mounted after a dismissal while the job
- * runs, so the list still refreshes when it ends.
+ * is still unread or runs, so the list still refreshes when it ends.
  */
 export function ImportStatus({ id, token, signInAgain, search, onDismiss }: {
   id: number
@@ -41,10 +41,11 @@ export function ImportStatus({ id, token, signInAgain, search, onDismiss }: {
   const t = sampleCopy[locale]
   const { data, error } = useImportJob(id, token)
   const [hidden, setHidden] = useState(false)
-  if (hidden) return null
+  // Hidden only while the job is known or still unread; a first answer that failed is shown again.
+  if (hidden && (data !== undefined || error === null)) return null
   const expired = classifyFailure(error).kind === 'expired'
   function dismiss() {
-    if (data && isRunning(data)) setHidden(true)
+    if (data ? isRunning(data) : error === null) setHidden(true)
     else onDismiss()
   }
 

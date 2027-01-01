@@ -367,7 +367,7 @@ it.each([
   ['PROCESS_STEP_OUT_OF_ORDER', 'The process moved on while you were looking. Only the next step can be approved.'],
   ['PROCESS_COMPLETE', 'This sample is already completed. Reload to see the full timeline.'],
   ['VERSION_CONFLICT', 'Someone else changed this sample first. Reload the latest version'],
-])('gives %s its own message and a reload that keeps what was typed', async (code, message) => {
+])('gives %s its own message and a reload after which the moved-on step starts empty', async (code, message) => {
   const user = userEvent.setup()
   const { onReload, rerender } = setup(base, { failedRequest: () => problem(409, code) })
   await user.type(screen.getByLabelText('Test ID (optional)'), 'T-7')
@@ -379,8 +379,8 @@ it.each([
   expect(onReload).toHaveBeenCalledOnce()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   rerender({ ...base, updated_at: 'v9', process_logs: logsUpTo('prepared') })
-  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('T-7')
-  expect(screen.getByLabelText('Notes (optional)')).toHaveValue('keep me')
+  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('')
+  expect(screen.getByLabelText('Notes (optional)')).toHaveValue('')
   expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Analyzing')
   await user.click(approveButton())
   expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument()
@@ -394,6 +394,174 @@ it('sends the reloaded version after the page was refreshed', async () => {
   await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
   await waitFor(() => expect(request).toHaveBeenCalledOnce())
   expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({ updated_at: 'v9' })
+})
+
+it('keeps what was typed when Reload latest leaves the next step as it was', async () => {
+  const user = userEvent.setup()
+  const { onReload, rerender } = setup(base, { failedRequest: () => problem(409, 'VERSION_CONFLICT') })
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'PREP-7')
+  await user.type(screen.getByLabelText('Performed by (optional)'), 'Khun Nok')
+  await user.type(screen.getByLabelText('Notes (optional)'), 'keep me')
+  await user.click(approveButton())
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  await user.click(await within(dialog()).findByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  rerender({ ...base, updated_at: 'v9' })
+  expect(screen.getByLabelText('Test ID (optional)')).toHaveValue('PREP-7')
+  expect(screen.getByLabelText('Performed by (optional)')).toHaveValue('Khun Nok')
+  expect(screen.getByLabelText('Notes (optional)')).toHaveValue('keep me')
+  expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Prepared')
+})
+
+it('empties the three fields when the next step is no longer the one they were typed for', async () => {
+  const user = userEvent.setup()
+  const { rerender } = setup()
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'PREP-7')
+  await user.type(screen.getByLabelText('Performed by (optional)'), 'Khun Nok')
+  await user.type(screen.getByLabelText('Notes (optional)'), 'keep me')
+  rerender({ ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') })
+  expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Analyzing')
+  for (const label of ['Test ID (optional)', 'Performed by (optional)', 'Notes (optional)']) {
+    expect(screen.getByLabelText(label)).toHaveValue('')
+  }
+  rerender({ ...base, updated_at: 'v3', process_logs: logsUpTo('preparing') })
+  expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Prepared')
+  for (const label of ['Test ID (optional)', 'Performed by (optional)', 'Notes (optional)']) {
+    expect(screen.getByLabelText(label)).toHaveValue('')
+  }
+})
+
+it('sends the step and version the approval dialog was opened for, then stays open on 409', async () => {
+  const user = userEvent.setup()
+  const moved = { ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') }
+  const { request, onReload, rerender } = setup(base, { failedRequest: () => problem(409, 'VERSION_CONFLICT') })
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'PREP-7')
+  await user.click(approveButton())
+  expect(dialog()).toHaveAccessibleDescription('Move sample A/B to "Prepared"? The step is recorded under your name.')
+  rerender(moved)
+  expect(dialog()).toHaveAccessibleDescription('Move sample A/B to "Prepared"? The step is recorded under your name.')
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Someone else changed this sample first. Reload the latest version')
+  expect(dialog()).toBeVisible()
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({ state: 'prepared', updated_at: 'v1', test_id: 'PREP-7' })
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ state: 'prepared', updated_at: 'v1', test_id: 'PREP-7' })
+  expect(dialog()).toBeVisible()
+  await user.click(within(dialog()).getByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('names the approved step that was sent, not the step the page moved to', async () => {
+  const user = userEvent.setup()
+  const { rerender } = setup()
+  await user.click(approveButton())
+  rerender({ ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') })
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  expect(await screen.findByText('Step approved: Prepared.')).toBeVisible()
+  expect(screen.queryByText('Step approved: Analyzing.')).not.toBeInTheDocument()
+})
+
+it('sends the step and version the take-back dialog was opened for, then stays open on 409', async () => {
+  const user = userEvent.setup()
+  const reversePath = '/api/v1/samples/A%2FB/process-step-reversals'
+  const moved = { ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') }
+  const { request, onReload, rerender } = setup(base, { failedRequest: () => problem(409, 'VERSION_CONFLICT') })
+  await user.click(screen.getByRole('button', { name: 'Take back "Preparing"' }))
+  const box = screen.getByRole('dialog', { name: 'Take back this step?' })
+  expect(box).toHaveAccessibleDescription('Return sample A/B to "Registered"? Test results stay.')
+  await user.type(within(box).getByLabelText(/^Reason/), 'approved by mistake')
+  rerender(moved)
+  expect(box).toHaveAccessibleDescription('Return sample A/B to "Registered"? Test results stay.')
+  expect(within(box).getByLabelText(/^Reason/)).toHaveValue('approved by mistake')
+  await user.click(within(box).getByRole('button', { name: 'Take back' }))
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Someone else changed this sample first. Reload the latest version')
+  expect(box).toBeVisible()
+  const first = request.mock.calls.find(([url]) => url === reversePath)
+  expect(JSON.parse(String(first?.[1]?.body))).toEqual({ state: 'preparing', reason: 'approved by mistake', updated_at: 'v1' })
+  await user.click(within(box).getByRole('button', { name: 'Take back' }))
+  await waitFor(() => expect(request.mock.calls.filter(([url]) => url === reversePath)).toHaveLength(2))
+  const second = request.mock.calls.filter(([url]) => url === reversePath)[1]
+  expect(JSON.parse(String(second?.[1]?.body))).toEqual({ state: 'preparing', reason: 'approved by mistake', updated_at: 'v1' })
+  expect(box).toBeVisible()
+  await user.click(within(box).getByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('does not carry a take-back reason to another step', async () => {
+  const user = userEvent.setup()
+  const { rerender } = setup()
+  await user.click(screen.getByRole('button', { name: 'Take back "Preparing"' }))
+  const box = screen.getByRole('dialog', { name: 'Take back this step?' })
+  await user.type(within(box).getByLabelText(/^Reason/), 'for preparing')
+  await user.click(within(box).getByRole('button', { name: 'Cancel' }))
+  rerender({ ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') })
+  await user.click(screen.getByRole('button', { name: 'Take back "Prepared"' }))
+  expect(within(screen.getByRole('dialog', { name: 'Take back this step?' })).getByLabelText(/^Reason/)).toHaveValue('')
+})
+
+it('keeps the approval dialog when the sample is completed under it, and sends the step it asked about', async () => {
+  const user = userEvent.setup()
+  const completed: SampleDetail = { ...base, status: 'completed', updated_at: 'v2', process_logs: logsUpTo('completed') }
+  const { request, onReload, rerender } = setup({ ...base, process_logs: logsUpTo('recorded') }, { failedRequest: () => problem(409, 'PROCESS_COMPLETE') })
+  await user.click(approveButton())
+  expect(dialog()).toHaveAccessibleDescription('Move sample A/B to "Completed"? The step is recorded under your name.')
+  rerender(completed)
+  expect(dialog()).toBeVisible()
+  expect(dialog()).toHaveAccessibleDescription('Move sample A/B to "Completed"? The step is recorded under your name.')
+  expect(screen.getByText('All process steps completed')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Approve step' })).not.toBeInTheDocument()
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  expect(await within(dialog()).findByRole('alert')).toHaveTextContent('This sample is already completed. Reload to see the full timeline.')
+  expect(dialog()).toBeVisible()
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({ state: 'completed', updated_at: 'v1' })
+  await user.click(within(dialog()).getByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('keeps the take-back dialog when only registered remains, and sends the step it asked about', async () => {
+  const user = userEvent.setup()
+  const reversePath = '/api/v1/samples/A%2FB/process-step-reversals'
+  const started: SampleDetail = { ...base, status: 'pending', updated_at: 'v2', process_logs: logsUpTo('registered') }
+  const { request, onReload, rerender } = setup(base, { failedRequest: () => problem(409, 'PROCESS_AT_START') })
+  await user.click(screen.getByRole('button', { name: 'Take back "Preparing"' }))
+  const box = screen.getByRole('dialog', { name: 'Take back this step?' })
+  await user.type(within(box).getByLabelText(/^Reason/), 'approved by mistake')
+  rerender(started)
+  expect(box).toBeVisible()
+  expect(box).toHaveAccessibleDescription('Return sample A/B to "Registered"? Test results stay.')
+  expect(within(box).getByLabelText(/^Reason/)).toHaveValue('approved by mistake')
+  expect(screen.queryByRole('button', { name: /Take back "/ })).not.toBeInTheDocument()
+  await user.click(within(box).getByRole('button', { name: 'Take back' }))
+  expect(await within(box).findByRole('alert')).toHaveTextContent('The first step cannot be taken back. Reload to see the current step.')
+  expect(box).toBeVisible()
+  const call = request.mock.calls.find(([url]) => url === reversePath)
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({ state: 'preparing', reason: 'approved by mistake', updated_at: 'v1' })
+  await user.click(within(box).getByRole('button', { name: 'Reload latest' }))
+  expect(onReload).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('keeps a 422 of the step that was sent off the next form, and says the process moved on', async () => {
+  const user = userEvent.setup()
+  let release: (response: Response) => void = () => undefined
+  const { rerender } = setup(base, { failedRequest: () => new Promise<Response>((resolve) => { release = resolve }) })
+  await user.type(screen.getByLabelText('Test ID (optional)'), 'PREP-7')
+  await user.click(approveButton())
+  await user.click(within(dialog()).getByRole('button', { name: 'Approve' }))
+  rerender({ ...base, updated_at: 'v2', process_logs: logsUpTo('prepared') })
+  expect(screen.getByText(/Next:/)).toHaveTextContent('Next: Analyzing')
+  await act(async () => { release(problem(422, 'SAMPLE_INVALID', [{ field: 'test_id', code: 'INVALID_TEXT', message: 'bad' }])) })
+  expect(await within(dialog()).findByRole('alert')).toHaveTextContent('The process moved on while you were looking. Only the next step can be approved.')
+  expect(dialog()).toBeVisible()
+  expect(within(dialog()).getByRole('button', { name: 'Reload latest' })).toBeVisible()
+  const testId = screen.getByLabelText('Test ID (optional)')
+  expect(testId).toHaveValue('')
+  expect(testId).toBeValid()
+  expect(testId).not.toHaveFocus()
 })
 
 it('puts 422 field errors on the fields, closes the dialog and focuses the first bad field', async () => {

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
+import { Link, MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleContext } from '../../shared/i18n/locale'
 import { SampleNotice } from './SampleNotice'
@@ -32,10 +32,11 @@ function open(signInAgain = vi.fn()) {
         <QueryClientProvider client={client}>
           <Routes>
             <Route element={<Outlet context={{ token: 'access', scope: 'own_samples', signInAgain }} />}>
-              <Route path="/samples/new" element={<SampleNewPage />} />
+              <Route path="/samples/new" element={<><Link to="/guide">Guide</Link><SampleNewPage /></>} />
             </Route>
             <Route path="/samples/detail" element={<Landing />} />
             <Route path="/samples" element={<p>list</p>} />
+            <Route path="/guide" element={<p>guide</p>} />
           </Routes>
         </QueryClientProvider>
       </LocaleContext>
@@ -126,6 +127,22 @@ it('keeps the form closed to submission until the toxin list loads, and retries 
   expect(screen.getAllByRole('textbox').filter((input) => input.getAttribute('name')?.startsWith('toxin-'))).toHaveLength(2)
   await fillAndSubmit(user)
   expect(await screen.findByText('/samples/detail?sample_id=RIC-2026-001')).toBeVisible()
+})
+
+it('does not open the sample when create finishes after the person has left the page', async () => {
+  const user = userEvent.setup()
+  let release: (response: Response) => void = () => undefined
+  mockApi(() => new Promise<Response>((resolve) => { release = resolve }))
+  const { client } = open()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  await fillAndSubmit(user)
+  expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+  await user.click(screen.getByRole('link', { name: 'Guide' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  release(Response.json(created, { status: 201 }))
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sample-list'], refetchType: 'none' }))
+  expect(screen.getByText('guide')).toBeVisible()
+  expect(screen.queryByText('/samples/detail?sample_id=RIC-2026-001')).not.toBeInTheDocument()
 })
 
 it('disables Create while the request is in flight', async () => {

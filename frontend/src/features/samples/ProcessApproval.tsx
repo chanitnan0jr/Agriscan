@@ -53,31 +53,44 @@ function reverseFailureMessage(failure: ReverseFailure, t: Copy, onReload: () =>
   }
 }
 
+type AskedApproval = { readonly next: ProcessState; readonly updatedAt: string; readonly inputs: ApprovalInputs }
+
 function ApprovalForm({ detail, next, onApproved, onReload }: {
-  detail: SampleDetail; next: ProcessState; onApproved: (saved: SampleDetail) => void; onReload: () => void
+  detail: SampleDetail; next: ProcessState | null; onApproved: (saved: SampleDetail, state: ProcessState) => void; onReload: () => void
 }) {
   const { locale } = useLocale()
   const t = processCopy[locale]
   const { token, signInAgain } = useOutletContext<SamplesOutletContext>()
   const [inputs, setInputs] = useState(emptyApprovalInputs)
+  const [forStep, setForStep] = useState(next)
   const [open, setOpen] = useState(false)
+  const [asked, setAsked] = useState<AskedApproval>({ next: next ?? 'registered', updatedAt: detail.updated_at, inputs: emptyApprovalInputs })
   const formRef = useRef<HTMLFormElement>(null)
+  // What was typed belongs to the step it was typed for: another step starts with empty fields.
+  if (forStep !== next) {
+    setForStep(next)
+    setInputs(emptyApprovalInputs)
+  }
   const approve = useMutation({
-    mutationFn: () => advanceProcess(detail.sample_id, advanceBody(next, inputs, detail.updated_at), token),
-    onSuccess: (saved) => {
+    mutationFn: (sent: AskedApproval) => advanceProcess(detail.sample_id, advanceBody(sent.next, sent.inputs, sent.updatedAt), token),
+    onSuccess: (saved, sent) => {
       setOpen(false)
       setInputs(emptyApprovalInputs)
-      onApproved(saved)
+      onApproved(saved, sent.next)
     },
-    onError: (error) => {
+    onError: (error, sent) => {
       const failed = classifyAdvanceError(error)
       if (failed.kind === 'expired') signInAgain()
-      if (failed.kind === 'expired' || Object.keys(advanceFieldErrors(failed)).length > 0) setOpen(false)
+      // Field errors close the dialog only while the form still shows the step they belong to.
+      if (failed.kind === 'expired' || (Object.keys(advanceFieldErrors(failed)).length > 0 && next === sent.next)) setOpen(false)
     },
   })
   const failure = approve.isError ? classifyAdvanceError(approve.error) : null
-  const errors = advanceFieldErrors(failure)
+  const sentFields = advanceFieldErrors(failure)
+  const staleFields = Object.keys(sentFields).length > 0 && next !== approve.variables?.next
+  const errors = staleFields ? {} : sentFields
   const onFields = Object.keys(errors).length > 0
+  const shown = staleFields ? { kind: 'order' as const } : failure
 
   // A 422 about the inputs closes the dialog; the first field it names gets the focus.
   useEffect(() => {
@@ -87,9 +100,10 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
   function change(field: keyof ApprovalInputs, text: string) {
     setInputs((previous) => ({ ...previous, [field]: text }))
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>, step: ProcessState) {
     event.preventDefault()
     approve.reset()
+    setAsked({ next: step, updatedAt: detail.updated_at, inputs })
     setOpen(true)
   }
   function reload() {
@@ -99,55 +113,70 @@ function ApprovalForm({ detail, next, onApproved, onReload }: {
   }
 
   return (
-    <form ref={formRef} className="process-approve-form" noValidate onSubmit={submit}>
-      <Field label={t.testIdLabel} error={fieldErrorText(errors['test_id'], locale)}>
-        {(props) => <input {...props} className="ws-field font-mono" name="test_id" value={inputs.test_id} maxLength={100} autoComplete="off"
-          onChange={(event) => change('test_id', event.currentTarget.value)} />}
-      </Field>
-      <Field label={t.performedByLabel} hint={t.performedByHint} error={fieldErrorText(errors['performed_by'], locale)}>
-        {(props) => <input {...props} className="ws-field" name="performed_by" value={inputs.performed_by} maxLength={255} autoComplete="off"
-          onChange={(event) => change('performed_by', event.currentTarget.value)} />}
-      </Field>
-      <Field label={t.notesLabel} error={fieldErrorText(errors['notes'], locale)}>
-        {(props) => <textarea {...props} className="ws-field" name="notes" rows={3} maxLength={4096} value={inputs.notes}
-          onChange={(event) => change('notes', event.currentTarget.value)} />}
-      </Field>
-      <div className="sample-form-actions">
-        <button type="submit" className="ws-control ws-primary">{t.approve}</button>
-      </div>
+    <>
+      {next !== null && (
+        <form ref={formRef} className="process-approve-form" noValidate onSubmit={(event) => submit(event, next)}>
+          <Field label={t.testIdLabel} error={fieldErrorText(errors['test_id'], locale)}>
+            {(props) => <input {...props} className="ws-field font-mono" name="test_id" value={inputs.test_id} maxLength={100} autoComplete="off"
+              onChange={(event) => change('test_id', event.currentTarget.value)} />}
+          </Field>
+          <Field label={t.performedByLabel} hint={t.performedByHint} error={fieldErrorText(errors['performed_by'], locale)}>
+            {(props) => <input {...props} className="ws-field" name="performed_by" value={inputs.performed_by} maxLength={255} autoComplete="off"
+              onChange={(event) => change('performed_by', event.currentTarget.value)} />}
+          </Field>
+          <Field label={t.notesLabel} error={fieldErrorText(errors['notes'], locale)}>
+            {(props) => <textarea {...props} className="ws-field" name="notes" rows={3} maxLength={4096} value={inputs.notes}
+              onChange={(event) => change('notes', event.currentTarget.value)} />}
+          </Field>
+          <div className="sample-form-actions">
+            <button type="submit" className="ws-control ws-primary">{t.approve}</button>
+          </div>
+        </form>
+      )}
       <ConfirmDialog
         open={open}
         tone="primary"
         title={t.confirmTitle}
-        description={fillTemplate(t.confirmBody, { id: detail.sample_id, state: stateLabel(locale, next) })}
+        description={fillTemplate(t.confirmBody, { id: detail.sample_id, state: stateLabel(locale, asked.next) })}
         confirmLabel={approve.isPending ? t.approving : t.confirm}
         cancelLabel={t.cancel}
         pending={approve.isPending}
-        error={failure && !onFields ? failureMessage(failure, t, reload) : undefined}
-        onConfirm={() => approve.mutate()}
+        error={shown && !onFields ? failureMessage(shown, t, reload) : undefined}
+        onConfirm={() => approve.mutate(asked)}
         onCancel={() => setOpen(false)}
       />
-    </form>
+    </>
   )
 }
 
+type AskedReverse = { readonly current: ProcessState; readonly previous: ProcessState; readonly updatedAt: string }
+
 function ReverseStep({ detail, current, previous, onReversed, onReload }: {
-  detail: SampleDetail; current: ProcessState; previous: ProcessState
-  onReversed: (saved: SampleDetail) => void; onReload: () => void
+  detail: SampleDetail; current: ProcessState | null; previous: ProcessState | null
+  onReversed: (saved: SampleDetail, state: ProcessState) => void; onReload: () => void
 }) {
   const { locale } = useLocale()
   const t = processCopy[locale]
   const { token, signInAgain } = useOutletContext<SamplesOutletContext>()
   const [reason, setReason] = useState('')
+  const [reasonFor, setReasonFor] = useState(current)
   const [open, setOpen] = useState(false)
+  const [asked, setAsked] = useState<AskedReverse>({
+    current: current ?? 'registered', previous: previous ?? 'registered', updatedAt: detail.updated_at,
+  })
   const [missing, setMissing] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
+  // A closed dialog does not keep a reason that was typed for another step.
+  if (!open && reasonFor !== current) {
+    setReasonFor(current)
+    setReason('')
+  }
   const reverse = useMutation({
-    mutationFn: () => reverseProcess(detail.sample_id, reverseBody(current, reason, detail.updated_at), token),
-    onSuccess: (saved) => {
+    mutationFn: (sent: AskedReverse) => reverseProcess(detail.sample_id, reverseBody(sent.current, reason, sent.updatedAt), token),
+    onSuccess: (saved, sent) => {
       setOpen(false)
       setReason('')
-      onReversed(saved)
+      onReversed(saved, sent.current)
     },
     onError: (error) => {
       if (classifyReverseError(error).kind === 'expired') {
@@ -158,9 +187,10 @@ function ReverseStep({ detail, current, previous, onReversed, onReload }: {
   })
   const failure = reverse.isError ? classifyReverseError(reverse.error) : null
   const refused = fieldErrorText(reverseFieldErrors(failure)['reason'], locale)
-  function show() {
+  function show(step: ProcessState, backTo: ProcessState) {
     reverse.reset()
     setMissing(false)
+    setAsked({ current: step, previous: backTo, updatedAt: detail.updated_at })
     setOpen(true)
   }
   function reload() {
@@ -175,7 +205,7 @@ function ReverseStep({ detail, current, previous, onReversed, onReload }: {
       return
     }
     setMissing(false)
-    reverse.mutate()
+    reverse.mutate(asked)
   }
 
   // The dialog puts the focus on Cancel after a failed attempt; a refused reason is what the person must mend.
@@ -185,16 +215,18 @@ function ReverseStep({ detail, current, previous, onReversed, onReload }: {
 
   return (
     <>
-      <div className="sample-form-actions">
-        <button type="button" className="ws-control" onClick={show}>
-          {fillTemplate(t.takeBack, { step: stateLabel(locale, current) })}
-        </button>
-      </div>
+      {current !== null && previous !== null && (
+        <div className="sample-form-actions">
+          <button type="button" className="ws-control" onClick={() => show(current, previous)}>
+            {fillTemplate(t.takeBack, { step: stateLabel(locale, current) })}
+          </button>
+        </div>
+      )}
       <ConfirmDialog
         open={open}
         tone="primary"
         title={t.takeBackTitle}
-        description={fillTemplate(t.takeBackBody, { id: detail.sample_id, state: stateLabel(locale, previous) })}
+        description={fillTemplate(t.takeBackBody, { id: detail.sample_id, state: stateLabel(locale, asked.previous) })}
         confirmLabel={reverse.isPending ? t.takingBack : t.takeBackConfirm}
         cancelLabel={t.cancel}
         pending={reverse.isPending}
@@ -254,18 +286,20 @@ export function ProcessApproval({ detail, onSaved, onReload }: {
               <span>{t.to}: <strong>{stateLabel(locale, next)}</strong></span>
             </p>
             <p className="ws-section-note">{stateDescription(locale, next)}</p>
-            <ApprovalForm detail={detail} next={next}
-              onReload={reload}
-              onApproved={(saved) => {
-                setNotice({ kind: 'approved', state: next })
-                onSaved(saved)
-              }} />
           </>
         ))}
-        {canReverseProcess && current && previous && (
+        {canAdvanceProcess && (
+          <ApprovalForm detail={detail} next={next}
+            onReload={reload}
+            onApproved={(saved, state) => {
+              setNotice({ kind: 'approved', state })
+              onSaved(saved)
+            }} />
+        )}
+        {canReverseProcess && (
           <ReverseStep detail={detail} current={current} previous={previous} onReload={reload}
-            onReversed={(saved) => {
-              setNotice({ kind: 'takenBack', state: current })
+            onReversed={(saved, state) => {
+              setNotice({ kind: 'takenBack', state })
               onSaved(saved)
             }} />
         )}

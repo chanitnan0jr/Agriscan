@@ -48,9 +48,8 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   const options = useQuery({ queryKey: ['sample-filter-options', scope], queryFn: ({ signal }) => listSampleFilterOptions(token, signal) })
   const update = useMutation({
     mutationFn: (body: SampleWriteBody) => updateSample(id, body, token),
-    onSuccess: (saved) => {
+    onSuccess: () => {
       invalidateSampleQueries(client)
-      void navigate(sampleDetailUrl(saved.sample_id, criteria), { state: noticeState('saved', saved.sample_id) })
     },
   })
 
@@ -87,7 +86,11 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
       pending={update.isPending}
       failure={failure}
       cancelTo={sampleDetailUrl(id, criteria)}
-      onSubmit={(body) => update.mutate(body)}
+      onSubmit={(body) => update.mutate(body, {
+        onSuccess: (saved) => {
+          void navigate(sampleDetailUrl(saved.sample_id, criteria), { state: noticeState('saved', saved.sample_id) })
+        },
+      })}
       onReload={() => { void reload() }}
       onRetryOptions={() => { void options.refetch() }}
       onSignIn={signInAgain}
