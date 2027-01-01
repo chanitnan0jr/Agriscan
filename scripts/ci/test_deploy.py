@@ -1,7 +1,9 @@
 """Exercise the release script with isolated files and stubbed host commands."""
 import fcntl
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -177,6 +179,56 @@ class DeployTest(unittest.TestCase):
     def test_failed_first_deploy_has_nothing_to_roll_back_to(self):
         self.env.unlink()
         self.assertNotIn("rollback", self.deploy("switch"))
+
+    def refuse(self, secret_lines):
+        """Deploys with these lines in production-env and returns the message, which must come before any pull."""
+        (self.root / "secrets").write_text("".join(f"{name}={'a' * 32}\n" for name in (
+            "POSTGRES_PASSWORD", "APP_PASSWORD", "MIGRATOR_PASSWORD", "BACKUP_PASSWORD", "ORIGIN_VERIFY_SECRET"))
+            + secret_lines + "\n")
+        (self.root / "events").unlink(missing_ok=True)
+        original = self.env.read_text()
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", FAIL="")
+        result = subprocess.run(["bash", "deploy", NEW], cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual((self.root / "events").read_text().split(), ["mount", "install"])
+        self.assertEqual(self.env.read_text(), original)
+        self.assertFalse(list(self.root.glob(".release.*")))
+        self.assertEqual(result.stdout, "")
+        return result.stderr
+
+    def test_a_dollar_outside_single_quotes_stops_the_deploy(self):
+        for line in ("SMTP_PASSWORD=ab$leak", 'SMTP_PASSWORD="ab$leak"', "SMTP_PASSWORD=ab${leak", "SMTP_PASSWORD=ab$HOME",
+                     " export SMTP_PASSWORD = ab$leak", "SMTP_PASSWORD='ab'$leak", "SMTP_PASSWORD=leak$", "SMTP_PASSWORD=ab #leak"):
+            with self.subTest(line):
+                self.assertEqual(self.refuse(line), "Put the value in single quotes in production-env, "
+                                 "Compose changes a $ or a # in it: SMTP_PASSWORD\n")
+        self.assertIn(": JWT_SECRET SMTP_PASSWORD\n", self.refuse("JWT_SECRET=a$b\nMAIL_FROM=a\nSMTP_PASSWORD=$c"))
+
+    def test_values_that_compose_keeps_are_deployed(self):
+        lines = ["SMTP_PASSWORD='ab$cd #e'", "JWT_SECRET='a$b' # from $vault", "# costs $5", "",
+                 "MAIL_FROM=a@b.example", "GOOGLE_CLIENT_SECRET=a#b"]
+        with (self.root / "secrets").open("a") as secrets:
+            secrets.write("\n".join(["", *lines, ""]))
+        self.assertIn("switch", self.deploy())
+        self.assertLessEqual(set(lines), set(self.env.read_text().splitlines()))
+
+    def test_messages_of_compose_stay_out_of_the_log(self):
+        docker = shutil.which("docker")
+        if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+            self.skipTest("docker compose is not installed")
+        (self.root / "docker").unlink()
+        (self.root / "docker").symlink_to(docker)
+        shutil.copyfile(ROOT / "docker-compose.ec2.yml", self.root / "docker-compose.ec2.yml")
+        self.assertEqual(self.refuse("JWT_SECRET='it'leak's'"), "Compose rejected production-env; check the parameter\n")
+        self.assertEqual(self.refuse("SMTP_PASSWORD=ab"),
+                         "Compose rejected production-env; missing: JWT_SECRET; check the parameter\n")
+        # What the script lets through reaches the program whole.
+        with (self.root / "secrets").open("a") as secrets:
+            secrets.write("API_IMAGE=x\nJWT_SECRET='a$b #c' # from $vault\nGOOGLE_CLIENT_SECRET=a#b\n")
+        config = subprocess.run([docker, "compose", "--env-file", "secrets", "-f", "docker-compose.ec2.yml", "config",
+                                 "--format", "json"], cwd=self.root, capture_output=True, text=True, check=True)
+        api = json.loads(config.stdout)["services"]["api"]["environment"]
+        self.assertEqual((api["JWT_SECRET"], api["GOOGLE_CLIENT_SECRET"]), ("a$$b #c", "a#b"))  # config writes $ as $$
 
 
 if __name__ == "__main__":

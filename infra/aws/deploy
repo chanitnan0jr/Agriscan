@@ -26,7 +26,21 @@ aws ssm get-parameter --name "/${STACK_NAME:?}/production-env" --with-decryption
   --query Parameter.Value --output text > "$work/env"
 printf '\nAPI_IMAGE=%s@%s\nAWS_REGION=%s\nSNAPSHOT_BUCKET=%s\n' "$REGISTRY_URL" "$1" "$AWS_REGION" "$SNAPSHOT_BUCKET" >> "$work/env"
 compose=(docker compose --env-file "$work/env" -f docker-compose.ec2.yml)
-"${compose[@]}" config --quiet
+# Compose replaces $name in a value, silently when that name is set, and cuts a value at " #".
+# Name the variable, never the value.
+changed=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*/\2=/
+  /^[A-Za-z_][A-Za-z0-9_]*='[^']*'[[:space:]]*(#.*)?$/d
+  s/^([A-Za-z_][A-Za-z0-9_]*)=.*([$]|[[:space:]]#).*/\1/p" "$work/env")
+if [[ -n "$changed" ]]; then
+  printf 'Put the value in single quotes in production-env, Compose changes a $ or a # in it: %s\n' "${changed//$'\n'/ }" >&2
+  exit 1
+fi
+# The messages of Compose can hold a piece of a value, so only the name of a missing variable is passed on.
+if ! "${compose[@]}" config --quiet 2>"$work/compose.err"; then
+  missing=$(sed -nE 's/.*required variable ([A-Za-z_][A-Za-z0-9_]*) is missing a value.*/\1/p' "$work/compose.err")
+  echo "Compose rejected production-env; ${missing:+missing: ${missing//$'\n'/ }; }check the parameter" >&2
+  exit 1
+fi
 export DOCKER_CONFIG="$work/docker"
 mkdir "$DOCKER_CONFIG"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
