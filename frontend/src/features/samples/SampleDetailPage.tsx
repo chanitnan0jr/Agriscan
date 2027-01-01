@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
-import { classifyFailure, isAccessRejected } from '../../shared/api/client'
 import { formatDate, formatDateTime } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { choiceCopy } from '../../shared/i18n/sampleLabels'
@@ -290,9 +289,8 @@ function LoadedDetail({ id, criteria }: { id: string; criteria: URLSearchParams 
   const client = useQueryClient()
   const queryKey = ['sample-detail', scope, id]
   const query = useQuery({ queryKey, queryFn: ({ signal }) => getSample(id, token, signal) })
-  // A failed reload keeps the sample on screen, unless the access is gone or the sample itself is.
-  const gone = isAccessRejected(query.error) || classifyFailure(query.error).kind === 'missing'
-  const detail = gone ? undefined : query.data
+  // A failed reload keeps the sample on screen; the client empties the query when the access or the sample is gone.
+  const detail = query.data
   const meta = detail ? (
     <>
       <span className="ws-status" data-tone={detail.status}>

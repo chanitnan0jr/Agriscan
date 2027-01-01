@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { getImportJob, type ImportJobDetail } from './importApi'
 import { ImportJob } from './ImportJob'
@@ -23,7 +24,7 @@ const mockJob = vi.mocked(getImportJob)
 const signInAgain = vi.fn()
 
 function renderJob() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const view = render(
     <QueryClientProvider client={client}><LocaleProvider><ImportJob id={12} token="test-token" signInAgain={signInAgain} /></LocaleProvider></QueryClientProvider>,

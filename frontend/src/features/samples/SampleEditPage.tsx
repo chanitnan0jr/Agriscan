@@ -11,7 +11,7 @@ import type { SamplesOutletContext } from './SamplesBoundary'
 import {
   canEditSample, classifyWriteError, invalidateSampleQueries, noticeState, storedResults, suggestionOptions, valuesFromDetail,
 } from './sampleWrite'
-import { getSample, listSampleFilterOptions, updateSample, type SampleWriteBody } from './samplesApi'
+import { getSample, listSampleFilterOptions, updateSample, type SampleDetail, type SampleWriteBody } from './samplesApi'
 import { sampleCopy } from './copy'
 import './Samples.css'
 
@@ -41,8 +41,10 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   const { hash } = useLocation()
   const client = useQueryClient()
   const [reloads, setReloads] = useState(0)
-  // Never refetch behind the user's back: a silent refresh would replace what they are typing.
   const detail = useQuery({ queryKey: ['sample-detail', scope, id], queryFn: ({ signal }) => getSample(id, token, signal), staleTime: Infinity })
+  // The form is filled once, and again only by "Reload latest": neither a silent refresh nor a lost right takes away what they are typing.
+  const [sample, setSample] = useState<SampleDetail>()
+  if (!sample && detail.data) setSample(detail.data)
   const options = useQuery({ queryKey: ['sample-filter-options', scope], queryFn: ({ signal }) => listSampleFilterOptions(token, signal) })
   const update = useMutation({
     mutationFn: (body: SampleWriteBody) => updateSample(id, body, token),
@@ -55,14 +57,15 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   async function reload() {
     update.reset()
     const result = await detail.refetch()
-    if (result.isSuccess) setReloads((count) => count + 1)
+    if (!result.isSuccess) return
+    setSample(result.data)
+    setReloads((count) => count + 1)
   }
 
-  if (detail.data === undefined) {
+  if (!sample) {
     if (detail.isError) return <SampleError error={detail.error} onRetry={() => { void detail.refetch() }} onSignIn={signInAgain} />
     return <EditLoading />
   }
-  const sample = detail.data
   if (!canEditSample(scope, userId, sample.recorded_by_id)) {
     return <p role="alert" className="ws-alert ws-alert-title">{t.editNotAllowed}</p>
   }
@@ -70,7 +73,7 @@ function EditContent({ id, criteria }: { id: string; criteria: URLSearchParams }
   let failure: FormFailure | null = null
   if (update.isError) failure = classifyWriteError(update.error)
   // Not while it loads again: a message that goes and comes back is read out again.
-  else if (update.isIdle && detail.isRefetchError && !detail.isFetching) failure = classifyReloadError(detail.error)
+  else if (update.isIdle && detail.isError && !detail.isFetching) failure = classifyReloadError(detail.error)
   // reloads only increments on a successful Reload latest, so #results focuses the first form and not its keyed remounts.
   return (
     <SampleForm

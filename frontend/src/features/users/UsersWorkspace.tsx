@@ -2,7 +2,6 @@ import { Plus } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { isAccessRejected } from '../../shared/api/client'
 import { failureText, fillTemplate, useLocale, type Locale } from '../../shared/i18n/locale'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { RequestAlert } from '../../shared/ui/RequestAlert'
@@ -74,8 +73,8 @@ function useUserList(token: string) {
     else next.set('page_size', size)
     setCurrent(next)
   }
-  // A failed reload keeps what was loaded, unless it says the access is gone.
-  const loaded = isAccessRejected(result.error) ? undefined : result.data
+  // A failed reload keeps what was loaded. Access gone empties the query in the client.
+  const loaded = result.data
   return { criteria, result, loaded, setCurrent, changePageSize }
 }
 

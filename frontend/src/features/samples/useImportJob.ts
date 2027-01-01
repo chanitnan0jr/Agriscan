@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { classifyFailure } from '../../shared/api/client'
 import { getImportJob, importListKey, isRunning, jobPollMs, type ImportJobDetail } from './importApi'
 import { invalidateSampleQueries } from './sampleWrite'
 
 const quickPolls = 5
 const quickPollMs = 500
-/** Asking again cannot change these answers. */
-const finalFailures: ReadonlySet<string> = new Set(['expired', 'denied', 'missing'])
 
 /**
  * One import job, asked about until it ends: quickly at first, because a small file is saved within a second. The answer that
@@ -27,7 +24,8 @@ export function useImportJob(id: number, token: string) {
       return job
     },
     refetchInterval: ({ state }) => {
-      if (!state.data || !isRunning(state.data) || finalFailures.has(classifyFailure(state.error).kind)) return false
+      // No data: not loaded yet, or the client emptied it because asking again cannot change the answer.
+      if (!state.data || !isRunning(state.data)) return false
       return state.dataUpdateCount < quickPolls ? quickPollMs : jobPollMs
     },
   })

@@ -52,7 +52,7 @@ function open(url: string, { scope = 'own_samples', userId = 7, signInAgain = vi
       </LocaleContext>
     </MemoryRouter>,
   )
-  return { signInAgain }
+  return { signInAgain, client }
 }
 
 const provinces = [
@@ -190,6 +190,23 @@ it.each([
     expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
     expect(signInAgain).not.toHaveBeenCalled()
   }
+})
+
+it('keeps what was typed when a newer version arrives unasked after the access was refused', async () => {
+  const user = userEvent.setup()
+  let answer = () => Response.json(detail)
+  mockApi({ get: () => answer(), patch: () => Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }) })
+  const { client } = open('/samples/edit?sample_id=A%2FB')
+  await user.type(await screen.findByLabelText('Collected by'), 'Somchai')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Someone else saved this sample first')
+  answer = () => Response.json({ code: 'INSUFFICIENT_PERMISSION' }, { status: 403 })
+  await user.click(screen.getByRole('button', { name: 'Reload latest' }))
+  await waitFor(() => expect(client.getQueryState(['sample-detail', 'own_samples', 'A/B'])).toMatchObject({ status: 'error', data: undefined }))
+  answer = () => Response.json({ ...detail, collected_by: 'Somebody else', updated_at: '2027-01-01T00:00:00Z' })
+  await act(async () => { await client.refetchQueries({ queryKey: ['sample-detail'] }) })
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Collected by')).toHaveValue('Somchai')
 })
 
 it('says why reloading failed in Thai and keeps Reload latest for a network failure', async () => {

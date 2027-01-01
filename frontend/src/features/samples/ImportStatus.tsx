@@ -51,7 +51,7 @@ export function ImportStatus({ id, token, signInAgain, search, onDismiss }: {
   return (
     <div className="ws-notice samples-import-status" data-tone={data?.status}>
       <div aria-live="polite">
-        <StatusText job={data} failed={error !== null} />
+        {(data || !expired) && <StatusText job={data} failed={error !== null} />}
         {expired && <p className="samples-import-problem">{t.expired}</p>}
         {!expired && data && error && <p className="samples-import-problem">{t.importCheckFailed}</p>}
       </div>

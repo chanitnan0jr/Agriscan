@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { listImportJobs, type ImportJob } from './importApi'
 import { ImportHistory } from './ImportHistory'
@@ -21,10 +22,10 @@ const mockList = vi.mocked(listImportJobs)
 const onOpen = vi.fn()
 const signInAgain = vi.fn()
 
-let client: QueryClient
+let client: ReturnType<typeof createQueryClient>
 
 function renderHistory({ showPerson = true } = {}) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  client = createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   render(
     <QueryClientProvider client={client}><LocaleProvider>
       <ImportHistory token="test-token" showPerson={showPerson} onOpen={onOpen} signInAgain={signInAgain} />

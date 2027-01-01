@@ -56,15 +56,14 @@ export function ImportHistory({ token, signInAgain, ...row }: RowProps & { token
   // The ids that the older pages start below; empty on the newest page.
   const [starts, setStarts] = useState<number[]>([])
   const before = starts.at(-1) ?? null
-  const { data: cached, error, isPending, isPlaceholderData, refetch } = useQuery({
+  const { data, error, isPending, isPlaceholderData, refetch } = useQuery({
     queryKey: [...importListKey, before],
     queryFn: ({ signal }) => listImportJobs(before, token, signal),
     placeholderData: keepPreviousData,
     refetchInterval: ({ state }) => (state.data?.items.some(isRunning) ? jobPollMs : false),
   })
-  // A failed reload keeps the list, unless it says the access is gone: then the paging goes too, as cached pages would bring rows back.
+  // The client has emptied the list: there is nothing to page through.
   const rejected = isAccessRejected(error)
-  const data = rejected ? undefined : cached
   const jobs = data?.items ?? []
   const next = data?.next_before ?? null
   const heading = useRef<HTMLHeadingElement>(null)

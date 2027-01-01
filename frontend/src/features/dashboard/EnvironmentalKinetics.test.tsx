@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { LocaleContext } from '../../shared/i18n/locale'
 import EnvironmentalKinetics, { WeatherPanel } from './EnvironmentalKinetics'
@@ -153,10 +154,10 @@ it('falls back to the reading dates and shows an empty range without readings wh
 })
 
 function openWeatherPanel(query = '') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<LocaleProvider><QueryClientProvider client={client}>
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
+  return { ...render(<LocaleProvider><QueryClientProvider client={client}>
     <WeatherPanel query={query} scope="own_samples" token="test" />
-  </QueryClientProvider></LocaleProvider>)
+  </QueryClientProvider></LocaleProvider>), client }
 }
 
 it('requests the selected province and displays loading and cached weather', async () => {
@@ -183,8 +184,101 @@ it('handles transport errors and retries into the unavailable state', async () =
   expect(request).toHaveBeenCalledTimes(2)
 })
 
+const loadedWeather = {
+  status: 'fresh' as const,
+  data: {
+    location: { label: 'Bangkok' },
+    summary: { temperature_c: 32.04, relative_humidity_pct: 81, precipitation_mm_hour: 0, soil_temperature_c: null, precipitation_total_mm: 0 },
+    points: ['2026-05-01', '2026-05-02'].map((date) => ({ temperature_c: 32.04, relative_humidity_pct: 81, precipitation_mm_hour: 0, soil_temperature_c: null, date })),
+  },
+}
+
+async function reloadWeather(client: ReturnType<typeof createQueryClient>) {
+  await act(async () => { await client.refetchQueries({ queryKey: ['dashboard-weather'] }) })
+  // Query observers apply the result on the next timeout.
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve) }) })
+}
+
+it('keeps the loaded weather when loading it again fails', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(loadedWeather))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  const { client, container } = openWeatherPanel()
+  expect(await screen.findByText('Bangkok')).toBeVisible()
+  expect(screen.getByText('Total rainfall equivalent: 0 mm')).toBeVisible()
+  await reloadWeather(client)
+  expect(request).toHaveBeenCalledTimes(2)
+  await expect(request.mock.results[1]?.value).resolves.toMatchObject({ status: 503 })
+  expect(screen.getByText('Bangkok')).toBeVisible()
+  expect(screen.getByText('Total rainfall equivalent: 0 mm')).toBeVisible()
+  expect(container.querySelector('.recharts-line-curve')?.getAttribute('d')).toMatch(/^M[\d.]+,[\d.]+L/)
+  expect(screen.queryByText('Weather data is unavailable.')).not.toBeInTheDocument()
+})
+
+it.each([401, 403])('takes the loaded weather away when loading it again answers %i', async (status) => {
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(loadedWeather))
+    .mockResolvedValueOnce(Response.json({}, { status }))
+  const { client } = openWeatherPanel()
+  expect(await screen.findByText('Bangkok')).toBeVisible()
+  await reloadWeather(client)
+  expect(request).toHaveBeenCalledTimes(2)
+  await expect(request.mock.results[1]?.value).resolves.toMatchObject({ status })
+  expect(await screen.findByText('Weather data is unavailable.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  expect(screen.queryByText('Bangkok')).not.toBeInTheDocument()
+  expect(screen.queryByText('Total rainfall equivalent: 0 mm')).not.toBeInTheDocument()
+})
+
+it.each([401, 403])('keeps the weather away after %i even when Retry answers 503', async (status) => {
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(loadedWeather))
+    .mockResolvedValueOnce(Response.json({}, { status }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  const { client } = openWeatherPanel()
+  expect(await screen.findByText('Bangkok')).toBeVisible()
+  await reloadWeather(client)
+  expect(request).toHaveBeenCalledTimes(2)
+  await expect(request.mock.results[1]?.value).resolves.toMatchObject({ status })
+  expect(await screen.findByText('Weather data is unavailable.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+  await expect(request.mock.results[2]?.value).resolves.toMatchObject({ status: 503 })
+  expect(screen.getByText('Weather data is unavailable.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  expect(screen.queryByText('Bangkok')).not.toBeInTheDocument()
+  expect(screen.queryByText('Total rainfall equivalent: 0 mm')).not.toBeInTheDocument()
+})
+
+it('shows an unavailable answer after weather had loaded', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(loadedWeather))
+    .mockResolvedValueOnce(Response.json({ status: 'unavailable', data: null }))
+  const { client } = openWeatherPanel()
+  expect(await screen.findByText('Bangkok')).toBeVisible()
+  await reloadWeather(client)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(await screen.findByText('Weather data is unavailable.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Bangkok')).not.toBeInTheDocument()
+})
+
+it('lets a later load failure replace an older unavailable answer', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ status: 'unavailable', data: null }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  const { client } = openWeatherPanel()
+  expect(await screen.findByText('Weather data is unavailable.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  await reloadWeather(client)
+  expect(request).toHaveBeenCalledTimes(2)
+  await expect(request.mock.results[1]?.value).resolves.toMatchObject({ status: 503 })
+  expect(screen.getByText('Weather data is unavailable.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+})
+
 it('reuses the scoped weather cache that is also available to the atlas', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } })
   const request = vi.spyOn(globalThis, 'fetch')
   const summary = { temperature_c: 30, relative_humidity_pct: 80, precipitation_mm_hour: 0, soil_temperature_c: 25, precipitation_total_mm: 19 }
   client.setQueryData(['dashboard-weather', 'own_samples', 'province=Bangkok'], {

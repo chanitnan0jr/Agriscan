@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleContext } from '../../shared/i18n/locale'
 import { AuthContext, type AuthSession } from '../auth/auth'
 import type { ManagedUser } from './usersApi'
@@ -46,7 +47,7 @@ function Location() {
 }
 
 function open(path = '/users') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
   const spies = { onSignIn: vi.fn(), renameUser: vi.fn() }
   render(
     <MemoryRouter initialEntries={[path]}>

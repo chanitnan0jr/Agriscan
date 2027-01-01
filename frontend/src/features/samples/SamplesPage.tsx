@@ -2,7 +2,6 @@ import { AlertTriangle, Check, CheckCircle2, CircleMinus, Clock, Download, Eye, 
 import { lazy, Suspense, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useMatch, useNavigate, useOutletContext, useSearchParams } from 'react-router'
-import { isAccessRejected } from '../../shared/api/client'
 import { formatDate } from '../../shared/i18n/date'
 import { useLocale } from '../../shared/i18n/locale'
 import { stateLabel } from '../../shared/i18n/sampleLabels'
@@ -516,13 +515,14 @@ export default function SamplesPage() {
   })
 
   let optionsState: ComponentProps<typeof SampleFilters>['options'] = { status: 'pending' }
-  if (filterOptions.isSuccess) {
+  // A failed reload keeps what was loaded. Access gone empties the query in the client.
+  if (filterOptions.data) {
     optionsState = { status: 'ready', locations: filterOptions.data.locations, subTypes: filterOptions.data.sub_types }
   } else if (filterOptions.isError) {
     optionsState = { status: 'error', retry: () => { void filterOptions.refetch() } }
   }
-  // A failed reload keeps what was loaded, unless it says the access is gone.
-  const loaded = isAccessRejected(result.error) ? undefined : result.data
+  // A failed reload keeps what was loaded. Access gone empties the query in the client.
+  const loaded = result.data
   // The counts cover every status, unlike `total`, which follows the status filter for the table.
   const counts = criteria && loaded && !result.isPlaceholderData ? loaded.status_counts : null
   const stats = counts && { total: counts.pending + counts.in_progress + counts.completed + counts.flagged, counts }

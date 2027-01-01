@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { getImportJob, type ImportJobDetail } from './importApi'
 import { useImportJob } from './useImportJob'
 
@@ -21,7 +22,7 @@ const mockJob = vi.mocked(getImportJob)
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 function watch(watchers = 1) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   const views = Array.from({ length: watchers }, () => renderHook(() => useImportJob(12, 'token'), { wrapper }))

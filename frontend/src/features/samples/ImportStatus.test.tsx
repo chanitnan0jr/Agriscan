@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleProvider } from '../../shared/i18n/LocaleProvider'
 import { getImportJob, type ImportJobDetail } from './importApi'
 import { ImportStatus } from './ImportStatus'
@@ -24,7 +25,7 @@ const onDismiss = vi.fn()
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 function renderStatus() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <MemoryRouter>
       <QueryClientProvider client={client}>

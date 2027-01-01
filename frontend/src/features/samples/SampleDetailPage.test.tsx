@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { Suspense, type ReactNode } from 'react'
 import { createMemoryRouter, Link, MemoryRouter, Outlet, Route, RouterProvider, Routes, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '../../shared/api/queryClient'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import SampleDetailPage from './SampleDetailPage'
 import { listSamples } from './samplesApi'
@@ -21,7 +22,7 @@ const shared = { unit: 'ug_kg', updated_at: '2026-05-02T00:00:00Z' }
 type Access = { canExport?: boolean; locale?: Locale; canDelete?: boolean; editScope?: string | null; userId?: number; canAdvanceProcess?: boolean; canReverseProcess?: boolean }
 
 function open(path: string, { canExport = false, locale = 'en', canDelete = false, editScope = null, userId = 7, canAdvanceProcess = false, canReverseProcess = false }: Access = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleContext value={{ locale, setLocale: () => undefined }}>
@@ -604,4 +605,8 @@ it.each([401, 403, 404])('takes the sample away when loading it again answers %i
   expect(screen.queryByText('Rice · Bangkok, Central')).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: 'Notes (optional)' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+  request.mockResolvedValueOnce(unavailable())
+  await reload()
+  expect(await screen.findByText('Could not load the samples.')).toBeVisible()
+  expect(screen.queryByText('0.00001')).not.toBeInTheDocument()
 })

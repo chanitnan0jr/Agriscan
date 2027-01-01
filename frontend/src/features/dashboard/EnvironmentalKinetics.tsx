@@ -28,10 +28,12 @@ const metricConfig = [
 
 export function WeatherPanel({ query, scope, token }: { query: string; scope: DashboardScope; token: string }) {
   const result = useQuery(weatherQueryOptions(query, scope, token))
-
-  if (result.isPending) return <EnvironmentalKinetics weather={{ status: 'pending' }} />
+  const weather = result.data
+  // Fresh or stale readings stay when a later load fails. An error wins over an older unavailable answer.
+  if (weather && weather.status !== 'unavailable') return <EnvironmentalKinetics weather={weather} />
   if (result.isError) return <EnvironmentalKinetics weather={{ status: 'error', retry: () => { void result.refetch() } }} />
-  return <EnvironmentalKinetics weather={result.data} />
+  if (weather) return <EnvironmentalKinetics weather={weather} />
+  return <EnvironmentalKinetics weather={{ status: 'pending' }} />
 }
 
 export default function EnvironmentalKinetics({ weather }: { weather: WeatherState }) {
