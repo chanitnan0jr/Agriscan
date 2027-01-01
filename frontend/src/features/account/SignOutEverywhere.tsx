@@ -1,3 +1,4 @@
+import { Laptop } from 'lucide-react'
 import { useState } from 'react'
 import { classifyFailure, type RequestFailure } from '../../shared/api/client'
 import { useLocale } from '../../shared/i18n/locale'
@@ -25,13 +26,26 @@ export function SignOutEverywhere({ onSignIn }: { onSignIn: () => void }) {
     }
   }
   return (
-    <div className="account-form">
-      {failure && <GeneralAlert kind={failure.kind} onSignIn={onSignIn} />}
-      <div className="account-actions">
-        <button type="button" className="ws-control" disabled={pending} aria-busy={pending} onClick={() => { void signOut() }}>
+    <div className="account-security-block account-devices">
+      <div className="account-security-row account-devices-row">
+        <div className="account-security-info">
+          <Laptop className="size-5 shrink-0 text-brand" aria-hidden="true" />
+          <div className="account-security-text">
+            <h3 className="account-subhead">{t.devices}</h3>
+            <p className="ws-section-note">{t.devicesNote}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="ws-control account-brand-outline"
+          disabled={pending}
+          aria-busy={pending}
+          onClick={() => { void signOut() }}
+        >
           {pending ? t.signingOut : t.signOutEverywhere}
         </button>
       </div>
+      {failure && <GeneralAlert kind={failure.kind} onSignIn={onSignIn} />}
     </div>
   )
 }

@@ -7,11 +7,12 @@ import { ApiError } from '../../shared/api/client'
 import { LocaleContext, type Locale } from '../../shared/i18n/locale'
 import { AuthContext, useAuth, type AuthSession } from '../auth/auth'
 import { AuthProvider } from '../auth/AuthProvider'
+import type { Account } from './accountApi'
 import AccountPage from './AccountPage'
 
-const account = {
+const account: Account = {
   email: 'a@lab.example', name: 'Nida', role: 'researcher', has_password: true, must_change_password: false,
-  google_email: null as string | null, created_at: '2026-01-02T03:04:05Z',
+  google_email: null, created_at: '2026-01-02T03:04:05Z',
 }
 const session: AuthSession = {
   accessToken: 'old', expiresIn: 900, permissions: [],
@@ -56,16 +57,22 @@ it('asks a guest to sign in and requests nothing', async () => {
 })
 
 it.each([
-  ['en', null, 'My account', 'Google sign-in', 'Not connected.'],
-  ['th', 'a@gmail.example', 'บัญชีของฉัน', 'การเข้าสู่ระบบด้วย Google', 'เชื่อมต่อกับ a@gmail.example'],
-] as const)('shows the five sections with the Google status (%s)', async (locale, google, title, section, status) => {
+  ['en', null, 'My account', 'Security', 'Not connected', 'neutral', 'Your account links automatically when you first sign in with a matching Gmail or Google Workspace address.'],
+  ['en', 'a@gmail.example', 'My account', 'Security', 'Connected', 'success', 'Connected as a@gmail.example.'],
+  ['th', 'a@gmail.example', 'บัญชีของฉัน', 'ความปลอดภัย', 'เชื่อมต่อแล้ว', 'success', 'เชื่อมต่อกับ a@gmail.example'],
+] as const)('shows the three cards with Google status and heading hierarchy (%s, %s)', async (locale, google, title, securityTitle, badge, tone, detail) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...account, google_email: google }))
   open(locale)
   expect(screen.getByRole('heading', { level: 1, name: title })).toBeVisible()
   expect(screen.getByRole('status')).toBeVisible()
-  const region = await screen.findByRole('region', { name: section })
-  expect(within(region).getByText(status)).toBeVisible()
-  expect(screen.getAllByRole('region')).toHaveLength(5)
+  const security = await screen.findByRole('region', { name: securityTitle })
+  expect(screen.getAllByRole('region')).toHaveLength(3)
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(3)
+  expect(within(security).getAllByRole('heading', { level: 3 })).toHaveLength(3)
+  const statusBadge = within(security).getByText(badge)
+  expect(statusBadge).toBeVisible()
+  expect(statusBadge).toHaveAttribute('data-tone', tone)
+  expect(within(security).getByText(detail)).toBeVisible()
 })
 
 it('offers a retry when loading fails', async () => {
@@ -86,13 +93,16 @@ it('offers to sign in again, not a retry, when the session has expired', async (
   expect(spies.onOpenSignIn).toHaveBeenCalledOnce()
 })
 
-it('updates the name in the session after saving it', async () => {
+it('updates the displayed profile and session name after saving it', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(account)).mockResolvedValue(Response.json({ ...account, name: 'Nida K' }))
   open()
   const profile = await screen.findByRole('form', { name: 'Profile' })
-  await userEvent.type(within(profile).getByRole('textbox', { name: /^Name/ }), ' K')
+  await userEvent.type(within(profile).getByRole('textbox', { name: /^Display name/ }), ' K')
+  expect(within(profile).getByText('Nida')).toBeVisible()
   await userEvent.click(within(profile).getByRole('button', { name: 'Save name' }))
   expect(await screen.findByText('header: Nida K old')).toBeVisible()
+  expect(within(profile).getByText('Nida K')).toBeVisible()
+  expect(within(profile).getByText('NK')).toBeVisible()
   expect(within(profile).getByRole('status')).toHaveTextContent('Your name was saved.')
 })
 
@@ -108,8 +118,8 @@ it('signs out of every device and then asks to sign in', async () => {
       </LocaleContext>
     </MemoryRouter>,
   )
-  const devices = await screen.findByRole('region', { name: 'Signed-in devices' })
-  await userEvent.click(within(devices).getByRole('button', { name: 'Sign out of all devices' }))
+  const security = await screen.findByRole('region', { name: 'Security' })
+  await userEvent.click(within(security).getByRole('button', { name: 'Sign out of all devices' }))
   expect(await screen.findByRole('heading', { name: 'Sign in to manage your account' })).toBeVisible()
   expect(request).toHaveBeenLastCalledWith('/api/v1/auth/logout-all', expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer fresh' } }))
 })
@@ -117,10 +127,10 @@ it('signs out of every device and then asks to sign in', async () => {
 it('leads back to sign-in when the session ended before signing out everywhere', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(account))
   open()
-  const devices = await screen.findByRole('region', { name: 'Signed-in devices' })
+  const security = await screen.findByRole('region', { name: 'Security' })
   spies.logout.mockRejectedValueOnce(new ApiError(401, 'INVALID_TOKEN', ''))
-  await userEvent.click(within(devices).getByRole('button', { name: 'Sign out of all devices' }))
-  await userEvent.click(await within(devices).findByRole('button', { name: 'Sign in' }))
+  await userEvent.click(within(security).getByRole('button', { name: 'Sign out of all devices' }))
+  await userEvent.click(await within(security).findByRole('button', { name: 'Sign in' }))
   expect(spies.forgetSession).toHaveBeenCalledOnce()
   expect(spies.onOpenSignIn).toHaveBeenCalledOnce()
 })
@@ -129,7 +139,7 @@ async function submitPassword(formName: string, current: string | null) {
   const form = await screen.findByRole('form', { name: formName === 'Set password' ? 'Set a password' : formName })
   if (current) await userEvent.type(within(form).getByLabelText(/^Current password/), current)
   await userEvent.type(within(form).getByLabelText(/^New password/), 'a-long-new-secret')
-  await userEvent.type(within(form).getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.type(within(form).getByLabelText(/^Confirm new password/), 'a-long-new-secret')
   await userEvent.click(within(form).getByRole('button', { name: formName }))
 }
 
@@ -155,7 +165,7 @@ it('turns "set a password" into "change password" without losing the success mes
     // The reload never answers: the switch must not depend on it.
     .mockReturnValue(new Promise(() => undefined))
   open()
-  expect(await screen.findByRole('region', { name: 'Set a password' })).toBeVisible()
+  expect(await screen.findByRole('heading', { level: 3, name: 'Set a password' })).toBeVisible()
   await submitPassword('Set password', null)
   const form = await screen.findByRole('form', { name: 'Change password' })
   expect(within(form).getByLabelText(/^Current password/)).toHaveValue('')
@@ -187,7 +197,7 @@ it('keeps the new access token when a name save answers after a password change'
     </MemoryRouter>,
   )
   const profile = await screen.findByRole('form', { name: 'Profile' })
-  await userEvent.type(within(profile).getByRole('textbox', { name: /^Name/ }), ' K')
+  await userEvent.type(within(profile).getByRole('textbox', { name: /^Display name/ }), ' K')
   await userEvent.click(within(profile).getByRole('button', { name: 'Save name' }))
   await submitPassword('Change password', 'old-password')
   expect(await screen.findByText('header: Nida fresh')).toBeVisible()

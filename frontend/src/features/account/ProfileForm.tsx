@@ -1,5 +1,7 @@
+import { Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { classifyFailure, type RequestFailure } from '../../shared/api/client'
+import { initials } from '../../shared/i18n/initials'
 import { roleLabel, useLocale } from '../../shared/i18n/locale'
 import { FormField } from '../../shared/ui/FormField'
 import { updateAccountName, type Account } from './accountApi'
@@ -50,7 +52,7 @@ function useNameForm(current: string, token: string, onSaved: (account: Account)
   return { name, setName, pending, failure, done, unchanged, formRef, doneRef, submit }
 }
 
-/** Name is the only editable field. Email and role are shown read-only: an administrator changes them. */
+/** Display name is the only editable field. Saved name, role badge and read-only email stay owned by the account record. */
 export function ProfileForm({ account, token, onSaved, onSignIn }: {
   account: Account; token: string; onSaved: (account: Account) => void; onSignIn: () => void
 }) {
@@ -59,14 +61,26 @@ export function ProfileForm({ account, token, onSaved, onSignIn }: {
   const { name, setName, pending, failure, done, unchanged, formRef, doneRef, submit } = useNameForm(account.name, token, onSaved)
   return (
     <form ref={formRef} aria-label={t.profile} noValidate className="account-form" onSubmit={(event) => { void submit(event) }}>
+      <div className="account-identity">
+        <span className="account-avatar" aria-hidden="true">{initials(account.name)}</span>
+        <div className="account-identity-text">
+          <p className="account-identity-name">{account.name}</p>
+          <p>
+            <span className="sr-only">{t.role}</span>{' '}
+            <span className="ws-badge">{roleLabel(account.role, locale)}</span>
+          </p>
+        </div>
+      </div>
       <FormField label={t.name} requiredLabel={t.required} required error={fieldMessages(failure, t)['name']}>
         {(props) => <input {...props} className="ws-field" name="name" value={name} autoComplete="name" onChange={(event) => setName(event.currentTarget.value)} />}
       </FormField>
-      <FormField label={t.email} requiredLabel={t.required}>
-        {(props) => <input {...props} className="ws-field ws-field-readonly" name="email" value={account.email} readOnly />}
-      </FormField>
-      <FormField label={t.role} requiredLabel={t.required} hint={t.profileNote}>
-        {(props) => <input {...props} className="ws-field ws-field-readonly" name="role" value={roleLabel(account.role, locale)} readOnly />}
+      <FormField label={t.email} requiredLabel={t.required} hint={t.profileNote}>
+        {(props) => (
+          <div className="account-field-leading">
+            <Lock className="size-4 account-field-icon" aria-hidden="true" />
+            <input {...props} className="ws-field ws-field-readonly" name="email" value={account.email} readOnly />
+          </div>
+        )}
       </FormField>
       {failure && failure.kind !== 'invalid' && <GeneralAlert kind={failure.kind} onSignIn={onSignIn} />}
       <output ref={doneRef} tabIndex={-1} className={done ? 'ws-notice' : 'sr-only'}>{done && t.nameSaved}</output>

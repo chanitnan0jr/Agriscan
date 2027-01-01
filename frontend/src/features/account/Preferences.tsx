@@ -1,3 +1,4 @@
+import { Globe, Moon } from 'lucide-react'
 import { useId } from 'react'
 import { useLocale } from '../../shared/i18n/locale'
 import { LanguageSwitch } from '../../shared/ui/LanguageSwitch'
@@ -14,13 +15,28 @@ export function Preferences({ theme }: { theme: ThemeControl }) {
   return (
     <div className="account-prefs">
       <div className="account-pref-row">
-        <span aria-hidden="true">{t.language}</span>
+        <span className="account-pref-label" aria-hidden="true">
+          <Globe className="size-4 shrink-0" />
+          {t.language}
+        </span>
         <LanguageSwitch />
       </div>
       <div className="account-pref-row">
-        <span id={themeId}>{t.theme}</span>
-        <button type="button" role="switch" aria-checked={theme.dark} aria-labelledby={themeId} className="ws-control" onClick={theme.toggle}>
-          {theme.dark ? t.themeOn : t.themeOff}
+        <span id={themeId} className="account-pref-label">
+          <Moon className="size-4 shrink-0" aria-hidden="true" />
+          {t.theme}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={theme.dark}
+          aria-labelledby={themeId}
+          className="account-switch"
+          onClick={theme.toggle}
+        >
+          <span className="account-switch-track" aria-hidden="true">
+            <span className="account-switch-thumb" />
+          </span>
         </button>
       </div>
     </div>

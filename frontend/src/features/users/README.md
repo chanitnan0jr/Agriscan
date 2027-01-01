@@ -11,7 +11,7 @@
 | [`UsersPage.tsx`](./UsersPage.tsx) | ด่านสิทธิ์และ `QueryClient` ของฟีเจอร์ |
 | [`UsersWorkspace.tsx`](./UsersWorkspace.tsx) | หัวหน้า (left accent bar), แถบสรุป 4 ตัวเลข, แถบตัวกรอง, ตาราง, ตัวกรองใน URL, วาง dialog |
 | [`UsersKpis.tsx`](./UsersKpis.tsx), [`useUserCounts.ts`](./useUserCounts.ts) | การ์ดสรุป 4 ใบคลิกกรองตารางได้ (`Total User`, `Active User`, `Inactive User`, `Researcher`) พร้อมไอคอนและสัดส่วนทศนิยม 1 ตำแหน่ง การ์ด Researcher นับและกรองเฉพาะบทบาท `researcher` |
-| [`initials.ts`](./initials.ts) | อักษรย่อของ avatar (รองรับชื่อไทย) |
+| [`shared/i18n/initials.ts`](../../shared/i18n/initials.ts) | อักษรย่อของ avatar (รองรับชื่อไทย) |
 | [`useUserActions.ts`](./useUserActions.ts) | ฟอร์ม, การยืนยัน, โหลดเวอร์ชันล่าสุด, รหัสผ่านชั่วคราว และประกาศผล |
 | [`shared/ui/useModalDialog.ts`](../../shared/ui/useModalDialog.ts) | เปิด dialog, คืน focus และให้เจ้าของตัดสินการกด Escape |
 | [`UsersTable.tsx`](./UsersTable.tsx) | ตาราง, สวิตช์สถานะ, ปุ่มต่อแถว และแบ่งหน้า |

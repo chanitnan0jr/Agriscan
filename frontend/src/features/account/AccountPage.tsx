@@ -1,6 +1,8 @@
+import { ShieldCheck, SlidersHorizontal, User } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { classifyFailure } from '../../shared/api/client'
 import { appCopy, useLocale } from '../../shared/i18n/locale'
+import { GoogleMark } from '../../shared/ui/GoogleMark'
 import { PageHeading } from '../../shared/ui/PageHeading'
 import { AuthGate } from '../auth/AuthGate'
 import { useAuth, type AuthSession } from '../auth/auth'
@@ -14,12 +16,14 @@ import { SignOutEverywhere } from './SignOutEverywhere'
 import { useAccount } from './useAccount'
 import './Account.css'
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, icon, className, children }: {
+  title: string; icon: ReactNode; className?: string; children: ReactNode
+}) {
   const id = useId()
   return (
-    <section className="ws-surface" aria-labelledby={id}>
+    <section className={className ? `ws-surface ${className}` : 'ws-surface'} aria-labelledby={id}>
       <div className="ws-surface-body">
-        <h2 id={id} className="ws-section-title">{title}</h2>
+        <h2 id={id} className="ws-section-title account-card-title">{icon}{title}</h2>
         {children}
       </div>
     </section>
@@ -29,11 +33,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function GoogleStatus({ account }: { account: Account }) {
   const { locale } = useLocale()
   const t = accountCopy[locale]
+  const email = account.google_email
   return (
-    <>
-      <p className="account-google">{account.google_email === null ? t.googleNotConnected : fillEmail(t.googleConnected, account.google_email)}</p>
-      <p className="ws-section-note">{t.googleNote}</p>
-    </>
+    <div className="account-security-block account-security-row">
+      <div className="account-security-info">
+        <GoogleMark size={20} />
+        <div className="account-security-text">
+          <h3 className="account-subhead">{t.google}</h3>
+          <p className="ws-section-note">{email === null ? t.googleNote : fillEmail(t.googleConnected, email)}</p>
+        </div>
+      </div>
+      <span className="ws-badge" data-tone={email === null ? 'neutral' : 'success'}>
+        {email === null ? t.googleNotConnected : t.googleConnectedBadge}
+      </span>
+    </div>
   )
 }
 
@@ -70,24 +83,30 @@ function AccountContent({ session, theme, onSignIn }: { session: AuthSession; th
   }
   const passwordTitle = account.has_password ? t.passwordTitle : t.setPasswordTitle
   return (
-    <div className="ws-stack account-sections">
-      <Section title={t.profile}><ProfileForm account={account} token={token} onSaved={nameSaved} onSignIn={onSignIn} /></Section>
-      <Section title={passwordTitle}>
-        <p className="ws-section-note">{account.has_password ? t.passwordIntro : t.setPasswordIntro}</p>
-        <PasswordForm title={passwordTitle} email={account.email} hasPassword={account.has_password}
-          save={savePassword} onSignIn={onSignIn} />
-      </Section>
-      <Section title={t.google}><GoogleStatus account={account} /></Section>
-      <Section title={t.devices}>
-        <p className="ws-section-note">{t.devicesNote}</p>
+    <div className="account-grid">
+      <div className="account-column">
+        <Section title={t.profile} icon={<User className="size-5 shrink-0 text-brand" aria-hidden="true" />}>
+          <ProfileForm account={account} token={token} onSaved={nameSaved} onSignIn={onSignIn} />
+        </Section>
+        <Section title={t.preferences} icon={<SlidersHorizontal className="size-5 shrink-0 text-brand" aria-hidden="true" />} className="account-card-grow">
+          <Preferences theme={theme} />
+        </Section>
+      </div>
+      <Section title={t.security} icon={<ShieldCheck className="size-5 shrink-0 text-brand" aria-hidden="true" />}>
+        <div className="account-security-block">
+          <h3 className="account-subhead">{passwordTitle}</h3>
+          <p className="ws-section-note mt-1">{account.has_password ? t.passwordIntro : t.setPasswordIntro}</p>
+          <PasswordForm title={passwordTitle} email={account.email} hasPassword={account.has_password}
+            save={savePassword} onSignIn={onSignIn} />
+        </div>
+        <GoogleStatus account={account} />
         <SignOutEverywhere onSignIn={onSignIn} />
       </Section>
-      <Section title={t.preferences}><Preferences theme={theme} /></Section>
     </div>
   )
 }
 
-/** /account: profile, password, Google status, signed-in devices and display preferences for any signed-in user. */
+/** /account: profile, security (password, Google status, signed-in devices) and preferences for any signed-in user. */
 export default function AccountPage({ onOpenSignIn, theme }: { onOpenSignIn: () => void; theme: ThemeControl }) {
   const { locale } = useLocale()
   const t = accountCopy[locale]

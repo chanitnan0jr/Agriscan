@@ -10,11 +10,12 @@ const session = {
   user: { id: 1, email: 'a@lab.example', name: 'Nida', role: 'researcher', must_change_password: false },
 }
 
-function form(locale: Locale, hasPassword: boolean, onChanged = vi.fn(), onSignIn = vi.fn(), currentHint?: string) {
+function form(locale: Locale, hasPassword: boolean, onChanged = vi.fn(), onSignIn = vi.fn(), currentHint?: string, email: string | null = 'a@lab.example') {
   return (
     <LocaleContext value={{ locale, setLocale: () => undefined }}>
-      <PasswordForm title="Password" email="a@lab.example" hasPassword={hasPassword} onSignIn={onSignIn}
+      <PasswordForm title="Password" hasPassword={hasPassword} onSignIn={onSignIn}
         save={async (current, next) => { onChanged(await changePassword(current, next, 'token')) }}
+        {...(email ? { email } : {})}
         {...(currentHint ? { currentHint } : {})} />
     </LocaleContext>
   )
@@ -22,7 +23,7 @@ function form(locale: Locale, hasPassword: boolean, onChanged = vi.fn(), onSignI
 
 const current = () => screen.getByLabelText(/^Current password/)
 const next = () => screen.getByLabelText(/^New password/)
-const repeat = () => screen.getByLabelText(/^Repeat new password/)
+const repeat = () => screen.getByLabelText(/^Confirm new password/)
 
 async function fill(values: { current?: string; next: string; repeat?: string }) {
   const user = userEvent.setup()
@@ -37,7 +38,7 @@ afterEach(() => vi.restoreAllMocks())
 
 it('states the length rule up front and uses the right autocomplete values', () => {
   render(form('en', true))
-  expect(next()).toHaveAccessibleDescription(/At least 12 characters, up to 128/)
+  expect(next()).toHaveAccessibleDescription(/Use 12–128 characters/)
   expect(current()).toHaveAttribute('autocomplete', 'current-password')
   expect(next()).toHaveAttribute('autocomplete', 'new-password')
   expect(repeat()).toHaveAttribute('autocomplete', 'new-password')
@@ -47,19 +48,52 @@ it('states the length rule up front and uses the right autocomplete values', () 
   expect(current()).not.toHaveAccessibleDescription()
 })
 
+it('omits the hidden username input when no email is given', () => {
+  render(form('en', false, vi.fn(), vi.fn(), undefined, null))
+  expect(document.querySelector('input[name="username"]')).not.toBeInTheDocument()
+})
+
 it('can explain what the current password is', () => {
   render(form('en', true, vi.fn(), vi.fn(), 'The one you were given.'))
   expect(current()).toHaveAccessibleDescription('The one you were given.')
 })
 
-it('shows and hides all three passwords together', async () => {
-  render(form('en', true))
-  const toggle = screen.getByRole('checkbox', { name: 'Show passwords' })
+it('shows and hides each password field independently without submitting', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+  const view = render(form('en', true))
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+
+  const showCurrent = screen.getByRole('button', { name: 'Show Current password' })
+  const showNew = screen.getByRole('button', { name: 'Show New password' })
+  const showRepeat = screen.getByRole('button', { name: 'Show Confirm new password' })
+  for (const button of [showCurrent, showNew, showRepeat]) {
+    expect(button).toHaveAttribute('type', 'button')
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+  }
   for (const input of [current(), next(), repeat()]) expect(input).toHaveAttribute('type', 'password')
-  await userEvent.click(toggle)
-  for (const input of [current(), next(), repeat()]) expect(input).toHaveAttribute('type', 'text')
-  await userEvent.click(toggle)
+
+  await userEvent.click(showNew)
+  expect(showNew).toHaveAttribute('aria-pressed', 'true')
+  expect(next()).toHaveAttribute('type', 'text')
+  expect(current()).toHaveAttribute('type', 'password')
+  expect(repeat()).toHaveAttribute('type', 'password')
+
+  await userEvent.click(showCurrent)
+  expect(showCurrent).toHaveAttribute('aria-pressed', 'true')
+  expect(current()).toHaveAttribute('type', 'text')
+
+  await userEvent.click(showNew)
+  expect(showNew).toHaveAttribute('aria-pressed', 'false')
   expect(next()).toHaveAttribute('type', 'password')
+  expect(current()).toHaveAttribute('type', 'text')
+
+  await userEvent.click(showRepeat)
+  expect(showRepeat).toHaveAttribute('aria-pressed', 'true')
+  expect(repeat()).toHaveAttribute('type', 'text')
+  expect(request).not.toHaveBeenCalled()
+
+  view.rerender(form('th', true))
+  expect(screen.getByRole('button', { name: 'แสดง รหัสผ่านใหม่' })).toHaveAttribute('aria-pressed', 'false')
 })
 
 it.each([

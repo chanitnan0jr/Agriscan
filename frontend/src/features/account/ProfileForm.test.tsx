@@ -10,37 +10,55 @@ const account: Account = {
   google_email: null, created_at: '2026-01-02T03:04:05Z',
 }
 
-function open(props: { locale?: Locale; role?: string } = {}) {
+function open(props: { locale?: Locale; role?: string; name?: string } = {}) {
   const onSaved = vi.fn()
   const onSignIn = vi.fn()
   render(
     <LocaleContext value={{ locale: props.locale ?? 'en', setLocale: () => undefined }}>
-      <ProfileForm account={{ ...account, role: props.role ?? account.role }} token="token" onSaved={onSaved} onSignIn={onSignIn} />
+      <ProfileForm account={{ ...account, role: props.role ?? account.role, name: props.name ?? account.name }} token="token" onSaved={onSaved} onSignIn={onSignIn} />
     </LocaleContext>,
   )
   return { onSaved, onSignIn }
 }
 
-const name = () => screen.getByRole('textbox', { name: /^Name/ })
+const name = () => screen.getByRole('textbox', { name: /^Display name/ })
 const save = () => screen.getByRole('button', { name: 'Save name' })
 
 afterEach(() => vi.restoreAllMocks())
 
-it('shows email and role read-only and says who changes them', () => {
-  open()
+it('shows saved identity, role badge, and read-only email with note', async () => {
+  open({ name: 'Dev Admin', role: 'administrator' })
+  const avatar = screen.getByText('DA')
+  expect(avatar).toHaveAttribute('aria-hidden', 'true')
+  expect(screen.getByText('Dev Admin')).toBeVisible()
+  expect(screen.getByText('Role')).toBeInTheDocument()
+  expect(screen.getByText('Administrator')).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: 'Role' })).not.toBeInTheDocument()
+
   const email = screen.getByRole('textbox', { name: 'Email address' })
   expect(email).toHaveValue('a@lab.example')
   expect(email).toHaveAttribute('readonly')
-  const role = screen.getByRole('textbox', { name: 'Role' })
-  expect(role).toHaveValue('Researcher')
-  expect(role).toHaveAttribute('readonly')
-  expect(role).toHaveAccessibleDescription('Only an administrator can change your email address or role.')
+  expect(email).toHaveAccessibleDescription('Only an administrator can change your email or role.')
   expect(save()).toBeDisabled()
+
+  // Typing a draft must not alter the displayed saved name or initials.
+  await userEvent.type(name(), ' Draft')
+  expect(screen.getByText('Dev Admin')).toBeVisible()
+  expect(screen.getByText('DA')).toBeVisible()
+  expect(screen.queryByText('Dev Admin Draft')).not.toBeInTheDocument()
 })
 
-it.each([['administrator', 'ผู้ดูแลระบบ'], ['auditor', 'auditor']])('labels the %s role', (role, label) => {
+it('renders a 255-character spaceless name with two-letter initials', () => {
+  const longName = 'A'.repeat(255)
+  open({ name: longName })
+  expect(screen.getByText('AA')).toHaveAttribute('aria-hidden', 'true')
+  expect(screen.getByText(longName)).toBeVisible()
+})
+
+it.each([['administrator', 'ผู้ดูแลระบบ'], ['auditor', 'auditor']])('labels the %s role in Thai', (role, label) => {
   open({ locale: 'th', role })
-  expect(screen.getByRole('textbox', { name: 'บทบาท' })).toHaveValue(label)
+  expect(screen.getByText('บทบาท')).toBeInTheDocument()
+  expect(screen.getByText(label)).toBeVisible()
 })
 
 it('saves the trimmed name, reports it and hands the account back', async () => {

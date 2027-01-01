@@ -38,7 +38,7 @@ function open(address: string, { locale = 'en', session = null }: { locale?: Loc
 
 async function submit() {
   await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
-  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/), 'a-long-new-secret')
   await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
 }
 

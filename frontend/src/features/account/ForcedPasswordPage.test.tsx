@@ -28,7 +28,7 @@ function open(locale: Locale = 'en', logout = vi.fn(async () => undefined)) {
 async function submit() {
   await userEvent.type(screen.getByLabelText(/^Current password/), 'temporary-pass')
   await userEvent.type(screen.getByLabelText(/^New password/), 'a-long-new-secret')
-  await userEvent.type(screen.getByLabelText(/^Repeat new password/), 'a-long-new-secret')
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/), 'a-long-new-secret')
   await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
 }
 
