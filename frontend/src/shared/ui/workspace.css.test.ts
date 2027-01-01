@@ -29,3 +29,9 @@ it('gives the primary button a solid colour in both themes, and white text', () 
   }
   expect(light.get('--ws-primary-ink')).toBe('#ffffff')
 })
+
+it('gives fields and buttons the same corners, on a page and in the sign-in dialog outside one', () => {
+  const rules = [...workspaceCss.matchAll(/^((?:\.ws-page )?\.ws-(?:field|control)(?:\.ws-primary)?) \{([^}]*)\}/gm)]
+  const corners = rules.flatMap(([, selector, body = '']) => [...body.matchAll(/border-radius: ([^;]+);/g)].map(([, radius]) => [selector, radius]))
+  expect(corners).toEqual([['.ws-field', '6px'], ['.ws-control', '6px']])
+})

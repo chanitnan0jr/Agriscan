@@ -96,7 +96,7 @@ function returnPath(): string {
 }
 
 function Field({ className = '', ...props }: ComponentProps<'input'>) {
-  return <input {...props} className={`ws-field ${className} mt-1 w-full rounded-md border border-[var(--ws-border-strong)] bg-surface px-3 py-2 text-sm`} required />
+  return <input {...props} className={`ws-field ${className} mt-1`} required />
 }
 
 function GoogleMark() {
