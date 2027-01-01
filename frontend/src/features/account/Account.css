@@ -53,7 +53,7 @@
 .account-eye:hover { color: var(--color-body); }
 .account-eye:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
 
-/* Preferences rows, primary-filled LanguageSwitch, and theme toggle */
+/* Preferences rows and primary-filled LanguageSwitch */
 .account-prefs { display: flex; flex-direction: column; margin-top: 0.75rem; }
 .account-pref-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding-block: 0.5rem; }
 .account-pref-row + .account-pref-row { border-top: 1px solid var(--ws-border); }
@@ -63,42 +63,6 @@
   background: var(--ws-primary-bg);
   color: var(--ws-primary-ink);
   box-shadow: none;
-}
-.account-switch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-.account-switch:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-.account-switch-track {
-  display: inline-flex;
-  align-items: center;
-  width: 2.75rem;
-  height: 1.5rem;
-  padding: 2px;
-  border-radius: 9999px;
-  background: var(--color-muted);
-  transition: background-color 150ms ease;
-}
-.account-switch[aria-checked="true"] .account-switch-track { background: var(--ws-primary-bg); }
-.account-switch-thumb {
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 9999px;
-  background: var(--ws-primary-ink);
-  transition: translate 150ms ease;
-}
-.account-switch[aria-checked="true"] .account-switch-thumb { translate: 1.25rem 0; }
-@media (prefers-reduced-motion: reduce) {
-  .account-switch-track,
-  .account-switch-thumb { transition: none; }
 }
 
 /* Security card sections */

@@ -31,13 +31,9 @@ export function Preferences({ theme }: { theme: ThemeControl }) {
           role="switch"
           aria-checked={theme.dark}
           aria-labelledby={themeId}
-          className="account-switch"
+          className="ws-switch"
           onClick={theme.toggle}
-        >
-          <span className="account-switch-track" aria-hidden="true">
-            <span className="account-switch-thumb" />
-          </span>
-        </button>
+        />
       </div>
     </div>
   )

@@ -155,7 +155,7 @@ function CustomizeColumns({ hidden, onChange }: { hidden: ReadonlySet<string>; o
         {matches.map(({ label }) => (
           <label key={label} className="samples-column-toggle">
             <span>{t[label]}</span>
-            <input type="checkbox" role="switch" aria-checked={label === 'id' || !hidden.has(label)} checked={label === 'id' || !hidden.has(label)} disabled={label === 'id'} onChange={() => toggle(label)} />
+            <input type="checkbox" role="switch" className="ws-switch" aria-checked={label === 'id' || !hidden.has(label)} checked={label === 'id' || !hidden.has(label)} disabled={label === 'id'} onChange={() => toggle(label)} />
           </label>
         ))}
       </fieldset>

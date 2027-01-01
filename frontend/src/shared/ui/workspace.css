@@ -354,3 +354,59 @@ select:is(.ws-field, .ws-control):is(:hover, :focus),
   cursor: pointer;
 }
 select:is(.ws-field, .ws-control):disabled { cursor: default; opacity: 0.6; }
+
+/* Switch: one look for a button and a checkbox. The thumb is a pseudo-element so both can draw it. */
+.ws-switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+  appearance: none;
+  cursor: pointer;
+}
+button.ws-switch { width: 2.75rem; height: 2.75rem; }
+input.ws-switch { width: 2.75rem; height: 1.5rem; }
+.ws-switch::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  width: 2.75rem;
+  height: 1.5rem;
+  margin-top: -0.75rem;
+  border-radius: 999px;
+  background: var(--color-muted);
+  transition: background-color 150ms ease;
+}
+.ws-switch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 0.125rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.625rem;
+  border-radius: 999px;
+  background: var(--color-surface);
+  transition: translate 150ms ease;
+}
+.ws-switch[aria-checked="true"]::before,
+.ws-switch:checked::before { background: var(--color-brand); }
+.ws-switch[data-tone="success"][aria-checked="true"]::before { background: var(--tone); }
+.ws-switch[aria-checked="true"]::after,
+.ws-switch:checked::after { translate: 1.25rem 0; }
+.ws-switch:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.ws-switch:disabled { cursor: default; opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) {
+  .ws-switch::before,
+  .ws-switch::after { transition: none; }
+}
+/* High contrast takes every background away but the system colours. */
+@media (forced-colors: active) {
+  .ws-switch::before { border: 1px solid ButtonText; }
+  .ws-switch::after { background: ButtonText; }
+}

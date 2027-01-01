@@ -103,11 +103,10 @@ function StatusToggle({ user, self, onAction }: { user: ManagedUser; self: boole
       disabled={self}
       aria-label={fillTemplate(t.statusGroup, { name: user.name })}
       title={t.statusLabels[user.is_active ? 'active' : 'inactive']}
-      className="users-toggle"
+      className="ws-switch"
+      data-tone="success"
       onClick={() => onAction(user.is_active ? 'deactivate' : 'reactivate', user)}
-    >
-      <span className="users-toggle-thumb" aria-hidden="true" />
-    </button>
+    />
   )
 }
 
