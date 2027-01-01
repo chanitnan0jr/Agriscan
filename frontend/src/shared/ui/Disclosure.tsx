@@ -27,7 +27,8 @@ export function Disclosure({ label, children, className = '', triggerClassName =
       const root = details.current
       const next = event.relatedTarget
       if (!root?.open || !(event.target instanceof Node) || !root.contains(event.target)) return
-      if (!(next instanceof Node) || root.contains(next)) return
+      // A press on the text of a label moves the focus to what stands around the panel, <main> for one: that is not leaving it.
+      if (!(next instanceof Node) || root.contains(next) || next.contains(root)) return
       root.open = false
     }
     document.addEventListener('pointerdown', outside)

@@ -165,3 +165,18 @@ it.each([
   await waitFor(() => expect(details).toHaveAttribute('open'))
   expect(onOpenChange).toHaveBeenLastCalledWith(true)
 })
+
+it('takes a click on the text of a label inside a page that holds the focus itself', async () => {
+  const user = userEvent.setup()
+  render(<main tabIndex={-1}>
+    <Disclosure label="Variety"><label>Rice<input type="checkbox" /></label></Disclosure>
+  </main>)
+  const trigger = screen.getByLabelText('Variety')
+  await user.click(trigger)
+  await user.pointer({ keys: '[MouseLeft>]', target: screen.getByText('Rice') })
+  expect(screen.getByRole('main')).toHaveFocus() // where a browser puts it while the button is down
+  expect(trigger.closest('details')).toHaveAttribute('open')
+  await user.pointer('[/MouseLeft]')
+  expect(screen.getByRole('checkbox', { name: 'Rice' })).toBeChecked()
+  expect(trigger.closest('details')).toHaveAttribute('open')
+})
