@@ -31,6 +31,8 @@
 | `/samples/new` | `SampleNewPage` | `sample:create` | `IMPLEMENTED` |
 | `/samples/edit` | `SampleEditPage` | `sample:edit` | `IMPLEMENTED` |
 | `/account` | `AccountPage` | เข้าสู่ระบบ | `IMPLEMENTED` |
+| `/forgot-password` | `ForgotPasswordPage` | public | `IMPLEMENTED` |
+| `/reset-password` | `ResetPasswordPage` | public (ฟอร์มแสดงเมื่อมี `#token` จากลิงก์ในอีเมล) | `IMPLEMENTED` |
 | `/users` | `UsersPage` | `user:manage` | `IMPLEMENTED` |
 | `/audit` | `AuditPage` | `audit:view` | `IMPLEMENTED` |
 | `/guide` | `GuidePage` | public | `IMPLEMENTED` |

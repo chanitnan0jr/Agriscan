@@ -12,7 +12,7 @@
 flowchart LR
     MAIN["main.tsx -> App.tsx (BrowserRouter)"] --> APP["src/app/ (AppRoutes, AppLayout, AppHeader, AppFooter, useTheme)"]
     APP --> AUTH["src/features/auth/ (AuthProvider, SignInDialog, AuthGate, auth.ts)"]
-    APP --> ACCOUNT["src/features/account/ (AccountPage, ForcedPasswordPage)"]
+    APP --> ACCOUNT["src/features/account/ (AccountPage, ForgotPasswordPage, ResetPasswordPage, ForcedPasswordPage)"]
     APP --> USERS["src/features/users/ (UsersPage)"]
     APP --> AUDIT["src/features/audit/ (AuditPage)"]
     APP --> GUIDE["src/features/guide/ (GuidePage, ApiDocsPage)"]
@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | **App Shell & Router** | [`src/app/README.md`](./src/app/README.md) | `AppRoutes` (React Router 8), `AppLayout` (`mainRef` focus), `AppHeader`/`AppFooter` (SPA `<Link>`), `useTheme` (`.app-dark`) |
 | **Auth Feature** | [`src/features/auth/README.md`](./src/features/auth/README.md) | Memory-only `AuthProvider` (Strict Mode safe refresh + `forgetSession` + `O(1)` `can()`), `parseAuthSession` และ `SignInDialog` |
-| **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม) และหน้าบังคับตั้งรหัสผ่านเอง |
+| **Account Feature** | [`src/features/account/README.md`](./src/features/account/README.md) | `/account` (โปรไฟล์, รหัสผ่าน, สถานะ Google, ภาษา/ธีม), `/forgot-password`, `/reset-password` และหน้าบังคับตั้งรหัสผ่านเอง |
 | **Users Feature** | [`src/features/users/README.md`](./src/features/users/README.md) | `/users` สำหรับ `user:manage`: ค้นหา/กรอง, สร้าง, แก้ไข, รีเซ็ตรหัสผ่าน, ปิด/เปิดใช้งาน, ลบ |
 | **Audit Feature** | [`src/features/audit/README.md`](./src/features/audit/README.md) | `/audit` สำหรับ `audit:view`: ประวัติการใช้งาน ตัวกรองใน URL, โหลดรายการเก่ากว่า และการเปลี่ยนแปลงค่าเดิม/ค่าใหม่ |
 | **Guide Feature** | [`src/features/guide/README.md`](./src/features/guide/README.md) | `/guide` คู่มือผู้ใช้ (ทุกคน) และ `/guide/api` เอกสาร API จาก OpenAPI (ผู้ที่เข้าสู่ระบบ) |
@@ -49,7 +49,7 @@ flowchart LR
 - **Global CSS ([`src/index.css`](./src/index.css)):** เก็บเฉพาะ `@theme`, `:focus-visible`, smooth scroll และ `.app-dark` (ไม่มี CSS เฉพาะ feature ปะปน)
 - **หน้าว่างเมื่อสคริปต์ไม่โหลด:** [`index.html`](./index.html) ใส่ข้อความไทยและอังกฤษพร้อมลิงก์โหลดหน้าเดิมอีกครั้งไว้ใน `#root`; [`public/boot-fallback.css`](./public/boot-fallback.css) ซ่อนข้อความนั้นไว้สองสามวินาทีด้วย CSS อย่างเดียว React แทนที่เมื่อเริ่มทำงาน และถ้าไฟล์ CSS นั้นไม่โหลด ข้อความยังอ่านได้
 - **สถานะงาน MVP:** `/dashboard` Internal, `/samples/import` และ `/samples/export` มี UI แล้ว (`IMPLEMENTED`) ส่วน Public Dashboard อ่าน Snapshot v2 ที่เผยแพร่ด้วย `agriscan snapshot publish` (โค้ดพร้อม ยังไม่ยืนยันการ deploy) และ `.env.example` ไม่กำหนด `VITE_SNAPSHOT_URL` ([สถานะ Story](../doc/UserStory/USER_STORIES.md#implementation-status))
-- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/samples/new`, `/samples/edit`, `/account`, `/users`, `/audit`, `/guide`, `/guide/api`, `*` (404)
+- **Routes** (`src/app/AppRoutes.tsx`): `/`, `/dashboard`, `/samples`, `/samples/detail`, `/samples/import`, `/samples/export` (สองที่อยู่หลังเป็น pop-up บนหน้า Samples), `/samples/new`, `/samples/edit`, `/account`, `/forgot-password`, `/reset-password`, `/users`, `/audit`, `/guide`, `/guide/api`, `*` (404)
 
 ---
 

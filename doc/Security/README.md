@@ -18,7 +18,7 @@ flowchart LR
 
 ลำดับ middleware จากนอกเข้าในคือ `RequestID` → `Logger` → `SecurityHeaders` → `Recover` → `OriginVerify` → `StrictURL` → `auth.Middleware` → route (`NoStore` → `IPRateLimiter` → `rbac.Require`) Handler รับเฉพาะ service ตามสถาปัตยกรรม 3 ชั้น [การประกอบ middleware](../../backend/cmd/agriscan/main.go) · [AGENTS.md §1](../../AGENTS.md)
 
-TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบุว่าต้องเพิ่ม TLS ที่ origin ก่อนเปิด traffic ([L73](../../infra/aws/README.md)) และ CloudFront/AWS **PLANNED ไม่ deploy** ในเครื่อง Compose bind ทุกพอร์ตที่ `127.0.0.1` และ `sslmode=disable` ระหว่าง `api` กับ `db` (เครือข่าย Docker ภายใน)
+TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบุว่าต้องเพิ่ม TLS ที่ origin ก่อนเปิด traffic ([เชื่อมงานแอปหลังสร้าง stack](../../infra/aws/README.md#เชื่อมงานแอปหลังสร้าง-stack)) และ CloudFront/AWS **PLANNED ไม่ deploy** ในเครื่อง Compose bind ทุกพอร์ตที่ `127.0.0.1` และ `sslmode=disable` ระหว่าง `api` กับ `db` (เครือข่าย Docker ภายใน)
 
 ---
 
@@ -27,14 +27,14 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 | หัวข้อ | สิ่งที่ทำจริง | ที่มา | สถานะ |
 |---|---|---|---|
 | รหัสผ่าน | **Argon2id** เท่านั้น รูปแบบ PHC `$argon2id$v=19$m=65536,t=3,p=4$...` ไม่มี PBKDF2/legacy migration; ตรวจด้วย `subtle.ConstantTimeCompare` | [`password.go`](../../backend/internal/auth/password.go) `VerifyPassword` | IMPLEMENTED |
-| เพดานพารามิเตอร์ hash | ปฏิเสธ hash ที่ `m > 128 MiB`, `t > 10`, `p > 8`, key `> 64 byte` กัน DoS จาก hash ที่ถูกแก้ และจำกัด Argon2 พร้อมกัน 2 งาน (`argonSem`) | `password.go` L14-L26 | IMPLEMENTED |
+| เพดานพารามิเตอร์ hash | ปฏิเสธ hash ที่ `m > 128 MiB`, `t > 10`, `p > 8`, key `> 64 byte` กัน DoS จาก hash ที่ถูกแก้ และจำกัด Argon2 พร้อมกัน 2 งาน (`argonSem`) | [`password.go`](../../backend/internal/auth/password.go) `maxArgonMemory`, `argonSem` | IMPLEMENTED |
 | กัน user enumeration | ผู้ใช้ไม่พบ/inactive/ไม่มี hash ยังคำนวณ dummy Argon2id (พารามิเตอร์เดียวกับ production) แล้วตอบ `401 INVALID_CREDENTIALS` เหมือนรหัสผิด | [`service.go` `Login`](../../backend/internal/auth/service.go) | IMPLEMENTED |
 | Access token | HMAC-SHA256 `base64url(JSON).base64url(sig)` อายุ **15 นาที** (`typ=access`) ส่งเป็น `Authorization: Bearer` frontend เก็บใน React state (`AuthProvider`) ไม่พบการเขียน token ลง `localStorage`/`sessionStorage` | [`token.go`](../../backend/internal/auth/token.go) · [`signer.go`](../../backend/internal/platform/signer.go) · [`AuthProvider.tsx`](../../frontend/src/features/auth/AuthProvider.tsx) | IMPLEMENTED |
 | Refresh token | cookie `ag_refresh` อายุ **7 วัน** `HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` เมื่อ `COOKIE_SECURE=true` (ค่าเริ่มต้นใน Compose = `false`) | [`handler.go` `setCookie`](../../backend/internal/auth/handler.go) | IMPLEMENTED (`Secure` ต้องเปิดเองใน production) |
 | Revocation | token ผูก `sid` = แถวใน `user_sessions` (หนึ่งแถวต่อหนึ่งอุปกรณ์) และ `tv` = `users.token_version`; ทุก request ตรวจกับ DB ด้วยคำสั่งเดียว (แถวยังอยู่, `is_active`, `tv` ตรง) `logout` ลบแถวเดียว อุปกรณ์อื่นยังใช้งานต่อได้ `logout-all` ลบทุกแถวของบัญชี การเปลี่ยน/reset รหัสผ่าน role อีเมล หรือสถานะเพิ่ม `token_version` ทำให้ token ทุกใบใช้ไม่ได้ทันที | `service.go` `AuthenticateToken`/`Logout`/`LogoutEverywhere` · [`store.go`](../../backend/internal/auth/store.go) | IMPLEMENTED |
 | Google OIDC | Authorization code flow, scope `openid email profile`, state สุ่มลงใน cookie `ag_oauth_state` (ลงนาม HMAC, 10 นาที, `Path=/api/v1/auth/google`) เทียบ state ด้วย constant-time, ต้อง `email_verified`, **invite-only**: ต้องมี `users` อยู่แล้ว (จับคู่ `provider_user_id` หรืออีเมลเฉพาะ `@gmail.com`/Workspace `hd`) ไม่พบ = `302 /?signin_error=ACCOUNT_NOT_INVITED` ไม่สร้างผู้ใช้ใหม่ | `service.go` `FinishGoogleOAuth` · [`google.go`](../../backend/internal/auth/google.go) · `store.go` `SignInWithGoogle` | IMPLEMENTED |
 | Open redirect | `redirect_to` ยอมเฉพาะ path ภายใน (ขึ้นต้น `/`, ไม่ใช่ `//`, ไม่มี `\` CR LF TAB) ไม่งั้นใช้ `/dashboard` | `token.go` `SanitizeRedirectTo` | IMPLEMENTED |
-| การจำกัดการลองรหัส | login 1 rps burst 5 ต่อ IP | `main.go` L188 | IMPLEMENTED (ดู GAP IP ในข้อ 6) |
+| การจำกัดการลองรหัส | login 1 rps burst 5 ต่อ IP | [`main.go`](../../backend/cmd/agriscan/main.go) `newMux` | IMPLEMENTED (ดู GAP IP ในข้อ 6) |
 | รหัสผ่านชั่วคราว | สุ่ม 100 บิต แสดงครั้งเดียว เก็บเป็น Argon2id อายุ 72 ชั่วโมง; session ที่ยังใช้รหัสนี้เข้าได้เฉพาะ `/api/v1/auth/` (ตรวจทั้ง escaped path และ path ที่ resolve `..` แล้ว); Google sign-in ล้างรหัสทิ้ง | [`password.go`](../../backend/internal/auth/password.go) · [`handler.go` `underAuthPath`](../../backend/internal/auth/handler.go) · [`users/service.go`](../../backend/internal/users/service.go) | IMPLEMENTED |
 | นโยบายรหัสผ่าน | 12–128 ตัวอักษร, ห้ามมีชื่อ/ส่วนหน้าอีเมล (4 ตัวขึ้นไป) หรือซ้ำรหัสเดิม; `POST /auth/password` ใช้ bucket เดียวกับ login และจบ session อื่นทั้งหมด | [`policy.go`](../../backend/internal/auth/policy.go) · [`store.go` `ChangePassword`](../../backend/internal/auth/store.go) | IMPLEMENTED |
 | ลืมรหัสผ่าน | ลิงก์ทางอีเมล: token สุ่ม 130 บิต เก็บเป็น SHA-256 อายุ 30 นาที ใช้ได้ครั้งเดียว บัญชีละหนึ่งลิงก์ ผูกกับ `token_version`; ตอบ `202` ก่อนค้นบัญชีจึงไม่บอกว่ามีอีเมลนั้น; token อยู่หลัง `#` จึงไม่เข้า log ของเซิร์ฟเวอร์; สำเร็จแล้วจบทุก session; ที่อยู่ในลิงก์มาจาก `SITE_URL` ไม่ใช่ header ของคำขอ | [`reset.go`](../../backend/internal/auth/reset.go) · [`store_reset.go`](../../backend/internal/auth/store_reset.go) · [`smtp.go`](../../backend/internal/mail/smtp.go) | IMPLEMENTED (ปิดอยู่จนกว่าจะตั้ง `SMTP_HOST`) |
@@ -75,7 +75,7 @@ TLS: API ฟังเฉพาะ HTTP `:8080`; `infra/aws/README.md` ระบ�
 
 | Secret | วิธีจัดการจริง | ที่มา |
 |---|---|---|
-| `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น process start ไม่ขึ้น; Compose บังคับตั้งค่า (`${JWT_SECRET:?...}`) ใช้ทั้งลงนาม access/refresh/OAuth state/preview token (คีย์เดียว แยกชนิดด้วย claim `typ`/โครงสร้าง) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) · [`docker-compose.yml`](../../docker-compose.yml) |
+| `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น process start ไม่ขึ้น; Compose บังคับตั้งค่า (`${JWT_SECRET:?...}`) ใช้ทั้งลงนาม access/refresh/OAuth state/preview token (คีย์เดียว แยกชนิดด้วย claim `typ`/โครงสร้าง) | [`signer.go` `NewHMACSigner`](../../backend/internal/platform/signer.go) · [`docker-compose.yml`](../../docker-compose.yml) |
 | `ORIGIN_VERIFY_SECRET` | ตรวจด้วย `subtle.ConstantTimeCompare` ที่ header `X-Origin-Verify`; ว่าง = ปิดการตรวจ (ใช้ในเครื่อง dev) | [`platform.go` `OriginVerify`](../../backend/internal/platform/platform.go) |
 | `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` | env ไม่ตั้ง = ปิด OIDC (503) | [`main.go`](../../backend/cmd/agriscan/main.go) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | ใช้ส่งลิงก์ตั้งรหัสผ่านใหม่ ส่งผ่าน TLS ที่ตรวจใบรับรองเท่านั้น; ไม่ตั้ง `SMTP_HOST` = ปิดฟีเจอร์ ผู้ที่ถือรหัสนี้ส่งอีเมลในชื่อของระบบได้ ควรให้สิทธิ์ส่งอย่างเดียว | [`mail.go`](../../backend/cmd/agriscan/mail.go) |
@@ -107,17 +107,17 @@ CSP ของ Caddy ไม่มี `connect-src` จึงใช้ `default-sr
 | มาตรการ | ค่า | ที่มา |
 |---|---|---|
 | Origin verify | `X-Origin-Verify` ตรงกับ secret ไม่งั้น `403 ORIGIN_VERIFY_FAILED` (ครอบทั้ง `/health`; healthcheck CLI ส่ง header ให้) | `platform.go`, `main.go` `runHealthcheck` |
-| Rate limit (token bucket ต่อ IP) | login 1 rps/5; auth อื่น 10/20; import 2/5; export 2/5; dashboard และ weather 5/10; ตอบ `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; map ถูกล้างเมื่อเกิน 4096 IP | `main.go` L184-L188 · `platform.go` `IPRateLimiter` |
-| GAP | `GET /samples*` และ `GET /auth/me` **ไม่มี rate limiter**; `trustedProxyHops=0` เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` (ใช้ `RemoteAddr`) ดังนั้นหลัง Caddy ในเครื่อง ทุกคนถูกนับเป็น IP เดียวกัน (container proxy) บน AWS ตัวที่รับ TLS หน้า API ต้องส่ง `X-Forwarded-For` จาก CloudFront ต่อโดยไม่แก้และไม่เติมค่า | `main.go` L178-L181 |
-| ขนาด body | login 16 KiB (`DisallowUnknownFields`); import JSON 64 KiB; multipart = `MaxFileBytes 20 MiB + 2 MiB` ผ่าน `MaxBytesReader` เกิน = `413 FILE_TOO_LARGE`; รับพร้อมกันได้ 2 upload บัญชีละ 1 (`tryStartUpload`) อ่านทีละไฟล์ (`waitToRead`); XLSX unzip `<= 50 MiB` / XML `<= 32 MiB` | `auth/handler.go` L74 · `ingestion/handler.go` L27,75,195 · `parser.go` L50-L51 |
+| Rate limit (token bucket ต่อ IP) | login, เปลี่ยนรหัสผ่าน และ `POST /auth/password-reset*` 1 rps/5 (bucket เดียวกัน); refresh, logout, logout-all และ Google 10/20; import (`POST`) 2/5; export 2/5; dashboard และ weather 5/10; ตอบ `429 RATE_LIMIT_EXCEEDED` + `Retry-After` (Google ได้ `302 /?signin_error=RATE_LIMIT_EXCEEDED`); map ถูกล้างเมื่อเกิน 4096 IP | [`main.go`](../../backend/cmd/agriscan/main.go) `newMux` · [`platform.go`](../../backend/internal/platform/platform.go) `IPRateLimiter` |
+| GAP | `GET /samples*` (ยกเว้น `/samples/export`), `GET /auth/me` และอีกหลายเส้นทาง **ไม่มี rate limiter** ([รายการ](../APIContract/README.md#rate-limits)); `trustedProxyHops=0` เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` (ใช้ `RemoteAddr`) ดังนั้นหลัง Caddy ในเครื่อง ทุกคนถูกนับเป็น IP เดียวกัน (container proxy) บน AWS ตัวที่รับ TLS หน้า API ต้องส่ง `X-Forwarded-For` จาก CloudFront ต่อโดยไม่แก้และไม่เติมค่า | [`main.go`](../../backend/cmd/agriscan/main.go) `newMux` |
+| ขนาด body | login 16 KiB (`DisallowUnknownFields`); import JSON 64 KiB; multipart = `MaxFileBytes 20 MiB + 2 MiB` ผ่าน `MaxBytesReader` เกิน = `413 FILE_TOO_LARGE`; รับพร้อมกันได้ 2 upload บัญชีละ 1 (`tryStartUpload`) อ่านทีละไฟล์ (`waitToRead`); XLSX unzip `<= 50 MiB`; XML ของ worksheet หรือ shared strings ที่เกิน `32 MiB` พักลงไฟล์ชั่วคราว | [`auth/handler.go`](../../backend/internal/auth/handler.go) `Login` · [`ingestion/handler.go`](../../backend/internal/ingestion/handler.go) `NewHandler`, `downloadPrefilledTemplate`, `parseMultipartUpload` · [`ingestion/service.go`](../../backend/internal/ingestion/service.go) `tryStartUpload`, `waitToRead` · [`parser.go`](../../backend/internal/ingestion/parser.go) `maxXLSXUnzipBytes`, `maxXLSXUnzipXMLBytes` |
 | Timeout | `ReadHeaderTimeout 10s`, `ReadTimeout 30s`, `WriteTimeout 60s`, `IdleTimeout 120s`, `MaxHeaderBytes 64 KiB` · รับไฟล์นำเข้าหลังมีบัญชีและได้ที่อัปโหลด: body `75s`, คำตอบ `90s` นับจากเริ่มอัปโหลด ไฟล์ที่มาไม่ทันได้ `408 UPLOAD_TIMEOUT` | `main.go` `runServe` · `ingestion.Config` |
-| Export limit | พร้อมกัน 2 งาน, XLSX `<= 10000` แถว, `sample_id` `<= 1000` ค่า | `export/service.go` L17-L19 |
-| ตัวกรองซ้ำ | `SAMPLES_MAX_FILTER_VALUES` (1..1000, ค่าเริ่มต้น 20) เกิน = `400 VALIDATION_ERROR` | `main.go` L99 |
+| Export limit | พร้อมกัน 2 งาน, XLSX `<= 10000` แถว, `sample_id` `<= 1000` ค่า | [`export/service.go`](../../backend/internal/export/service.go) `defaultMaxConcurrentExports`, `defaultMaxXLSXRows`, `defaultMaxSampleIDs` |
+| ตัวกรองซ้ำ | `SAMPLES_MAX_FILTER_VALUES` (1..1000, ค่าเริ่มต้น 20) เกิน = `400 VALIDATION_ERROR` | [`main.go`](../../backend/cmd/agriscan/main.go) `runServe` |
 
 ### 6.3 Injection และ upload
 
 - SQL: parameterized ผ่าน `pgx` ทุก store (ไม่พบ string concat จากข้อมูลผู้ใช้ในไฟล์ที่ตรวจ: `auth`, `ingestion`, `export` store; ไม่ได้ audit ทุกบรรทัดของ `samples`/`dashboard`/`weather` store: `NEEDS CONFIRMATION` ด้วย `gosec` ใน CI)
-- Import: ตรวจ `sample_id` ห้าม `TEST-` ทั้งชั้นแอปและ DB `CHECK` ([`00001_initial_schema.sql` L43](../../backend/db/migrations/00001_initial_schema.sql)); parser ตรวจรูปแบบไฟล์/zip limit
+- Import: ตรวจ `sample_id` ห้าม `TEST-` ทั้งชั้นแอปและ DB `CHECK` ([`parser.go`](../../backend/internal/ingestion/parser.go) `validateParsedRow` · `CHECK` ของคอลัมน์ `sample_id` ใน [`00001_initial_schema.sql`](../../backend/db/migrations/00001_initial_schema.sql)); parser ตรวจรูปแบบไฟล์/zip limit
 - **CSV/XLSX formula injection: ป้องกันแล้ว** [`export/writer.go`](../../backend/internal/export/writer.go) เติม `'` หน้าเซลล์ metadata ใน CSV ที่ขึ้นต้นด้วย `= + - @ TAB CR LF` ([`platform.EscapeFormula`](../../backend/internal/platform/spreadsheet.go)) และ importer ถอดเฉพาะ `'` ตัวนั้นออกทั้ง CSV และ XLSX (`UnescapeFormula`) export → import จึงได้ค่าเดิม · XLSX เก็บข้อความเป็น `inlineStr` จึงไม่ถูกประเมินเป็นสูตร
 - Export ตั้ง `Content-Disposition` จากชื่อไฟล์ที่เซิร์ฟเวอร์สร้างเอง (`samples_export_<UTC time>.<format>`) ไม่รับชื่อจากผู้ใช้
 
@@ -174,7 +174,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 
 | # | Threat (STRIDE) | Mitigation + code path | Status | Residual gap |
 |---|---|---|---|---|
-| 1 | **S** ปลอมตัวด้วยรหัสผ่านเดา | Argon2id + dummy hash, rate limit login 1 rps/5 (`auth/password.go`, `service.go`, `main.go` L188) | IMPLEMENTED | ไม่มี lockout/MFA; rate limit ต่อ IP เท่านั้น และอาจนับ IP ผิดหลัง proxy เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` |
+| 1 | **S** ปลอมตัวด้วยรหัสผ่านเดา | Argon2id + dummy hash, rate limit login 1 rps/5 (`auth/password.go`, `service.go`, `main.go` `newMux`) | IMPLEMENTED | ไม่มี lockout/MFA; rate limit ต่อ IP เท่านั้น และอาจนับ IP ผิดหลัง proxy เมื่อไม่ตั้ง `ORIGIN_VERIFY_SECRET` |
 | 2 | **S** ปลอม/แก้ token | HMAC-SHA256 + `hmac.Equal`, ตรวจ `typ`/`exp`/`tv` (`platform/signer.go`, `auth/token.go`) | IMPLEMENTED | คีย์เดียวทุกชนิด token ไม่มี key rotation |
 | 3 | **S** ใช้ Google account ที่ไม่ได้รับเชิญ | invite-only `SignInWithGoogle`, `email_verified`, state cookie (`auth/service.go`, `store.go`) | IMPLEMENTED | ไม่ตรวจ ID token/nonce/PKCE |
 | 4 | **S** ข้าม edge โดยยิง API ตรง | `OriginVerify` constant-time (`platform.go`) | IMPLEMENTED (เมื่อตั้ง secret) | ว่าง = ปิด; AWS/SG ที่จำกัด CloudFront เป็น PLANNED |
@@ -187,8 +187,8 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 | 11 | **I** เปิดเผยข้อมูลผ่าน error/log | RFC 9457 `WriteProblem` ข้อความทั่วไป, `Recover` ไม่ส่ง panic; ข้อผิดพลาด DB ถูก log ไม่ส่ง client | IMPLEMENTED | `ErrValidation` ส่ง `err.Error()` ให้ client |
 | 12 | **I** แกะข้อมูลสาธารณะย้อนกลับ | ไฟล์มีเฉพาะยอดสรุป ไม่มี `sample_id` บัญชี หรือผลตรวจรายตัวอย่าง ([`internal/snapshot`](../../backend/internal/snapshot/README.md) สร้าง และ `snapshot.py` ตรวจก่อนเผยแพร่) | ยอมรับความเสี่ยงตามมติเจ้าของ 27 ธันวาคม 2026 | ไม่มีการปกปิดกลุ่ม `< 5` แล้ว กลุ่มเล็กจึงอยู่ในไฟล์พร้อมจำนวนตัวอย่างและสัดส่วน ควรดูชื่อสินค้า (`sub_type` เป็นข้อความที่ผู้ใช้พิมพ์เอง) ก่อนเผยแพร่ครั้งแรก |
 | 13 | **I** token/refresh ถูกขโมย | access ในหน่วยความจำ, refresh `HttpOnly`, `no-store`, CSP บน static | IMPLEMENTED | `Secure` ต้องตั้ง `COOKIE_SECURE=true`; HSTS มีเฉพาะบน CloudFront; refresh ไม่หมุน/ไม่มี reuse detection |
-| 14 | **D** ท่วม request | rate limit ต่อ route, timeout server, `MaxBytesReader`, จำกัด upload/export พร้อมกัน, `MaxHeaderBytes` | IMPLEMENTED | `GET /samples*` และ `/auth/me` ไม่มี limiter; ตาราง limiter ล้างทั้งหมดที่ 4096 IP |
-| 15 | **D** Zip bomb / ไฟล์ใหญ่ | unzip limit 50/32 MiB, 20 MiB upload, report cost cap (`ingestion/parser.go`, `service.go`) | IMPLEMENTED | |
+| 14 | **D** ท่วม request | rate limit ต่อ route, timeout server, `MaxBytesReader`, จำกัด upload/export พร้อมกัน, `MaxHeaderBytes` | IMPLEMENTED | `GET /samples*` (ยกเว้น `/samples/export`) และ `/auth/me` ไม่มี limiter; ตาราง limiter ล้างทั้งหมดที่ 4096 IP |
+| 15 | **D** Zip bomb / ไฟล์ใหญ่ | unzip limit 50 MiB, 20 MiB upload, report cost cap (`ingestion/parser.go`, `service.go`) | IMPLEMENTED | |
 | 16 | **D** Argon2 exhaustion | `argonSem` 2 งาน + เพดานพารามิเตอร์ | IMPLEMENTED | คิวรอเพิ่มความหน่วงภายใต้โจมตี |
 | 17 | **D** NASA POWER ล่ม | timeout 8s, cache 6h, stale/unavailable (`weather/service.go`) | IMPLEMENTED | |
 | 18 | **E** ยกระดับสิทธิ์ผ่าน role/บัญชี | role มาจาก DB ทุก request (`auth/store.go` `GetSessionUser` อ่าน `u.role` ไม่ใช่ claim ใน token), `is_active`, `token_version` (`tv`), และการเปลี่ยน role ผ่าน `POST`/`PATCH /api/v1/users` ต้องผ่าน `user:manage` (Administrator เท่านั้น) | IMPLEMENTED | จัดการ role ได้ผ่าน endpoint/UI (`/users`) โดยมี row lock ตรวจซ้ำว่าผู้ทำยังเป็น Administrator (`401 INVALID_TOKEN` ถ้าถูกเพิกถอน), ห้ามแก้ role ของตนเอง (`409 SELF_CHANGE_FORBIDDEN`) และเปลี่ยน role แล้วเพิ่ม `token_version` จบ session เดิม · `role` รับได้ 5 ค่าตาม `users/validate.go` |
@@ -217,7 +217,7 @@ role ของแอปบน production มีเพียง `SELECT`, `INSERT
 ## 12. รายการที่ควรทำต่อ (เรียงตามความเสี่ยง)
 
 1. **P1** เปิด `COOKIE_SECURE=true` ก่อนใช้งานจริง; ทำ TLS ที่ origin (HSTS มากับเทมเพลต CloudFront แล้ว)
-2. **P1** ใส่ rate limiter ให้ `GET /samples*`, `/auth/me`; ตรวจการนับ IP หลัง proxy เมื่อ `ORIGIN_VERIFY_SECRET` ว่าง
+2. **P1** ใส่ rate limiter ให้ `GET /samples*` (ยกเว้น `/samples/export`), `/auth/me`; ตรวจการนับ IP หลัง proxy เมื่อ `ORIGIN_VERIFY_SECRET` ว่าง
 3. **P2** หมุน refresh token / ตรวจ reuse; ตรวจ ID token + nonce ของ Google
 4. **P2** audit event ของการปฏิเสธสิทธิ์ และนโยบายเก็บรักษา log
 5. **P3** pin เวอร์ชันเครื่องมือและ digest ของ image ใน CI/Compose

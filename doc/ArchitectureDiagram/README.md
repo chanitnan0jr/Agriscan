@@ -91,7 +91,7 @@ flowchart TB
 |---|---|---|
 | `frontend` | Caddy serve `dist` ที่ `:8080`, proxy `/api/*` และ `/health` ไป `api:8080`, ตั้ง CSP/`X-Frame-Options` เฉพาะ static, `read_only`, uid `10001` | [`Caddyfile`](../../frontend/Caddyfile) · [`Dockerfile`](../../frontend/Dockerfile) |
 | `api` | binary เดียว `agriscan serve`, uid `10001`, `read_only: true` + tmpfs `/tmp`, `GOMEMLIMIT=400MiB`, `mem_limit: 512m`, healthcheck `agriscan healthcheck` | [`docker-compose.yml`](../../docker-compose.yml) · [`backend/Dockerfile`](../../backend/Dockerfile) |
-| `db` | `postgres:16-alpine`, bind `127.0.0.1:${DB_PORT}`, `mem_limit: 512m`; migration (`00001`–`00010`) รันนอก container ด้วย `goose` CLI (ไม่ใช่ Go dependency) | [`README.md` L64-L69](../../README.md#L64-L69) · [`ci.yml` L44-L46](../../.github/workflows/ci.yml) |
+| `db` | `postgres:16-alpine`, bind `127.0.0.1:${DB_PORT}`, `mem_limit: 512m`; `db` ไม่รัน migration (`00001`–`00010`) เอง: ในเครื่องรัน `goose` CLI จาก host ส่วน production และ CI รัน `goose` ที่อยู่ใน image ของ `api` (ไม่ใช่ Go dependency) | [`README.md`](../../README.md#สำหรับนักพัฒนา-golden-path-quick-start) · [`deploy`](../../infra/aws/deploy) · [`ci.yml`](../../.github/workflows/ci.yml) ขั้น `Build and migrate with the runtime image` |
 | Host ports | `DB_PORT=5436`, `API_PORT=8082`, `FRONTEND_PORT=5173` (Compose bind `127.0.0.1` ทั้งหมด) | [`.env.example`](../../.env.example) |
 
 > Runtime image ของ `api` ติดตั้ง `postgresql-client-16` ให้ `deploy` และ `backup-db` ใช้รัน `pg_dump`/`pg_restore` ใน container ชั่วคราว ดู [`backend/Dockerfile`](../../backend/Dockerfile) · [`backup-lib.sh`](../../infra/aws/backup-lib.sh)
@@ -102,7 +102,7 @@ flowchart TB
 |---|---|---|
 | `DATABASE_URL` | จำเป็น ไม่มีค่าเริ่มต้น | `main.go` `runServe` |
 | `PORT` | ค่าเริ่มต้น `8080`, ช่วง 1..65535 | `resolvePort` |
-| `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น start ไม่ขึ้น (`init token signer`) | [`signer.go` L20-L26](../../backend/internal/platform/signer.go) |
+| `JWT_SECRET` | ต้อง `>= 32` ตัวอักษรหลัง trim ไม่งั้น start ไม่ขึ้น (`init token signer`) | [`signer.go` `NewHMACSigner`](../../backend/internal/platform/signer.go) |
 | `COOKIE_SECURE` | `true` เท่านั้นจึงตั้ง `Secure` บน cookie | `main.go` `runServe` |
 | `ORIGIN_VERIFY_SECRET` | ว่าง = ปิดตรวจ; มีค่า = ตรวจทุก request และเชื่อ `X-Forwarded-For` 1 hop สำหรับ rate limit | `newMux`, `newHandler` |
 | `WEATHER_MAX_WINDOW_DAYS` | ค่าเริ่มต้น 30, ช่วง 1..366, ค่าผิดทำให้คำสั่งหยุดก่อนเชื่อมต่อฐานข้อมูล | `serve` และ `snapshot publish` ใช้ `resolveWeatherWindow` ใน `main.go` |

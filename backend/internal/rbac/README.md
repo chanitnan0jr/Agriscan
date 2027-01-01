@@ -35,7 +35,7 @@
 
 - `PermissionsFor(role)` คืนสำเนารายการตามลำดับของ policy สำหรับฟิลด์ `permissions` ใน Login, Refresh และ `/api/v1/auth/me`
 - `Resolve(role, action)` คืน `(DataScope, true)` หรือ `("", false)` เมื่อไม่ได้รับอนุญาต
-- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน โดย route ที่เปิดใช้งานแล้วได้แก่ [Samples](../samples/README.md), [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md), [Weather](../weather/README.md), [Users](../users/README.md) และ [Audit](../audit/README.md) ส่วน Public Snapshot เป็น CLI `agriscan snapshot publish` ไม่มี route HTTP [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go#L256-L264)
+- ตารางนี้รวม action ตามขอบเขต MVP ปัจจุบัน โดย route ที่เปิดใช้งานแล้วได้แก่ [Samples](../samples/README.md), [Ingestion](../ingestion/README.md), [Export](../export/README.md), [Dashboard](../dashboard/README.md), [Weather](../weather/README.md), [Users](../users/README.md) และ [Audit](../audit/README.md) ส่วน Public Snapshot เป็น CLI `agriscan snapshot publish` ไม่มี route HTTP [API Contract](../../../doc/APIContract/README.md) · [จุดลงทะเบียน route](../../cmd/agriscan/main.go) (`newMux`)
 
 ---
 
