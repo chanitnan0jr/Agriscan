@@ -745,6 +745,51 @@ it('keeps the pop-up open when the page number is past the end', async () => {
   expect(popup).toBeVisible()
 })
 
+function listPastLastPage(list: ReturnType<typeof mockList>['list']) {
+  list.mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes('/export')) {
+      return new Response('Sample ID', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="one.csv"' } })
+    }
+    return Response.json({
+      ...listBody, total: 30, page: Number(new URL(url, 'http://localhost').searchParams.get('page') ?? 1),
+    })
+  })
+}
+
+it('keeps one-sample export when a page past the end is mended, and closing drops only that sample', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:one'; static revokeObjectURL = () => undefined })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  const { list } = mockList()
+  listPastLastPage(list)
+  open('/samples/export?sample_id=DEV-MOCK-A-024&page=9', 'own_samples', true)
+  const popup = screen.getByRole('dialog', { name: 'Export this sample' })
+  await waitFor(() => expect(address()).toHaveTextContent('/samples/export?sample_id=DEV-MOCK-A-024&page=2'))
+  expect(popup).toBeVisible()
+  expect(within(popup).getByText('DEV-MOCK-A-024')).toBeVisible()
+  expect(screen.queryByRole('dialog', { name: 'Export samples' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Export as CSV' }))
+  await waitFor(() => expect(list).toHaveBeenCalledWith('/api/v1/samples/export?sample_id=DEV-MOCK-A-024&format=csv', expect.any(Object)))
+  expect(list).not.toHaveBeenCalledWith('/api/v1/samples/export?format=csv', expect.any(Object))
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(address().textContent).toBe('/samples?page=2')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('still refuses sample_ids when a page past the end is mended', async () => {
+  const { list } = mockList()
+  listPastLastPage(list)
+  open('/samples/export?sample_ids=A,B&page=9&marker=first&marker=second', 'own_samples', true)
+  await waitFor(() => expect(address().textContent).toMatch(/^\/samples\/export\?.*page=2/))
+  const shown = new URL(address().textContent ?? '', 'http://localhost')
+  expect(shown.searchParams.get('sample_ids')).toBe('A,B')
+  expect(shown.searchParams.getAll('marker')).toEqual(['first', 'second'])
+  expect(shown.searchParams.get('page')).toBe('2')
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('The export filters are invalid.')
+  expect(screen.queryByRole('button', { name: /Export as/ })).not.toBeInTheDocument()
+})
+
 it('keeps a line about the import after its pop-up closes, refreshes the list when it ends, and reopens on it', async () => {
   const { list } = mockList()
   let ended = false

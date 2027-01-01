@@ -556,7 +556,7 @@ export default function SamplesPage() {
         list = <EmptyState filtered={filtered} criteria={criteria} />
       } else if (page > pages && !result.isPlaceholderData) {
         // In the body, not instead of the page: an open pop-up has to stay mounted.
-        list = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(criteria, pages).toString() }} replace />
+        list = <Navigate to={{ pathname: popup.pathname, search: pageCriteria(current, pages).toString() }} replace />
       } else {
         list = <SamplesTable rows={data} criteria={criteria} total={total} page={page} pages={pages} pageSize={page_size}
           updating={result.isPlaceholderData} columns={columns} regionHidden={regionHidden} editScope={editScope} userId={userId}
