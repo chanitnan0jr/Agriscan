@@ -75,7 +75,8 @@ var (
 		"don3glucoside": "D3G",
 	}
 	concentrationUnitSuffixes = []string{"ugkg", "ngg", "ppb"}
-	normalizedSuffixes        = slices.Concat([]string{"finalconc", "results", "result"}, concentrationUnitSuffixes)
+	finalConcentrationLabels  = []string{"finalconc", "finalconcentration"}
+	normalizedSuffixes        = slices.Concat(finalConcentrationLabels, []string{"results", "result"}, concentrationUnitSuffixes)
 )
 
 func init() {
@@ -135,7 +136,7 @@ func CatalogToxin(code string) bool {
 }
 
 // ResolveToxinCode resolves a canonical toxin code, display name, or LC-MS/MS
-// header (including "Results", "Final Conc.", and unit suffixes) to its canonical code.
+// header (including "Results", "Final Conc.", "Final Concentration", and unit suffixes) to its canonical code.
 func ResolveToxinCode(header string) (string, bool) {
 	tok := NormalizeHeaderToken(header)
 	for tok != "" {
@@ -166,7 +167,7 @@ func IsFinalConcentrationHeader(token string) bool {
 			break
 		}
 	}
-	return token == "finalconc" || token == "finalconcentration"
+	return slices.Contains(finalConcentrationLabels, token)
 }
 
 // NormalizeHeaderToken keeps ASCII letters and digits, lowercases letters,

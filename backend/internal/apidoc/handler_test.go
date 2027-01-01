@@ -693,3 +693,47 @@ func TestDocument_LimitsMatchTheConstants(t *testing.T) {
 		}
 	}
 }
+
+// declaredAuditActions reads the Action constants of catalog.go, the same source the catalog test uses.
+func declaredAuditActions(t *testing.T) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "../audit/catalog.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse catalog.go: %v", err)
+	}
+	var out []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if typ, ok := spec.Type.(*ast.Ident); ok && typ.Name == "Action" {
+			for _, v := range spec.Values {
+				name, err := strconv.Unquote(v.(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatalf("unquote: %v", err)
+				}
+				out = append(out, name)
+			}
+		}
+		return true
+	})
+	if len(out) < 20 {
+		t.Fatalf("found only %d audit actions; the scan is broken", len(out))
+	}
+	return out
+}
+
+func TestDocument_AuditActionsMatchTheCatalog(t *testing.T) {
+	t.Parallel()
+	action := obj(obj(obj(obj(obj(document(t)["components"])["schemas"])["AuditItem"])["properties"])["action"])
+	declared := declaredAuditActions(t)
+	slices.Sort(declared)
+	for _, field := range []string{"description", "x-description-th"} {
+		listed := regexp.MustCompile(`[a-z]+\.[a-z_]+`).FindAllString(action[field].(string), -1)
+		slices.Sort(listed)
+		if !slices.Equal(listed, declared) {
+			t.Errorf("AuditItem.action %s names\n%q, the catalog writes\n%q", field, listed, declared)
+		}
+	}
+}

@@ -747,6 +747,12 @@ func TestRunDetailsMarkAMachineFileWithoutToxinText(t *testing.T) {
 		{"Sample,,AFB1", "Name,,ND", false},
 		{"Sample,Sample,sub_type", "Name,Acq. Date-Time,", true},
 		{"Sample,Sample,sub_type", "Name,Final Conc.,", true},
+		{"Sample,Sample,sub_type", "Name,Final Concentration,", true},
+		{"Sample,Sample,sub_type", "Name,Final Conc. (ug/kg),", true},
+		{"Sample,Sample,sub_type", "Name,Final Concentration (ug/kg),", true},
+		{"Sample,Sample,sub_type", "Name,Final Concentration (ppb),", true},
+		{"Sample,Sample,sub_type", "Name,Final Conc. (ng/g),", true},
+		{"Sample,Sample,sub_type", "Name,Final Concentration (ppm),", false},
 		{"Sample,Sample,sub_type", "Type,Acq. Date-Time,", false},
 	} {
 		if got := isTwoRowSubHeader(strings.Split(tc.top, ","), strings.Split(tc.bottom, ",")); got != tc.want {
@@ -2140,6 +2146,116 @@ func TestMissingColumnsNameOnlyThoseThatLack(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFinalConcentrationSpellingsAreRead(t *testing.T) {
+	t.Parallel()
+	accepted := []string{
+		"AFB1 Final Conc. (ug/kg)",
+		"AFB1 Final Concentration (ug/kg)",
+		"AFB1 Final Concentration",
+		"Aflatoxin B1 Results Final Concentration",
+	}
+	for _, header := range accepted {
+		for _, mode := range []Mode{ModeCreate, ModeUpdate} {
+			for _, ext := range []string{".csv", ".xlsx"} {
+				t.Run(string(mode)+ext+"/"+header, func(t *testing.T) {
+					t.Parallel()
+					content := "sample_id," + header + "\nLAB-1,7\n"
+					if mode == ModeCreate {
+						content = "sample_id,sub_type,province," + header + "\nLAB-1,Rice,Bangkok,7\n"
+					}
+					assertFinalConcentrationRead(t, "one"+ext, content, ext, mode, "LAB-1")
+				})
+			}
+		}
+	}
+
+	for _, header := range []string{
+		"AFB1 Final Concentration (ppm)",
+		"AFB1 Final Concentration (mg/kg)",
+		"AFB1 Final Concentration (ng/mL)",
+		"AFB1 Concentration",
+		"AFB1 Conc.",
+		"Final Concentration",
+	} {
+		t.Run("refused/"+header, func(t *testing.T) {
+			t.Parallel()
+			content := "sample_id," + header + "\nLAB-1,7\n"
+			file, err := loadImportFile("one.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failed *FailedRow
+			total, ignored, err := file.scanWithHeader(ModeUpdate, func(_ ParsedRow, failure *FailedRow) error {
+				failed = failure
+				return nil
+			})
+			if err != nil || total != 1 || failed == nil || failed.Code != "NO_UPDATABLE_FIELDS" ||
+				!slices.Equal(ignored, []string{header}) {
+				t.Fatalf("scan = total %d, failed %+v, ignored %v, err %v; want %q ignored and NO_UPDATABLE_FIELDS",
+					total, failed, ignored, err, header)
+			}
+		})
+	}
+
+	t.Run("repeated, unknown and Thai columns", func(t *testing.T) {
+		t.Parallel()
+		content := "sample_id,AFB1 Final Concentration,AFB1 Final Conc.,Notes,หมายเหตุ\n" +
+			"LAB-1,7,9,skip,ข้อความ\n"
+		file, err := loadImportFile("repeat.csv", strings.NewReader(content), ModeUpdate, DefaultMaxFileBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row ParsedRow
+		total, ignored, err := file.scanWithHeader(ModeUpdate, func(parsed ParsedRow, failure *FailedRow) error {
+			if failure != nil {
+				t.Fatalf("row failed: %+v", failure)
+			}
+			row = parsed
+			return nil
+		})
+		if err != nil || total != 1 || row.SampleID != "LAB-1" ||
+			!slices.Equal(row.Results, []ParsedToxin{{"AFB1", "7", false}}) ||
+			!slices.Equal(ignored, []string{"AFB1 Final Conc.", "Notes", "หมายเหตุ"}) {
+			t.Fatalf("scan = total %d, row %+v, ignored %v, err %v; want AFB1=7 from the first column and the later columns named",
+				total, row, ignored, err)
+		}
+	})
+
+	for _, bottom := range []string{"Name,Final Concentration", "Name,Final Conc. (ug/kg)"} {
+		for _, ext := range []string{".csv", ".xlsx"} {
+			t.Run("two heading rows"+ext+"/"+bottom, func(t *testing.T) {
+				t.Parallel()
+				content := "Sample,Sample\n" + bottom + "\nLAB-1,7\n"
+				var data io.Reader = strings.NewReader(content)
+				if ext == ".xlsx" {
+					data = unnamedColumnsWorkbook(t, content)
+				}
+				res, err := parseFile("two"+ext, data, ModeUpdate, DefaultMaxFileBytes)
+				if err != nil || res.TotalRows != 1 || len(res.ValidRows) != 0 || len(res.FailedRows) != 1 ||
+					res.FailedRows[0].SampleID != "LAB-1" || res.FailedRows[0].Code != "NO_UPDATABLE_FIELDS" {
+					t.Fatalf("parseFile = %+v, %v; want the second heading kept as a heading, not a sample called Name", res, err)
+				}
+			})
+		}
+	}
+}
+
+func assertFinalConcentrationRead(t *testing.T, filename, content, ext string, mode Mode, id string) {
+	t.Helper()
+	var data io.Reader = strings.NewReader(content)
+	if ext == ".xlsx" {
+		data = unnamedColumnsWorkbook(t, content)
+	}
+	res, err := parseFile(filename, data, mode, DefaultMaxFileBytes)
+	if err != nil || res.TotalRows != 1 || len(res.FailedRows) != 0 || len(res.ValidRows) != 1 {
+		t.Fatalf("parseFile = %+v, %v; want one valid row", res, err)
+	}
+	row := res.ValidRows[0]
+	if row.SampleID != id || !slices.Equal(row.Results, []ParsedToxin{{"AFB1", "7", false}}) {
+		t.Fatalf("row = %+v; want %s with AFB1=7", row, id)
 	}
 }
 

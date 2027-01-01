@@ -734,7 +734,7 @@ func isTwoRowSubHeader(top, bottom []string) bool {
 			verticalSampleLabel = true
 		}
 		// A machine file without toxin results is known by its run details.
-		if group == "sample" && (sub == "finalconc" || sub == "acqdatetime") {
+		if group == "sample" && (samples.IsFinalConcentrationHeader(sub) || sub == "acqdatetime") {
 			instrumentLabel = true
 		}
 	}

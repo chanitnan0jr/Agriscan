@@ -68,7 +68,7 @@ flowchart LR
 - Catalog มี **41 รหัส** รวม `UNKNOWN` [toxins.go](./toxins.go)
   - `TemplateToxinCodes()` คืน **40 รหัส** ในลำดับมาตรฐานสำหรับแม่แบบ Import โดยเว้น `UNKNOWN`
   - `NormalizeHeaderToken(s)` แปลงเป็นตัวพิมพ์เล็ก ASCII ล้วน (ตัดช่องว่าง ขีด จุด อักขระพิเศษ)
-  - `ResolveToxinCode(header)` รองรับทั้งรหัสย่อ, ชื่อเต็ม, alias (`15acetyldon`, `3acetyldon`, `don3glucoside`) และตัด suffix ของเครื่องแล็บ/หน่วย (`finalconc`, `results`, `result`, `ugkg`, `ngg`, `ppb`)
+  - `ResolveToxinCode(header)` รองรับทั้งรหัสย่อ, ชื่อเต็ม, alias (`15acetyldon`, `3acetyldon`, `don3glucoside`) และตัด suffix ของเครื่องแล็บ/หน่วย (`finalconc`, `finalconcentration`, `results`, `result`, `ugkg`, `ngg`, `ppb`)
 
 ---
 
